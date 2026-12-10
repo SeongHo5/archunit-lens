@@ -34,6 +34,15 @@ class ArchUnitOracleComparisonTest {
     }
 
     @Test
+    fun parsesRulesThatSelectNoClass() {
+        val scenarios = ArchUnitOracleComparison.parseVerdicts(
+            listOf("a/b\trule\tcom.example.A\tfalse", "a/c\trule\tcom.example.A\tfalse", "empty-should\ta/c\trule"),
+        ).scenarios
+
+        assertEquals(listOf(emptySet(), setOf("rule")), scenarios.map { it.emptyShouldRules })
+    }
+
+    @Test
     fun rejectsMalformedAndDuplicateVerdictLines() {
         assertThrows(IllegalArgumentException::class.java) {
             ArchUnitOracleComparison.parseVerdicts(listOf("a/b\trule\tcom.example.A\tmaybe"))

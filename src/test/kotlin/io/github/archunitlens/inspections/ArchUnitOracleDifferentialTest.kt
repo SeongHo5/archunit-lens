@@ -69,7 +69,8 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     /** Positive control: without its entry on the list, a known difference must fail its scenario. */
     fun testKnownDifferenceFailsItsScenarioOnceRemovedFromTheList() {
         val known = knownDifferences()
-        val removed = known.first()
+        // Nothing is left to control once every difference is fixed and the list is empty.
+        val removed = known.firstOrNull() ?: return
         val scenario = oracleVerdicts().scenarios.single { it.id == removed.difference.scenario }
 
         val failures = scenarioFailures(scenario, known - removed)
@@ -99,6 +100,10 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
                     "Only rules that ArchUnit Lens reports as supported can be compared."
             }
             val lensViolations = targets.flatMapTo(mutableSetOf()) { lensViolations(scenario, it, harnessProblems) }
+            (scenario.emptyShouldRules - lensViolations.mapTo(mutableSetOf()) { it.rule }).forEach { rule ->
+                harnessProblems += "Rule $rule selects no class in ArchUnit and ArchUnit Lens reports nothing for it, " +
+                    "so the scenario compares nothing. Check the that() clause of the rule."
+            }
             if (harnessProblems.isNotEmpty()) return harnessProblems
 
             val differences = ArchUnitOracleComparison.differences(scenario, lensViolations)
@@ -144,9 +149,16 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     /**
      * Names the classes a warning at [offset] is attributed to: the innermost class around it, or every
      * top-level class of the file for a warning outside of all classes, such as one on an import.
+     *
+     * A type parameter is a class for PSI. Only a warning on its name is attributed to it; a warning inside
+     * its bounds belongs to the class that declares it, as in bytecode.
      */
     private fun PsiJavaFile.blamedClassNames(offset: Int): List<String> {
-        val enclosing = PsiTreeUtil.getParentOfType(findElementAt(offset), PsiClass::class.java, false)
+        val element = findElementAt(offset)
+        var enclosing = PsiTreeUtil.getParentOfType(element, PsiClass::class.java, false)
+        while (enclosing is PsiTypeParameter && element?.parent !== enclosing) {
+            enclosing = PsiTreeUtil.getParentOfType(enclosing, PsiClass::class.java, true)
+        }
         if (enclosing != null) return listOf(enclosing.oracleName())
         return classes.map { it.oracleName() }.ifEmpty { listOf("$packageName.${name.removeSuffix(".java")}") }
     }

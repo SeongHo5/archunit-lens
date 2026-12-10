@@ -4,15 +4,17 @@
 # here that no longer occurs. Remove an entry in the change that fixes its verdict.
 #
 # Format: scenario | rule | class | difference | reason
-#   lens-only      ArchUnit Lens warns, ArchUnit passes (false positive)
+#   lens-only      ArchUnit Lens warns, ArchUnit reports no violation for the class (false positive)
 #   archunit-only  ArchUnit reports a violation, ArchUnit Lens is silent (false negative)
+# A rule whose that() clause selects no class fails as a whole in ArchUnit ("failed to check any
+# classes") and blames no class, so a warning of ArchUnit Lens for such a rule is lens-only.
 # The class is a JVM binary name. A type parameter, which only ArchUnit Lens treats as a class, is
 # written as Owner<T>.
 
 # Package dependency bans (#133)
 dependencyBan/unusedImport | domain_must_not_depend_on_infrastructure | com.example.domain.UnusedImport | lens-only | #133: an import statement leaves no dependency in the class file
 dependencyBan/javadocLink | domain_must_not_depend_on_infrastructure | com.example.domain.JavadocLink | lens-only | #133: a Javadoc link leaves no dependency in the class file
-dependencyBan/localVariableType | domain_must_not_depend_on_infrastructure | com.example.domain.LocalVariableType | lens-only | #133: a local variable type leaves no dependency in the class file
+dependencyBan/localVariableType | domain_must_not_depend_on_infrastructure | com.example.domain.LocalVariableType | lens-only | #133: ArchUnit creates no dependency for a local variable type
 dependencyBan/inlinedConstant | domain_must_not_depend_on_infrastructure | com.example.domain.InlinedConstant | lens-only | #133: javac inlines the constant, so its qualifier leaves no dependency
 dependencyBan/catchClause | domain_must_not_depend_on_infrastructure | com.example.domain.CatchClause | lens-only | #133, #142: ArchUnit 1.4.1 records no dependency for a catch type; 1.5.0 and later do
 dependencyBan/selfReference | selfcontained_must_not_depend_on_selfcontained | com.example.selfcontained.SelfReference | lens-only | #133: ArchUnit creates no dependency from a class to itself
@@ -36,7 +38,7 @@ codeAccessOwner/anonymousClassReceiver | no_Thread_start | com.example.access.An
 
 # Nested type names (#134, #138)
 nestedTypeName/nestedAnnotationName | handlers_selected_by_binary_name | com.example.tagged.Tagged | archunit-only | #134: ArchUnit matches the binary name Outer$Nested, Lens does not
-nestedTypeName/nestedAnnotationName | handlers_selected_by_canonical_name | com.example.tagged.Tagged | lens-only | #134: ArchUnit does not match the canonical name Outer.Nested, Lens does
+nestedTypeName/nestedAnnotationName | handlers_selected_by_canonical_name | com.example.tagged.Tagged | lens-only | #134: ArchUnit does not match the canonical name Outer.Nested and selects no class, Lens does
 nestedTypeName/anonymousClassSimpleName | services_end_with_Service | com.example.service.OrderService$1 | archunit-only | #138: ArchUnit checks the anonymous class, whose simple name is empty; Lens skips classes without a name
 
 # Annotation retention (#135)

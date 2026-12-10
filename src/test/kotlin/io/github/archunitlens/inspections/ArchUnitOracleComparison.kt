@@ -9,10 +9,14 @@ internal data class RuleClass(val rule: String, val className: String)
 
 /**
  * Verdicts real ArchUnit gives for one corpus scenario: whether each rule is violated by each class.
+ *
+ * [emptyShouldRules] names the rules whose `that()` clause selects no class. ArchUnit fails such a rule as
+ * a whole and blames no class, so every class verdict of it is `false`.
  */
 internal data class OracleScenario(
     val id: String,
     val verdicts: Map<RuleClass, Boolean>,
+    val emptyShouldRules: Set<String> = emptySet(),
 ) {
     val rules: Set<String> = verdicts.keys.mapTo(sortedSetOf()) { it.rule }
     val classNames: Set<String> = verdicts.keys.mapTo(sortedSetOf()) { it.className }
@@ -65,11 +69,17 @@ internal object ArchUnitOracleComparison {
     private const val FIELD_SEPARATOR = '|'
     private const val COMMENT_PREFIX = "#"
     private const val TOOLCHAIN_PREFIX = "# archunit="
+    private const val EMPTY_SHOULD_MARKER = "empty-should"
 
     fun parseVerdicts(lines: List<String>): OracleVerdicts {
         val verdictsByScenario = linkedMapOf<String, MutableMap<RuleClass, Boolean>>()
+        val emptyShouldRules = mutableMapOf<String, MutableSet<String>>()
         lines.filterNot { it.isBlank() || it.startsWith(COMMENT_PREFIX) }.forEach { line ->
             val fields = line.split('\t')
+            if (fields.size == 3 && fields[0] == EMPTY_SHOULD_MARKER) {
+                emptyShouldRules.getOrPut(fields[1], ::mutableSetOf) += fields[2]
+                return@forEach
+            }
             require(fields.size == 4 && fields[3] in setOf("true", "false")) { "Malformed oracle verdict line: $line" }
             val (scenario, rule, className, violated) = fields
             val previous = verdictsByScenario.getOrPut(scenario, ::linkedMapOf).put(RuleClass(rule, className), violated.toBoolean())
@@ -77,7 +87,7 @@ internal object ArchUnitOracleComparison {
         }
         return OracleVerdicts(
             toolchain = lines.firstOrNull { it.startsWith(TOOLCHAIN_PREFIX) }?.removePrefix("# ") ?: "unknown toolchain",
-            scenarios = verdictsByScenario.map { (id, verdicts) -> OracleScenario(id, verdicts) },
+            scenarios = verdictsByScenario.map { (id, verdicts) -> OracleScenario(id, verdicts, emptyShouldRules[id].orEmpty()) },
         )
     }
 
