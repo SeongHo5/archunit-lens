@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-10
+
+Patch release that republishes the 0.3.2 plugin with the author signature applied to the Marketplace archive.
+
+### Fixed
+
+- Published the author-signed plugin archive. The 0.3.1 and 0.3.2 archives were uploaded without the author signature because the release pipeline selected the unsigned build output. Plugin behavior is unchanged from 0.3.2.
+
 ## [0.3.2] - 2026-10-09
 
 Patch release focused on accurate ArchUnit scope and bytecode-aligned rule matching, with fresh editor diagnostics and rule overviews.
