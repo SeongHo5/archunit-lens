@@ -105,7 +105,7 @@ class ArchRuleProjectService(private val project: Project) {
             } else {
                 val discoveryResult = collectDiscoveries(
                     cachedRuleFiles = cachedSnapshot.ruleFiles,
-                    excludedPathFragments = excludedPathFragments(settingsFingerprint),
+                    scanExclusions = ScanExclusions.parse(settingsFingerprint),
                     resolutionStamp = ResolutionStamp(
                         javaLanguageModificationCount = psiModificationTracker
                             .forLanguage(JavaLanguage.INSTANCE)
@@ -161,7 +161,7 @@ class ArchRuleProjectService(private val project: Project) {
 
     private fun collectDiscoveries(
         cachedRuleFiles: Map<String, CachedRuleFileDiscoveries>,
-        excludedPathFragments: List<String>,
+        scanExclusions: ScanExclusions,
         resolutionStamp: ResolutionStamp,
     ): ArchRuleDiscoveryResult {
         val startedAt = System.nanoTime()
@@ -172,7 +172,7 @@ class ArchRuleProjectService(private val project: Project) {
         var parsedCandidateFileCount = 0
         var ruleSourceCount = 0
         val nextRuleFiles = mutableMapOf<String, CachedRuleFileDiscoveries>()
-        val rules = indexedArchTestJavaFiles(projectFileIndex, excludedPathFragments)
+        val rules = indexedArchTestJavaFiles(projectFileIndex, scanExclusions)
             .asSequence()
             .mapNotNull { psiManager.findFile(it) as? PsiJavaFile }
             .onEach { indexedJavaCandidateFileCount++ }
@@ -236,7 +236,7 @@ class ArchRuleProjectService(private val project: Project) {
 
     private fun indexedArchTestJavaFiles(
         projectFileIndex: ProjectFileIndex,
-        excludedPathFragments: List<String>,
+        scanExclusions: ScanExclusions,
     ): Set<VirtualFile> {
         val files = linkedSetOf<VirtualFile>()
         PsiSearchHelper.getInstance(project).processCandidateFilesForText(
@@ -248,7 +248,7 @@ class ArchRuleProjectService(private val project: Project) {
             if (
                 file.fileType == JavaFileType.INSTANCE &&
                 !projectFileIndex.isInLibrary(file) &&
-                excludedPathFragments.none { file.path.contains(it) }
+                !scanExclusions.excludes(file, projectFileIndex)
             ) {
                 files += file
             }
@@ -256,11 +256,6 @@ class ArchRuleProjectService(private val project: Project) {
         }
         return files
     }
-
-    private fun excludedPathFragments(settingsFingerprint: String): List<String> = settingsFingerprint
-        .split(',')
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
 
     private fun discoverySettingsFingerprint(): String = service<ArchUnitLensSettings>()
         .state
