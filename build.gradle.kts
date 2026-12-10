@@ -123,7 +123,19 @@ val verifyArchUnitOracleIsolation = tasks.register("verifyArchUnitOracleIsolatio
     val oracleOnlyGroups = setOf("com.tngtech.archunit", "org.slf4j")
     val pluginClasspaths = listOf("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath")
         .associateWith { name -> configurations.named(name).flatMap { it.incoming.resolutionResult.rootComponent } }
+    // Files added to a source set classpath directly never show up in a dependency graph, so they are compared too.
+    val oracleFiles: FileCollection = oracle.runtimeClasspath
+    val pluginFiles: FileCollection = files(
+        sourceSets.main.map { it.compileClasspath + it.runtimeClasspath },
+        sourceSets.test.map { it.compileClasspath + it.runtimeClasspath },
+    )
+    inputs.files(oracleFiles).withPropertyName("oracleFiles")
+    inputs.files(pluginFiles).withPropertyName("pluginFiles")
     doLast {
+        val leakedFiles = pluginFiles.files.intersect(oracleFiles.files)
+        check(leakedFiles.isEmpty()) {
+            "Oracle classpath entries must stay off the plugin and test source set classpaths: ${leakedFiles.map { it.name }}"
+        }
         pluginClasspaths.forEach { (name, root) ->
             val pending = ArrayDeque(listOf(root.get()))
             val seen = mutableSetOf<ResolvedComponentResult>()
