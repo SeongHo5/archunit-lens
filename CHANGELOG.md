@@ -6,6 +6,7 @@
 
 - Translated the Rule Overview reason for helper-backed custom `ArchCondition` rules into Korean; it was shown in English because the key was missing from the Korean bundle.
 - Stopped class rules from reporting warnings on the type parameters of generic classes and methods, which ArchUnit never treats as classes.
+- Restored exact `accessField` warnings for enum constant reads, which 0.3.2 wrongly treated as inlined constants. Only `final` primitive and `String` constant variables remain excluded; `case` labels and annotation attribute values still produce no warning.
 
 ## [0.3.3] - 2026-12-10
 
