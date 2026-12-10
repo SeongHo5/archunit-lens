@@ -85,9 +85,11 @@ git push origin VERSION
 ## Phase 3: Verify publication
 
 1. Watch the tag-triggered `Publish Plugin` workflow to completion.
-2. Confirm its `check`, `buildPlugin`, `signPlugin`, `verifyPlugin`, and `publishPlugin` steps passed.
-3. Confirm the matching tag-triggered plugin-verification workflow completed and its artifacts are available.
-4. Confirm the Marketplace shows `VERSION` when the listing is accessible.
-5. Report the PR URL, merge commit, tag, workflow URLs, Marketplace result, and any validation gap.
+2. Confirm its `verify-plugin` job passed `check`, `buildPlugin`, and `verifyPlugin`.
+3. Confirm its `publish-plugin` job log shows `> Task :signPlugin` without `UP-TO-DATE` or `FROM-CACHE`.
+4. Confirm the same log shows `Publishing signed archive: archunit-lens-VERSION-signed.zip` before `> Task :publishPlugin` completes.
+5. Confirm the matching tag-triggered plugin-verification workflow completed and its artifacts are available.
+6. Confirm the Marketplace shows `VERSION` when the listing is accessible.
+7. Report the PR URL, merge commit, tag, workflow URLs, Marketplace result, and any validation gap.
 
 If publishing fails after the tag exists, do not retag. Capture the failed workflow evidence, fix the cause on `main`, and start a new patch release.
