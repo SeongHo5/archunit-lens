@@ -1,0 +1,84 @@
+# Path-based component labels for pull requests, applied by actions/labeler
+# from .github/workflows/labeler.yml. Type labels come from the pull request
+# title and are handled in that workflow.
+
+"component: parser":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/main/kotlin/io/github/archunitlens/rules/ArchRuleParser*.kt
+          - src/main/kotlin/io/github/archunitlens/rules/RawCall*.kt
+          - src/main/kotlin/io/github/archunitlens/rules/RuleIr*.kt
+          - src/main/kotlin/io/github/archunitlens/rules/PackagePattern*.kt
+          - src/main/kotlin/io/github/archunitlens/rules/LiveArchRule*.kt
+
+"component: evaluator":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/main/kotlin/io/github/archunitlens/rules/evaluator/**
+          - src/main/kotlin/io/github/archunitlens/rules/StaticClassFactResolver*.kt
+
+"component: discovery":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/main/kotlin/io/github/archunitlens/rules/ArchRuleSource*.kt
+
+"component: cache":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/main/kotlin/io/github/archunitlens/rules/ArchRuleProjectService*.kt
+
+"component: inspection":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/main/kotlin/io/github/archunitlens/inspections/*.kt
+
+"component: quick-fix":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/main/kotlin/io/github/archunitlens/inspections/quickfix/**
+
+"component: tool-window":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/main/kotlin/io/github/archunitlens/ui/**
+
+"component: settings":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/main/kotlin/io/github/archunitlens/settings/**
+
+"component: plugin-descriptor":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/main/resources/**
+          - src/main/kotlin/io/github/archunitlens/ArchUnitLensBundle.kt
+
+"component: build":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "*.gradle.kts"
+          - gradle.properties
+          - gradle/**
+          - gradlew
+          - gradlew.bat
+
+"component: ci":
+  - changed-files:
+      - any-glob-to-any-file:
+          - .github/workflows/**
+          - .github/dependabot.yml
+          - .github/labeler.yml
+
+# Applied only when every changed file is a test file, so that fixes shipping
+# with their tests are not labeled as test infrastructure work.
+"component: test":
+  - changed-files:
+      - any-glob-to-all-files:
+          - src/test/**
+
+# Applied only to documentation-only pull requests.
+"component: docs":
+  - changed-files:
+      - any-glob-to-all-files:
+          - "**/*.md"
+          - docs/**

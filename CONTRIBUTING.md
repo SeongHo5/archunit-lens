@@ -61,3 +61,10 @@ Before opening a PR, record the commands that match your change scope:
 - [ ] Documentation diff review when support status, README, inspection descriptions, or release notes changed
 
 Do not add external dependencies unless the change explicitly requires and justifies them.
+
+## Labels
+
+The `Labeler` workflow adds the labels that can be derived mechanically. It only adds labels, so manual triage is preserved.
+
+- Pull requests get `component:` labels from the changed paths (`.github/labeler.yml`) and a `type:` label from the Conventional Commit type in the title.
+- Issues get a `type:` label (or `epic`) from the `[Type]` title prefix, and `priority:`, `severity:`, `effort:`, and `component:` labels from the rows of a `## Metadata` table in the body.

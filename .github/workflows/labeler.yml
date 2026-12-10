@@ -1,0 +1,121 @@
+name: Labeler
+
+# Applies the labels that can be derived mechanically:
+# - pull requests: component labels from changed paths (.github/labeler.yml)
+#   and a type label from the Conventional Commit title
+# - issues: a type label (or `epic`) from the `[Type]` title prefix, and
+#   priority, severity, effort, and component labels from the Metadata table
+# Labels are only added, never removed, so manual triage is preserved.
+
+on:
+  # pull_request_target runs the workflow from the base branch with a token
+  # that can write labels, including for pull requests from forks. The job
+  # never checks out or executes pull request code.
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+  issues:
+    types: [opened, edited]
+
+permissions: {}
+
+concurrency:
+  group: labeler-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  label:
+    name: Apply labels
+    # Label operations are API calls only, so the single-CPU runner is enough.
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Label pull request by changed paths
+        if: github.event_name == 'pull_request_target'
+        uses: actions/labeler@v7
+
+      - name: Label by title and metadata
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const MAINTENANCE = 'type: maintenance';
+            const ISSUE_PREFIX_LABELS = {
+              'bug': 'type: bug',
+              'security': 'type: security',
+              'architecture': 'type: architecture',
+              'performance': 'type: performance',
+              'documentation': 'type: documentation',
+              'enhancement': 'type: feature',
+              'feature': 'type: feature',
+              'spike': 'type: spike',
+              'refactoring': MAINTENANCE,
+              'tech debt': MAINTENANCE,
+              'test': MAINTENANCE,
+              'infrastructure': MAINTENANCE,
+              'devops': MAINTENANCE,
+              'observability': MAINTENANCE,
+              'epic': 'epic',
+            };
+            const COMMIT_TYPE_LABELS = {
+              fix: 'type: bug',
+              feat: 'type: feature',
+              docs: 'type: documentation',
+              perf: 'type: performance',
+              refactor: MAINTENANCE,
+              test: MAINTENANCE,
+              chore: MAINTENANCE,
+              ci: MAINTENANCE,
+              build: MAINTENANCE,
+              style: MAINTENANCE,
+            };
+            const METADATA_LABELS = {
+              priority: ['p0', 'p1', 'p2', 'p3'],
+              severity: ['critical', 'high', 'medium', 'low'],
+              effort: ['xs', 's', 'm', 'l', 'xl'],
+              component: [
+                'parser', 'evaluator', 'discovery', 'cache', 'inspection', 'quick-fix', 'tool-window',
+                'settings', 'plugin-descriptor', 'build', 'ci', 'test', 'docs',
+              ],
+            };
+
+            function pullRequestLabels(title) {
+              const match = /^([a-z]+)(?:\(([^)]*)\))?!?:\s/.exec(title);
+              if (!match) return [];
+              if (match[2] === 'deps') return ['type: dependency'];
+              const label = COMMIT_TYPE_LABELS[match[1]];
+              return label ? [label] : [];
+            }
+
+            function issueLabels(title, body) {
+              const labels = [];
+              const prefix = /^\[([^\]]+)\]/.exec(title);
+              const typeLabel = prefix && ISSUE_PREFIX_LABELS[prefix[1].trim().toLowerCase()];
+              if (typeLabel) labels.push(typeLabel);
+              for (const [field, allowed] of Object.entries(METADATA_LABELS)) {
+                const row = new RegExp(`^\\|\\s*${field}\\s*\\|\\s*([^|]+?)\\s*\\|\\s*$`, 'im').exec(body);
+                const value = row && row[1].toLowerCase();
+                if (value && allowed.includes(value)) labels.push(`${field}: ${value}`);
+              }
+              return labels;
+            }
+
+            const pullRequest = context.payload.pull_request;
+            const target = pullRequest ?? context.payload.issue;
+            const wanted = pullRequest
+              ? pullRequestLabels(target.title)
+              : issueLabels(target.title, target.body ?? '');
+            const present = new Set(target.labels.map((label) => label.name));
+            const missing = wanted.filter((label) => !present.has(label));
+            if (missing.length === 0) {
+              core.info('No labels to add.');
+              return;
+            }
+            await github.rest.issues.addLabels({
+              ...context.repo,
+              issue_number: target.number,
+              labels: missing,
+            });
+            core.info(`Added labels: ${missing.join(', ')}`);
