@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Translated the Rule Overview reason for helper-backed custom `ArchCondition` rules into Korean; it was shown in English because the key was missing from the Korean bundle.
+
 ## [0.3.3] - 2026-12-10
 
 Patch release that republishes the 0.3.2 plugin with the author signature applied to the Marketplace archive.
