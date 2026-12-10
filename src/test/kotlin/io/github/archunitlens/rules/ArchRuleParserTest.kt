@@ -194,7 +194,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                @AnalyzeClasses(packages = {"io.indoorplus", "com.example"})
+                @AnalyzeClasses(packages = {"org.example", "com.example"})
                 class ArchitectureRules {
                     @ArchTest
                     static final ArchRule mapper_annotation_must_be_exclusive =
@@ -202,14 +202,14 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                                     .that()
                                     .areAnnotatedWith("org.apache.ibatis.annotations.Mapper")
                                     .should()
-                                    .notBeAnnotatedWith("io.indoorplus.SecondaryMapper")
+                                    .notBeAnnotatedWith("org.example.SecondaryMapper")
                                     .because("Primary and secondary mapper annotations must be exclusive.");
                 }
             """.trimIndent(),
         )
 
         assertTrue(rule is AnnotationExclusivityRule)
-        assertEquals(AnalyzeScope.Packages(listOf("io.indoorplus", "com.example")), rule.analyzeScope)
+        assertEquals(AnalyzeScope.Packages(listOf("org.example", "com.example")), rule.analyzeScope)
         assertEquals("Primary and secondary mapper annotations must be exclusive.", rule.reason)
     }
 
@@ -296,7 +296,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                                     .that()
                                     .areAnnotatedWith("org.apache.ibatis.annotations.Mapper")
                                     .should()
-                                    .notBeAnnotatedWith("io.indoorplus.SecondaryMapper");
+                                    .notBeAnnotatedWith("org.example.SecondaryMapper");
                 }
             """.trimIndent(),
         )
@@ -305,7 +305,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         rule as AnnotationExclusivityRule
         assertEquals("mapper_annotation_must_be_exclusive", rule.ruleName)
         assertEquals("org.apache.ibatis.annotations.Mapper", rule.requiredAnnotationQualifiedName)
-        assertEquals("io.indoorplus.SecondaryMapper", rule.forbiddenAnnotationQualifiedName)
+        assertEquals("org.example.SecondaryMapper", rule.forbiddenAnnotationQualifiedName)
     }
 
     fun testDiscoversSupportedRuleDescriptorWithoutChangingLiveRuleParse() {
@@ -430,7 +430,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                                     .that()
                                     .areAnnotatedWith("org.apache.ibatis.annotations.Mapper")
                                     .should()
-                                    .notBeAnnotatedWith("io.indoorplus.SecondaryMapper");
+                                    .notBeAnnotatedWith("org.example.SecondaryMapper");
                 }
             """.trimIndent(),
         )
@@ -440,7 +440,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             annotationExclusivity.descriptor.predicate,
         )
         assertEquals(
-            ConditionExpr.Leaf("notBeAnnotatedWith(io.indoorplus.SecondaryMapper)"),
+            ConditionExpr.Leaf("notBeAnnotatedWith(org.example.SecondaryMapper)"),
             annotationExclusivity.descriptor.condition,
         )
         assertEquals(SupportStatus.Supported, annotationExclusivity.descriptor.supportStatus)
@@ -570,7 +570,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                                     .or()
                                     .haveSimpleNameEndingWith("Adapter")
                                     .should()
-                                    .notBeAnnotatedWith("io.indoorplus.SecondaryMapper");
+                                    .notBeAnnotatedWith("org.example.SecondaryMapper");
                 }
             """.trimIndent(),
         )
@@ -601,7 +601,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                                     .resideInAPackage("..persistence..")
                                     .areAnnotatedWith("org.apache.ibatis.annotations.Mapper")
                                     .should()
-                                    .notBeAnnotatedWith("io.indoorplus.SecondaryMapper");
+                                    .notBeAnnotatedWith("org.example.SecondaryMapper");
                 }
             """.trimIndent(),
         )

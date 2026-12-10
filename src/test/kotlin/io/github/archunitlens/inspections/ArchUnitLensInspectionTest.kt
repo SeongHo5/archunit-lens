@@ -783,9 +783,9 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         myFixture.configureByText(
             "IndoorMapper.java",
             """
-                package io.indoorplus.persistence;
+                package org.example.persistence;
 
-                import io.indoorplus.SecondaryMapper;
+                import org.example.SecondaryMapper;
                 import org.apache.ibatis.annotations.Mapper;
 
                 @Mapper
@@ -819,9 +819,9 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         myFixture.configureByText(
             "IndoorMapper.java",
             """
-                package io.indoorplus.persistence;
+                package org.example.persistence;
 
-                import io.indoorplus.SecondaryMapper;
+                import org.example.SecondaryMapper;
                 import org.apache.ibatis.annotations.Mapper;
 
                 @Mapper
@@ -838,9 +838,9 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
         myFixture.checkResult(
             """
-                package io.indoorplus.persistence;
+                package org.example.persistence;
 
-                import io.indoorplus.SecondaryMapper;
+                import org.example.SecondaryMapper;
                 import org.apache.ibatis.annotations.Mapper;
 
                 @Mapper
@@ -859,7 +859,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """
                 package com.example.persistence;
 
-                import io.indoorplus.SecondaryMapper;
+                import org.example.SecondaryMapper;
                 import org.apache.ibatis.annotations.Mapper;
 
                 @Mapper
@@ -3155,12 +3155,12 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                @AnalyzeClasses(packages = "io.indoorplus")
+                @AnalyzeClasses(packages = "org.example")
                 class ArchitectureRules {
                     @ArchTest
                     static final ArchRule mapper_annotation_must_be_exclusive =
                             classes().that().areAnnotatedWith("org.apache.ibatis.annotations.Mapper")
-                                    .should().notBeAnnotatedWith("io.indoorplus.SecondaryMapper");
+                                    .should().notBeAnnotatedWith("org.example.SecondaryMapper");
                 }
             """.trimIndent(),
         )
@@ -3298,9 +3298,9 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
         myFixture.addFileToProject(
-            "src/test/java/io/indoorplus/SecondaryMapper.java",
+            "src/test/java/org/example/SecondaryMapper.java",
             """
-                package io.indoorplus;
+                package org.example;
 
                 public @interface SecondaryMapper {
                 }
