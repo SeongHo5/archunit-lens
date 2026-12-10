@@ -18,6 +18,7 @@ import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiModifierList
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.util.PsiTreeUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnnotationExclusivityRule
@@ -231,6 +232,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitClass(aClass: PsiClass) {
+                if (aClass is PsiTypeParameter) return
                 val nameIdentifier = aClass.nameIdentifier ?: return
                 val className = aClass.name ?: return
                 classConventionRules
