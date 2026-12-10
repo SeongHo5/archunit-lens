@@ -2,6 +2,8 @@
 
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.intellij.platform.gradle.performanceTest.ProfilerName
+import org.jetbrains.intellij.platform.gradle.tasks.PublishPluginTask
+import org.jetbrains.intellij.platform.gradle.tasks.SignPluginTask
 import org.jetbrains.intellij.platform.gradle.tasks.TestIdePerformanceTask
 
 plugins {
@@ -62,4 +64,27 @@ tasks.named<TestIdePerformanceTask>("testIdePerformance") {
     testDataDirectory.set(layout.projectDirectory.dir("src/test/performance"))
     artifactsDirectory.set(testIdePerformanceArtifacts)
     profilerName.set(ProfilerName.ASYNC)
+}
+
+/**
+ * Always publishes the archive produced by signPlugin and fails before the upload when it is missing.
+ *
+ * By default the IntelliJ Platform Gradle Plugin publishes the signed archive only when signPlugin
+ * reports work in the same Gradle invocation. It falls back to the unsigned archive without failing
+ * when signPlugin is up to date, restored from the build cache, or when the configuration cache is
+ * enabled, and a published Marketplace version cannot be replaced.
+ */
+tasks.named<PublishPluginTask>("publishPlugin") {
+    val signedArchive = tasks.named<SignPluginTask>("signPlugin").flatMap { it.signedArchiveFile }
+    archiveFiles.setFrom(signedArchive)
+    doFirst {
+        val signed = signedArchive.get().asFile
+        if (!signed.isFile) {
+            throw GradleException(
+                "publishPlugin requires the signed archive ${signed.name}, but signPlugin did not produce it. " +
+                    "Set the signing credentials before publishing.",
+            )
+        }
+        logger.lifecycle("Publishing signed archive: ${signed.name}")
+    }
 }
