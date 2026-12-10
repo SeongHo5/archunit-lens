@@ -6,19 +6,9 @@ Exact `noClasses().should().accessField(Owner.class, "field")` warnings exclude 
 
 ## Shared Java fixtures and independent oracle
 
-`src/test/testData/codeaccess/constantFields` supplies the same Java inputs to the IntelliJ inspection fixtures and a separately compiled ArchUnit 1.4.1 oracle. No Gradle, plugin compile, or plugin runtime dependency is added. `oracle/ConstantFieldAccessOracle.java` runs direct ArchUnit evaluations and checks imported bytecode accesses.
+`src/test/testData/archunitOracle/scenarios/constantFieldAccess/primitiveAndStringConstants` supplies the same Java inputs to the IntelliJ inspection fixtures and to the ArchUnit oracle. Since issue #143 the oracle is part of the build: `./gradlew test` compiles the scenario with javac, evaluates its exact field bans with ArchUnit 1.4.1 on the isolated `oracle` source set, and `ArchUnitOracleDifferentialTest` compares the verdict of every rule and class with the Lens warnings. ArchUnit stays off the plugin compile and runtime classpaths.
 
-With JDK 21 selected and standalone ArchUnit 1.4.1 and SLF4J API JAR paths supplied:
-
-```sh
-oracle_classes=$(mktemp -d)
-javac -cp "$ARCHUNIT_ORACLE_JAR" -d "$oracle_classes" \
-  src/test/testData/codeaccess/constantFields/*.java \
-  src/test/testData/codeaccess/constantFields/oracle/ConstantFieldAccessOracle.java
-java -cp "$oracle_classes:$ARCHUNIT_ORACLE_JAR:$SLF4J_API_JAR" \
-  oracle.ConstantFieldAccessOracle
-javap -c -p -classpath "$oracle_classes" com.example.constants.ConstantReads
-```
+The table records what the manually compiled oracle of issue #88 (`ConstantFieldAccessOracle`, replaced by the scenario) observed. The rule verdicts are now checked on every build. The access counts are not part of a per-class verdict; `javap -c -p` on the compiled fixtures shows them.
 
 | Fixture | ArchUnit 1.4.1 compiled oracle | Lens warning expectation |
 | --- | --- | --- |
@@ -27,7 +17,7 @@ javap -c -p -classpath "$oracle_classes" com.example.constants.ConstantReads
 | `FieldWrites` | Three SET and two GET accesses; mutable field ban fails | Three highlights for simple assignment, compound assignment, and increment |
 | `Constants` | Static and constructor blank-final assignments remain SET accesses | Both explicit initialization assignments remain highlighted |
 
-The oracle also checks that the instance constant declaration initializer emits a SET and violates its exact field ban. Lens already scans reference expressions rather than synthesizing accesses from declaration initializers; such implicit declaration writes remain outside this fix. Removing inlined reads must not be mistaken for adding support for those implicit writes.
+The oracle also reports the declaration initializers of `Constants` as SET accesses that violate their exact field bans: the instance constant `INSTANCE` and the nonconstant static fields `RUNTIME`, `RUNTIME_TEXT`, `OBJECT`, and `MUTABLE`. Lens already scans reference expressions rather than synthesizing accesses from declaration initializers; such implicit declaration writes remain outside this fix and are listed in `src/test/testData/archunitOracle/known-differences.txt`. Removing inlined reads must not be mistaken for adding support for those implicit writes.
 
 ## Regression commands
 
