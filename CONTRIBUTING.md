@@ -66,5 +66,5 @@ Do not add external dependencies unless the change explicitly requires and justi
 
 The `Labeler` workflow adds the labels that can be derived mechanically. It only adds labels, so manual triage is preserved.
 
-- Pull requests get `component:` labels from the changed paths (`.github/labeler.yml`) and a `type:` label from the Conventional Commit type in the title.
+- Pull requests get `component:` labels from the changed paths (`.github/labeler.yml`) and a `type:` label from the Conventional Commit type in the title. Pull requests from forks and from Dependabot are skipped because their workflow token is read-only; label those manually (Dependabot adds `type: dependency` itself).
 - Issues get a `type:` label (or `epic`) from the `[Type]` title prefix, and `priority:`, `severity:`, `effort:`, and `component:` labels from the rows of a `## Metadata` table in the body.

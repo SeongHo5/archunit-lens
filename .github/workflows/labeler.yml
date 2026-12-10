@@ -8,10 +8,11 @@ name: Labeler
 # Labels are only added, never removed, so manual triage is preserved.
 
 on:
-  # pull_request_target runs the workflow from the base branch with a token
-  # that can write labels, including for pull requests from forks. The job
-  # never checks out or executes pull request code.
-  pull_request_target:
+  # pull_request instead of pull_request_target: GitHub blocks
+  # pull_request_target in public repositories by default since 2026-12-02.
+  # On pull_request the token is read-only for fork and Dependabot pull
+  # requests, so the job skips them; Dependabot sets its own labels.
+  pull_request:
     types: [opened, reopened, synchronize, edited]
   issues:
     types: [opened, edited]
@@ -25,6 +26,10 @@ concurrency:
 jobs:
   label:
     name: Apply labels
+    if: >-
+      github.event_name == 'issues' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.actor != 'dependabot[bot]')
     # Label operations are API calls only, so the single-CPU runner is enough.
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -34,7 +39,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Label pull request by changed paths
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         uses: actions/labeler@v7
 
       - name: Label by title and metadata
