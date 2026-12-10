@@ -12,8 +12,8 @@
         <localInspection
                 language="JAVA"
                 shortName="ArchUnitLens"
-                displayName="%inspection.display.name"
-                groupName="%inspection.group.name"
+                key="inspection.display.name"
+                groupKey="inspection.group.name"
                 enabledByDefault="true"
                 level="WARNING"
                 implementationClass="io.github.archunitlens.inspections.ArchUnitLensInspection"/>
@@ -23,7 +23,8 @@
                 factoryClass="io.github.archunitlens.ui.ArchUnitLensToolWindowFactory"/>
         <applicationConfigurable
                 id="io.github.archunitlens.settings"
-                displayName="%settings.display.name"
+                parentId="tools"
+                key="settings.display.name"
                 instance="io.github.archunitlens.settings.ArchUnitLensConfigurable"/>
     </extensions>
 </idea-plugin>

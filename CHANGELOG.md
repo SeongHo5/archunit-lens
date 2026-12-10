@@ -8,6 +8,7 @@
 - Stopped class rules from reporting warnings on the type parameters of generic classes and methods, which ArchUnit never treats as classes.
 - Restored exact `accessField` warnings for enum constant reads, which 0.3.2 wrongly treated as inlined constants. Only `final` primitive and `String` constant variables remain excluded; `case` labels and annotation attribute values still produce no warning.
 - Started the class suffix rename quick fix outside a write action so the IDE no longer logs "Refactorings should not be started inside write action" when it runs, and skipped the rename for read-only files.
+- Resolved the inspection name, inspection group, and settings page display names from the plugin message bundle instead of showing raw `%` keys, and moved the settings page under Settings | Tools as documented.
 
 ## [0.3.3] - 2026-12-10
 
