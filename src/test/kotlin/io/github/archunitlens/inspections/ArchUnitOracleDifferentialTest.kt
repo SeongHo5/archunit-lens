@@ -1,0 +1,196 @@
+package io.github.archunitlens.inspections
+
+import com.intellij.ide.highlighter.JavaFileType
+import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.application.runWriteAction
+import com.intellij.openapi.components.service
+import com.intellij.openapi.projectRoots.JavaSdk
+import com.intellij.openapi.projectRoots.Sdk
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiFileFactory
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiTypeParameter
+import com.intellij.psi.util.ClassUtil
+import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.testFramework.LightProjectDescriptor
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import java.io.File
+import java.nio.file.Path
+
+/**
+ * Differential test that uses real ArchUnit as the oracle for ArchUnit Lens verdicts.
+ *
+ * The `generateArchUnitOracleVerdicts` Gradle task compiles every scenario under
+ * `src/test/testData/archunitOracle/scenarios` with javac and evaluates its rules with ArchUnit. This test
+ * puts the same sources into an IntelliJ fixture, derives `(rule, class, violated)` facts from the inspection
+ * highlights, and fails for every difference that `known-differences.txt` does not list, as well as for
+ * every listed difference that no longer occurs.
+ */
+class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
+    override fun getProjectDescriptor(): LightProjectDescriptor = oracleProjectDescriptor
+
+    override fun setUp() {
+        super.setUp()
+        myFixture.addArchUnitEntryPointDeclarations()
+        javaSources(corpus.resolve("support")).forEach(::addToFixture)
+        myFixture.enableInspections(ArchUnitLensInspection())
+    }
+
+    fun testLensVerdictsMatchArchUnitExceptKnownDifferences() {
+        val verdicts = oracleVerdicts()
+        val known = knownDifferences()
+        assertFalse("The ArchUnit oracle produced no verdicts", verdicts.scenarios.isEmpty())
+        val failures = verdicts.scenarios.mapNotNull { scenario ->
+            scenarioFailures(scenario, known).takeIf { it.isNotEmpty() }?.let { scenario.id to it }
+        }
+        val orphans = ArchUnitOracleComparison.orphans(known, verdicts.scenarios.mapTo(mutableSetOf()) { it.id })
+
+        if (failures.isEmpty() && orphans.isEmpty()) return
+        fail(
+            buildString {
+                appendLine("The ArchUnit oracle comparison (${verdicts.toolchain}) failed for ${failures.size} scenario(s).")
+                failures.forEach { (scenario, messages) ->
+                    appendLine("\nScenario $scenario:")
+                    messages.forEach { appendLine("  $it") }
+                }
+                if (orphans.isNotEmpty()) {
+                    appendLine("\n${ArchUnitOracleComparison.KNOWN_DIFFERENCES_FILE} names scenarios that do not exist:")
+                    orphans.forEach { appendLine("    ${it.toEntry()}") }
+                }
+            },
+        )
+    }
+
+    /** Positive control: without its entry on the list, a known difference must fail its scenario. */
+    fun testKnownDifferenceFailsItsScenarioOnceRemovedFromTheList() {
+        val known = knownDifferences()
+        val removed = known.first()
+        val scenario = oracleVerdicts().scenarios.single { it.id == removed.difference.scenario }
+
+        val failures = scenarioFailures(scenario, known - removed)
+
+        assertEquals(failures.toString(), 1, failures.size)
+        assertTrue(failures.single(), failures.single().startsWith("Unlisted difference"))
+        assertTrue(failures.single(), failures.single().contains(removed.difference.toEntry()))
+    }
+
+    private fun scenarioFailures(
+        scenario: OracleScenario,
+        known: List<KnownOracleDifference>,
+    ): List<String> {
+        val added = mutableListOf<VirtualFile>()
+        try {
+            val sources = javaSources(scenariosRoot.resolve(scenario.id))
+            val (ruleSources, targetSources) = sources.partition { it.name == RULES_FILE_NAME }
+            ruleSources.forEach { added += addToFixture(it) }
+            val targets = targetSources.map { addToFixture(it).also(added::add) }
+
+            val harnessProblems = mutableListOf<String>()
+            val liveRules = project.service<ArchRuleProjectService>().discoveries()
+                .filter { it.liveRule != null }
+                .mapTo(sortedSetOf()) { it.ruleName }
+            if (liveRules != scenario.rules) {
+                harnessProblems += "ArchUnit evaluated the rules ${scenario.rules}, but ArchUnit Lens supports $liveRules. " +
+                    "Only rules that ArchUnit Lens reports as supported can be compared."
+            }
+            val lensViolations = targets.flatMapTo(mutableSetOf()) { lensViolations(scenario, it, harnessProblems) }
+            if (harnessProblems.isNotEmpty()) return harnessProblems
+
+            val differences = ArchUnitOracleComparison.differences(scenario, lensViolations)
+            return ArchUnitOracleComparison.failures(scenario, differences, known)
+        } finally {
+            runWriteAction { added.forEach { it.delete(this) } }
+        }
+    }
+
+    /** Derives the `(rule, class)` pairs ArchUnit Lens warns about from the highlights of [target]. */
+    private fun lensViolations(
+        scenario: OracleScenario,
+        target: VirtualFile,
+        harnessProblems: MutableList<String>,
+    ): Set<RuleClass> {
+        myFixture.configureFromExistingVirtualFile(target)
+        val file = myFixture.file as PsiJavaFile
+        val ruleByMessage = scenario.rules.associateBy { ArchUnitLensBundle.message("inspection.problem.message", it) }
+        val anyRuleMessage = ArchUnitLensBundle.message("inspection.problem.message", "")
+        val violations = mutableSetOf<RuleClass>()
+        myFixture.doHighlighting().forEach { info ->
+            val description = info.description.orEmpty()
+            if (info.severity == HighlightSeverity.ERROR) {
+                harnessProblems += "${target.name} does not compile in the fixture although javac accepted it: $description"
+            }
+            if (!description.startsWith(anyRuleMessage)) return@forEach
+            val rule = ruleByMessage[description.lineSequence().first()]
+            if (rule == null) {
+                harnessProblems += "${target.name}: warning of a rule outside the scenario: $description"
+                return@forEach
+            }
+            file.blamedClassNames(info.startOffset).forEach { className ->
+                // A type parameter is a class for PSI only, so it never has a compiled counterpart.
+                if (className !in scenario.classNames && TYPE_PARAMETER_MARKER !in className) {
+                    harnessProblems += "${target.name}: warning of $rule in $className, which javac did not compile to a class"
+                }
+                violations += RuleClass(rule, className)
+            }
+        }
+        return violations
+    }
+
+    /**
+     * Names the classes a warning at [offset] is attributed to: the innermost class around it, or every
+     * top-level class of the file for a warning outside of all classes, such as one on an import.
+     */
+    private fun PsiJavaFile.blamedClassNames(offset: Int): List<String> {
+        val enclosing = PsiTreeUtil.getParentOfType(findElementAt(offset), PsiClass::class.java, false)
+        if (enclosing != null) return listOf(enclosing.oracleName())
+        return classes.map { it.oracleName() }.ifEmpty { listOf("$packageName.${name.removeSuffix(".java")}") }
+    }
+
+    private fun PsiClass.oracleName(): String {
+        if (this !is PsiTypeParameter) return checkNotNull(ClassUtil.getBinaryClassName(this)) { "No binary name for $this" }
+        val owner = owner
+        val ownerName = if (owner is PsiMethod) "${owner.containingClass?.oracleName()}.${owner.name}" else (owner as PsiClass).oracleName()
+        return "$ownerName$TYPE_PARAMETER_MARKER$name>"
+    }
+
+    /** Adds [source] to the fixture at the path its package declaration implies, as javac sees it. */
+    private fun addToFixture(source: File): VirtualFile {
+        val text = source.readText()
+        val packageName = (PsiFileFactory.getInstance(project).createFileFromText(source.name, JavaFileType.INSTANCE, text) as PsiJavaFile)
+            .packageName
+        val directory = if (packageName.isEmpty()) "" else packageName.replace('.', '/') + "/"
+        return myFixture.addFileToProject(directory + source.name, text).virtualFile
+    }
+
+    private fun oracleVerdicts(): OracleVerdicts {
+        val path = checkNotNull(System.getProperty(VERDICTS_PROPERTY)) {
+            "System property $VERDICTS_PROPERTY is not set. Run this test through Gradle: ./gradlew test"
+        }
+        return ArchUnitOracleComparison.parseVerdicts(File(path).readLines())
+    }
+
+    private fun knownDifferences(): List<KnownOracleDifference> = ArchUnitOracleComparison.parseKnownDifferences(
+        corpus.resolve(ArchUnitOracleComparison.KNOWN_DIFFERENCES_FILE).readLines(),
+    )
+
+    private fun javaSources(directory: File): List<File> = directory.walkTopDown()
+        .filter { it.isFile && it.extension == "java" }
+        .sortedBy { it.path }
+        .toList()
+}
+
+private const val VERDICTS_PROPERTY = "archunitlens.oracle.verdicts"
+private const val RULES_FILE_NAME = "ArchitectureRules.java"
+private const val TYPE_PARAMETER_MARKER = "<"
+
+private val corpus: File = Path.of("src/test/testData/archunitOracle").toFile()
+private val scenariosRoot: File = corpus.resolve("scenarios")
+
+private val oracleProjectDescriptor = object : LightProjectDescriptor() {
+    override fun getSdk(): Sdk = JavaSdk.getInstance().createJdk("ArchUnit oracle JDK", System.getProperty("java.home"), false)
+}

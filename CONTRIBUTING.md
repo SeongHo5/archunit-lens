@@ -39,6 +39,21 @@ Unsupported or uncertain chains should be retained as metadata for the Rule Over
 - Name tests after the rule or quick fix behavior they protect.
 - Add parser/package tests for rule interpretation changes and inspection fixture tests for editor behavior.
 
+## ArchUnit oracle scenarios
+
+`./gradlew test`, and therefore `check`, compares ArchUnit Lens with real ArchUnit. The `generateArchUnitOracleVerdicts` task compiles every scenario under `src/test/testData/archunitOracle/scenarios` with javac, evaluates its rules with the ArchUnit version in `archUnit.reference.version`, and writes one `(rule, class, violated)` verdict per line to `build/archunit-oracle/verdicts.tsv`. `ArchUnitOracleDifferentialTest` puts the same sources into an IntelliJ fixture and compares the inspection warnings class by class.
+
+To add a scenario, create a directory `scenarios/<family>/<scenario>/` that holds:
+
+- `ArchitectureRules.java` with the `@ArchTest static final ArchRule` fields. Use only rule forms that ArchUnit accepts and that ArchUnit Lens reports as supported.
+- The Java sources the rules are evaluated on. Every file is placed by its `package` declaration, so the directory can stay flat. Use `com.example` packages.
+
+No test code changes are needed. Run the comparison alone with `./gradlew test --tests '*ArchUnitOracle*'`.
+
+When the two disagree, the test prints the line to add to `src/test/testData/archunitOracle/known-differences.txt`. List a difference there with a one-line reason and its tracking issue instead of bending a verdict to make the scenario pass. A listed difference that no longer occurs fails the test too, so remove the entry in the change that fixes the verdict.
+
+ArchUnit and the SLF4J API are dependencies of the `oracle` source set (`src/oracle/java`) only. `verifyArchUnitOracleIsolation`, which is part of `check`, fails when they reach a plugin or IntelliJ test classpath.
+
 ## Documentation and release contract
 
 When changing rule behavior or user-visible messages, update the same slice:

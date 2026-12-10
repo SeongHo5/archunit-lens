@@ -35,8 +35,16 @@ val archUnitReferenceSources by configurations.creating {
     isTransitive = false
 }
 
+/**
+ * Pure-JVM source set that runs real ArchUnit as the oracle of the differential tests. Its configurations
+ * extend nothing from the plugin, so ArchUnit and SLF4J stay off every plugin and IntelliJ test classpath.
+ */
+val oracle: SourceSet = sourceSets.create("oracle")
+
 dependencies {
     archUnitReferenceSources("com.tngtech.archunit:archunit:${archUnitReferenceVersion.get()}:sources@jar")
+    // Brings the SLF4J API transitively; approved for the oracle source set only (issue #143).
+    "oracleImplementation"("com.tngtech.archunit:archunit:${archUnitReferenceVersion.get()}")
 
     testImplementation("junit:junit:4.13.2")
 
@@ -64,6 +72,75 @@ tasks.register<Copy>("unpackArchUnitReferenceSources") {
         "com/tngtech/archunit/lang/ArchRule*.java",
     )
     into(layout.buildDirectory.dir("reference-sources/archunit/${archUnitReferenceVersion.get()}"))
+}
+
+val archUnitOracleCorpus = layout.projectDirectory.dir("src/test/testData/archunitOracle")
+
+/**
+ * Compiles every corpus scenario with javac and records the verdicts of real ArchUnit, which the
+ * differential test in the `test` task compares with the warnings ArchUnit Lens reports.
+ */
+val generateArchUnitOracleVerdicts = tasks.register<JavaExec>("generateArchUnitOracleVerdicts") {
+    group = "verification"
+    description = "Record real ArchUnit verdicts for the oracle corpus in build/archunit-oracle/verdicts.tsv."
+
+    val corpus = archUnitOracleCorpus
+    val verdicts = layout.buildDirectory.file("archunit-oracle/verdicts.tsv")
+    val workDirectory = temporaryDir
+    classpath = oracle.runtimeClasspath
+    mainClass = "io.github.archunitlens.oracle.ArchUnitOracle"
+    // The oracle needs no log output; this silences the notice about the absent SLF4J binding.
+    systemProperty("slf4j.internal.verbosity", "ERROR")
+    inputs.dir(corpus).withPropertyName("corpus").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(verdicts).withPropertyName("verdicts")
+    argumentProviders.add(
+        CommandLineArgumentProvider { listOf(corpus.asFile.path, verdicts.get().asFile.path, workDirectory.path) },
+    )
+}
+
+/** Hands the generated oracle verdicts to the test JVM as a declared, relocatable task input. */
+class ArchUnitOracleVerdicts(
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    val verdicts: Provider<File>,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf("-Darchunitlens.oracle.verdicts=${verdicts.get().path}")
+}
+
+tasks.test {
+    inputs.dir(archUnitOracleCorpus).withPropertyName("archUnitOracleCorpus").withPathSensitivity(PathSensitivity.RELATIVE)
+    jvmArgumentProviders.add(ArchUnitOracleVerdicts(generateArchUnitOracleVerdicts.map { it.outputs.files.singleFile }))
+}
+
+/**
+ * Guards the condition under which the oracle dependencies were approved: ArchUnit and SLF4J are resolved
+ * for the `oracle` source set only and never for a plugin or IntelliJ test classpath.
+ */
+val verifyArchUnitOracleIsolation = tasks.register("verifyArchUnitOracleIsolation") {
+    group = "verification"
+    description = "Fail when ArchUnit or SLF4J reaches a plugin compile, runtime, or test classpath."
+
+    val oracleOnlyGroups = setOf("com.tngtech.archunit", "org.slf4j")
+    val pluginClasspaths = listOf("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath")
+        .associateWith { name -> configurations.named(name).flatMap { it.incoming.resolutionResult.rootComponent } }
+    doLast {
+        pluginClasspaths.forEach { (name, root) ->
+            val pending = ArrayDeque(listOf(root.get()))
+            val seen = mutableSetOf<ResolvedComponentResult>()
+            while (pending.isNotEmpty()) {
+                val component = pending.removeFirst()
+                if (!seen.add(component)) continue
+                check(component.moduleVersion?.group !in oracleOnlyGroups) {
+                    "${component.id} must stay on the oracle source set classpath, but it is resolved for $name."
+                }
+                component.dependencies.filterIsInstance<ResolvedDependencyResult>().forEach { pending += it.selected }
+            }
+        }
+    }
+}
+
+tasks.check {
+    dependsOn(verifyArchUnitOracleIsolation)
 }
 
 val testIdePerformanceArtifacts = layout.buildDirectory.dir("reports/testIdePerformance")

@@ -1,0 +1,151 @@
+package io.github.archunitlens.inspections
+
+/**
+ * A rule and the class it is evaluated for; the unit both ArchUnit and ArchUnit Lens give a verdict for.
+ *
+ * [className] is the JVM binary name of the class, such as `com.example.Outer$Inner`.
+ */
+internal data class RuleClass(val rule: String, val className: String)
+
+/**
+ * Verdicts real ArchUnit gives for one corpus scenario: whether each rule is violated by each class.
+ */
+internal data class OracleScenario(
+    val id: String,
+    val verdicts: Map<RuleClass, Boolean>,
+) {
+    val rules: Set<String> = verdicts.keys.mapTo(sortedSetOf()) { it.rule }
+    val classNames: Set<String> = verdicts.keys.mapTo(sortedSetOf()) { it.className }
+}
+
+/**
+ * Parsed output of the `generateArchUnitOracleVerdicts` Gradle task.
+ *
+ * [toolchain] names the ArchUnit and javac versions that produced the verdicts.
+ */
+internal data class OracleVerdicts(
+    val toolchain: String,
+    val scenarios: List<OracleScenario>,
+)
+
+/** Direction in which an ArchUnit Lens verdict differs from the ArchUnit verdict. */
+internal enum class OracleDifferenceKind(val label: String) {
+    /** ArchUnit Lens warns, ArchUnit passes: a false positive. */
+    LENS_ONLY("lens-only"),
+
+    /** ArchUnit reports a violation, ArchUnit Lens stays silent: a false negative. */
+    ARCHUNIT_ONLY("archunit-only"),
+}
+
+/** One `(rule, class)` verdict of a scenario on which ArchUnit Lens and ArchUnit disagree. */
+internal data class OracleDifference(
+    val scenario: String,
+    val rule: String,
+    val className: String,
+    val kind: OracleDifferenceKind,
+) {
+    /** The line that lists this difference in the known-differences file, without its reason. */
+    fun toEntry(): String = listOf(scenario, rule, className, kind.label).joinToString(" | ")
+}
+
+/** A documented [difference] with the one-line [reason] recorded for it. */
+internal data class KnownOracleDifference(
+    val difference: OracleDifference,
+    val reason: String,
+)
+
+/**
+ * Pure comparison logic of the ArchUnit oracle differential tests.
+ *
+ * It parses the oracle verdicts and the known-differences list, and decides which differences fail a
+ * scenario: every difference that is not listed, and every listed difference that no longer occurs.
+ */
+internal object ArchUnitOracleComparison {
+    const val KNOWN_DIFFERENCES_FILE = "known-differences.txt"
+    private const val FIELD_SEPARATOR = '|'
+    private const val COMMENT_PREFIX = "#"
+    private const val TOOLCHAIN_PREFIX = "# archunit="
+
+    fun parseVerdicts(lines: List<String>): OracleVerdicts {
+        val verdictsByScenario = linkedMapOf<String, MutableMap<RuleClass, Boolean>>()
+        lines.filterNot { it.isBlank() || it.startsWith(COMMENT_PREFIX) }.forEach { line ->
+            val fields = line.split('\t')
+            require(fields.size == 4 && fields[3] in setOf("true", "false")) { "Malformed oracle verdict line: $line" }
+            val (scenario, rule, className, violated) = fields
+            val previous = verdictsByScenario.getOrPut(scenario, ::linkedMapOf).put(RuleClass(rule, className), violated.toBoolean())
+            require(previous == null) { "Duplicate oracle verdict line: $line" }
+        }
+        return OracleVerdicts(
+            toolchain = lines.firstOrNull { it.startsWith(TOOLCHAIN_PREFIX) }?.removePrefix("# ") ?: "unknown toolchain",
+            scenarios = verdictsByScenario.map { (id, verdicts) -> OracleScenario(id, verdicts) },
+        )
+    }
+
+    fun parseKnownDifferences(lines: List<String>): List<KnownOracleDifference> {
+        val known = lines.withIndex()
+            .filterNot { (_, line) -> line.isBlank() || line.startsWith(COMMENT_PREFIX) }
+            .map { (index, line) ->
+                val fields = line.split(FIELD_SEPARATOR, limit = 5).map { it.trim() }
+                val kind = OracleDifferenceKind.entries.firstOrNull { it.label == fields.getOrNull(3) }
+                require(fields.size == 5 && fields.none { it.isEmpty() } && kind != null) {
+                    "$KNOWN_DIFFERENCES_FILE:${index + 1}: expected " +
+                        "'scenario | rule | class | ${OracleDifferenceKind.entries.joinToString("/") { it.label }} | reason', got: $line"
+                }
+                KnownOracleDifference(OracleDifference(fields[0], fields[1], fields[2], kind), reason = fields[4])
+            }
+        val repeated = known.groupingBy { with(it.difference) { "$scenario | $rule | $className" } }.eachCount().filterValues { it > 1 }.keys
+        require(repeated.isEmpty()) { "$KNOWN_DIFFERENCES_FILE lists a verdict more than once: ${repeated.joinToString()}" }
+        return known
+    }
+
+    /** Returns every verdict of [scenario] that differs from the classes ArchUnit Lens warns about. */
+    fun differences(
+        scenario: OracleScenario,
+        lensViolations: Set<RuleClass>,
+    ): Set<OracleDifference> {
+        val archUnitOnly = scenario.verdicts
+            .filter { (verdict, violated) -> violated && verdict !in lensViolations }
+            .keys
+            .map { OracleDifference(scenario.id, it.rule, it.className, OracleDifferenceKind.ARCHUNIT_ONLY) }
+        val lensOnly = lensViolations
+            .filter { scenario.verdicts[it] != true }
+            .map { OracleDifference(scenario.id, it.rule, it.className, OracleDifferenceKind.LENS_ONLY) }
+        return (archUnitOnly + lensOnly).toSet()
+    }
+
+    /**
+     * Returns one message per reason [scenario] fails: a difference missing from [known], or an entry of
+     * [known] for this scenario that no longer occurs. An empty result means the scenario passes.
+     */
+    fun failures(
+        scenario: OracleScenario,
+        actual: Set<OracleDifference>,
+        known: List<KnownOracleDifference>,
+    ): List<String> {
+        val listed = known.filter { it.difference.scenario == scenario.id }.mapTo(mutableSetOf()) { it.difference }
+        val unlisted = (actual - listed).sortedBy { it.toEntry() }.map { difference ->
+            val verdict = scenario.verdicts[RuleClass(difference.rule, difference.className)]
+            "Unlisted difference: ArchUnit ${verdict.describe()}, ArchUnit Lens " +
+                "${if (difference.kind == OracleDifferenceKind.LENS_ONLY) "warns" else "is silent"}. " +
+                "Fix the verdict, or list it in $KNOWN_DIFFERENCES_FILE as:\n" +
+                "    ${difference.toEntry()} | <one-line reason>"
+        }
+        val stale = (listed - actual).sortedBy { it.toEntry() }.map { difference ->
+            "Stale known difference: it no longer occurs. Remove or correct its entry in $KNOWN_DIFFERENCES_FILE:\n" +
+                "    ${difference.toEntry()}"
+        }
+        return unlisted + stale
+    }
+
+    /** Returns the entries of [known] that name a scenario outside [scenarioIds]. */
+    fun orphans(
+        known: List<KnownOracleDifference>,
+        scenarioIds: Set<String>,
+    ): List<OracleDifference> = known.map { it.difference }.filter { it.scenario !in scenarioIds }
+
+    private fun Boolean?.describe(): String = when (this) {
+        true -> "reports a violation"
+        false -> "passes"
+        null -> "has no such class in the compiled scenario"
+    }
+}
