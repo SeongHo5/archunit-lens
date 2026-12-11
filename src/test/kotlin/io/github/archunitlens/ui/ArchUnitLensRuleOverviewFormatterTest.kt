@@ -7,6 +7,7 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import java.nio.file.Path
 
@@ -201,10 +202,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
     }
 
     fun testFormatsSupportedStaticClassFacts() {
-        myFixture.addFileToProject(
-            "src/test/java/com/tngtech/archunit/core/domain/JavaModifier.java",
-            "package com.tngtech.archunit.core.domain; public enum JavaModifier { FINAL }",
-        )
+        myFixture.addArchUnitJavaModifierDeclaration()
         myFixture.addFileToProject(
             "src/test/java/com/example/Transactional.java",
             "package com.example; public @interface Transactional {}",

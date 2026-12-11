@@ -3,8 +3,6 @@ package io.github.archunitlens.inspections
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
-import com.intellij.openapi.projectRoots.JavaSdk
-import com.intellij.openapi.projectRoots.Sdk
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiElement
@@ -19,13 +17,14 @@ import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import java.nio.file.Path
 
 class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
-    override fun getProjectDescriptor(): LightProjectDescriptor = dependencyProjectDescriptor
+    override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
 
     override fun setUp() {
         super.setUp()
@@ -185,8 +184,4 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
         .of("src/test/testData", path)
         .toFile()
         .readText()
-}
-
-private val dependencyProjectDescriptor = object : LightProjectDescriptor() {
-    override fun getSdk(): Sdk = JavaSdk.getInstance().createJdk("Dependency inspection JDK", System.getProperty("java.home"), false)
 }

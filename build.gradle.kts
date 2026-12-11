@@ -1,5 +1,6 @@
 @file:Suppress("UnstableApiUsage")
 
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.intellij.platform.gradle.performanceTest.ProfilerName
 import org.jetbrains.intellij.platform.gradle.tasks.PublishPluginTask
@@ -139,6 +140,18 @@ class ArchUnitOracleVerdicts(
     ) + verdictsByJavacVersion.map { (version, file) -> "-Darchunitlens.oracle.verdicts.javac$version=${file.get().path}" }
 }
 
+/**
+ * Hands the ArchUnit JAR that the oracle configuration already resolves to the test JVM as a declared, relocatable
+ * task input. The real-library fixtures attach it as a PSI library root; it never reaches the test JVM classpath.
+ */
+class ArchUnitOracleLibrary(
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    val archUnitJar: FileCollection,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf("-Darchunitlens.oracle.archunitJar=${archUnitJar.singleFile.path}")
+}
+
 tasks.test {
     // Tests read fixtures by relative path at run time, so edits must invalidate the up-to-date and build cache checks.
     inputs.dir("src/test/testData").withPropertyName("testFixtures").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -147,6 +160,12 @@ tasks.test {
     jvmArgumentProviders.add(
         ArchUnitOracleVerdicts(verdictFiles, archUnitOracleBaselineJavacVersion, objects.fileCollection().from(verdictFiles.values)),
     )
+    val archUnitJar = configurations.named(oracle.runtimeClasspathConfigurationName).map { oracleRuntime ->
+        oracleRuntime.incoming.artifactView {
+            componentFilter { id -> id is ModuleComponentIdentifier && id.group == "com.tngtech.archunit" && id.module == "archunit" }
+        }.files
+    }
+    jvmArgumentProviders.add(ArchUnitOracleLibrary(objects.fileCollection().from(archUnitJar)))
 }
 
 /**
