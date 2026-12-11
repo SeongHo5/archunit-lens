@@ -45,10 +45,6 @@ nestedTypeName/anonymousClassSimpleName | services_end_with_Service | com.exampl
 annotationRetention/sourceRetentionForbiddenAnnotation | domain_must_not_be_SourceOnly | com.example.domain.Order | lens-only | #135: a SOURCE-retained annotation is absent from the class file
 annotationRetention/sourceRetentionAnnotatedSelector | SourceOnly_classes_end_with_Entity | com.example.domain.Order | lens-only | #135: a SOURCE-retained annotation is absent from the class file, so ArchUnit selects no class
 
-# Type parameters (#132)
-typeParameter/classTypeParameter | services_end_with_Service | com.example.service.OrderService<T> | lens-only | #132: Lens evaluates a class type parameter as a class
-typeParameter/methodTypeParameter | services_end_with_Service | com.example.service.OrderService.convert<U> | lens-only | #132: Lens evaluates a method type parameter as a class
-
 # Implicit members (#138, #139)
 implicitMember/enumImplicitMethods | model_methods_are_not_static | com.example.model.Kind | archunit-only | #138: values(), valueOf(String) and $values() are not written in the source
 implicitMember/recordCanonicalConstructor | model_constructors_are_private | com.example.model.Point | archunit-only | #138: the implicit canonical constructor of a record is not evaluated
@@ -56,10 +52,8 @@ implicitMember/recordComponentFields | model_fields_are_not_final | com.example.
 implicitMember/implicitSuperConstructorCall | no_Base_constructor | com.example.access.Child | archunit-only | #139: the implicit default constructor calls the superclass constructor
 implicitMember/anonymousClassConstructorCall | no_Thread_constructor | com.example.access.AnonymousSubclass$1 | archunit-only | #139: the anonymous class constructor calls the superclass constructor
 
-# Constant field access (#88, #137, #139)
-constantFieldAccess/enumConstantRead | no_Level_DEBUG | com.example.constants.EnumConstantRead | archunit-only | #137: an enum constant read is classified as an inlined constant read
+# Constant field access (#88, #139)
 constantFieldAccess/enumConstantRead | no_Level_DEBUG | com.example.constants.Level | archunit-only | #139: the enum initializes and copies its constants in compiler-generated code
-constantFieldAccess/libraryConstantRead | no_TimeUnit_SECONDS | com.example.constants.LibraryConstantRead | archunit-only | #137: a library enum constant read is classified as an inlined constant read
 constantFieldAccess/primitiveAndStringConstants | no_INSTANCE | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
 constantFieldAccess/primitiveAndStringConstants | no_MUTABLE | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
 constantFieldAccess/primitiveAndStringConstants | no_OBJECT | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
