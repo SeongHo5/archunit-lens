@@ -27,6 +27,23 @@ import com.intellij.psi.util.TypeConversionUtil
 import com.intellij.util.JavaPsiConstructorUtil
 import io.github.archunitlens.rules.ConditionExpr
 
+/**
+ * True when [this] reads [field] as a constant variable, which javac inlines so no field access reaches the class file.
+ * Writes, including blank-final initialization, stay accesses.
+ */
+internal fun PsiReferenceExpression.isInlinedConstantRead(field: PsiField): Boolean = !PsiUtil.isAccessedForWriting(this) && field.isConstantVariable()
+
+/**
+ * JLS 4.12.4 constant variable: a `final` primitive or `String` field with a constant initializer.
+ * `computeConstantValue()` alone also answers for enum constants, which javac never inlines.
+ */
+internal fun PsiField.isConstantVariable(): Boolean {
+    if (this is PsiEnumConstant || !hasModifierProperty(PsiModifier.FINAL)) return false
+    val fieldType = type
+    val isPrimitiveOrString = fieldType is PsiPrimitiveType || fieldType.equalsToText(CommonClassNames.JAVA_LANG_STRING)
+    return isPrimitiveOrString && computeConstantValue() != null
+}
+
 internal data class ResolvedFieldAccess(
     val ownerQualifiedName: String,
     val fieldName: String,
@@ -50,36 +67,20 @@ internal data class ResolvedConstructorCall(
  * default constructor instead requires an accessible resolved class with no
  * declared constructors. Source non-static member constructors include their
  * JVM enclosing-instance parameter; unprovable inner signatures fail closed.
- * The symbolic owner remains the qualifier's
- * JVM-erased static type, matching ArchUnit's access target owner; inherited,
- * overridden, and differently bounded generic accesses therefore differ from
- * the exact owner named by the rule.
+ * Field and method owners come from [SymbolicAccessOwner], which follows
+ * javac's recorded owner so inherited, overridden, and differently bounded
+ * generic accesses differ from the exact owner named by the rule as they do in
+ * ArchUnit.
  */
 internal object ExactCodeAccessEvaluator {
     fun resolveFieldAccess(reference: PsiReferenceExpression): ResolvedFieldAccess? {
         val field = reference.resolve() as? PsiField ?: return null
         // Constant-variable reads are inlined; assignments still represent field accesses.
-        if (!PsiUtil.isAccessedForWriting(reference) && field.isConstantVariable()) return null
+        if (reference.isInlinedConstantRead(field)) return null
         // Case labels are compiled into a synthetic switch-map class and annotation values are not accesses.
         if (reference.isCaseLabelOrAnnotationValue()) return null
-        val ownerQualifiedName = reference.qualifierExpression.symbolicOwnerQualifiedName(
-            declarationOwner = field.containingClass,
-            isStatic = field.hasModifierProperty(PsiModifier.STATIC),
-        )
-            ?: unqualifiedTargetOwner(reference, field.containingClass)?.qualifiedName
-            ?: return null
+        val ownerQualifiedName = SymbolicAccessOwner.of(reference, field).qualifiedNameOrNull ?: return null
         return ResolvedFieldAccess(ownerQualifiedName, field.name)
-    }
-
-    /**
-     * JLS 4.12.4 constant variable: a `final` primitive or `String` field with a constant initializer.
-     * `computeConstantValue()` alone also answers for enum constants, which javac never inlines.
-     */
-    private fun PsiField.isConstantVariable(): Boolean {
-        if (this is PsiEnumConstant || !hasModifierProperty(PsiModifier.FINAL)) return false
-        val fieldType = type
-        val isPrimitiveOrString = fieldType is PsiPrimitiveType || fieldType.equalsToText(CommonClassNames.JAVA_LANG_STRING)
-        return isPrimitiveOrString && computeConstantValue() != null
     }
 
     private fun PsiReferenceExpression.isCaseLabelOrAnnotationValue(): Boolean = PsiTreeUtil.getParentOfType(
@@ -93,12 +94,7 @@ internal object ExactCodeAccessEvaluator {
 
     fun resolveMethodCall(call: PsiMethodCallExpression): ResolvedMethodCall? {
         val method = call.resolveMethod()?.takeUnless(PsiMethod::isConstructor) ?: return null
-        val ownerQualifiedName = call.methodExpression.qualifierExpression.symbolicOwnerQualifiedName(
-            declarationOwner = method.containingClass,
-            isStatic = method.hasModifierProperty(PsiModifier.STATIC),
-        )
-            ?: unqualifiedTargetOwner(call.methodExpression, method.containingClass)?.qualifiedName
-            ?: return null
+        val ownerQualifiedName = SymbolicAccessOwner.of(call.methodExpression, method).qualifiedNameOrNull ?: return null
         return ResolvedMethodCall(
             ownerQualifiedName = ownerQualifiedName,
             methodName = method.name,
@@ -144,45 +140,6 @@ internal object ExactCodeAccessEvaluator {
 
     fun matches(condition: ConditionExpr.CallConstructor, call: ResolvedConstructorCall): Boolean = condition.ownerQualifiedName == call.ownerQualifiedName &&
         condition.parameterTypeQualifiedNames == call.parameterTypeQualifiedNames
-
-    private fun unqualifiedTargetOwner(
-        expression: PsiReferenceExpression,
-        declarationOwner: PsiClass?,
-    ): PsiClass? {
-        if (declarationOwner == null) return null
-        return generateSequence(PsiTreeUtil.getParentOfType(expression, PsiClass::class.java)) { lexicalOwner ->
-            PsiTreeUtil.getParentOfType(lexicalOwner, PsiClass::class.java, true)
-        }.firstOrNull { lexicalOwner -> InheritanceUtil.isInheritorOrSelf(lexicalOwner, declarationOwner, true) }
-            ?: declarationOwner
-    }
-
-    private fun com.intellij.psi.PsiExpression?.symbolicOwnerQualifiedName(
-        declarationOwner: PsiClass?,
-        isStatic: Boolean,
-    ): String? = this?.type?.erasureText()
-        ?: (this as? PsiReferenceExpression)
-            ?.takeIf { isStatic }
-            ?.symbolicStaticOwnerQualifiedName(declarationOwner)
-
-    private fun PsiReferenceExpression.symbolicStaticOwnerQualifiedName(declarationOwner: PsiClass?): String? {
-        val qualifierName = qualifiedName ?: return null
-        if ('.' in qualifierName) return qualifierName
-
-        generateSequence(PsiTreeUtil.getParentOfType(this, PsiClass::class.java)) { lexicalOwner ->
-            PsiTreeUtil.getParentOfType(lexicalOwner, PsiClass::class.java, true)
-        }.firstOrNull { it.name == qualifierName }
-            ?.qualifiedName
-            ?.let { return it }
-        if (declarationOwner?.name == qualifierName) return declarationOwner.qualifiedName
-
-        val javaFile = containingFile as? PsiJavaFile ?: return null
-        javaFile.importList
-            ?.importStatements
-            ?.firstOrNull { !it.isOnDemand && it.qualifiedName?.substringAfterLast('.') == qualifierName }
-            ?.qualifiedName
-            ?.let { return it }
-        return javaFile.packageName.takeIf(String::isNotEmpty)?.let { "$it.$qualifierName" }
-    }
 
     private fun PsiNewExpression.resolveImplicitDefaultConstructor(): ResolvedConstructorCall? {
         if (!hasEmptyCompleteArgumentList()) return null

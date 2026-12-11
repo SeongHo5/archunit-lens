@@ -2021,6 +2021,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testSignatureAwareCodeAccessUsesSymbolicOwnersForUnqualifiedInheritedStaticImportAndEnclosingCalls() {
         addSignatureCodeAccessStubs()
+        myFixture.addFileToProject(
+            "com/example/TraceSupport.java",
+            "package com.example; class TraceSupport { static void staticTrace() {} }",
+        )
         addArchitectureRules(
             """
                 package com.example;
@@ -2030,8 +2034,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 class ArchitectureRules {
                     @ArchTest static final ArchRule exact_owners = noClasses().should()
                             .callMethod(java.lang.Throwable.class, "printStackTrace")
-                            .orShould().callMethod(java.lang.Throwable.class, "staticTrace")
+                            .orShould().callMethod(com.example.TraceSupport.class, "staticTrace")
                             .orShould().callMethod(java.lang.System.class, "lineSeparator");
+                    @ArchTest static final ArchRule enclosing_owner = noClasses().should()
+                            .callMethod(com.example.StaticOwnerCalls.class, "staticTrace");
                 }
             """.trimIndent(),
         )
@@ -2047,14 +2053,21 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                         super.printStackTrace();
                         parent.printStackTrace();
                         other.printStackTrace();
-                        staticTrace();
-                        OwnerCalls.staticTrace();
-                        java.lang.Throwable.staticTrace();
                         lineSeparator();
                         java.lang.System.lineSeparator();
                     }
                     class Inner {
-                        void run() { printStackTrace(); staticTrace(); }
+                        void run() { printStackTrace(); }
+                    }
+                }
+                class StaticOwnerCalls extends TraceSupport {
+                    void run() {
+                        staticTrace();
+                        StaticOwnerCalls.staticTrace();
+                        TraceSupport.staticTrace();
+                    }
+                    class Inner {
+                        void run() { staticTrace(); }
                     }
                 }
             """.trimIndent(),
@@ -2067,10 +2080,25 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(3, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
         val warnings = allHighlights.filter { it.description?.startsWith(problemMessage("")) == true }
-        assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 5, warnings.size)
+            .sortedWith(compareBy({ it.startOffset }, { it.description }))
+        assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 8, warnings.size)
+        val document = myFixture.editor.document
         assertEquals(
-            listOf("printStackTrace", "printStackTrace", "staticTrace", "lineSeparator", "lineSeparator"),
-            warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) },
+            listOf(
+                "super.printStackTrace();" to "exact_owners",
+                "parent.printStackTrace();" to "exact_owners",
+                "lineSeparator();" to "exact_owners",
+                "java.lang.System.lineSeparator();" to "exact_owners",
+                "staticTrace();" to "enclosing_owner",
+                "StaticOwnerCalls.staticTrace();" to "enclosing_owner",
+                "TraceSupport.staticTrace();" to "exact_owners",
+                "void run() { staticTrace(); }" to "exact_owners",
+            ),
+            warnings.map { warning ->
+                val line = document.getLineNumber(warning.startOffset)
+                document.text.substring(document.getLineStartOffset(line), document.getLineEndOffset(line)).trim() to
+                    warning.description.orEmpty().removePrefix(problemMessage("")).substringBefore('\n')
+            },
         )
     }
 
@@ -3255,7 +3283,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         myFixture.addFileToProject(
             "src/test/java/java/lang/Throwable.java",
             "package java.lang; public class Throwable { " +
-                "public void printStackTrace() {} public static void staticTrace() {} }",
+                "public void printStackTrace() {} }",
         )
         myFixture.addFileToProject(
             "src/test/java/java/lang/Exception.java",

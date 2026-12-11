@@ -25,6 +25,7 @@
 - Stopped matching package segments that contain non-ASCII characters or `$` through `..`, as ArchUnit 1.4.1 does; for example, `..domain..` no longer matches `한글.domain` or `a$b.domain`.
 - Matched identifiers that contain `$` as ArchUnit 1.4.1 does: the `$` acts as a regular-expression end anchor, so `com.a$b` no longer matches the package `com.a$b`.
 - Applied ArchUnit 1.4.1 validity rules to empty and dot-only identifiers: `""` and `..` are now live and match like ArchUnit (`""` matches only the default package; `..` matches the default package and packages with at least two segments, but not a single-segment package such as `com`), while identifiers with three or more dots in a row, such as `...`, stay metadata-only.
+- Matched exact `callMethod` and `accessField` owners to the owner javac records, as ArchUnit does: `java.lang.Object` methods such as an unqualified `wait()` or `plain.hashCode()` now match `Object`, unqualified static members of an enclosing class match their declaring class, statically imported members match the class named in the import, static calls through an on-demand import or a nested class qualifier such as `Outer.Nested.sm()` match the resolved class instead of a name guessed from the qualifier text, and calls on anonymous or local class instances such as `new Thread() { ... }.start()` no longer warn for the base class.
 
 ## [0.3.3] - 2026-12-10
 
