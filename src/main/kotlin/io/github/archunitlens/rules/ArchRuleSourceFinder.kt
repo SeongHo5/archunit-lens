@@ -12,7 +12,6 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiModifier
-import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.SmartPointerManager
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.PsiUtil
@@ -64,14 +63,6 @@ object ArchRuleSourceFinder {
         val name = qualifiedName ?: text.removePrefix("@").substringBefore("(")
         return name == ANALYZE_CLASSES_FQN || (name == "AnalyzeClasses" && containingJavaFile().imports(ANALYZE_CLASSES_FQN))
     }
-
-    internal fun scopeRequiresResolution(file: PsiJavaFile): Boolean = PsiTreeUtil.findChildrenOfType(file, PsiAnnotation::class.java)
-        .filter { it.isAnalyzeClassesAnnotation() }
-        .any { annotation ->
-            annotation.parameterList.attributes.any {
-                PsiTreeUtil.findChildOfType(it, PsiReferenceExpression::class.java) != null
-            }
-        }
 
     private fun PsiClass.analyzeScope(): AnalyzeScope {
         val annotation = modifierList?.annotations?.firstOrNull { it.isAnalyzeClassesAnnotation() }

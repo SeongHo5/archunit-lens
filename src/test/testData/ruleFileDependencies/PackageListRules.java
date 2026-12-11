@@ -1,0 +1,13 @@
+package com.example.rules;
+
+import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchRule;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+class PackageListRules {
+    private static final String[] PACKAGES = {"..util.."};
+
+    @ArchTest
+    static final ArchRule util_records = classes().that().resideInAnyPackage(PACKAGES)
+            .should().beRecords();
+}

@@ -108,6 +108,11 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         testData("archIgnore/ArchIgnore.java"),
     )
 
+    private fun addArchTestAnnotation(): PsiFile = myFixture.addFileToProject(
+        "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+        testData("ruleFileDependencies/ArchTest.java"),
+    )
+
     fun testDiscoveriesRequireReadAccess() {
         val service = project.service<ArchRuleProjectService>()
         val executor = Executors.newSingleThreadExecutor()
@@ -285,6 +290,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         assertEquals(initialSource.length, updatedSource.length)
         assertEquals(initialSource.hashCode(), updatedSource.hashCode())
 
+        addArchTestAnnotation()
         val ruleFile = addArchitectureRules("ArchitectureRules.java", initialSource)
         val service = project.service<ArchRuleProjectService>()
         val initialDiscovery = service.discoveries().single()
@@ -293,6 +299,11 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             "AaService",
             (service.rulesForPackage("com.example.controller").single() as ClassNameSuffixRule).requiredSuffix,
         )
+        // Every name in the rule file resolves, so a Java edit elsewhere keeps the cached rule and only the
+        // rule file's own content stamp can detect the equal-hash edit below.
+        myFixture.addFileToProject("src/test/java/com/example/domain/Unrelated.java", "package com.example.domain; class Unrelated {}")
+        assertEquals("AaService", (service.discoveries().single().liveRule as ClassNameSuffixRule).requiredSuffix)
+        assertEquals(0, service.scanMetrics().parsedRuleCandidateFiles)
 
         val document = PsiDocumentManager.getInstance(project).getDocument(ruleFile)
             ?: error("Expected document for ArchUnit rule file")
