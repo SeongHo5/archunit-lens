@@ -7,7 +7,9 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.projectRoots.JavaSdk
 import com.intellij.openapi.projectRoots.Sdk
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
@@ -147,20 +149,33 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     }
 
     /**
-     * Names the classes a warning at [offset] is attributed to: the innermost class around it, or every
-     * top-level class of the file for a warning outside of all classes, such as one on an import.
-     *
-     * A type parameter is a class for PSI. Only a warning on its name is attributed to it; a warning inside
-     * its bounds belongs to the class that declares it, as in bytecode.
+     * Names the classes a warning at [offset] is attributed to: the innermost class around it that
+     * [isBlamedFor] the warning, or every top-level class of the file for a warning outside of all classes,
+     * such as one on an import.
      */
     private fun PsiJavaFile.blamedClassNames(offset: Int): List<String> {
         val element = findElementAt(offset)
-        var enclosing = PsiTreeUtil.getParentOfType(element, PsiClass::class.java, false)
-        while (enclosing is PsiTypeParameter && element?.parent !== enclosing) {
-            enclosing = PsiTreeUtil.getParentOfType(enclosing, PsiClass::class.java, true)
+        val enclosing = element?.let { leaf ->
+            generateSequence(PsiTreeUtil.getParentOfType(leaf, PsiClass::class.java, false)) {
+                PsiTreeUtil.getParentOfType(it, PsiClass::class.java, true)
+            }.firstOrNull { it.isBlamedFor(leaf) }
         }
         if (enclosing != null) return listOf(enclosing.oracleName())
         return classes.map { it.oracleName() }.ifEmpty { listOf("$packageName.${name.removeSuffix(".java")}") }
+    }
+
+    /**
+     * Tells whether a warning at [element], which this class encloses in PSI, is attributed to this class.
+     *
+     * A type parameter is a class for PSI. Only a warning on its name is attributed to it; a warning inside
+     * its bounds belongs to the class that declares it, as in bytecode. The arguments of an anonymous class
+     * creation, `new Base(args) { }`, are part of the anonymous class in PSI, but javac evaluates them in the
+     * enclosing code, so a warning inside them belongs to the class around the anonymous class.
+     */
+    private fun PsiClass.isBlamedFor(element: PsiElement): Boolean = when (this) {
+        is PsiTypeParameter -> element.parent === this
+        is PsiAnonymousClass -> !PsiTreeUtil.isAncestor(argumentList, element, false)
+        else -> true
     }
 
     private fun PsiClass.oracleName(): String {
