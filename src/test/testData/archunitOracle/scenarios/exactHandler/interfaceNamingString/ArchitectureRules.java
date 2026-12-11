@@ -1,0 +1,12 @@
+import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchRule;
+
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+class ArchitectureRules {
+    @ArchTest
+    static final ArchRule Repositories_are_BaseRepository_interfaces = classes()
+            .that().haveSimpleNameEndingWith("Repository")
+            .should().beInterfaces()
+            .andShould().beAssignableTo("com.example.repo.BaseRepository");
+}
