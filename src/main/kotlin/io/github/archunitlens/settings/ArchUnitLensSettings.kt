@@ -2,6 +2,7 @@ package io.github.archunitlens.settings
 
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.components.PersistentStateComponent
 import com.intellij.openapi.components.RoamingType
 import com.intellij.openapi.components.Service
@@ -24,29 +25,63 @@ class ArchUnitLensSettings : PersistentStateComponent<ArchUnitLensSettingsState>
 
     override fun getState(): ArchUnitLensSettingsState = currentState
 
+    @Volatile
+    private var initialized = false
+
+    /** State last compared for a refresh; read and written on the EDT after initialization. */
+    @Volatile
+    private var lastPublished = currentState.copy()
+
+    override fun initializeComponent() {
+        lastPublished = currentState.copy()
+        initialized = true
+    }
+
     /**
-     * Installs [state] loaded from storage, replacing a stored legacy exclusion default with the current default.
+     * Installs [state] loaded from storage, trimming the exclusion value and replacing a stored legacy exclusion
+     * default with the current default.
      *
      * The platform does not store values equal to the default, so users who kept the legacy default have no stored
      * exclusion value and receive the current default without this step. Customized values are kept unchanged and are
      * read as directory names by scan exclusion matching.
+     *
+     * After initialization, a loaded state that differs from the last published one in an inspection, discovery, or
+     * overview value takes the same refresh path as [update]; the platform may call this off the EDT, so the
+     * refresh runs on the EDT. The load during service creation does not refresh because no consumer can have read
+     * the defaults before [initializeComponent] returns.
      */
     override fun loadState(state: ArchUnitLensSettingsState) {
-        if (state.excludedPathFragments.trim() == LEGACY_DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
+        state.excludedPathFragments = state.excludedPathFragments.trim()
+        if (state.excludedPathFragments == LEGACY_DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
             state.excludedPathFragments = DEFAULT_EXCLUDED_PATH_FRAGMENTS
         }
         currentState = state
+        if (!initialized) return
+        val application = ApplicationManager.getApplication()
+        if (application.isDispatchThread) {
+            publishPendingChange()
+        } else {
+            application.invokeLater({ publishPendingChange() }, ModalityState.any(), application.disposed)
+        }
     }
 
     internal fun update(change: (ArchUnitLensSettingsState) -> Unit) {
-        val application = ApplicationManager.getApplication()
-        application.assertIsDispatchThread()
-        val previous = currentState
-        val updated = previous.copy().also(change)
+        ApplicationManager.getApplication().assertIsDispatchThread()
+        currentState = currentState.copy().also(change)
+        publishPendingChange()
+    }
+
+    private fun publishPendingChange() {
+        val previous = lastPublished
+        val updated = currentState
+        lastPublished = updated.copy()
+        publishChange(previous, updated)
+    }
+
+    private fun publishChange(previous: ArchUnitLensSettingsState, updated: ArchUnitLensSettingsState) {
         val inspectionsChanged = previous.inspectionPreferences() != updated.inspectionPreferences()
         val discoveryChanged = previous.excludedPathFragments != updated.excludedPathFragments
         val overviewChanged = previous.overviewPreferences() != updated.overviewPreferences()
-        currentState = updated
         if (inspectionsChanged || discoveryChanged) {
             ProjectManager.getInstance().openProjects.filterNot { it.isDisposed }.forEach {
                 // Keep the no-argument overload for IntelliJ 2025.2 compatibility; restart(reason) was added in 2025.3.
@@ -55,7 +90,7 @@ class ArchUnitLensSettings : PersistentStateComponent<ArchUnitLensSettingsState>
             }
         }
         if (inspectionsChanged || discoveryChanged || overviewChanged) {
-            application.messageBus.syncPublisher(ARCH_UNIT_LENS_SETTINGS_CHANGED).settingsChanged()
+            ApplicationManager.getApplication().messageBus.syncPublisher(ARCH_UNIT_LENS_SETTINGS_CHANGED).settingsChanged()
         }
     }
 }
