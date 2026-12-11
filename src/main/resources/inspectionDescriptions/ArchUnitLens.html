@@ -25,7 +25,10 @@ static methods, and resolved exact raw return types, plus statically decidable n
 to the complete supported condition tree. Exact <code>noClasses()</code> field accesses, signature-aware method calls, and constructor
 accesses are also supported. Inlined primitive/String constant reads are excluded; enum constant reads, other nonconstant reads and explicit writes remain detectable.
 Declaration initializer writes are not synthesized from PSI. Source non-static member constructors include the immediately enclosing class type as the first JVM parameter.
-Compiled inner constructor signatures that cannot be proven produce no warning. Class predicate <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, and left-associative
+Compiled inner constructor signatures that cannot be proven produce no warning. As in ArchUnit, class and member rules also evaluate what javac generates
+from mandated forms: implicit default constructors, enum <code>values()</code>/<code>valueOf(String)</code>, record canonical constructors, accessors,
+component fields, and <code>equals</code>/<code>hashCode</code>/<code>toString</code>, anonymous classes, and the <code>package-info</code> class of an annotated package.
+Compiler-synthesized members such as <code>$values()</code>, <code>$VALUES</code>, and lambda methods are not evaluated. Class predicate <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, and left-associative
 code-access <code>andShould()</code>/<code>orShould()</code> are live only when every leaf is exact, statically supported, and resolved.
 </p>
 <p>

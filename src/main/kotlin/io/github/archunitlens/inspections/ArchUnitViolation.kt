@@ -76,6 +76,32 @@ internal sealed interface ArchUnitViolation {
         override val rule: LiveArchRule,
         val detail: MemberConditionViolation,
     ) : ArchUnitViolation
+
+    /**
+     * [violation] of a class or member that has no declaration of its own in the source, reported on a nearby
+     * element; [target] names what ArchUnit evaluates there.
+     */
+    data class UndeclaredTarget(
+        val violation: ArchUnitViolation,
+        val target: ViolationTarget,
+    ) : ArchUnitViolation {
+        override val rule: LiveArchRule
+            get() = violation.rule
+    }
+}
+
+/**
+ * A class or member that javac compiles without a source declaration, which ArchUnit evaluates like any other.
+ */
+internal sealed interface ViolationTarget {
+    /** An anonymous class of type [typeName], declared in [enclosingName]; ArchUnit's simple name for it is empty. */
+    data class AnonymousClass(val typeName: String, val enclosingName: String) : ViolationTarget
+
+    /** The `package-info` class of [packageName], compiled because the package declaration is annotated. */
+    data class PackageInfo(val packageName: String) : ViolationTarget
+
+    /** A member that the language mandates without a declaration, such as a record accessor; [signature] names it. */
+    data class ImplicitMember(val signature: String) : ViolationTarget
 }
 
 /**
@@ -98,6 +124,8 @@ internal fun ArchUnitViolation.quickFixes(): Array<LocalQuickFix> = when (this) 
     is ArchUnitViolation.ForbiddenMethodCall -> navigationFixes()
     is ArchUnitViolation.ForbiddenConstructorCall -> navigationFixes()
     is ArchUnitViolation.MemberConvention -> navigationFixes()
+    // A rename or annotation removal on the reported element would change a different declaration.
+    is ArchUnitViolation.UndeclaredTarget -> navigationFixes()
 }
 
 /**
@@ -218,6 +246,13 @@ private fun ArchUnitViolation.detailMessage(): String = when (this) {
         condition.parameterTypeQualifiedNames.joinToString(),
     )
     is ArchUnitViolation.MemberConvention -> detail.message()
+    is ArchUnitViolation.UndeclaredTarget -> listOf(violation.detailMessage(), target.message()).joinToString(separator = "\n")
+}
+
+private fun ViolationTarget.message(): String = when (this) {
+    is ViolationTarget.AnonymousClass -> ArchUnitLensBundle.message("inspection.problem.target.anonymousClass", typeName, enclosingName)
+    is ViolationTarget.PackageInfo -> ArchUnitLensBundle.message("inspection.problem.target.packageInfo", packageName)
+    is ViolationTarget.ImplicitMember -> ArchUnitLensBundle.message("inspection.problem.target.implicitMember", signature)
 }
 
 private fun MemberConditionViolation.message(): String = when (this) {

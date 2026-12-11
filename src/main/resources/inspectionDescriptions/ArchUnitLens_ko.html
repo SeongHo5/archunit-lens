@@ -12,7 +12,10 @@ explicit import와 resolved Java reference 기반 package dependency ban, class 
 annotation exclusivity, annotation/meta-annotation/package/suffix/interface/enum/record/final modifier fact 기반 typed class convention, QueryMapper 형태 interface rule,
 literal class/method meta-annotation rule, private constructor/static method/resolved exact raw return type 기반 positive method/constructor declaration convention,
 정적으로 판정 가능한 negative <code>noFields()</code>/<code>noMethods()</code> annotation/name/modifier/declaring-class rule입니다. 부정 polarity는 지원되는 전체 condition tree에 한 번만 적용됩니다.
-exact <code>noClasses()</code> field access, signature-aware method call, constructor access도 지원합니다. 모든 leaf가 exact하고 정적으로 지원·resolve될 때만 class predicate
+exact <code>noClasses()</code> field access, signature-aware method call, constructor access도 지원합니다.
+ArchUnit과 같이 class/member rule은 javac가 언어 명세에 따라 생성하는 암묵적 기본 생성자, enum <code>values()</code>/<code>valueOf(String)</code>,
+record canonical 생성자, accessor, component field, <code>equals</code>/<code>hashCode</code>/<code>toString</code>, 익명 클래스, 애너테이션이 붙은 패키지의 <code>package-info</code>도 평가합니다.
+<code>$values()</code>, <code>$VALUES</code>, lambda 메서드처럼 컴파일러가 합성하는 멤버는 평가하지 않습니다. 모든 leaf가 exact하고 정적으로 지원·resolve될 때만 class predicate
 <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, code-access의 left-associative <code>andShould()</code>/<code>orShould()</code>를 live warning으로 평가합니다.
 </p>
 <p>

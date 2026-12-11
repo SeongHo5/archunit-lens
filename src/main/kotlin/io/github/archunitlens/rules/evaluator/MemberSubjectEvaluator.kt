@@ -77,27 +77,6 @@ internal object MemberSubjectEvaluator {
         }
     }
 
-    fun matchesImplicitConstructor(
-        rule: MemberConventionRule,
-        aClass: PsiClass,
-        packageName: String,
-    ): Boolean = matchesImplicitConstructor(rule, aClass, packageName, ClassSubjectEvaluator::matchesPredicate)
-
-    fun matchesImplicitConstructor(
-        rule: MemberConventionRule,
-        aClass: PsiClass,
-        packageName: String,
-        classPredicateEvaluator: ClassPredicateEvaluator,
-    ): Boolean = rule.subject == MemberSubjectKind.Constructors &&
-        rule.analyzeScope.includes(packageName) &&
-        evaluateImplicitConstructorPredicate(aClass, packageName, rule.predicate, classPredicateEvaluator) == true
-
-    fun implicitConstructorViolations(rule: MemberConventionRule, aClass: PsiClass): List<MemberConditionViolation> = if (rule.polarity == RulePolarity.POSITIVE && !aClass.hasModifierProperty(PsiModifier.PRIVATE)) {
-        listOf(MemberConditionViolation.MustBePrivate)
-    } else {
-        emptyList()
-    }
-
     private fun subjectMatches(subject: MemberSubjectKind, member: PsiMember): Boolean = when (subject) {
         MemberSubjectKind.Fields -> member is PsiField
         MemberSubjectKind.Methods -> member is PsiMethod && !member.isConstructor
@@ -122,25 +101,6 @@ internal object MemberSubjectEvaluator {
         is MemberPredicateExpr.Or -> combineBoolean(
             evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator),
             evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator),
-        ) { left, right -> left || right }
-    }
-
-    private fun evaluateImplicitConstructorPredicate(
-        aClass: PsiClass,
-        packageName: String,
-        predicate: MemberPredicateExpr,
-        classPredicateEvaluator: ClassPredicateEvaluator,
-    ): Boolean? = when (predicate) {
-        MemberPredicateExpr.All -> true
-        is MemberPredicateExpr.IsAnnotatedWith -> false
-        is MemberPredicateExpr.DeclaredInClasses -> classPredicateEvaluator(aClass, packageName, predicate.predicate)
-        is MemberPredicateExpr.And -> combineBoolean(
-            evaluateImplicitConstructorPredicate(aClass, packageName, predicate.left, classPredicateEvaluator),
-            evaluateImplicitConstructorPredicate(aClass, packageName, predicate.right, classPredicateEvaluator),
-        ) { left, right -> left && right }
-        is MemberPredicateExpr.Or -> combineBoolean(
-            evaluateImplicitConstructorPredicate(aClass, packageName, predicate.left, classPredicateEvaluator),
-            evaluateImplicitConstructorPredicate(aClass, packageName, predicate.right, classPredicateEvaluator),
         ) { left, right -> left || right }
     }
 

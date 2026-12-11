@@ -2,8 +2,10 @@ package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiAnnotation
+import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
+import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiModifier
 import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ClassConventionRule
@@ -85,7 +87,7 @@ object ClassSubjectEvaluator {
     fun isMissingRequiredSuffix(
         aClass: PsiClass,
         rule: ClassNameSuffixRule,
-    ): Boolean = aClass.name?.endsWith(rule.requiredSuffix) == false
+    ): Boolean = aClass.archUnitSimpleName?.endsWith(rule.requiredSuffix) == false
 
     fun isMissingInterface(aClass: PsiClass): Boolean = !aClass.isInterface
 
@@ -183,10 +185,10 @@ object ClassSubjectEvaluator {
             implementsTarget == predicate.expected
         }
         is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
-        is PredicateExpr.HaveSimpleNameEndingWith -> aClass.name?.endsWith(predicate.suffix)
-        is PredicateExpr.HaveSimpleNameNotEndingWith -> aClass.name?.endsWith(predicate.suffix)?.not()
+        is PredicateExpr.HaveSimpleNameEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)
+        is PredicateExpr.HaveSimpleNameNotEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)?.not()
         is PredicateExpr.AreInterfaces -> aClass.isInterface == predicate.expected
-        is PredicateExpr.AreEnums -> aClass.isEnum == predicate.expected
+        is PredicateExpr.AreEnums -> aClass.archUnitIsEnum == predicate.expected
         is PredicateExpr.AreRecords -> aClass.isRecord == predicate.expected
         is PredicateExpr.AreMetaAnnotatedWith -> aClass.metaAnnotationState(predicate.qualifiedName)
             ?.let { isMetaAnnotated -> isMetaAnnotated == predicate.expected }
@@ -226,7 +228,7 @@ object ClassSubjectEvaluator {
             listOf(ClassConditionViolation.OutsidePackages(condition.patterns))
         }
         is ConditionExpr.HaveSimpleNameEndingWith -> {
-            val endsWith = aClass.name?.endsWith(condition.suffix) ?: return null
+            val endsWith = aClass.archUnitSimpleName?.endsWith(condition.suffix) ?: return null
             if (endsWith == condition.required) {
                 emptyList()
             } else if (condition.required) {
@@ -242,7 +244,7 @@ object ClassSubjectEvaluator {
         } else {
             listOf(ClassConditionViolation.MustNotBeInterface)
         }
-        is ConditionExpr.BeEnums -> if (aClass.isEnum == condition.required) {
+        is ConditionExpr.BeEnums -> if (aClass.archUnitIsEnum == condition.required) {
             emptyList()
         } else if (condition.required) {
             listOf(ClassConditionViolation.MustBeEnum)
@@ -299,6 +301,21 @@ object ClassSubjectEvaluator {
     }
 
     private fun PsiClass.hasModifier(modifier: ClassModifier): Boolean = when (modifier) {
-        ClassModifier.FINAL -> hasModifierProperty(PsiModifier.FINAL)
+        ClassModifier.FINAL -> if (this is PsiAnonymousClass) isEnumConstantBody else hasModifierProperty(PsiModifier.FINAL)
     }
+
+    /** ArchUnit's simple name: empty for an anonymous class, whose PSI name is `null`. */
+    private val PsiClass.archUnitSimpleName: String?
+        get() = if (this is PsiAnonymousClass) "" else name
+
+    /**
+     * ArchUnit reads enum and modifier facts of an anonymous class from its class access flags. javac marks an enum
+     * constant body `ACC_FINAL | ACC_ENUM` and a plain anonymous class neither, while PSI reports every anonymous
+     * class as final and none as an enum.
+     */
+    private val PsiClass.archUnitIsEnum: Boolean
+        get() = if (this is PsiAnonymousClass) isEnumConstantBody else isEnum
+
+    private val PsiAnonymousClass.isEnumConstantBody: Boolean
+        get() = this is PsiEnumConstantInitializer
 }

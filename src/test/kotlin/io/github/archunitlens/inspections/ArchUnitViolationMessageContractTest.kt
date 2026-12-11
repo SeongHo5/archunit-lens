@@ -7,6 +7,7 @@ import com.intellij.codeInspection.ProblemHighlightType
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.assertSamplesCoverSealedLeaves
+import io.github.archunitlens.inspections.quickfix.GoToArchRuleQuickFix
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ConditionExpr
@@ -94,6 +95,10 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
                 ConditionExpr.CallConstructor("com.example.A", listOf("java.lang.String")),
             ),
             ArchUnitViolation.MemberConvention(rule, MemberConditionViolation.MustBeStatic),
+            ArchUnitViolation.UndeclaredTarget(
+                ArchUnitViolation.MissingClassNameSuffix(rule, "Suffix"),
+                ViolationTarget.AnonymousClass("Runnable", "com.example.A"),
+            ),
         )
         assertSamplesCoverSealedLeaves(ArchUnitViolation::class.java, violations)
         assertEquals(
@@ -104,8 +109,10 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         violations.forEach { violation ->
             val lines = violation.renderedMessage().lines()
             assertEquals("Rule line for $violation", ArchUnitLensBundle.message("inspection.problem.message", rule.ruleName), lines[0])
-            assertEquals("Detail line for $violation: $lines", 2, lines.size)
-            assertNoUnresolvedKey(violation, lines[1])
+            // An undeclared target adds one line that names the target after the wrapped detail.
+            val expectedLines = if (violation is ArchUnitViolation.UndeclaredTarget) 3 else 2
+            assertEquals("Detail lines for $violation: $lines", expectedLines, lines.size)
+            lines.drop(1).forEach { assertNoUnresolvedKey(violation, it) }
         }
     }
 
@@ -148,6 +155,25 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             3,
             expectedDetails.filter { it.first is ArchUnitViolation.ForbiddenAnnotation }.map { it.second }.distinct().size,
         )
+    }
+
+    fun testEveryViolationTargetAddsADistinctResolvedLineAfterTheWrappedDetail() {
+        val targets = listOf(
+            ViolationTarget.AnonymousClass("Runnable", "com.example.A"),
+            ViolationTarget.PackageInfo("com.example"),
+            ViolationTarget.ImplicitMember("values()"),
+        )
+        assertSamplesCoverSealedLeaves(ViolationTarget::class.java, targets)
+
+        val wrapped = ArchUnitViolation.MemberConvention(rule, MemberConditionViolation.MustBePrivate)
+        val targetLines = targets.associateWith { target ->
+            val lines = ArchUnitViolation.UndeclaredTarget(wrapped, target).renderedMessage().lines()
+            assertEquals(wrapped.renderedMessage().lines(), lines.dropLast(1))
+            assertNoUnresolvedKey(target, lines.last())
+            lines.last()
+        }
+        assertEquals("Distinct targets share a message: $targetLines", targets.size, targetLines.values.toSet().size)
+        assertTrue(ArchUnitViolation.UndeclaredTarget(wrapped, targets.first()).quickFixes().all { it is GoToArchRuleQuickFix })
     }
 
     private fun assertDistinctResolvedMessages(violations: List<Pair<Any, ArchUnitViolation>>) {

@@ -1,0 +1,88 @@
+package io.github.archunitlens.rules.evaluator
+
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiPackageStatement
+import io.github.archunitlens.rules.ClassConventionRule
+import io.github.archunitlens.rules.ClassModifier
+import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.PredicateExpr
+
+/**
+ * Class facts of `package-info`, which javac compiles to an interface named `package-info` whenever the package
+ * declaration carries an annotation (`-Xpkginfo:legacy`, the default), and which ArchUnit imports as a class.
+ *
+ * Only the package, the simple name, and the class kind are known: `package-info` is an abstract synthetic
+ * interface that is neither an enum nor a record, is not final, and extends only `Object`. Annotation,
+ * meta-annotation, and assignability facts stay unknown, so a rule that depends on them produces no warning.
+ */
+internal object PackageInfoFacts {
+    const val SIMPLE_NAME = "package-info"
+
+    /** Whether [statement] is the annotated package declaration of a `package-info.java` that javac compiles to a class. */
+    fun isCompiledToClass(statement: PsiPackageStatement): Boolean {
+        val file = statement.containingFile as? PsiJavaFile ?: return false
+        return file.name == "$SIMPLE_NAME.java" && statement.annotationList?.annotations?.isNotEmpty() == true
+    }
+
+    fun matches(rule: ClassConventionRule, packageName: String): Boolean = rule.analyzeScope.includes(packageName) && evaluatePredicate(packageName, rule.predicate) == true
+
+    fun violations(rule: ClassConventionRule, packageName: String): List<ClassConditionViolation> = evaluateCondition(packageName, rule.condition).orEmpty()
+
+    fun isMissingRequiredSuffix(rule: ClassNameSuffixRule): Boolean = !SIMPLE_NAME.endsWith(rule.requiredSuffix)
+
+    private fun evaluatePredicate(packageName: String, predicate: PredicateExpr): Boolean? = when (predicate) {
+        PredicateExpr.All -> true
+        is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
+        is PredicateExpr.HaveSimpleNameEndingWith -> SIMPLE_NAME.endsWith(predicate.suffix)
+        is PredicateExpr.HaveSimpleNameNotEndingWith -> !SIMPLE_NAME.endsWith(predicate.suffix)
+        is PredicateExpr.AreInterfaces -> predicate.expected
+        is PredicateExpr.AreEnums -> !predicate.expected
+        is PredicateExpr.AreRecords -> !predicate.expected
+        is PredicateExpr.And -> combine(evaluatePredicate(packageName, predicate.left), evaluatePredicate(packageName, predicate.right), Boolean::and)
+        is PredicateExpr.Or -> combine(evaluatePredicate(packageName, predicate.left), evaluatePredicate(packageName, predicate.right), Boolean::or)
+        is PredicateExpr.Leaf,
+        is PredicateExpr.AreAnnotatedWith,
+        is PredicateExpr.AreNotAnnotatedWith,
+        is PredicateExpr.AreMetaAnnotatedWith,
+        is PredicateExpr.AreAssignableTo,
+        is PredicateExpr.Implement,
+        -> null
+    }
+
+    private fun evaluateCondition(packageName: String, condition: ConditionExpr): List<ClassConditionViolation>? = when (condition) {
+        is ConditionExpr.ResideInPackages -> violationUnless(
+            condition.compiledPatterns.any { it.matches(packageName) },
+            ClassConditionViolation.OutsidePackages(condition.patterns),
+        )
+        is ConditionExpr.HaveSimpleNameEndingWith -> when {
+            SIMPLE_NAME.endsWith(condition.suffix) == condition.required -> emptyList()
+            condition.required -> listOf(ClassConditionViolation.MissingSuffix(condition.suffix))
+            else -> listOf(ClassConditionViolation.ForbiddenSuffix(condition.suffix))
+        }
+        is ConditionExpr.BeInterfaces -> violationUnless(condition.required, ClassConditionViolation.MustNotBeInterface)
+        is ConditionExpr.BeEnums -> violationUnless(!condition.required, ClassConditionViolation.MustBeEnum)
+        is ConditionExpr.BeRecords -> violationUnless(!condition.required, ClassConditionViolation.MustBeRecord)
+        is ConditionExpr.HaveModifier -> when (condition.modifier) {
+            ClassModifier.FINAL -> violationUnless(!condition.required, ClassConditionViolation.MissingModifier(condition.modifier))
+        }
+        is ConditionExpr.And -> {
+            val left = evaluateCondition(packageName, condition.left)
+            val right = evaluateCondition(packageName, condition.right)
+            if (left == null || right == null) null else left + right
+        }
+        is ConditionExpr.Leaf,
+        is ConditionExpr.BeAnnotatedWith,
+        is ConditionExpr.BeMetaAnnotatedWith,
+        is ConditionExpr.BeAssignableTo,
+        is ConditionExpr.AccessField,
+        is ConditionExpr.CallMethod,
+        is ConditionExpr.CallConstructor,
+        is ConditionExpr.Or,
+        -> null
+    }
+
+    private fun violationUnless(satisfied: Boolean, violation: ClassConditionViolation): List<ClassConditionViolation> = if (satisfied) emptyList() else listOf(violation)
+
+    private fun combine(left: Boolean?, right: Boolean?, operation: (Boolean, Boolean) -> Boolean): Boolean? = if (left == null || right == null) null else operation(left, right)
+}
