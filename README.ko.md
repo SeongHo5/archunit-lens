@@ -61,6 +61,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 - annotation 검사는 ArchUnit과 같이 클래스 파일에 남는 선언 annotation만 일치로 봅니다. SOURCE retention annotation은 일치하지 않고, 반복해서 쓴 `@Repeatable` annotation은 container로만 일치하며, field, method, constructor에 붙은 type-use 전용 annotation은 일치하지 않습니다.
 - exact `noClasses()` field, signature-aware method, constructor access. 컴파일 시 인라인되는 상수 필드 읽기는 제외하며, enum 상수를 포함한 비상수 읽기와 명시적인 쓰기는 계속 검출합니다. method/constructor signature는 primitive, array, erasure된 vararg type을 포함한 순서 있는 literal parameter class FQN으로 비교합니다. 소스의 non-static member constructor는 enclosing-instance type을 첫 parameter로 포함하며, 증명할 수 없는 compiled inner signature는 경고하지 않습니다. 모든 sibling이 지원될 때만 left-associative `andShould()` / `orShould()`를 live 평가합니다.
 - positive method/constructor declaration convention과 annotation, 이름, convenience modifier, 지원되는 declaring-class fact를 사용하는 정적으로 판정 가능한 `noFields()`/`noMethods()` 규칙
+- ArchUnit과 같이 javac가 언어 명세에 따라 생성하는 멤버와 클래스도 평가합니다: 암묵적 기본 생성자, enum의 `values()`/`valueOf(String)`와 private 생성자, record의 canonical 생성자, accessor, component field, `equals`/`hashCode`/`toString`, 익명 클래스(단순 이름이 빈 문자열), 애너테이션이 붙은 패키지의 `package-info`. warning은 record header 또는 component, 타입 이름, 익명 클래스의 기반 타입, `package` 선언의 패키지 이름에 표시하고 대상을 함께 알려 줍니다. `$values()`, `$VALUES`, `this$0`, lambda 메서드처럼 컴파일러가 합성하는 멤버는 평가하지 않습니다
 - literal/Java 상수 `packages`와 해석 가능한 `packagesOf` class literal의 `@AnalyzeClasses` package scope, 두 배열이 비어 있으면 annotation을 붙인 클래스의 package
 - 순서와 개수에 관계없이 rule 끝에 붙은 `.because(...)`, `.as(...)`, `.allowEmptyShould(...)` 호출. 이 호출은 warning 대상을 바꾸지 않습니다. `because` reason은 literal이나 컴파일 타임 상수 식이면 표시하고, 상수가 아니면 reason 없이 live rule로 유지합니다. ArchUnit의 최종 rule 설명과 같이 `.as(...)`는 설명 전체를 바꾸므로 마지막 `.as(...)` 뒤의 `because`만 reason으로 표시합니다. modifier 뒤에 다른 호출이 이어지면 rule 전체를 metadata로만 보존합니다.
 - rule field 또는 해당 field를 선언한 test class의 실제 ArchUnit `@ArchIgnore`는 해당 rule을 live warning과 Rule Overview에서 제외합니다. 이름만 같은 다른 annotation은 rule을 비활성화하지 않으며, annotation을 제거하면 PSI 갱신 후 다시 발견합니다.
@@ -87,6 +88,8 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 - forbidden annotation / `notBeAnnotatedWith(...)` 위반 -> 금지된 annotation 제거
 
 dependency 위반은 navigation/explanation 중심입니다. 플러그인은 import나 아키텍처 의존성을 자동으로 바꾸지 않습니다.
+
+익명 클래스, `package-info` 클래스, record accessor 같은 암묵적 멤버에 대한 warning은 navigation만 제공합니다. 이름을 바꿀 선언이나 제거할 annotation이 소스에 없기 때문입니다. ArchUnit의 `areNotAnonymousClasses()`는 아직 지원하지 않으므로([#165](https://github.com/SeongHo5/archunit-lens/issues/165)) suffix rule처럼 package selector만 있는 class rule은 해당 package의 모든 익명 클래스에도 warning을 표시합니다. ArchUnit에서도 이 rule은 실패합니다.
 
 ## 알려진 한계
 

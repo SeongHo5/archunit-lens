@@ -26,12 +26,8 @@ dependencyBan/methodReference | domain_must_not_depend_on_infrastructure | com.e
 # Nested type names (#134, #138)
 nestedTypeName/nestedAnnotationName | handlers_selected_by_binary_name | com.example.tagged.Tagged | archunit-only | #134: ArchUnit matches the binary name Outer$Nested, Lens does not
 nestedTypeName/nestedAnnotationName | handlers_selected_by_canonical_name | com.example.tagged.Tagged | lens-only | #134: ArchUnit does not match the canonical name Outer.Nested and selects no class, Lens does
-nestedTypeName/anonymousClassSimpleName | services_end_with_Service | com.example.service.OrderService$1 | archunit-only | #138: ArchUnit checks the anonymous class, whose simple name is empty; Lens skips classes without a name
 
 # Implicit members (#138, #139)
-implicitMember/enumImplicitMethods | model_methods_are_not_static | com.example.model.Kind | archunit-only | #138: values(), valueOf(String) and $values() are not written in the source
-implicitMember/recordCanonicalConstructor | model_constructors_are_private | com.example.model.Point | archunit-only | #138: the implicit canonical constructor of a record is not evaluated
-implicitMember/recordComponentFields | model_fields_are_not_final | com.example.model.Point | archunit-only | #138: the implicit component fields of a record are not evaluated
 implicitMember/implicitSuperConstructorCall | no_Base_constructor | com.example.access.Child | archunit-only | #139: the implicit default constructor calls the superclass constructor
 implicitMember/anonymousClassConstructorCall | no_Thread_constructor | com.example.access.AnonymousSubclass$1 | archunit-only | #139: the anonymous class constructor calls the superclass constructor
 

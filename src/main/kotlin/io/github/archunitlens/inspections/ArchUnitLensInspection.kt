@@ -6,9 +6,11 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.project.DumbService
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.PsiAnnotation
+import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
+import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiJavaCodeReferenceElement
@@ -17,6 +19,7 @@ import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiModifierList
 import com.intellij.psi.PsiNewExpression
+import com.intellij.psi.PsiPackageStatement
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.util.PsiTreeUtil
@@ -39,7 +42,9 @@ import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
+import io.github.archunitlens.rules.evaluator.ImplicitMembers
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.PackageInfoFacts
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
 
@@ -233,6 +238,10 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
             override fun visitClass(aClass: PsiClass) {
                 if (aClass is PsiTypeParameter) return
+                if (aClass is PsiAnonymousClass) {
+                    reportAnonymousClass(aClass)
+                    return
+                }
                 val nameIdentifier = aClass.nameIdentifier ?: return
                 val className = aClass.name ?: return
                 classConventionRules
@@ -269,27 +278,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         )
                     }
                 if (!DumbService.isDumb(holder.project)) {
-                    memberConventionRules
-                        .filter { it.subject == MemberSubjectKind.Constructors }
-                        .filter { aClass.hasImplicitOrdinaryConstructor() }
-                        .filter {
-                            MemberSubjectEvaluator.matchesImplicitConstructor(
-                                it,
-                                aClass,
-                                packageName,
-                                memberClassPredicateCache::evaluate,
-                            )
-                        }
-                        .forEach { rule ->
-                            MemberSubjectEvaluator.implicitConstructorViolations(rule, aClass).forEach { detail ->
-                                val violation = ArchUnitViolation.MemberConvention(rule, detail)
-                                holder.registerProblem(
-                                    nameIdentifier,
-                                    violation.problemMessage(),
-                                    *violation.quickFixes(),
-                                )
-                            }
-                        }
+                    reportImplicitMembers(aClass)
                 }
                 interfaceNamingRules
                     .filter {
@@ -305,6 +294,78 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             *violation.quickFixes(),
                         )
                     }
+            }
+
+            override fun visitPackageStatement(statement: PsiPackageStatement) {
+                if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
+                if (!PackageInfoFacts.isCompiledToClass(statement)) return
+                val anchor = statement.packageReference ?: return
+                val target = ViolationTarget.PackageInfo(packageName)
+                classConventionRules
+                    .filter { PackageInfoFacts.matches(it, packageName) }
+                    .forEach { rule ->
+                        PackageInfoFacts.violations(rule, packageName).forEach { detail ->
+                            reportUndeclared(anchor, ArchUnitViolation.ClassConvention(rule, detail), target)
+                        }
+                    }
+                suffixRules
+                    .firstOrNull(PackageInfoFacts::isMissingRequiredSuffix)
+                    ?.let { rule ->
+                        reportUndeclared(anchor, ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix), target)
+                    }
+            }
+
+            /** ArchUnit checks an anonymous class like a named one; its simple name is empty. */
+            private fun reportAnonymousClass(aClass: PsiAnonymousClass) {
+                if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
+                val violations = buildList<ArchUnitViolation> {
+                    classConventionRules
+                        .filter { ClassSubjectEvaluator.matches(it, aClass, packageName) }
+                        .forEach { rule ->
+                            ClassSubjectEvaluator.violations(rule, aClass, packageName)
+                                .mapTo(this) { detail -> ArchUnitViolation.ClassConvention(rule, detail) }
+                        }
+                    suffixRules
+                        .firstOrNull { ClassSubjectEvaluator.isMissingRequiredSuffix(aClass, it) }
+                        ?.let { rule -> add(ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix)) }
+                }
+                if (violations.isEmpty()) return
+                val anchor = if (aClass is PsiEnumConstantInitializer) {
+                    aClass.lBrace
+                } else {
+                    aClass.baseClassReference.takeIf { it.isPhysical } ?: aClass.lBrace
+                } ?: return
+                val enclosingClass = generateSequence(PsiTreeUtil.getParentOfType(aClass, PsiClass::class.java)) {
+                    PsiTreeUtil.getParentOfType(it, PsiClass::class.java)
+                }.firstOrNull { it !is PsiAnonymousClass }
+                val target = ViolationTarget.AnonymousClass(
+                    typeName = aClass.baseClassType.presentableText,
+                    enclosingName = enclosingClass?.qualifiedName ?: enclosingClass?.name ?: packageName,
+                )
+                violations.forEach { reportUndeclared(anchor, it, target) }
+            }
+
+            /** Evaluates member rules on the members the language mandates without a declaration in [aClass]. */
+            private fun reportImplicitMembers(aClass: PsiClass) {
+                if (memberConventionRules.isEmpty()) return
+                ImplicitMembers.of(aClass).forEach { implicit ->
+                    memberConventionRules
+                        .filter { MemberSubjectEvaluator.matches(it, implicit.member, packageName, memberClassPredicateCache::evaluate) }
+                        .forEach { rule ->
+                            MemberSubjectEvaluator.violations(rule, implicit.member).forEach { detail ->
+                                reportUndeclared(
+                                    implicit.anchor,
+                                    ArchUnitViolation.MemberConvention(rule, detail),
+                                    ViolationTarget.ImplicitMember(implicit.signature),
+                                )
+                            }
+                        }
+                }
+            }
+
+            private fun reportUndeclared(anchor: PsiElement, violation: ArchUnitViolation, target: ViolationTarget) {
+                val undeclared = ArchUnitViolation.UndeclaredTarget(violation, target)
+                holder.registerProblem(anchor, undeclared.problemMessage(), *undeclared.quickFixes())
             }
 
             override fun visitAnnotation(annotation: PsiAnnotation) {
@@ -450,15 +511,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         }
     }
 }
-
-private fun PsiClass.hasImplicitOrdinaryConstructor(): Boolean = nameIdentifier != null &&
-    qualifiedName != null &&
-    constructors.isEmpty() &&
-    !isInterface &&
-    !isAnnotationType &&
-    !isEnum &&
-    !isRecord &&
-    PsiTreeUtil.getParentOfType(this, PsiMethod::class.java) == null
 
 private fun PsiClass.dependencyPackageName(): String? = (containingFile as? PsiJavaFile)?.packageName
 

@@ -1,0 +1,133 @@
+package io.github.archunitlens.rules.evaluator
+
+import com.intellij.psi.CommonClassNames
+import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiModifier
+import com.intellij.psi.PsiType
+import com.intellij.psi.PsiTypes
+import com.intellij.psi.impl.light.LightMethodBuilder
+import com.intellij.psi.impl.light.LightRecordCanonicalConstructor
+import com.intellij.psi.impl.light.LightRecordField
+import com.intellij.psi.impl.light.LightRecordMethod
+import com.intellij.psi.util.PsiTreeUtil
+
+/**
+ * A member that the Java Language Specification mandates without a source declaration, as javac writes it into
+ * the class file. [member] is light PSI that carries the mandated name, modifiers, and types, so member rules
+ * evaluate it like a declared member; [anchor] is the source element a warning is reported on, and
+ * [signature] names the member in that warning.
+ *
+ * [signature] and the parameters of [member] are the source-level form (`InnerOne()`, `Kind()`). They omit the
+ * parameters javac adds to the JVM descriptor, such as the outer instance of an inner class constructor
+ * (`<init>(WithLambda)`) or the name and ordinal of an enum constructor (`<init>(String, int)`).
+ */
+internal data class ImplicitMember(
+    val member: PsiMember,
+    val anchor: PsiElement,
+    val signature: String,
+)
+
+/**
+ * Synthesizes the mandated members of one class:
+ * - the default constructor of a named, non-local ordinary class, with the access of the class (JLS 8.8.9);
+ * - the private constructor, `values()`, and `valueOf(String)` of an enum (JLS 8.9.2, 8.9.3);
+ * - the canonical constructor with the access of the record, the accessors, the `private final` component
+ *   fields, and `public final` `equals(Object)`, `hashCode()`, and `toString()` of a record (JLS 8.10.3, 8.10.4).
+ *
+ * An explicit declaration replaces its mandated member. Compiler-synthesized members (`$values()`, `$VALUES`,
+ * `this$0`, lambda methods, accessors for nest members) depend on the javac implementation and are not
+ * synthesized. Anonymous classes are skipped; their constructor is never a source-level member.
+ */
+internal object ImplicitMembers {
+    fun of(aClass: PsiClass): List<ImplicitMember> = when {
+        aClass.name == null || aClass.nameIdentifier == null -> emptyList()
+        aClass.isRecord -> recordMembers(aClass)
+        aClass.isEnum -> enumMembers(aClass)
+        aClass.isInterface || aClass.isAnnotationType -> emptyList()
+        else -> listOfNotNull(defaultConstructor(aClass))
+    }
+
+    private fun defaultConstructor(aClass: PsiClass): ImplicitMember? {
+        if (aClass.constructors.isNotEmpty() || aClass.qualifiedName == null) return null
+        if (PsiTreeUtil.getParentOfType(aClass, PsiMethod::class.java) != null) return null
+        val constructor = aClass.constructorBuilder()
+        aClass.accessModifier()?.let(constructor::addModifier)
+        return ImplicitMember(constructor, aClass.nameIdentifier ?: return null, "${aClass.name}()")
+    }
+
+    private fun enumMembers(aClass: PsiClass): List<ImplicitMember> {
+        val anchor = aClass.nameIdentifier ?: return emptyList()
+        val enumType = JavaPsiFacade.getElementFactory(aClass.project).createType(aClass)
+        val stringType = PsiType.getJavaLangString(aClass.manager, aClass.resolveScope)
+        val constructor = if (aClass.constructors.isEmpty()) {
+            ImplicitMember(aClass.constructorBuilder().addModifier(PsiModifier.PRIVATE), anchor, "${aClass.name}()")
+        } else {
+            null
+        }
+        val values = aClass.methodBuilder("values", enumType.createArrayType(), PsiModifier.PUBLIC, PsiModifier.STATIC)
+        val valueOf = aClass.methodBuilder("valueOf", enumType, PsiModifier.PUBLIC, PsiModifier.STATIC)
+            .addParameter("name", stringType)
+        return listOfNotNull(
+            constructor,
+            ImplicitMember(values, anchor, "values()"),
+            ImplicitMember(valueOf, anchor, "valueOf(String)"),
+        )
+    }
+
+    private fun recordMembers(aClass: PsiClass): List<ImplicitMember> {
+        val headerAnchor = aClass.recordHeader ?: aClass.nameIdentifier ?: return emptyList()
+        val constructors = aClass.constructors.filterIsInstance<LightRecordCanonicalConstructor>().map { constructor ->
+            val parameterTypes = constructor.parameterList.parameters.joinToString { it.type.presentableText }
+            ImplicitMember(constructor, headerAnchor, "${aClass.name}($parameterTypes)")
+        }
+        val fields = aClass.fields.filterIsInstance<LightRecordField>().map { field ->
+            ImplicitMember(field, field.recordComponent.nameIdentifier ?: headerAnchor, field.name)
+        }
+        val accessors = aClass.methods.filterIsInstance<LightRecordMethod>().map { accessor ->
+            ImplicitMember(accessor, accessor.recordComponent.nameIdentifier ?: headerAnchor, "${accessor.name}()")
+        }
+        val objectType = PsiType.getJavaLangObject(aClass.manager, aClass.resolveScope)
+        val objectMethods = listOfNotNull(
+            aClass.objectMethod("equals", PsiTypes.booleanType(), objectType)?.let { ImplicitMember(it, headerAnchor, "equals(Object)") },
+            aClass.objectMethod("hashCode", PsiTypes.intType(), null)?.let { ImplicitMember(it, headerAnchor, "hashCode()") },
+            aClass.objectMethod("toString", PsiType.getJavaLangString(aClass.manager, aClass.resolveScope), null)
+                ?.let { ImplicitMember(it, headerAnchor, "toString()") },
+        )
+        return constructors + fields + accessors + objectMethods
+    }
+
+    /** The mandated `public final` method [name], or `null` when the record declares a method with its signature. */
+    private fun PsiClass.objectMethod(name: String, returnType: PsiType, parameterType: PsiType?): PsiMethod? {
+        val declared = findMethodsByName(name, false).any { method ->
+            val parameters = method.parameterList.parameters
+            if (parameterType == null) {
+                parameters.isEmpty()
+            } else {
+                parameters.size == 1 && parameters.single().type.equalsToText(CommonClassNames.JAVA_LANG_OBJECT)
+            }
+        }
+        if (declared) return null
+        val method = methodBuilder(name, returnType, PsiModifier.PUBLIC, PsiModifier.FINAL)
+        if (parameterType != null) method.addParameter("o", parameterType)
+        return method
+    }
+
+    private fun PsiClass.constructorBuilder(): LightMethodBuilder = LightMethodBuilder(manager, name)
+        .setConstructor(true)
+        .setContainingClass(this)
+        .also { it.navigationElement = this }
+
+    private fun PsiClass.methodBuilder(name: String, returnType: PsiType, vararg modifiers: String): LightMethodBuilder = LightMethodBuilder(manager, name)
+        .setContainingClass(this)
+        .setMethodReturnType(returnType)
+        .setModifiers(*modifiers)
+        .also { it.navigationElement = this }
+
+    /** The access modifier of this class, or `null` for package access. */
+    private fun PsiClass.accessModifier(): String? = listOf(PsiModifier.PUBLIC, PsiModifier.PROTECTED, PsiModifier.PRIVATE)
+        .firstOrNull(::hasModifierProperty)
+}
