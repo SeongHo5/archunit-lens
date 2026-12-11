@@ -21,13 +21,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Runs for every trigger: a manual run can select any branch or tag, and
+      # only a tag that matches the Gradle version may publish.
       - name: Check tag matches Gradle version
-        if: github.event_name == 'push'
         run: |
+          case "$GITHUB_REF" in
+            refs/tags/*) ;;
+            *)
+              echo "Publish Plugin publishes only from a release tag, but this run uses $GITHUB_REF"
+              exit 1
+              ;;
+          esac
           tag_version="${GITHUB_REF_NAME#v}"
           project_version="$(grep '^version=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')"
           if [ "$tag_version" != "$project_version" ]; then
-            echo "Tag v$tag_version does not match Gradle version $project_version"
+            echo "Tag $GITHUB_REF_NAME does not match Gradle version $project_version"
             exit 1
           fi
 
@@ -49,10 +57,15 @@ jobs:
       - name: Verify plugin compatibility
         run: ./gradlew verifyPlugin --no-daemon
 
+  # The marketplace environment is configured in the repository settings: it
+  # holds the publishing secrets, requires approval before this job starts, and
+  # admits only release tags.
   publish-plugin:
     name: Publish plugin to JetBrains Marketplace
     needs: verify-plugin
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    environment: marketplace
     timeout-minutes: 30
     steps:
       - name: Checkout repository
