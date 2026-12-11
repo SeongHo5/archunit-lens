@@ -2,6 +2,7 @@ package io.github.archunitlens.rules
 
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
 import com.intellij.testFramework.DumbModeTestUtils
@@ -212,6 +213,120 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertEquals(1, service.recollect().parsedRuleCandidateFiles)
         assertEquals("Why: Services keep their suffix.", service.discoveries().single().liveRule?.reason)
         assertEquals("Why: Services keep their suffix.", service.discoveries().single().descriptor.reason)
+    }
+
+    fun testMovingClassLiteralTargetOutOfTheResolveScopeReparsesRuleFile() {
+        val parked = myFixture.tempDirFixture.findOrCreateDir("parked")
+        PsiTestUtil.addExcludedRoot(module, parked)
+        try {
+            val target = myFixture.addFileToProject(
+                "com/example/movable/MovableTarget.java",
+                "package com.example.movable; public class MovableTarget {}",
+            ).virtualFile
+            val targetDirectory = target.parent
+            val examplePackage = targetDirectory.parent
+            myFixture.addFileToProject("com/example/rules/MovableTargetRules.java", testData("MovableTargetRules.java"))
+            val unrelated = addUnrelatedJavaFile()
+            val service = project.service<ArchRuleProjectService>()
+            assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
+
+            unrelated.edit { "// touched\n$it" }
+            assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+            // A VFS move keeps the file identity and content stamp; only its location leaves the resolve scope.
+            moveTo(targetDirectory, parked)
+            assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+            assertNull(service.discoveries().single().liveRule)
+
+            moveTo(targetDirectory, examplePackage)
+            assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+            assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
+
+            moveTo(target, parked)
+            assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+            assertNull(service.discoveries().single().liveRule)
+
+            moveTo(target, targetDirectory)
+            assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+            assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
+        } finally {
+            PsiTestUtil.removeExcludedRoot(module, parked)
+        }
+    }
+
+    fun testNestedClassInheritingPackageListFieldNameReparsesRuleFile() {
+        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        val listBase = myFixture.addFileToProject("com/example/lib/ListBase.java", testData("ListBase.java"))
+        myFixture.addFileToProject("com/example/rules/MutatedPackageListRules.java", testData("MutatedPackageListRules.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        // Mutator writes ListBase.PACKAGES, not the rule's package list.
+        assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        listBase.edit { it.replace("    public static String[] PACKAGES = {\"..other..\"};\n", "") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNull(service.discoveries().single().liveRule)
+    }
+
+    fun testNewSamePackageSuperclassDeclaringEntryPointReparsesRuleFile() {
+        myFixture.addFileToProject("com/example/lib/Base.java", "package com.example.lib; public class Base {}")
+        myFixture.addFileToProject("com/example/rules/InheritedRootRules.java", testData("InheritedRootRules.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        // The same-package Base shadows the on-demand import in the extends clause and brings its own classes().
+        myFixture.addFileToProject(
+            "com/example/rules/Base.java",
+            "package com.example.rules; public class Base { public static Object classes() { return null; } }",
+        )
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNull(service.discoveries().single().liveRule)
+    }
+
+    fun testFieldInheritedByEnclosingClassOfConstantShadowedInMiddleClassReparsesRuleFile() {
+        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        myFixture.addFileToProject("com/example/reasons/Top.java", "package com.example.reasons; public class Top { public static final String BASE = \"top\"; }")
+        val middle = myFixture.addFileToProject("com/example/reasons/Mid.java", "package com.example.reasons; public class Mid extends Top {}")
+        myFixture.addFileToProject(
+            "com/example/reasons/Outer.java",
+            "package com.example.reasons; public class Outer extends Mid { public static class Inner { public static final java.lang.String REASON = BASE + \" reason\"; } }",
+        )
+        myFixture.addFileToProject("com/example/rules/NestedReasonRules.java", testData("NestedReasonRules.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals("top reason", service.discoveries().single().liveRule?.reason)
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        middle.edit { it.replace("extends Top {}", "extends Top { public static final String BASE = \"mid\"; }") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals("mid reason", service.discoveries().single().liveRule?.reason)
+    }
+
+    fun testQualifiedConstantShadowedInQualifierHierarchyReparsesRuleFile() {
+        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        myFixture.addFileToProject("com/example/reasons/Top.java", "package com.example.reasons; public class Top { public static final String REASON = \"top\"; }")
+        val middle = myFixture.addFileToProject("com/example/reasons/Mid.java", "package com.example.reasons; public class Mid extends Top {}")
+        myFixture.addFileToProject("com/example/reasons/Reasons.java", "package com.example.reasons; public class Reasons extends Mid {}")
+        myFixture.addFileToProject("com/example/rules/QualifiedReasonRules.java", testData("QualifiedReasonRules.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals("top", service.discoveries().single().liveRule?.reason)
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        middle.edit { it.replace("extends Top {}", "extends Top { public static final String REASON = \"mid\"; }") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals("mid", service.discoveries().single().liveRule?.reason)
     }
 
     fun testPackagesOfTargetEditReparsesAnalyzeClassesScope() {
@@ -440,6 +555,13 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
                         .should().haveSimpleNameEndingWith("$suffix");
             }
         """.trimIndent()
+
+    private fun moveTo(
+        file: VirtualFile,
+        directory: VirtualFile,
+    ) {
+        WriteCommandAction.runWriteCommandAction(project) { file.move(this, directory) }
+    }
 
     private fun PsiFile.edit(transform: (String) -> String) {
         val documentManager = PsiDocumentManager.getInstance(project)

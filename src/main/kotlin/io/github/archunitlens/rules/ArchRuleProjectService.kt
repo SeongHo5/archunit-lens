@@ -167,8 +167,7 @@ class ArchRuleProjectService(private val project: Project) {
             indexedJavaCandidateFileCount++
             val cacheKey = virtualFile.path
             val contentStamp = file.viewProvider.modificationStamp
-            val ruleFile = cachedRuleFiles[cacheKey]
-                ?.takeIf { it.isUpToDate(contentStamp, psiManager, environment) }
+            val ruleFile = cachedRuleFiles[cacheKey]?.revalidated(contentStamp, psiManager, environment)
                 ?: parseRuleFile(file, contentStamp, environment).also { if (it.isCandidate) parsedCandidateFileCount++ }
             nextRuleFiles[cacheKey] = ruleFile
             if (ruleFile.isCandidate) {
@@ -371,12 +370,17 @@ private class CachedRuleFile(
     val isCandidate: Boolean
         get() = dependencies != null
 
-    fun isUpToDate(
+    /** Returns this entry, or a re-stamped copy, while it is valid; `null` when the file must be parsed again. */
+    fun revalidated(
         currentContentStamp: Long,
         psiManager: PsiManager,
         environment: ArchRuleFileEnvironment,
-    ): Boolean = contentStamp == currentContentStamp &&
-        (dependencies == null || dependencies.isUpToDate(psiManager, environment))
+    ): CachedRuleFile? {
+        if (contentStamp != currentContentStamp) return null
+        val current = dependencies ?: return this
+        val revalidated = current.revalidate(psiManager, environment) ?: return null
+        return if (revalidated === current) this else CachedRuleFile(contentStamp, revalidated, ruleSourceCount, discoveries)
+    }
 }
 
 private val LOG = Logger.getInstance(ArchRuleProjectService::class.java)

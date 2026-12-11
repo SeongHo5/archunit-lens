@@ -6,6 +6,7 @@ import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectRootModificationTracker
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnonymousClass
@@ -15,6 +16,8 @@ import com.intellij.psi.PsiCompiledElement
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiField
+import com.intellij.psi.PsiImportStatement
+import com.intellij.psi.PsiImportStaticStatement
 import com.intellij.psi.PsiJavaCodeReferenceElement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiLiteralExpression
@@ -23,6 +26,7 @@ import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiPackage
 import com.intellij.psi.PsiParenthesizedExpression
 import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiTypeCastExpression
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.psi.util.PsiTreeUtil
@@ -37,7 +41,15 @@ internal data class ArchRuleFileEnvironment(
     val dumbModeModificationCount: Long,
     val javaModificationCount: Long,
     val psiModificationCount: Long,
+    val vfsStructureModificationCount: Long,
 ) {
+    /**
+     * Whether Java declarations may have appeared, disappeared, or moved. Directory moves change no Java PSI
+     * count, so file creations, deletions, moves, and renames are counted as well.
+     */
+    fun javaDeclarationsMayDifferFrom(other: ArchRuleFileEnvironment): Boolean = javaModificationCount != other.javaModificationCount ||
+        vfsStructureModificationCount != other.vfsStructureModificationCount
+
     companion object {
         fun capture(project: Project): ArchRuleFileEnvironment {
             val psiModificationTracker = PsiModificationTracker.getInstance(project)
@@ -46,6 +58,7 @@ internal data class ArchRuleFileEnvironment(
                 dumbModeModificationCount = DumbService.getInstance(project).modificationTracker.modificationCount,
                 javaModificationCount = psiModificationTracker.forLanguage(JavaLanguage.INSTANCE).modificationCount,
                 psiModificationCount = psiModificationTracker.modificationCount,
+                vfsStructureModificationCount = VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS.modificationCount,
             )
         }
     }
@@ -63,37 +76,58 @@ internal data class ArchRuleFileEnvironment(
  *
  * A name resolved through an on-demand or implicit `java.lang` import is shadowed by a class with the same
  * simple name that appears in the referencing file's package or in another on-demand imported package, so
- * those qualified names are recorded as [absentClassNames] and looked up again only after a Java change. A
- * name that did not resolve ties the result to every Java PSI change, and a declaration outside Java
+ * those qualified names are recorded as [absentClassNames] and looked up again only after a Java change or a
+ * VFS file creation, deletion, move, or rename. A name that did not resolve ties the result to those changes,
+ * and a declaration outside Java
  * sources and class files, such as a Kotlin light class, ties it to every PSI change.
  *
- * Only VFS files, class names, and counters are retained, never PSI.
+ * A dependency file is recorded with its URL as well as its content stamp: a VFS move keeps the stamp but can
+ * take the file out of the rule file's resolve scope.
+ *
+ * Only VFS files, URLs, class names, and counters are retained, never PSI.
  */
 internal class ArchRuleFileDependencies private constructor(
-    private val sourceFileStamps: Map<VirtualFile, Long>,
+    private val sourceFileStamps: Map<VirtualFile, SourceFileStamp>,
     private val absentClassNames: Set<String>,
     private val dependsOnJavaChanges: Boolean,
     private val dependsOnAllPsiChanges: Boolean,
     private val parsedIn: ArchRuleFileEnvironment,
 ) {
-    /** Returns whether every recorded input is unchanged since the rule file was parsed. */
+    /**
+     * Returns these dependencies when every recorded input is unchanged, a copy stamped with the current Java
+     * modification count when only Java changes happened and none of them can affect the result (so the
+     * absent-class lookups are not repeated), or `null` when the rule file must be parsed again.
+     */
     @RequiresReadLock
-    fun isUpToDate(
+    fun revalidate(
         psiManager: PsiManager,
         environment: ArchRuleFileEnvironment,
-    ): Boolean = parsedIn.projectRootModificationCount == environment.projectRootModificationCount &&
-        parsedIn.dumbModeModificationCount == environment.dumbModeModificationCount &&
-        (!dependsOnAllPsiChanges || parsedIn.psiModificationCount == environment.psiModificationCount) &&
-        sourceFileStamps.all { (file, stamp) -> file.isValid && psiManager.contentStamp(file) == stamp } &&
-        javaChangesLeaveResultIntact(psiManager.project, environment)
+    ): ArchRuleFileDependencies? {
+        val unchanged = parsedIn.projectRootModificationCount == environment.projectRootModificationCount &&
+            parsedIn.dumbModeModificationCount == environment.dumbModeModificationCount &&
+            (!dependsOnAllPsiChanges || parsedIn.psiModificationCount == environment.psiModificationCount) &&
+            sourceFileStamps.all { (file, recorded) ->
+                file.isValid && file.url == recorded.url && psiManager.contentStamp(file) == recorded.contentStamp
+            }
+        return when {
+            !unchanged -> null
+            !parsedIn.javaDeclarationsMayDifferFrom(environment) -> this
+            dependsOnJavaChanges || !absentClassesAreStillAbsent(psiManager.project) -> null
+            else -> ArchRuleFileDependencies(
+                sourceFileStamps = sourceFileStamps,
+                absentClassNames = absentClassNames,
+                dependsOnJavaChanges = false,
+                dependsOnAllPsiChanges = dependsOnAllPsiChanges,
+                parsedIn = parsedIn.copy(
+                    javaModificationCount = environment.javaModificationCount,
+                    vfsStructureModificationCount = environment.vfsStructureModificationCount,
+                ),
+            )
+        }
+    }
 
-    /** Java changes matter to unresolved names, and to on-demand names once a class that shadows them exists. */
-    private fun javaChangesLeaveResultIntact(
-        project: Project,
-        environment: ArchRuleFileEnvironment,
-    ): Boolean {
-        if (parsedIn.javaModificationCount == environment.javaModificationCount) return true
-        if (dependsOnJavaChanges) return false
+    /** A name found through an on-demand or implicit `java.lang` import changes once a class that shadows it exists. */
+    private fun absentClassesAreStillAbsent(project: Project): Boolean {
         if (absentClassNames.isEmpty()) return true
         val javaPsiFacade = JavaPsiFacade.getInstance(project)
         val scope = GlobalSearchScope.allScope(project)
@@ -131,6 +165,12 @@ internal class ArchRuleFileDependencies private constructor(
  */
 internal fun PsiManager.contentStamp(file: VirtualFile): Long? = findViewProvider(file)?.modificationStamp
 
+/** Where a dependency file was and which content version of it was read. */
+internal data class SourceFileStamp(
+    val url: String,
+    val contentStamp: Long,
+)
+
 /**
  * Walks the references whose resolution [ArchRuleSourceFinder] and [ArchRuleParser] consult. Keep it in
  * sync with new resolution sites in those classes, or their cached results can become stale.
@@ -142,7 +182,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
     private val visitedFields = HashSet<PsiField>()
     private val pendingSuperReferences = ArrayDeque<PsiJavaCodeReferenceElement>()
 
-    val sourceFileStamps = LinkedHashMap<VirtualFile, Long>()
+    val sourceFileStamps = LinkedHashMap<VirtualFile, SourceFileStamp>()
     val absentClassNames = LinkedHashSet<String>()
     var dependsOnJavaChanges = false
         private set
@@ -172,6 +212,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
             .forEach(::trackClassLiteral)
         PsiTreeUtil.findChildrenOfType(annotation.parameterList, PsiReferenceExpression::class.java)
             .forEach(::trackValueReference)
+        trackCastTypes(annotation.parameterList)
     }
 
     /**
@@ -187,6 +228,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
         initializer.selfAndDescendants<PsiReferenceExpression>()
             .filterNot { reference -> (reference.parent as? PsiMethodCallExpression)?.methodExpression == reference }
             .forEach(::trackValueReference)
+        trackCastTypes(initializer)
         initializer.selfAndDescendants<PsiMethodCallExpression>()
             .filter { it.methodExpression.referenceName in TYPE_NAME_ARGUMENT_METHODS }
             .forEach { call ->
@@ -230,11 +272,32 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
                     target.initializer?.let { initializer ->
                         initializer.selfAndDescendants<PsiReferenceExpression>()
                             .forEach(::trackValueReference)
+                        trackCastTypes(initializer)
                     }
+                    if (target.containingFile == ruleFile) trackSameNameReferencesInNest(target)
                 }
             }
             else -> trackDeclaration(target)
         }
+    }
+
+    /**
+     * `StaticClassFactResolver` resolves every reference with a package-list field's name in the rule class's
+     * nest to prove the array is neither written nor escaped; a nested class's inherited field of the same name
+     * decides whether such a reference is the rule's field.
+     */
+    private fun trackSameNameReferencesInNest(field: PsiField) {
+        var nestHost = field.containingClass ?: return
+        while (true) nestHost = nestHost.containingClass ?: break
+        nestHost.selfAndDescendants<PsiReferenceExpression>()
+            .filter { it.referenceName == field.name }
+            .forEach(::trackValueReference)
+    }
+
+    /** Cast types take part in constant folding and are type names, not reference expressions. */
+    private fun trackCastTypes(expression: PsiElement) {
+        expression.selfAndDescendants<PsiTypeCastExpression>()
+            .forEach { cast -> cast.castType?.innermostComponentReferenceElement?.let(::trackTypeReference) }
     }
 
     private fun trackTypeReference(reference: PsiJavaCodeReferenceElement) {
@@ -315,7 +378,11 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
     ) {
         val file = reference.containingFile as? PsiJavaFile
         val name = reference.referenceName
-        if (file == null || name == null) {
+        // A module import (Java 25) makes every package its module exports visible on demand; those packages
+        // are not enumerated here.
+        val importsModules = file?.importList?.allImportStatements.orEmpty()
+            .any { it !is PsiImportStatement && it !is PsiImportStaticStatement }
+        if (file == null || name == null || importsModules) {
             dependsOnJavaChanges = true
             return
         }
@@ -367,7 +434,11 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
     }
 
     private fun trackDeclaration(element: PsiElement) {
-        val file = element.containingFile ?: return
+        val file = element.containingFile
+        if (file == null) {
+            dependsOnAllPsiChanges = true
+            return
+        }
         if (file is PsiCompiledElement && file.virtualFile?.fileType == JavaClassFileType.INSTANCE) return
         val virtualFile = file.virtualFile
         if (file !is PsiJavaFile || file is PsiCompiledElement || virtualFile == null) {
@@ -376,7 +447,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
             return
         }
         if (virtualFile == ruleVirtualFile) return
-        sourceFileStamps.putIfAbsent(virtualFile, file.viewProvider.modificationStamp)
+        sourceFileStamps.putIfAbsent(virtualFile, SourceFileStamp(virtualFile.url, file.viewProvider.modificationStamp))
     }
 
     private fun PsiExpression.unwrapped(): PsiExpression = when (this) {
