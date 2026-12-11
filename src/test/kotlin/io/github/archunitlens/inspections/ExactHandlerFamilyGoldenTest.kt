@@ -65,8 +65,9 @@ class ExactHandlerFamilyGoldenTest : BasePlatformTestCase() {
                 golden.writeText(actual)
             } else if (!golden.isFile) {
                 failures += "Scenario ${scenario.name}: golden file $golden is missing. Actual warnings:\n$actual"
-            } else if (golden.readText() != actual) {
-                failures += "Scenario ${scenario.name}:\n${diff(golden.readText(), actual)}"
+            } else {
+                val expected = golden.readText().replace("\r\n", "\n")
+                if (expected != actual) failures += "Scenario ${scenario.name}:\n${diff(expected, actual)}"
             }
         }
         val orphans = goldenRoot.listFiles { file -> file.extension == "txt" }.orEmpty()
@@ -74,7 +75,7 @@ class ExactHandlerFamilyGoldenTest : BasePlatformTestCase() {
             .filter { name -> scenarios.none { it.name == name } }
         if (update) {
             orphans.forEach { goldenRoot.resolve("$it.txt").delete() }
-            return
+            fail("Golden files rewritten in $goldenRoot; review the diff and rerun without ARCHUNITLENS_UPDATE_GOLDEN")
         }
         orphans.forEach { failures += "Golden file $it.txt belongs to no scenario under $scenariosRoot" }
         if (failures.isNotEmpty()) {
