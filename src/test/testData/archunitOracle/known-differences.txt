@@ -23,19 +23,6 @@ dependencyBan/onDemandImportStaticCall | domain_must_not_depend_on_infrastructur
 dependencyBan/chainedCall | domain_must_not_depend_on_infrastructure | com.example.domain.ChainedCall | archunit-only | #133: the owner of a chained call target is never named in the source
 dependencyBan/methodReference | domain_must_not_depend_on_infrastructure | com.example.domain.MethodReference | archunit-only | #133: the qualifier of a method reference is not checked
 
-# Exact code-access owners (#136)
-codeAccessOwner/objectMethodOnClassReceiver | no_Object_hashCode | com.example.access.ObjectMethodOnClassReceiver | archunit-only | #136: javac records java.lang.Object as the owner of an Object method the receiver class does not override
-codeAccessOwner/objectMethodOnClassReceiver | no_Plain_hashCode | com.example.access.ObjectMethodOnClassReceiver | lens-only | #136: Lens takes the receiver type as the owner of an inherited Object method
-codeAccessOwner/inheritedStaticInInnerClass | no_Base_staticField | com.example.access.InheritedStaticInInnerClass$Inner | archunit-only | #136: javac records the declaring class for a static field the enclosing class inherits
-codeAccessOwner/inheritedStaticInInnerClass | no_Base_staticMethod | com.example.access.InheritedStaticInInnerClass$Inner | archunit-only | #136: javac records the declaring class for a static method the enclosing class inherits
-codeAccessOwner/inheritedStaticInInnerClass | no_Outer_staticField | com.example.access.InheritedStaticInInnerClass$Inner | lens-only | #136: Lens takes the enclosing class as the owner of an inherited static field
-codeAccessOwner/inheritedStaticInInnerClass | no_Outer_staticMethod | com.example.access.InheritedStaticInInnerClass$Inner | lens-only | #136: Lens takes the enclosing class as the owner of an inherited static method
-codeAccessOwner/staticImportViaSubclass | no_Sub_staticField | com.example.access.StaticImportViaSubclass | archunit-only | #136: javac records the type named in the static import as the field owner
-codeAccessOwner/staticImportViaSubclass | no_Sub_staticMethod | com.example.access.StaticImportViaSubclass | archunit-only | #136: javac records the type named in the static import as the method owner
-codeAccessOwner/staticImportViaSubclass | no_Base_staticField | com.example.access.StaticImportViaSubclass | lens-only | #136: Lens takes the declaring class as the owner of a statically imported field
-codeAccessOwner/staticImportViaSubclass | no_Base_staticMethod | com.example.access.StaticImportViaSubclass | lens-only | #136: Lens takes the declaring class as the owner of a statically imported method
-codeAccessOwner/anonymousClassReceiver | no_Thread_start | com.example.access.AnonymousClassReceiver | lens-only | #136: javac records the anonymous class as the owner, Lens takes its base class
-
 # Nested type names (#134, #138)
 nestedTypeName/nestedAnnotationName | handlers_selected_by_binary_name | com.example.tagged.Tagged | archunit-only | #134: ArchUnit matches the binary name Outer$Nested, Lens does not
 nestedTypeName/nestedAnnotationName | handlers_selected_by_canonical_name | com.example.tagged.Tagged | lens-only | #134: ArchUnit does not match the canonical name Outer.Nested and selects no class, Lens does

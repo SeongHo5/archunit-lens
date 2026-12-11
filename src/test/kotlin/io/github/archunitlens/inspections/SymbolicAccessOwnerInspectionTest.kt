@@ -1,0 +1,176 @@
+package io.github.archunitlens.inspections
+
+import com.intellij.openapi.projectRoots.JavaSdk
+import com.intellij.openapi.projectRoots.Sdk
+import com.intellij.openapi.util.TextRange
+import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.PsiMethodReferenceExpression
+import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.testFramework.LightProjectDescriptor
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.evaluator.SymbolicAccessOwner
+import io.github.archunitlens.rules.evaluator.SymbolicOwner
+import java.nio.file.Path
+
+/** Issue #136: exact access owners follow the symbolic owner javac records, which ArchUnit compares with the rule owner. */
+class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
+    override fun getProjectDescriptor(): LightProjectDescriptor = symbolicOwnerJdkDescriptor
+
+    override fun setUp() {
+        super.setUp()
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.enableInspections(ArchUnitLensInspection())
+        listOf("Base", "Sub", "Plain", "Overriding", "Hidden", "Exposed", "Holder").forEach { name ->
+            myFixture.addFileToProject("com/example/owners/$name.java", testData("$name.java"))
+        }
+        exampleSources.forEach { name -> myFixture.addFileToProject("com/example/$name.java", testData("$name.java")) }
+    }
+
+    fun testObjectMethodsRecordObjectForClassReceiversAndUnqualifiedCalls() {
+        assertEquals(
+            listOf(
+                "wait();" to "object_wait",
+                "this.notify();" to "object_notify",
+                "plain.hashCode();" to "object_hashCode",
+                "overriding.hashCode();" to "overriding_hashCode",
+                // Interface receivers keep the javac 18+ owner until the compiler version is known (#142).
+                "task.hashCode();" to "runnable_hashCode",
+                "super.hashCode();" to "object_hashCode",
+                "plains.hashCode();" to "object_hashCode",
+                "hashCode();" to "object_hashCode",
+                // An interface body records the interface itself, as javac 18+ does (#142).
+                "return hashCode();" to "defaults_hashCode",
+                "return this.hashCode();" to "defaults_hashCode",
+            ),
+            warningsIn("ObjectMethodCalls"),
+        )
+    }
+
+    fun testUnqualifiedStaticMembersThroughEnclosingClassRecordDeclaringClass() {
+        assertEquals(
+            listOf(
+                "sm();" to "outer_sm",
+                "SF = 1;" to "outer_SF",
+                "im();" to "outer_im",
+                "Runnable deferred = () -> sm();" to "outer_sm",
+                "new Thread(Integer.toString(SF)) {};" to "outer_SF",
+                "sm();" to "base_sm",
+                "SF = 2;" to "base_SF",
+                "im();" to "outer_im",
+                "sm();" to "base_sm",
+            ),
+            warningsIn("StaticOuter"),
+        )
+    }
+
+    fun testStaticImportsRecordImportedType() {
+        assertEquals(
+            listOf(
+                "sm();" to "sub_sm",
+                "SF = 3;" to "sub_SF",
+                "com.example.owners.Sub.sm();" to "sub_sm",
+                "com.example.owners.Base.sm();" to "base_sm",
+            ),
+            warningsIn("StaticImportCalls"),
+        )
+        assertEquals(
+            listOf("sm();" to "sub_sm", "SF = 4;" to "sub_SF"),
+            warningsIn("StaticImportOnDemandCalls"),
+        )
+    }
+
+    fun testStaticTypeQualifiersResolveThroughOnDemandImportsAndNestedClasses() {
+        assertEquals(
+            listOf(
+                "Sub.sm();" to "sub_sm",
+                "Holder.Nested.nm();" to "holder_nested_nm",
+            ),
+            warningsIn("QualifiedStaticCalls"),
+        )
+    }
+
+    fun testAnonymousAndLocalReceiversStayUnknownExceptObjectMembers() {
+        assertEquals(
+            listOf(
+                "new Base() {}.hashCode();" to "object_hashCode",
+                "thread.start();" to "thread_start",
+                "base.im();" to "base_im",
+            ),
+            warningsIn("AnonymousReceivers"),
+        )
+    }
+
+    fun testEnumConstantBodiesStayUnknown() {
+        assertEquals(listOf("PLUS.describe();" to "operation_describe"), warningsIn("Operation"))
+    }
+
+    fun testMethodReferencesArraysAndConstructorReferencesExposeJavacOwners() {
+        val file = myFixture.addFileToProject("com/example/MethodReferences.java", testData("MethodReferences.java"))
+        val references = PsiTreeUtil.findChildrenOfType(file, PsiMethodReferenceExpression::class.java)
+            .map { reference -> reference.text to SymbolicAccessOwner.of(reference, reference.resolve() as? PsiMember) }
+        val string = "java.lang.String"
+        assertEquals(
+            listOf(
+                "Sub::sm" to SymbolicOwner.Type("com.example.owners.Base"),
+                "Sub::im" to SymbolicOwner.Type("com.example.owners.Base"),
+                "sub::im" to SymbolicOwner.Type("com.example.owners.Base"),
+                "Sub::hashCode" to SymbolicOwner.Type("java.lang.Object"),
+                "super::im" to SymbolicOwner.Type("com.example.owners.Base"),
+                "names::clone" to SymbolicOwner.Array("$string[]", string),
+                "numbers::clone" to SymbolicOwner.Array("int[]", null),
+                "Sub::vm" to SymbolicOwner.Type("com.example.owners.Sub"),
+                "Sub::vm" to SymbolicOwner.Type("com.example.owners.Base"),
+                "Exposed::hm" to SymbolicOwner.Type("com.example.owners.Exposed"),
+                "Sub::new" to SymbolicOwner.Type("com.example.owners.Sub"),
+                "String[]::new" to SymbolicOwner.Array("$string[]", string),
+                "Local::new" to SymbolicOwner.Unknown,
+            ),
+            references,
+        )
+        val arrayLength = PsiTreeUtil.findChildrenOfType(file, PsiReferenceExpression::class.java).single { it.text == "names.length" }
+        assertEquals(SymbolicOwner.Array("$string[]", string), SymbolicAccessOwner.of(arrayLength, arrayLength.resolve() as? PsiMember))
+        assertEquals(
+            listOf(SymbolicOwner.Array("$string[]", string), SymbolicOwner.Type("java.lang.Object")),
+            PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java)
+                .map { call -> SymbolicAccessOwner.of(call.methodExpression, call.resolveMethod()) },
+        )
+    }
+
+    private fun warningsIn(className: String): List<Pair<String, String>> {
+        myFixture.configureFromTempProjectFile("com/example/$className.java")
+        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
+        val document = myFixture.editor.document
+        return myFixture.doHighlighting()
+            .filter { it.description?.startsWith(prefix) == true }
+            .sortedWith(compareBy({ it.startOffset }, { it.description }))
+            .map { warning ->
+                val line = document.getLineNumber(warning.startOffset)
+                val lineText = document.getText(TextRange(document.getLineStartOffset(line), document.getLineEndOffset(line)))
+                lineText.trim() to warning.description.orEmpty().removePrefix(prefix).substringBefore('\n')
+            }
+    }
+
+    private fun testData(name: String): String = Path
+        .of("src/test/testData/codeAccess/symbolicOwners", name)
+        .toFile()
+        .readText()
+}
+
+private val exampleSources = listOf(
+    "ArchitectureRules",
+    "ObjectMethodCalls",
+    "StaticOuter",
+    "StaticImportCalls",
+    "StaticImportOnDemandCalls",
+    "QualifiedStaticCalls",
+    "AnonymousReceivers",
+    "Operation",
+)
+
+private val symbolicOwnerJdkDescriptor = object : LightProjectDescriptor() {
+    override fun getSdk(): Sdk = JavaSdk.getInstance().createJdk("Symbolic owner JDK", System.getProperty("java.home"), false)
+}

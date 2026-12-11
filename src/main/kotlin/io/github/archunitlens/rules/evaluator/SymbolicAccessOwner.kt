@@ -1,0 +1,175 @@
+package io.github.archunitlens.rules.evaluator
+
+import com.intellij.psi.CommonClassNames
+import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiAnonymousClass
+import com.intellij.psi.PsiArrayType
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiEllipsisType
+import com.intellij.psi.PsiExpression
+import com.intellij.psi.PsiImportStaticStatement
+import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethodReferenceExpression
+import com.intellij.psi.PsiModifier
+import com.intellij.psi.PsiPrimitiveType
+import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiSuperExpression
+import com.intellij.psi.PsiType
+import com.intellij.psi.PsiTypeElement
+import com.intellij.psi.infos.MethodCandidateInfo
+import com.intellij.psi.util.InheritanceUtil
+import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.psi.util.PsiUtil
+import com.intellij.psi.util.TypeConversionUtil
+
+/**
+ * Symbolic owner of a field access, method call, or method/constructor reference as javac records it.
+ */
+internal sealed interface SymbolicOwner {
+    /** A class or interface, named by its PSI qualified name (nested classes use `.`, not `$`). */
+    data class Type(val qualifiedName: String) : SymbolicOwner
+
+    /**
+     * An erased array type such as `java.lang.String[]`; [elementQualifiedName] is the erased innermost component
+     * class, or `null` for a primitive component.
+     */
+    data class Array(val canonicalText: String, val elementQualifiedName: String?) : SymbolicOwner
+
+    /** The owner cannot be proven, so callers must fail closed. */
+    data object Unknown : SymbolicOwner
+}
+
+/** The name exact access rules compare: a class qualified name, an array's canonical text, or `null` when unknown. */
+internal val SymbolicOwner.qualifiedNameOrNull: String?
+    get() = when (this) {
+        is SymbolicOwner.Type -> qualifiedName
+        is SymbolicOwner.Array -> canonicalText
+        SymbolicOwner.Unknown -> null
+    }
+
+/**
+ * Computes the symbolic owner that javac records, which is the access target owner ArchUnit compares with the exact
+ * owner named by a rule.
+ *
+ * Field accesses and method calls port javac's `Gen.binaryQualifier` and `Lower.access`:
+ * - A qualified access records the erased static type of the qualifier, or the class named by a type qualifier.
+ * - An unqualified access found in the current class records the current class.
+ * - An unqualified static member found through an enclosing class records its declaring class; an instance
+ *   member records the innermost enclosing class that has it.
+ * - An unqualified static member found through a static import records the class named by the import.
+ * - A member declared in `java.lang.Object` records `java.lang.Object` unless the recorded site is an interface.
+ * - An array-only member (`clone()`, `length`) records the array type.
+ *
+ * Method references record the method handle owner, which is the declaring class. javac instead desugars
+ * `super::m`, array-only members, varargs-adapted references, and references whose declaring class is inaccessible
+ * at the reference into a lambda whose call follows the qualified-access rule. This list is incomplete:
+ * `LambdaToMethod.needsConversionToLambda` also desugars protected methods of a superclass of the enclosing class in
+ * another package and intersection or union functional-interface parameters, which still record the declaring class
+ * here (#133). Constructor references record the constructed class or array type.
+ *
+ * Owners are PSI qualified names, matching the names rules store today. Anonymous and local classes have no
+ * qualified name and their javac binary names depend on attribution order, so such owners stay unknown.
+ */
+internal object SymbolicAccessOwner {
+    /**
+     * Returns the symbolic owner of [reference] resolved to [member]. [member] is the resolved field or method, or
+     * for a constructor reference the resolved constructor or class (`null` for an array constructor reference).
+     */
+    fun of(reference: PsiReferenceExpression, member: PsiMember?): SymbolicOwner {
+        if (reference is PsiMethodReferenceExpression) return methodReferenceOwner(reference, member)
+        val declaringClass = member?.containingClass ?: return SymbolicOwner.Unknown
+        val qualifier = reference.qualifierExpression
+            ?: return unqualifiedOwner(reference, declaringClass, member.hasModifierProperty(PsiModifier.STATIC))
+        return qualifiedOwner(qualifier, declaringClass)
+    }
+
+    private fun methodReferenceOwner(reference: PsiMethodReferenceExpression, member: PsiMember?): SymbolicOwner {
+        val siteType = reference.qualifier?.qualifierSiteType() ?: return SymbolicOwner.Unknown
+        if (reference.isConstructor) return typeOwner(siteType)
+        val declaringClass = member?.containingClass ?: return SymbolicOwner.Unknown
+        val desugaredToLambda = reference.qualifier is PsiSuperExpression ||
+            siteType is PsiArrayType ||
+            (reference.advancedResolve(false) as? MethodCandidateInfo)?.isVarargs == true ||
+            !JavaPsiFacade.getInstance(reference.project).resolveHelper.isAccessible(declaringClass, reference, null)
+        if (!desugaredToLambda) return declaringClass.owner()
+        return siteOwner(siteType, declaringClass)
+    }
+
+    private fun PsiElement.qualifierSiteType(): PsiType? = when (this) {
+        is PsiTypeElement -> type
+        is PsiReferenceExpression -> (resolve() as? PsiClass)?.let { JavaPsiFacade.getElementFactory(project).createType(it) } ?: type
+        is PsiExpression -> type
+        else -> null
+    }?.let { TypeConversionUtil.erasure((it as? PsiEllipsisType)?.toArrayType() ?: it) }
+
+    private fun qualifiedOwner(qualifier: PsiExpression, declaringClass: PsiClass): SymbolicOwner {
+        val siteType = qualifier.qualifierSiteType() ?: return SymbolicOwner.Unknown
+        return siteOwner(siteType, declaringClass)
+    }
+
+    private fun siteOwner(siteType: PsiType, declaringClass: PsiClass): SymbolicOwner {
+        if (siteType is PsiArrayType && !declaringClass.isJavaLangObject()) return typeOwner(siteType)
+        if (siteType is PsiArrayType) return SymbolicOwner.Type(CommonClassNames.JAVA_LANG_OBJECT)
+        val site = PsiUtil.resolveClassInClassTypeOnly(siteType) ?: return SymbolicOwner.Unknown
+        return binaryQualifier(site, declaringClass)
+    }
+
+    private fun typeOwner(erasedType: PsiType): SymbolicOwner {
+        if (erasedType !is PsiArrayType) {
+            return PsiUtil.resolveClassInClassTypeOnly(erasedType)?.owner() ?: SymbolicOwner.Unknown
+        }
+        val component = erasedType.deepComponentType
+        val elementQualifiedName = if (component is PsiPrimitiveType) {
+            null
+        } else {
+            PsiUtil.resolveClassInClassTypeOnly(component)?.qualifiedName ?: return SymbolicOwner.Unknown
+        }
+        return SymbolicOwner.Array(erasedType.canonicalText, elementQualifiedName)
+    }
+
+    private fun unqualifiedOwner(
+        reference: PsiReferenceExpression,
+        declaringClass: PsiClass,
+        isStatic: Boolean,
+    ): SymbolicOwner {
+        val resolveScope = reference.advancedResolve(false).currentFileResolveScope
+        if (resolveScope is PsiImportStaticStatement) return resolveScope.resolveTargetClass()?.owner() ?: SymbolicOwner.Unknown
+        val currentClass = reference.enclosingClass() ?: return SymbolicOwner.Unknown
+        val memberClass = resolveScope as? PsiClass
+            ?: lexicalClasses(currentClass).firstOrNull { InheritanceUtil.isInheritorOrSelf(it, declaringClass, true) }
+            ?: return SymbolicOwner.Unknown
+        return when {
+            memberClass == currentClass -> binaryQualifier(currentClass, declaringClass)
+            isStatic -> declaringClass.owner()
+            else -> binaryQualifier(memberClass, declaringClass)
+        }
+    }
+
+    /**
+     * javac 18+ records an interface site for `Object` members (JDK-8272564); javac 17 and earlier record
+     * `java.lang.Object`. Interface sites keep the newer behavior until the compiler version is known (#142).
+     */
+    private fun binaryQualifier(site: PsiClass, declaringClass: PsiClass): SymbolicOwner = if (declaringClass.isJavaLangObject() && !site.isInterface) {
+        SymbolicOwner.Type(CommonClassNames.JAVA_LANG_OBJECT)
+    } else {
+        site.owner()
+    }
+
+    private fun PsiClass.owner(): SymbolicOwner = qualifiedName?.let(SymbolicOwner::Type) ?: SymbolicOwner.Unknown
+
+    private fun PsiElement.enclosingClass(): PsiClass? {
+        var candidate = PsiTreeUtil.getParentOfType(this, PsiClass::class.java)
+        // Anonymous class constructor arguments are evaluated in the enclosing class.
+        while (candidate is PsiAnonymousClass && PsiTreeUtil.isAncestor(candidate.argumentList, this, false)) {
+            candidate = PsiTreeUtil.getParentOfType(candidate, PsiClass::class.java)
+        }
+        return candidate
+    }
+
+    private fun lexicalClasses(innermost: PsiClass): Sequence<PsiClass> = generateSequence(innermost) { lexicalOwner ->
+        PsiTreeUtil.getParentOfType(lexicalOwner, PsiClass::class.java, true)
+    }
+
+    private fun PsiClass.isJavaLangObject(): Boolean = qualifiedName == CommonClassNames.JAVA_LANG_OBJECT
+}
