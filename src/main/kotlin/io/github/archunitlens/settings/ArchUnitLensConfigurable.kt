@@ -85,7 +85,7 @@ class ArchUnitLensConfigurable : Configurable {
             showUnsupported.isSelected != state.showUnsupportedRulesInOverview ||
             showDiagnostics.isSelected != state.showDiagnosticsInOverview ||
             metricsLogging.isSelected != state.metricsLoggingEnabled ||
-            excludedPaths.text != state.excludedPathFragments
+            excludedPaths.text.trim() != state.excludedPathFragments
     }
 
     override fun apply() {
