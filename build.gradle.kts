@@ -130,18 +130,25 @@ val verifyArchUnitOracleIsolation = tasks.register("verifyArchUnitOracleIsolatio
     val oracleOnlyGroups = setOf("com.tngtech.archunit", "org.slf4j")
     val pluginClasspaths = listOf("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath")
         .associateWith { name -> configurations.named(name).flatMap { it.incoming.resolutionResult.rootComponent } }
-    // Files added to a source set classpath directly never show up in a dependency graph, so they are compared too.
+    // Files added to a source set or test task classpath directly never show up in a dependency graph, so they
+    // are compared too.
     val oracleFiles: FileCollection = oracle.runtimeClasspath
     val pluginFiles: FileCollection = files(
         sourceSets.main.map { it.compileClasspath + it.runtimeClasspath },
         sourceSets.test.map { it.compileClasspath + it.runtimeClasspath },
     )
+    // The test task classpath is compared by path only and is not declared as an input: the IntelliJ Platform
+    // Gradle Plugin puts the test sandbox on it without a dependency on the task that prepares the sandbox. A plain
+    // provider reads it, because a value mapped from the task provider counts as an output of the test task.
+    val testTask = tasks.test
+    val testTaskFiles: FileCollection = files(providers.provider { testTask.get().classpath })
     inputs.files(oracleFiles).withPropertyName("oracleFiles")
     inputs.files(pluginFiles).withPropertyName("pluginFiles")
     doLast {
-        val leakedFiles = pluginFiles.files.intersect(oracleFiles.files)
+        val leakedFiles = (pluginFiles.files + testTaskFiles.files).intersect(oracleFiles.files)
         check(leakedFiles.isEmpty()) {
-            "Oracle classpath entries must stay off the plugin and test source set classpaths: ${leakedFiles.map { it.name }}"
+            "Oracle classpath entries must stay off the plugin and test source set classpaths and the test task " +
+                "classpath: ${leakedFiles.map { it.name }}"
         }
         pluginClasspaths.forEach { (name, root) ->
             val pending = ArrayDeque(listOf(root.get()))
