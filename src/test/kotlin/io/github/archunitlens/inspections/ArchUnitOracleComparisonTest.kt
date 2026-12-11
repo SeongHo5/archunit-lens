@@ -1,0 +1,166 @@
+package io.github.archunitlens.inspections
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Pins the pass and fail conditions of the ArchUnit oracle comparison without an IntelliJ fixture.
+ */
+class ArchUnitOracleComparisonTest {
+    private val scenario = ArchUnitOracleComparison.parseVerdicts(
+        listOf(
+            "# ArchUnit oracle verdicts.",
+            "# archunit=1.4.1 javac=21.0.11",
+            "# scenario\trule\tclass\tviolated",
+            "family/case\tno_dependency\tcom.example.Clean\tfalse",
+            "family/case\tno_dependency\tcom.example.Dirty\ttrue",
+            "family/case\tno_dependency\tcom.example.Dirty\$Inner\ttrue",
+        ),
+    ).scenarios.single()
+
+    @Test
+    fun parsesVerdictsWithTheirToolchain() {
+        val verdicts = ArchUnitOracleComparison.parseVerdicts(
+            listOf("# archunit=1.4.1 javac=21.0.11", "a/b\trule\tcom.example.A\ttrue", "a/c\trule\tcom.example.A\tfalse"),
+        )
+
+        assertEquals("archunit=1.4.1 javac=21.0.11", verdicts.toolchain)
+        assertEquals(listOf("a/b", "a/c"), verdicts.scenarios.map { it.id })
+        assertEquals(mapOf(RuleClass("rule", "com.example.A") to true), verdicts.scenarios.first().verdicts)
+        assertEquals(setOf("no_dependency"), scenario.rules)
+        assertEquals(setOf("com.example.Clean", "com.example.Dirty", "com.example.Dirty\$Inner"), scenario.classNames)
+    }
+
+    @Test
+    fun parsesRulesThatSelectNoClass() {
+        val scenarios = ArchUnitOracleComparison.parseVerdicts(
+            listOf("a/b\trule\tcom.example.A\tfalse", "a/c\trule\tcom.example.A\tfalse", "empty-should\ta/c\trule"),
+        ).scenarios
+
+        assertEquals(listOf(emptySet(), setOf("rule")), scenarios.map { it.emptyShouldRules })
+    }
+
+    @Test
+    fun rejectsMalformedAndDuplicateVerdictLines() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ArchUnitOracleComparison.parseVerdicts(listOf("a/b\trule\tcom.example.A\tmaybe"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ArchUnitOracleComparison.parseVerdicts(listOf("a/b\trule\tcom.example.A\ttrue", "a/b\trule\tcom.example.A\tfalse"))
+        }
+    }
+
+    @Test
+    fun agreeingVerdictsProduceNoDifference() {
+        val lens = setOf(RuleClass("no_dependency", "com.example.Dirty"), RuleClass("no_dependency", "com.example.Dirty\$Inner"))
+
+        assertTrue(ArchUnitOracleComparison.differences(scenario, lens).isEmpty())
+        assertTrue(ArchUnitOracleComparison.failures(scenario, emptySet(), emptyList()).isEmpty())
+    }
+
+    @Test
+    fun classifiesFalsePositivesAndFalseNegatives() {
+        val lens = setOf(
+            RuleClass("no_dependency", "com.example.Clean"),
+            RuleClass("no_dependency", "com.example.Dirty"),
+            RuleClass("no_dependency", "com.example.Dirty<T>"),
+        )
+
+        assertEquals(
+            setOf(
+                difference("com.example.Clean", OracleDifferenceKind.LENS_ONLY),
+                difference("com.example.Dirty<T>", OracleDifferenceKind.LENS_ONLY),
+                difference("com.example.Dirty\$Inner", OracleDifferenceKind.ARCHUNIT_ONLY),
+            ),
+            ArchUnitOracleComparison.differences(scenario, lens),
+        )
+    }
+
+    @Test
+    fun listedDifferencePassesAndUnlistedDifferenceFails() {
+        val listed = difference("com.example.Clean", OracleDifferenceKind.LENS_ONLY)
+        val unlisted = difference("com.example.Dirty\$Inner", OracleDifferenceKind.ARCHUNIT_ONLY)
+        val known = listOf(KnownOracleDifference(listed, "documented"))
+
+        assertTrue(ArchUnitOracleComparison.failures(scenario, setOf(listed), known).isEmpty())
+
+        val failure = ArchUnitOracleComparison.failures(scenario, setOf(listed, unlisted), known).single()
+        assertTrue(failure, failure.startsWith("Unlisted difference: ArchUnit reports a violation, ArchUnit Lens is silent."))
+        assertTrue(failure, failure.contains("family/case | no_dependency | com.example.Dirty\$Inner | archunit-only | <one-line reason>"))
+    }
+
+    @Test
+    fun listedDifferenceThatNoLongerOccursFails() {
+        val fixed = difference("com.example.Clean", OracleDifferenceKind.LENS_ONLY)
+        val known = listOf(KnownOracleDifference(fixed, "documented"))
+
+        val failure = ArchUnitOracleComparison.failures(scenario, emptySet(), known).single()
+
+        assertTrue(failure, failure.startsWith("Stale known difference"))
+        assertTrue(failure, failure.contains(fixed.toEntry()))
+    }
+
+    @Test
+    fun listedDifferenceOfTheOppositeKindDoesNotCoverTheActualOne() {
+        val actual = difference("com.example.Dirty", OracleDifferenceKind.ARCHUNIT_ONLY)
+        val known = listOf(KnownOracleDifference(actual.copy(kind = OracleDifferenceKind.LENS_ONLY), "documented"))
+
+        val failures = ArchUnitOracleComparison.failures(scenario, setOf(actual), known)
+
+        assertEquals(listOf("Unlisted difference", "Stale known difference"), failures.map { it.substringBefore(':') })
+    }
+
+    @Test
+    fun knownDifferencesOfOtherScenariosAreIgnoredButReportedAsOrphansWhenTheScenarioIsMissing() {
+        val elsewhere = OracleDifference("family/removed", "rule", "com.example.A", OracleDifferenceKind.LENS_ONLY)
+        val known = listOf(KnownOracleDifference(elsewhere, "documented"))
+
+        assertTrue(ArchUnitOracleComparison.failures(scenario, emptySet(), known).isEmpty())
+        assertEquals(listOf(elsewhere), ArchUnitOracleComparison.orphans(known, setOf("family/case")))
+        assertTrue(ArchUnitOracleComparison.orphans(known, setOf("family/case", "family/removed")).isEmpty())
+    }
+
+    @Test
+    fun parsesKnownDifferencesAndSkipsCommentsAndBlankLines() {
+        val known = ArchUnitOracleComparison.parseKnownDifferences(
+            listOf(
+                "# scenario | rule | class | difference | reason",
+                "",
+                "family/case | no_dependency | com.example.Dirty\$Inner | archunit-only | #133: a | b",
+                "family/case|no_dependency|com.example.Clean|lens-only|reason",
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                KnownOracleDifference(difference("com.example.Dirty\$Inner", OracleDifferenceKind.ARCHUNIT_ONLY), "#133: a | b"),
+                KnownOracleDifference(difference("com.example.Clean", OracleDifferenceKind.LENS_ONLY), "reason"),
+            ),
+            known,
+        )
+    }
+
+    @Test
+    fun rejectsKnownDifferencesWithoutReasonWithUnknownKindOrListedTwice() {
+        listOf(
+            listOf("family/case | no_dependency | com.example.Clean | lens-only"),
+            listOf("family/case | no_dependency | com.example.Clean | lens-only | "),
+            listOf("family/case | no_dependency | com.example.Clean | sometimes | reason"),
+            listOf(
+                "family/case | no_dependency | com.example.Clean | lens-only | reason",
+                "family/case | no_dependency | com.example.Clean | archunit-only | other reason",
+            ),
+        ).forEach { lines ->
+            assertThrows(lines.toString(), IllegalArgumentException::class.java) {
+                ArchUnitOracleComparison.parseKnownDifferences(lines)
+            }
+        }
+    }
+
+    private fun difference(
+        className: String,
+        kind: OracleDifferenceKind,
+    ) = OracleDifference("family/case", "no_dependency", className, kind)
+}

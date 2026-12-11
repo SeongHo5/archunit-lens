@@ -1,0 +1,61 @@
+# Verdicts on which ArchUnit Lens is known to differ from real ArchUnit.
+#
+# The oracle differential test fails for every difference that is missing here, and for every entry
+# here that no longer occurs. Remove an entry in the change that fixes its verdict.
+#
+# Format: scenario | rule | class | difference | reason
+#   lens-only      ArchUnit Lens warns, ArchUnit reports no violation for the class (false positive)
+#   archunit-only  ArchUnit reports a violation, ArchUnit Lens is silent (false negative)
+# A rule whose that() clause selects no class fails as a whole in ArchUnit ("failed to check any
+# classes") and blames no class, so a warning of ArchUnit Lens for such a rule is lens-only.
+# The class is a JVM binary name. A type parameter, which only ArchUnit Lens treats as a class, is
+# written as Owner<T>.
+
+# Package dependency bans (#133)
+dependencyBan/unusedImport | domain_must_not_depend_on_infrastructure | com.example.domain.UnusedImport | lens-only | #133: an import statement leaves no dependency in the class file
+dependencyBan/javadocLink | domain_must_not_depend_on_infrastructure | com.example.domain.JavadocLink | lens-only | #133: a Javadoc link leaves no dependency in the class file
+dependencyBan/localVariableType | domain_must_not_depend_on_infrastructure | com.example.domain.LocalVariableType | lens-only | #133: ArchUnit creates no dependency for a local variable type
+dependencyBan/inlinedConstant | domain_must_not_depend_on_infrastructure | com.example.domain.InlinedConstant | lens-only | #133: javac inlines the constant, so its qualifier leaves no dependency
+dependencyBan/catchClause | domain_must_not_depend_on_infrastructure | com.example.domain.CatchClause | lens-only | #133, #142: ArchUnit 1.4.1 records no dependency for a catch type; 1.5.0 and later do
+dependencyBan/selfReference | selfcontained_must_not_depend_on_selfcontained | com.example.selfcontained.SelfReference | lens-only | #133: ArchUnit creates no dependency from a class to itself
+dependencyBan/fullyQualifiedStaticCall | domain_must_not_depend_on_infrastructure | com.example.domain.FullyQualifiedStaticCall | archunit-only | #133: a qualifier in expression position is not checked
+dependencyBan/onDemandImportStaticCall | domain_must_not_depend_on_infrastructure | com.example.domain.OnDemandImportStaticCall | archunit-only | #133: on-demand imports are skipped and the call qualifier is not checked
+dependencyBan/chainedCall | domain_must_not_depend_on_infrastructure | com.example.domain.ChainedCall | archunit-only | #133: the owner of a chained call target is never named in the source
+dependencyBan/methodReference | domain_must_not_depend_on_infrastructure | com.example.domain.MethodReference | archunit-only | #133: the qualifier of a method reference is not checked
+
+# Exact code-access owners (#136)
+codeAccessOwner/objectMethodOnClassReceiver | no_Object_hashCode | com.example.access.ObjectMethodOnClassReceiver | archunit-only | #136: javac records java.lang.Object as the owner of an Object method the receiver class does not override
+codeAccessOwner/objectMethodOnClassReceiver | no_Plain_hashCode | com.example.access.ObjectMethodOnClassReceiver | lens-only | #136: Lens takes the receiver type as the owner of an inherited Object method
+codeAccessOwner/inheritedStaticInInnerClass | no_Base_staticField | com.example.access.InheritedStaticInInnerClass$Inner | archunit-only | #136: javac records the declaring class for a static field the enclosing class inherits
+codeAccessOwner/inheritedStaticInInnerClass | no_Base_staticMethod | com.example.access.InheritedStaticInInnerClass$Inner | archunit-only | #136: javac records the declaring class for a static method the enclosing class inherits
+codeAccessOwner/inheritedStaticInInnerClass | no_Outer_staticField | com.example.access.InheritedStaticInInnerClass$Inner | lens-only | #136: Lens takes the enclosing class as the owner of an inherited static field
+codeAccessOwner/inheritedStaticInInnerClass | no_Outer_staticMethod | com.example.access.InheritedStaticInInnerClass$Inner | lens-only | #136: Lens takes the enclosing class as the owner of an inherited static method
+codeAccessOwner/staticImportViaSubclass | no_Sub_staticField | com.example.access.StaticImportViaSubclass | archunit-only | #136: javac records the type named in the static import as the field owner
+codeAccessOwner/staticImportViaSubclass | no_Sub_staticMethod | com.example.access.StaticImportViaSubclass | archunit-only | #136: javac records the type named in the static import as the method owner
+codeAccessOwner/staticImportViaSubclass | no_Base_staticField | com.example.access.StaticImportViaSubclass | lens-only | #136: Lens takes the declaring class as the owner of a statically imported field
+codeAccessOwner/staticImportViaSubclass | no_Base_staticMethod | com.example.access.StaticImportViaSubclass | lens-only | #136: Lens takes the declaring class as the owner of a statically imported method
+codeAccessOwner/anonymousClassReceiver | no_Thread_start | com.example.access.AnonymousClassReceiver | lens-only | #136: javac records the anonymous class as the owner, Lens takes its base class
+
+# Nested type names (#134, #138)
+nestedTypeName/nestedAnnotationName | handlers_selected_by_binary_name | com.example.tagged.Tagged | archunit-only | #134: ArchUnit matches the binary name Outer$Nested, Lens does not
+nestedTypeName/nestedAnnotationName | handlers_selected_by_canonical_name | com.example.tagged.Tagged | lens-only | #134: ArchUnit does not match the canonical name Outer.Nested and selects no class, Lens does
+nestedTypeName/anonymousClassSimpleName | services_end_with_Service | com.example.service.OrderService$1 | archunit-only | #138: ArchUnit checks the anonymous class, whose simple name is empty; Lens skips classes without a name
+
+# Annotation retention (#135)
+annotationRetention/sourceRetentionForbiddenAnnotation | domain_must_not_be_SourceOnly | com.example.domain.Order | lens-only | #135: a SOURCE-retained annotation is absent from the class file
+annotationRetention/sourceRetentionAnnotatedSelector | SourceOnly_classes_end_with_Entity | com.example.domain.Order | lens-only | #135: a SOURCE-retained annotation is absent from the class file, so ArchUnit selects no class
+
+# Implicit members (#138, #139)
+implicitMember/enumImplicitMethods | model_methods_are_not_static | com.example.model.Kind | archunit-only | #138: values(), valueOf(String) and $values() are not written in the source
+implicitMember/recordCanonicalConstructor | model_constructors_are_private | com.example.model.Point | archunit-only | #138: the implicit canonical constructor of a record is not evaluated
+implicitMember/recordComponentFields | model_fields_are_not_final | com.example.model.Point | archunit-only | #138: the implicit component fields of a record are not evaluated
+implicitMember/implicitSuperConstructorCall | no_Base_constructor | com.example.access.Child | archunit-only | #139: the implicit default constructor calls the superclass constructor
+implicitMember/anonymousClassConstructorCall | no_Thread_constructor | com.example.access.AnonymousSubclass$1 | archunit-only | #139: the anonymous class constructor calls the superclass constructor
+
+# Constant field access (#88, #139)
+constantFieldAccess/enumConstantRead | no_Level_DEBUG | com.example.constants.Level | archunit-only | #139: the enum initializes and copies its constants in compiler-generated code
+constantFieldAccess/primitiveAndStringConstants | no_INSTANCE | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
+constantFieldAccess/primitiveAndStringConstants | no_MUTABLE | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
+constantFieldAccess/primitiveAndStringConstants | no_OBJECT | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
+constantFieldAccess/primitiveAndStringConstants | no_RUNTIME | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
+constantFieldAccess/primitiveAndStringConstants | no_RUNTIME_TEXT | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)

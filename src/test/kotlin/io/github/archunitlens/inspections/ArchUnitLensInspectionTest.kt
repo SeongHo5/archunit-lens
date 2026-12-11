@@ -1708,7 +1708,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testExactFieldAccessSkipsInlinedPrimitiveAndStringReads() {
         addConstantFieldAccessFixture()
-        configureJavaFixture("ConstantReads.java", "codeaccess/constantFields/ConstantReads.java")
+        configureJavaFixture("ConstantReads.java", "$CONSTANT_FIELD_ACCESS_SCENARIO/ConstantReads.java")
 
         val constantNames = setOf("BOOLEAN", "BYTE", "SHORT", "CHAR", "INT", "LONG", "FLOAT", "DOUBLE", "TEXT", "EXPRESSION", "INSTANCE")
         val references = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiReferenceExpression::class.java)
@@ -1724,7 +1724,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testExactFieldAccessPreservesNonconstantReads() {
         addConstantFieldAccessFixture()
-        configureJavaFixture("RealReads.java", "codeaccess/constantFields/RealReads.java")
+        configureJavaFixture("RealReads.java", "$CONSTANT_FIELD_ACCESS_SCENARIO/RealReads.java")
 
         val warnings = warningHighlights()
         assertEquals(
@@ -1735,7 +1735,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testExactFieldAccessPreservesSimpleCompoundAndIncrementWrites() {
         addConstantFieldAccessFixture()
-        configureJavaFixture("FieldWrites.java", "codeaccess/constantFields/FieldWrites.java")
+        configureJavaFixture("FieldWrites.java", "$CONSTANT_FIELD_ACCESS_SCENARIO/FieldWrites.java")
 
         assertEquals(
             listOf("MUTABLE", "MUTABLE", "MUTABLE"),
@@ -3314,9 +3314,9 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         addCodeAccessJdkStubs()
         val constants = myFixture.addFileToProject(
             "src/main/java/com/example/constants/Constants.java",
-            testData("codeaccess/constantFields/Constants.java"),
+            testData("$CONSTANT_FIELD_ACCESS_SCENARIO/Constants.java"),
         )
-        addArchitectureRulesFixture("constantFieldAccess")
+        addArchitectureRules(testData("$CONSTANT_FIELD_ACCESS_SCENARIO/ArchitectureRules.java"))
         return constants
     }
 
@@ -3534,3 +3534,6 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(fixes.any { it.text.contains(navigationText) })
     }
 }
+
+/** Shared with the ArchUnit oracle corpus, so real ArchUnit evaluates the same inputs as these tests. */
+private const val CONSTANT_FIELD_ACCESS_SCENARIO = "archunitOracle/scenarios/constantFieldAccess/primitiveAndStringConstants"

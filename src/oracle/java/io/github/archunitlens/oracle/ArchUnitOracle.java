@@ -1,0 +1,336 @@
+package io.github.archunitlens.oracle;
+
+import com.tngtech.archunit.core.domain.Dependency;
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.properties.HasOwner;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.EvaluationResult;
+
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileObject;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.ToolProvider;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/**
+ * Generates the expected values of the ArchUnit oracle differential tests.
+ *
+ * <p>Every scenario directory of the corpus is compiled with {@code javac}, imported with the real
+ * {@link ClassFileImporter}, and evaluated against the {@code @ArchTest static final ArchRule} fields of its
+ * {@value #RULES_FILE_NAME}. The result is one {@code (scenario, rule, class, violated)} line per rule and
+ * imported class, which the IntelliJ fixture tests compare with the warnings ArchUnit Lens reports for the
+ * same sources. A rule whose {@code that()} clause selects no class also gets an
+ * {@value #EMPTY_SHOULD_MARKER} line, so that the comparison can tell it from a rule that passes.
+ *
+ * <p>This program runs on the isolated {@code oracle} source set classpath. It must stay free of IntelliJ
+ * Platform and plugin classes, and ArchUnit must never move from here to a plugin classpath.
+ */
+public final class ArchUnitOracle {
+    static final String RULES_FILE_NAME = "ArchitectureRules.java";
+    static final String EMPTY_SHOULD_MARKER = "empty-should";
+    private static final String SCENARIOS_DIRECTORY = "scenarios";
+    private static final String SUPPORT_DIRECTORY = "support";
+    private static final String ARCH_TEST_ANNOTATION = "com.tngtech.archunit.junit.ArchTest";
+
+    private ArchUnitOracle() {
+    }
+
+    /**
+     * @param args corpus directory, verdict output file, and a work directory for compiled classes
+     */
+    public static void main(String[] args) throws IOException {
+        if (args.length != 3) {
+            throw new IllegalArgumentException("Usage: ArchUnitOracle <corpus directory> <verdict file> <work directory>");
+        }
+        Path corpus = Path.of(args[0]);
+        Path verdictFile = Path.of(args[1]);
+        Path workDirectory = Path.of(args[2]);
+
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        if (compiler == null) {
+            throw new IllegalStateException("The ArchUnit oracle needs a JDK with javac, but none is available");
+        }
+        List<Path> supportSources = javaSources(corpus.resolve(SUPPORT_DIRECTORY));
+        List<Path> scenarios = scenarioDirectories(corpus.resolve(SCENARIOS_DIRECTORY));
+        if (scenarios.isEmpty()) {
+            throw new IllegalStateException("No scenario with " + RULES_FILE_NAME + " found under " + corpus);
+        }
+        verifyEverySourceBelongsToOneScenario(corpus.resolve(SCENARIOS_DIRECTORY), scenarios);
+
+        List<String> lines = new ArrayList<>();
+        lines.add("# ArchUnit oracle verdicts. Generated from " + SCENARIOS_DIRECTORY + "/; do not edit.");
+        lines.add("# archunit=" + ArchRule.class.getPackage().getImplementationVersion()
+                + " javac=" + System.getProperty("java.version"));
+        lines.add("# scenario\trule\tclass\tviolated, or " + EMPTY_SHOULD_MARKER + "\tscenario\trule");
+        int ruleCount = 0;
+        int verdictCount = 0;
+        for (Path scenario : scenarios) {
+            String id = scenarioId(corpus.resolve(SCENARIOS_DIRECTORY), scenario);
+            Set<String> emptyShouldRules = new TreeSet<>();
+            Map<String, Map<String, Boolean>> verdicts =
+                    evaluate(compiler, id, scenario, supportSources, workDirectory.resolve(id), emptyShouldRules);
+            ruleCount += verdicts.size();
+            for (Map.Entry<String, Map<String, Boolean>> rule : verdicts.entrySet()) {
+                verdictCount += rule.getValue().size();
+                rule.getValue().forEach((className, violated) ->
+                        lines.add(String.join("\t", id, rule.getKey(), className, violated.toString())));
+            }
+            emptyShouldRules.forEach(rule -> lines.add(String.join("\t", EMPTY_SHOULD_MARKER, id, rule)));
+        }
+        Files.createDirectories(verdictFile.toAbsolutePath().getParent());
+        Files.write(verdictFile, lines, StandardCharsets.UTF_8);
+        System.out.printf(
+                Locale.ROOT,
+                "ArchUnit oracle: %d scenarios, %d rules, %d verdicts -> %s%n",
+                scenarios.size(), ruleCount, verdictCount, verdictFile);
+    }
+
+    private static Map<String, Map<String, Boolean>> evaluate(
+            JavaCompiler compiler, String id, Path scenario, List<Path> supportSources, Path work,
+            Set<String> emptyShouldRules) throws IOException {
+        List<Path> ruleSources = new ArrayList<>(supportSources);
+        ruleSources.add(scenario.resolve(RULES_FILE_NAME));
+        List<Path> targetSources = javaSources(scenario).stream()
+                .filter(source -> !source.getFileName().toString().equals(RULES_FILE_NAME))
+                .collect(Collectors.toList());
+        if (targetSources.isEmpty()) {
+            throw new IllegalStateException("Scenario " + id + " has no target Java source next to " + RULES_FILE_NAME);
+        }
+
+        // Target classes are compiled without ArchUnit and kept apart from the rule classes, so that the
+        // importer sees exactly what a production source set would contain.
+        deleteRecursively(work);
+        Path targetClasses = Files.createDirectories(work.resolve("classes"));
+        Path ruleClasses = Files.createDirectories(work.resolve("rules"));
+        // An empty class path entry means the working directory to javac, so the still empty output
+        // directory stands in for "no class path".
+        compile(compiler, id, targetSources, targetClasses, targetClasses.toString());
+        compile(compiler, id, ruleSources, ruleClasses,
+                targetClasses + System.getProperty("path.separator") + System.getProperty("java.class.path"));
+
+        JavaClasses imported = new ClassFileImporter().importPath(targetClasses);
+        Set<String> classNames = imported.stream().map(JavaClass::getName).collect(Collectors.toCollection(TreeSet::new));
+        if (classNames.isEmpty()) {
+            throw new IllegalStateException("Scenario " + id + " compiled to no importable class");
+        }
+
+        Map<String, Map<String, Boolean>> verdicts = new TreeMap<>();
+        URL[] classPath = {ruleClasses.toUri().toURL(), targetClasses.toUri().toURL()};
+        try (URLClassLoader loader = new URLClassLoader(classPath, ArchUnitOracle.class.getClassLoader())) {
+            for (Map.Entry<String, ArchRule> rule : archRules(id, loader, ruleClasses).entrySet()) {
+                Set<String> violating = violatingClasses(id, rule.getKey(), rule.getValue(), imported);
+                if (selectsNoClass(rule.getValue(), imported)) {
+                    emptyShouldRules.add(rule.getKey());
+                }
+                Map<String, Boolean> byClass = new TreeMap<>();
+                classNames.forEach(className -> byClass.put(className, violating.contains(className)));
+                verdicts.put(rule.getKey(), byClass);
+            }
+        }
+        if (verdicts.isEmpty()) {
+            throw new IllegalStateException(
+                    "Scenario " + id + " declares no @ArchTest static final ArchRule field in " + RULES_FILE_NAME);
+        }
+        return verdicts;
+    }
+
+    private static Set<String> violatingClasses(String id, String ruleName, ArchRule rule, JavaClasses imported) {
+        // A rule that selects no class fails as a whole in ArchUnit and blames no class, so it has no
+        // per-class verdict. Allowing the empty should keeps such rules comparable.
+        EvaluationResult result = rule.allowEmptyShould(true).evaluate(imported);
+        Set<String> violating = new TreeSet<>();
+        result.handleViolations((Collection<Object> objects, String message) ->
+                objects.forEach(object -> violating.add(owningClass(object).getName())));
+        if (result.hasViolation() == violating.isEmpty()) {
+            throw new IllegalStateException(
+                    "Scenario " + id + ", rule " + ruleName + ": violations could not be attributed to classes: "
+                            + result.getFailureReport().getDetails());
+        }
+        violating.forEach(className -> {
+            if (!imported.contain(className)) {
+                throw new IllegalStateException(
+                        "Scenario " + id + ", rule " + ruleName + ": violation in " + className + ", which was not imported");
+            }
+        });
+        return violating;
+    }
+
+    /**
+     * Tells whether ArchUnit fails {@code rule} as a whole because nothing reaches its should clause. The
+     * verdicts were already computed with the empty should allowed, so this failure is the only one left.
+     */
+    private static boolean selectsNoClass(ArchRule rule, JavaClasses imported) {
+        try {
+            rule.evaluate(imported);
+            return false;
+        } catch (AssertionError emptyShould) {
+            return true;
+        }
+    }
+
+    /** Maps the object an ArchUnit violation is reported for to the class it originates from. */
+    private static JavaClass owningClass(Object violatingObject) {
+        if (violatingObject instanceof JavaClass) {
+            return (JavaClass) violatingObject;
+        }
+        if (violatingObject instanceof Dependency) {
+            return ((Dependency) violatingObject).getOriginClass();
+        }
+        if (violatingObject instanceof HasOwner) {
+            return owningClass(((HasOwner<?>) violatingObject).getOwner());
+        }
+        throw new IllegalStateException("Cannot attribute a violation of " + violatingObject.getClass().getName()
+                + " to a class: " + violatingObject);
+    }
+
+    private static Map<String, ArchRule> archRules(String id, ClassLoader loader, Path ruleClasses) throws IOException {
+        Map<String, ArchRule> rules = new TreeMap<>();
+        for (String className : classNames(ruleClasses)) {
+            Class<?> ruleClass;
+            try {
+                ruleClass = Class.forName(className, false, loader);
+            } catch (ClassNotFoundException e) {
+                throw new IllegalStateException("Scenario " + id + ": cannot load compiled rule class " + className, e);
+            }
+            for (Field field : ruleClass.getDeclaredFields()) {
+                if (!isArchTestRule(field)) {
+                    continue;
+                }
+                ArchRule rule;
+                try {
+                    field.setAccessible(true);
+                    rule = (ArchRule) field.get(null);
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException("Scenario " + id + ": cannot read rule field " + field.getName(), e);
+                } catch (ExceptionInInitializerError e) {
+                    // ArchUnit validates some rules while they are built. Such a rule has no verdict to compare.
+                    throw new IllegalStateException(
+                            "Scenario " + id + ": ArchUnit rejected a rule of " + className + ": " + e.getCause(), e);
+                }
+                if (rules.put(field.getName(), rule) != null) {
+                    throw new IllegalStateException("Scenario " + id + ": duplicate rule name " + field.getName());
+                }
+            }
+        }
+        return rules;
+    }
+
+    private static boolean isArchTestRule(Field field) {
+        int modifiers = field.getModifiers();
+        return Modifier.isStatic(modifiers)
+                && Modifier.isFinal(modifiers)
+                && field.getType() == ArchRule.class
+                && Arrays.stream(field.getAnnotations())
+                        .anyMatch(annotation -> annotation.annotationType().getName().equals(ARCH_TEST_ANNOTATION));
+    }
+
+    private static void compile(JavaCompiler compiler, String id, List<Path> sources, Path output, String classPath)
+            throws IOException {
+        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+        try (StandardJavaFileManager files = compiler.getStandardFileManager(diagnostics, Locale.ROOT, StandardCharsets.UTF_8)) {
+            List<String> options = List.of(
+                    "-d", output.toString(),
+                    "-classpath", classPath,
+                    "-sourcepath", "",
+                    "-proc:none",
+                    "-Xlint:none");
+            boolean compiled = compiler
+                    .getTask(null, files, diagnostics, options, null, files.getJavaFileObjectsFromPaths(sources))
+                    .call();
+            if (!compiled) {
+                throw new IllegalStateException("javac failed for scenario " + id + ":\n" + diagnostics.getDiagnostics().stream()
+                        .map(diagnostic -> diagnostic.toString())
+                        .collect(Collectors.joining("\n")));
+            }
+        }
+    }
+
+    private static List<Path> scenarioDirectories(Path scenariosRoot) throws IOException {
+        if (!Files.isDirectory(scenariosRoot)) {
+            return List.of();
+        }
+        try (Stream<Path> paths = Files.walk(scenariosRoot)) {
+            return paths.filter(path -> path.getFileName().toString().equals(RULES_FILE_NAME))
+                    .map(Path::getParent)
+                    .sorted(Comparator.comparing(path -> scenarioId(scenariosRoot, path)))
+                    .collect(Collectors.toList());
+        }
+    }
+
+    /**
+     * Fails for a source that no scenario would compile, such as one next to a misnamed rules file, and
+     * for a scenario nested in another one, whose sources would be compiled twice.
+     */
+    private static void verifyEverySourceBelongsToOneScenario(Path scenariosRoot, List<Path> scenarios) throws IOException {
+        for (Path source : javaSources(scenariosRoot)) {
+            long owners = scenarios.stream().filter(source::startsWith).count();
+            if (owners != 1) {
+                throw new IllegalStateException(scenariosRoot.relativize(source) + " belongs to " + owners
+                        + " scenarios; every source must be in exactly one directory with " + RULES_FILE_NAME);
+            }
+        }
+    }
+
+    private static String scenarioId(Path scenariosRoot, Path scenario) {
+        return scenariosRoot.relativize(scenario).toString().replace('\\', '/');
+    }
+
+    private static List<Path> javaSources(Path directory) throws IOException {
+        if (!Files.isDirectory(directory)) {
+            return List.of();
+        }
+        try (Stream<Path> paths = Files.walk(directory)) {
+            return paths.filter(path -> Files.isRegularFile(path) && path.getFileName().toString().endsWith(".java"))
+                    .sorted()
+                    .collect(Collectors.toList());
+        }
+    }
+
+    private static List<String> classNames(Path classesDirectory) throws IOException {
+        try (Stream<Path> paths = Files.walk(classesDirectory)) {
+            return paths.filter(path -> path.getFileName().toString().endsWith(".class"))
+                    .map(path -> classesDirectory.relativize(path).toString())
+                    .map(path -> path.substring(0, path.length() - ".class".length()).replace('\\', '.').replace('/', '.'))
+                    .sorted()
+                    .collect(Collectors.toList());
+        }
+    }
+
+    private static void deleteRecursively(Path directory) throws IOException {
+        if (!Files.exists(directory)) {
+            return;
+        }
+        try (Stream<Path> paths = Files.walk(directory)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.delete(path);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+        }
+    }
+}
