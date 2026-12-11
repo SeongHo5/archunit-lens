@@ -1,5 +1,6 @@
 package io.github.archunitlens.rules
 
+import com.intellij.openapi.progress.ProgressManager
 import java.util.regex.PatternSyntaxException
 
 /**
@@ -12,8 +13,15 @@ class PackagePattern private constructor(
     val identifier: String,
     private val regex: Regex,
 ) {
-    /** Returns whether the whole [packageName] matches, like `PackageMatcher.matches`. */
-    fun matches(packageName: String): Boolean = regex.matches(packageName)
+    /**
+     * Returns whether the whole [packageName] matches, like `PackageMatcher.matches`.
+     *
+     * Valid identifiers such as `*..*..*..x` can backtrack for seconds on long package names, so matching checks
+     * for cancellation while the regular expression reads [packageName].
+     *
+     * @throws com.intellij.openapi.progress.ProcessCanceledException when the current progress is canceled
+     */
+    fun matches(packageName: String): Boolean = regex.matches(CancelableCharSequence(packageName))
 
     override fun toString(): String = identifier
 
@@ -41,6 +49,36 @@ class PackagePattern private constructor(
             return PackagePattern(identifier, Regex(convertToRegex(identifier)))
         }
     }
+}
+
+private const val READS_PER_CANCELLATION_CHECK = 1024
+
+/**
+ * Reads [text] for one regular expression match and calls [ProgressManager.checkCanceled] after every
+ * [READS_PER_CANCELLATION_CHECK] character reads, so short matches never reach the check. Without a progress
+ * indicator or an application, the check returns immediately.
+ */
+private class CancelableCharSequence(
+    private val text: String,
+) : CharSequence {
+    private var reads = 0
+
+    override val length: Int
+        get() = text.length
+
+    override fun get(index: Int): Char {
+        if (++reads % READS_PER_CANCELLATION_CHECK == 0) {
+            ProgressManager.checkCanceled()
+        }
+        return text[index]
+    }
+
+    override fun subSequence(
+        startIndex: Int,
+        endIndex: Int,
+    ): CharSequence = text.subSequence(startIndex, endIndex)
+
+    override fun toString(): String = text
 }
 
 // Ported from `validate` and `convertToRegex` of `com.tngtech.archunit.core.domain.PackageMatcher` in ArchUnit 1.4.1

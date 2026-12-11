@@ -75,6 +75,17 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
         assertWarnings("shop/webapp/PageController.java")
     }
 
+    fun testResolvedPackageArrayMatchesWildcardPattern() {
+        addRules("packagePatternResolvedArray")
+        addJavaSources()
+
+        assertWarnings(
+            "shop/service/order/OrderHandler.java",
+            warning("order_package_types_should_be_interfaces", ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")),
+        )
+        assertWarnings("shop/service/OrderRegistry.java")
+    }
+
     fun testInvalidPackageIdentifiersStayMetadataOnlyAndShowTheReason() {
         addRules("packagePatternInvalidIdentifiers")
         addJavaSources()

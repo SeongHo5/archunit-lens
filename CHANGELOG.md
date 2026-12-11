@@ -22,6 +22,8 @@
 - Resolved the inspection name, inspection group, and settings page display names from the plugin message bundle instead of showing raw `%` keys, and moved the settings page under Settings | Tools as documented.
 - Matched scan exclusions by whole directory names in the rule file's path inside the project, taken from the topmost content root that contains the file (normally the project directory), instead of substrings of the absolute path. Rule files in paths such as `regenerated/` or in a checkout below a `generated-*` directory are no longer silently excluded, and multi-segment entries such as `build/generated` match consecutive directories. A customized value that relied on matching part of a directory name or a file name no longer excludes those files.
 - Stopped matching package segments that contain non-ASCII characters or `$` through `..`, as ArchUnit 1.4.1 does; for example, `..domain..` no longer matches `한글.domain` or `a$b.domain`.
+- Matched identifiers that contain `$` as ArchUnit 1.4.1 does: the `$` acts as a regular-expression end anchor, so `com.a$b` no longer matches the package `com.a$b`.
+- Applied ArchUnit 1.4.1 validity rules to empty and dot-only identifiers: `""` and `..` are now live and match like ArchUnit (`""` matches only the default package; `..` matches the default package and packages with at least two segments, but not a single-segment package such as `com`), while identifiers with three or more dots in a row, such as `...`, stay metadata-only.
 
 ## [0.3.3] - 2026-12-10
 

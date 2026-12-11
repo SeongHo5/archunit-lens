@@ -62,6 +62,11 @@ class PackagePatternTest {
         MatchCase("com.*.service", "com.service", false),
         MatchCase("한글..", "한글.domain", true),
         MatchCase("a\$b..", "a\$b.domain", false),
+        // `$` stays a regular-expression end anchor, as in ArchUnit 1.4.1.
+        MatchCase("com.a\$b", "com.a\$b", false),
+        MatchCase("com.foo\$", "com.foo", true),
+        MatchCase("", "", true),
+        MatchCase("", "com", false),
         MatchCase("..", "", true),
         MatchCase("..", "a", false),
         MatchCase("..", "a.b", true),
@@ -105,6 +110,9 @@ class PackagePatternTest {
             ".com.example",
             "com.(**)",
             "com.*(**)",
+            "com.()",
+            "com.(|)",
+            "com.[|]",
             "pack.[a.c|b*].d",
             "[..|x]",
             "한글..",
@@ -135,6 +143,7 @@ class PackagePatternTest {
             "com.ex-ample" to "Package Identifier 'com.ex-ample' may only consist of valid java identifier parts or the symbols '.)(*'",
             // `validate` accepts these, but ArchUnit then fails to compile the converted regular expression.
             "com.(service" to "Unclosed group",
+            "(" to "Unclosed group",
             "com.service)" to "Unmatched closing ')'",
             "com.[a|b" to "Unclosed character class",
         ).forEach { (identifier, reason) ->

@@ -1041,6 +1041,24 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
     }
 
+    fun testResolvedPackageArrayAcceptsArchUnitPackagePatterns() {
+        val discovered = discoverSingleRule(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                class ArchitectureRules {
+                    private static final String[] PACKAGES = {"..util..", "..service.*"};
+                    @ArchTest static final ArchRule rule = classes().that().resideInAnyPackage(PACKAGES).should().beInterfaces();
+                }
+            """.trimIndent(),
+        )
+
+        assertTrue(discovered.liveRule is ClassConventionRule)
+        assertEquals(SupportStatus.Supported, discovered.descriptor.supportStatus)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..util..", "..service.*")), discovered.descriptor.predicate)
+    }
+
     fun testExactHandlersKeepSupportedPackagePatternFormsLive() {
         val packageDependency = discoverSingleRule(
             exactRule(
