@@ -1,0 +1,483 @@
+package io.github.archunitlens.rules
+
+import com.intellij.ide.highlighter.JavaClassFileType
+import com.intellij.lang.java.JavaLanguage
+import com.intellij.openapi.project.DumbService
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ProjectRootModificationTracker
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiAnnotation
+import com.intellij.psi.PsiAnonymousClass
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassObjectAccessExpression
+import com.intellij.psi.PsiCompiledElement
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiExpression
+import com.intellij.psi.PsiField
+import com.intellij.psi.PsiImportStatement
+import com.intellij.psi.PsiImportStaticStatement
+import com.intellij.psi.PsiJavaCodeReferenceElement
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiLiteralExpression
+import com.intellij.psi.PsiManager
+import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.PsiPackage
+import com.intellij.psi.PsiParenthesizedExpression
+import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiTypeCastExpression
+import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.util.PsiModificationTracker
+import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.util.concurrency.annotations.RequiresReadLock
+
+/**
+ * Project-wide modification counts that a rule file's discovery result can depend on,
+ * read once before a collection parses any rule file.
+ */
+internal data class ArchRuleFileEnvironment(
+    val projectRootModificationCount: Long,
+    val dumbModeModificationCount: Long,
+    val javaModificationCount: Long,
+    val psiModificationCount: Long,
+    val vfsStructureModificationCount: Long,
+) {
+    /**
+     * Whether Java declarations may have appeared, disappeared, or moved. Directory moves change no Java PSI
+     * count, so file creations, deletions, moves, and renames are counted as well.
+     */
+    fun javaDeclarationsMayDifferFrom(other: ArchRuleFileEnvironment): Boolean = javaModificationCount != other.javaModificationCount ||
+        vfsStructureModificationCount != other.vfsStructureModificationCount
+
+    companion object {
+        fun capture(project: Project): ArchRuleFileEnvironment {
+            val psiModificationTracker = PsiModificationTracker.getInstance(project)
+            return ArchRuleFileEnvironment(
+                projectRootModificationCount = ProjectRootModificationTracker.getInstance(project).modificationCount,
+                dumbModeModificationCount = DumbService.getInstance(project).modificationTracker.modificationCount,
+                javaModificationCount = psiModificationTracker.forLanguage(JavaLanguage.INSTANCE).modificationCount,
+                psiModificationCount = psiModificationTracker.modificationCount,
+                vfsStructureModificationCount = VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS.modificationCount,
+            )
+        }
+    }
+}
+
+/**
+ * Inputs one rule file's discovery result was derived from, recorded in the read action that parsed it.
+ *
+ * Besides the rule file itself, the result depends on the content of every project Java source file that a
+ * consulted name resolved into: `@ArchTest`, `@ArchIgnore`, and `@AnalyzeClasses` declarations,
+ * `ArchRule` field types, entry-point owners, class-literal targets, constants and the constants their
+ * initializers use, qualified string type lookups, the supertypes searched for inherited members, and
+ * static-import owners. Compiled library classes change only with the project roots. Dumb-mode
+ * transitions invalidate results that may have been computed while indexes were incomplete.
+ *
+ * A name resolved through an on-demand or implicit `java.lang` import is shadowed by a class with the same
+ * simple name that appears in the referencing file's package or in another on-demand imported package, so
+ * those qualified names are recorded as [absentClassNames] and looked up again only after a Java change or a
+ * VFS file creation, deletion, move, or rename. A name that did not resolve ties the result to those changes,
+ * and a declaration outside Java
+ * sources and class files, such as a Kotlin light class, ties it to every PSI change.
+ *
+ * A dependency file is recorded with its URL as well as its content stamp: a VFS move keeps the stamp but can
+ * take the file out of the rule file's resolve scope.
+ *
+ * Only VFS files, URLs, class names, and counters are retained, never PSI.
+ */
+internal class ArchRuleFileDependencies private constructor(
+    private val sourceFileStamps: Map<VirtualFile, SourceFileStamp>,
+    private val absentClassNames: Set<String>,
+    private val dependsOnJavaChanges: Boolean,
+    private val dependsOnAllPsiChanges: Boolean,
+    private val parsedIn: ArchRuleFileEnvironment,
+) {
+    /**
+     * Returns these dependencies when every recorded input is unchanged, a copy stamped with the current Java
+     * modification count when only Java changes happened and none of them can affect the result (so the
+     * absent-class lookups are not repeated), or `null` when the rule file must be parsed again.
+     */
+    @RequiresReadLock
+    fun revalidate(
+        psiManager: PsiManager,
+        environment: ArchRuleFileEnvironment,
+    ): ArchRuleFileDependencies? {
+        val unchanged = parsedIn.projectRootModificationCount == environment.projectRootModificationCount &&
+            parsedIn.dumbModeModificationCount == environment.dumbModeModificationCount &&
+            (!dependsOnAllPsiChanges || parsedIn.psiModificationCount == environment.psiModificationCount) &&
+            sourceFileStamps.all { (file, recorded) ->
+                file.isValid && file.url == recorded.url && psiManager.contentStamp(file) == recorded.contentStamp
+            }
+        return when {
+            !unchanged -> null
+            !parsedIn.javaDeclarationsMayDifferFrom(environment) -> this
+            dependsOnJavaChanges || !absentClassesAreStillAbsent(psiManager.project) -> null
+            else -> ArchRuleFileDependencies(
+                sourceFileStamps = sourceFileStamps,
+                absentClassNames = absentClassNames,
+                dependsOnJavaChanges = false,
+                dependsOnAllPsiChanges = dependsOnAllPsiChanges,
+                parsedIn = parsedIn.copy(
+                    javaModificationCount = environment.javaModificationCount,
+                    vfsStructureModificationCount = environment.vfsStructureModificationCount,
+                ),
+            )
+        }
+    }
+
+    /** A name found through an on-demand or implicit `java.lang` import changes once a class that shadows it exists. */
+    private fun absentClassesAreStillAbsent(project: Project): Boolean {
+        if (absentClassNames.isEmpty()) return true
+        val javaPsiFacade = JavaPsiFacade.getInstance(project)
+        val scope = GlobalSearchScope.allScope(project)
+        return absentClassNames.none { javaPsiFacade.findClass(it, scope) != null }
+    }
+
+    companion object {
+        /**
+         * Records what [ArchRuleSourceFinder] and [ArchRuleParser] consulted for [file] and its [sources].
+         * Must run in the read action that produced [sources], with [environment] captured before parsing.
+         */
+        @RequiresReadLock
+        fun collect(
+            file: PsiJavaFile,
+            sources: List<ArchRuleSource>,
+            environment: ArchRuleFileEnvironment,
+        ): ArchRuleFileDependencies {
+            val collector = DependencyCollector(file)
+            collector.collect(sources)
+            return ArchRuleFileDependencies(
+                sourceFileStamps = collector.sourceFileStamps,
+                absentClassNames = collector.absentClassNames,
+                dependsOnJavaChanges = collector.dependsOnJavaChanges,
+                dependsOnAllPsiChanges = collector.dependsOnAllPsiChanges,
+                parsedIn = environment,
+            )
+        }
+    }
+}
+
+/**
+ * Content version of [file] as seen by PSI: the committed document stamp when a document is loaded,
+ * otherwise the VFS stamp. Unlike `PsiFile.getModificationStamp()`, it survives PSI being collected and
+ * recreated, and every edit produces a new value even when the text hash does not change.
+ */
+internal fun PsiManager.contentStamp(file: VirtualFile): Long? = findViewProvider(file)?.modificationStamp
+
+/** Where a dependency file was and which content version of it was read. */
+internal data class SourceFileStamp(
+    val url: String,
+    val contentStamp: Long,
+)
+
+/**
+ * Walks the references whose resolution [ArchRuleSourceFinder] and [ArchRuleParser] consult. Keep it in
+ * sync with new resolution sites in those classes, or their cached results can become stale.
+ */
+private class DependencyCollector(private val ruleFile: PsiJavaFile) {
+    private val ruleVirtualFile = ruleFile.virtualFile
+    private val trackedClasses = HashSet<PsiClass>()
+    private val staticImportFiles = HashSet<PsiJavaFile>()
+    private val visitedFields = HashSet<PsiField>()
+    private val pendingSuperReferences = ArrayDeque<PsiJavaCodeReferenceElement>()
+
+    val sourceFileStamps = LinkedHashMap<VirtualFile, SourceFileStamp>()
+    val absentClassNames = LinkedHashSet<String>()
+    var dependsOnJavaChanges = false
+        private set
+    var dependsOnAllPsiChanges = false
+        private set
+
+    fun collect(sources: List<ArchRuleSource>) {
+        PsiTreeUtil.findChildrenOfType(ruleFile, PsiAnnotation::class.java).forEach(::trackDiscoveryAnnotation)
+        PsiTreeUtil.findChildrenOfType(ruleFile, PsiField::class.java).forEach { field ->
+            field.typeElement?.innermostComponentReferenceElement
+                ?.takeIf { it.referenceName == ARCH_RULE_NAME }
+                ?.let(::trackTypeReference)
+        }
+        sources.forEach { trackInitializer(it.initializer) }
+        while (pendingSuperReferences.isNotEmpty()) {
+            trackTypeReference(pendingSuperReferences.removeFirst())
+        }
+    }
+
+    /** `@ArchTest`, `@ArchIgnore`, and `@AnalyzeClasses` are recognized by resolved identity; other names cannot match. */
+    private fun trackDiscoveryAnnotation(annotation: PsiAnnotation) {
+        val reference = annotation.nameReferenceElement ?: return
+        if (reference.referenceName !in DISCOVERY_ANNOTATION_NAMES) return
+        trackTypeReference(reference)
+        if (reference.referenceName != ANALYZE_CLASSES_NAME) return
+        PsiTreeUtil.findChildrenOfType(annotation.parameterList, PsiClassObjectAccessExpression::class.java)
+            .forEach(::trackClassLiteral)
+        PsiTreeUtil.findChildrenOfType(annotation.parameterList, PsiReferenceExpression::class.java)
+            .forEach(::trackValueReference)
+        trackCastTypes(annotation.parameterList)
+    }
+
+    /**
+     * The parser resolves only the root call among the DSL method names, but any value in the chain can be
+     * resolved or constant-folded (package-list fields, `JavaModifier` constants, `because(...)` reasons), so
+     * every non-call reference is tracked, including those nested in concatenations.
+     */
+    private fun trackInitializer(initializer: PsiExpression) {
+        RawCallExtractor.callsWithSource(initializer).firstOrNull()?.second
+            ?.takeIf { it.methodExpression.referenceName in ARCHUNIT_SUBJECT_ENTRY_POINTS }
+            ?.let { trackMethodReference(it.methodExpression) }
+        initializer.selfAndDescendants<PsiClassObjectAccessExpression>().forEach(::trackClassLiteral)
+        initializer.selfAndDescendants<PsiReferenceExpression>()
+            .filterNot { reference -> (reference.parent as? PsiMethodCallExpression)?.methodExpression == reference }
+            .forEach(::trackValueReference)
+        trackCastTypes(initializer)
+        initializer.selfAndDescendants<PsiMethodCallExpression>()
+            .filter { it.methodExpression.referenceName in TYPE_NAME_ARGUMENT_METHODS }
+            .forEach { call ->
+                call.argumentList.expressions.forEach { argument ->
+                    val literal = argument.unwrapped() as? PsiLiteralExpression ?: return@forEach
+                    trackQualifiedTypeLookup(literal.value as? String, initializer)
+                }
+            }
+    }
+
+    private fun trackClassLiteral(literal: PsiClassObjectAccessExpression) {
+        literal.operand.innermostComponentReferenceElement?.let(::trackTypeReference)
+    }
+
+    private fun trackQualifiedTypeLookup(
+        qualifiedName: String?,
+        context: PsiElement,
+    ) {
+        if (qualifiedName == null || '.' !in qualifiedName) return
+        val found = JavaPsiFacade.getInstance(context.project).findClass(qualifiedName, context.resolveScope)
+        if (found == null) dependsOnJavaChanges = true else trackDeclaration(found)
+    }
+
+    private fun trackMethodReference(expression: PsiReferenceExpression) {
+        val results = expression.multiResolve(false)
+        if (results.isEmpty()) dependsOnJavaChanges = true
+        results.forEach { result -> result.element?.let(::trackDeclaration) }
+        expression.qualifierExpression?.let(::trackQualifier) ?: trackSimpleNameScope(expression)
+    }
+
+    private fun trackValueReference(reference: PsiReferenceExpression) {
+        when (val target = reference.resolve()) {
+            null -> dependsOnJavaChanges = true
+            is PsiPackage -> Unit
+            is PsiClass -> trackTypeReference(reference)
+            is PsiField -> {
+                trackDeclaration(target)
+                reference.qualifierExpression?.let(::trackQualifier) ?: trackSimpleNameScope(reference)
+                if (target !is PsiCompiledElement && visitedFields.add(target)) {
+                    target.typeElement?.innermostComponentReferenceElement?.let(::trackTypeReference)
+                    target.initializer?.let { initializer ->
+                        initializer.selfAndDescendants<PsiReferenceExpression>()
+                            .forEach(::trackValueReference)
+                        trackCastTypes(initializer)
+                    }
+                    if (target.containingFile == ruleFile) trackSameNameReferencesInNest(target)
+                }
+            }
+            else -> trackDeclaration(target)
+        }
+    }
+
+    /**
+     * `StaticClassFactResolver` resolves every reference with a package-list field's name in the rule class's
+     * nest to prove the array is neither written nor escaped; a nested class's inherited field of the same name
+     * decides whether such a reference is the rule's field.
+     */
+    private fun trackSameNameReferencesInNest(field: PsiField) {
+        var nestHost = field.containingClass ?: return
+        while (true) nestHost = nestHost.containingClass ?: break
+        nestHost.selfAndDescendants<PsiReferenceExpression>()
+            .filter { it.referenceName == field.name }
+            .forEach(::trackValueReference)
+    }
+
+    /** Cast types take part in constant folding and are type names, not reference expressions. */
+    private fun trackCastTypes(expression: PsiElement) {
+        expression.selfAndDescendants<PsiTypeCastExpression>()
+            .forEach { cast -> cast.castType?.innermostComponentReferenceElement?.let(::trackTypeReference) }
+    }
+
+    private fun trackTypeReference(reference: PsiJavaCodeReferenceElement) {
+        when (val target = reference.resolve()) {
+            null -> dependsOnJavaChanges = true
+            is PsiPackage -> Unit
+            is PsiClass -> {
+                trackDeclaration(target)
+                if (!reference.isQualified) {
+                    trackSimpleNameScope(reference)
+                    if (!isShadowProof(reference, target)) trackShadowingClassNames(reference, target)
+                } else if (target.containingClass != null) {
+                    // A top-level class is qualified by its package; a member type is looked up in its qualifier.
+                    reference.qualifier?.let(::trackQualifier)
+                }
+            }
+            else -> trackDeclaration(target)
+        }
+    }
+
+    /** A qualified member is looked up in the qualifier's type hierarchy. */
+    private fun trackQualifier(qualifier: PsiElement) {
+        if (qualifier !is PsiJavaCodeReferenceElement) {
+            dependsOnJavaChanges = true
+            return
+        }
+        when (val target = qualifier.resolve()) {
+            null -> dependsOnJavaChanges = true
+            is PsiPackage -> Unit
+            is PsiClass -> {
+                trackTypeReference(qualifier)
+                trackHierarchy(target)
+            }
+            else -> if (qualifier is PsiReferenceExpression) trackValueReference(qualifier) else trackDeclaration(target)
+        }
+    }
+
+    /** A simple name is looked up in the enclosing classes, their supertypes, and the static imports. */
+    private fun trackSimpleNameScope(reference: PsiElement) {
+        if (reference.containingFile is PsiCompiledElement) return
+        var enclosing = PsiTreeUtil.getParentOfType(reference, PsiClass::class.java)
+        while (enclosing != null) {
+            trackHierarchy(enclosing)
+            enclosing = PsiTreeUtil.getParentOfType(enclosing, PsiClass::class.java)
+        }
+        (reference.containingFile as? PsiJavaFile)?.let(::trackStaticImports)
+    }
+
+    /**
+     * A simple type name resolved in the same file, through a single-type or single-static import, from the
+     * same package, or as a member type of an enclosing class hierarchy can only be shadowed by an edit to a
+     * tracked file. A name found through an on-demand or implicit `java.lang` import can be shadowed by a
+     * class that does not exist yet.
+     */
+    private fun isShadowProof(
+        reference: PsiJavaCodeReferenceElement,
+        target: PsiClass,
+    ): Boolean {
+        val file = reference.containingFile as? PsiJavaFile ?: return false
+        val targetFile = target.containingFile
+        if (targetFile == file) return true
+        val qualifiedName = target.qualifiedName
+        if (qualifiedName != null && file.importList?.findSingleClassImportStatement(qualifiedName) != null) return true
+        val outerClass = target.containingClass
+            ?: return (targetFile as? PsiJavaFile)?.packageName == file.packageName
+        return file.importsStaticMember(outerClass, target.name) || reference.isInMemberScopeOf(outerClass)
+    }
+
+    /**
+     * Same-package types take precedence over on-demand imports, and two on-demand imports of the same name are
+     * ambiguous (JLS 6.4.1, 7.5.2), so only a class with this simple name in the referencing file's package, in
+     * `java.lang`, or in one of its on-demand imported packages or classes can change the resolution. Member
+     * types brought in by static on-demand imports come from owners that are already tracked.
+     */
+    private fun trackShadowingClassNames(
+        reference: PsiJavaCodeReferenceElement,
+        target: PsiClass,
+    ) {
+        val file = reference.containingFile as? PsiJavaFile
+        val name = reference.referenceName
+        // A module import (Java 25) makes every package its module exports visible on demand; those packages
+        // are not enumerated here.
+        val importsModules = file?.importList?.allImportStatements.orEmpty()
+            .any { it !is PsiImportStatement && it !is PsiImportStaticStatement }
+        if (file == null || name == null || importsModules) {
+            dependsOnJavaChanges = true
+            return
+        }
+        val onDemandContainers = file.importList?.importStatements.orEmpty()
+            .filter { it.isOnDemand }
+            .mapNotNull { it.qualifiedName }
+        (listOf(file.packageName, JAVA_LANG_PACKAGE) + onDemandContainers)
+            .map { container -> if (container.isEmpty()) name else "$container.$name" }
+            .filterNot { it == target.qualifiedName }
+            .forEach(absentClassNames::add)
+    }
+
+    private fun PsiJavaFile.importsStaticMember(
+        owner: PsiClass,
+        name: String?,
+    ): Boolean = importList?.importStaticStatements?.any { statement ->
+        !statement.isOnDemand && statement.referenceName == name && statement.resolveTargetClass() == owner
+    } == true
+
+    private fun PsiElement.isInMemberScopeOf(owner: PsiClass): Boolean {
+        var enclosing = PsiTreeUtil.getParentOfType(this, PsiClass::class.java)
+        while (enclosing != null) {
+            if (enclosing == owner || enclosing.isInheritor(owner, true)) return true
+            enclosing = PsiTreeUtil.getParentOfType(enclosing, PsiClass::class.java)
+        }
+        return false
+    }
+
+    private fun trackStaticImports(file: PsiJavaFile) {
+        if (!staticImportFiles.add(file)) return
+        file.importList?.importStaticStatements?.forEach { statement ->
+            val owner = statement.resolveTargetClass()
+            if (owner == null) dependsOnJavaChanges = true else trackHierarchy(owner)
+        }
+    }
+
+    /** Tracks [root] and its supertypes; their own supertype references are resolved by name as well. */
+    private fun trackHierarchy(root: PsiClass) {
+        val queue = ArrayDeque(listOf(root))
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            if (current is PsiCompiledElement || !trackedClasses.add(current)) continue
+            trackDeclaration(current)
+            current.extendsList?.referenceElements?.let(pendingSuperReferences::addAll)
+            current.implementsList?.referenceElements?.let(pendingSuperReferences::addAll)
+            (current as? PsiAnonymousClass)?.baseClassReference?.let(pendingSuperReferences::add)
+            current.supers.forEach(queue::addLast)
+        }
+    }
+
+    private fun trackDeclaration(element: PsiElement) {
+        val file = element.containingFile
+        if (file == null) {
+            dependsOnAllPsiChanges = true
+            return
+        }
+        if (file is PsiCompiledElement && file.virtualFile?.fileType == JavaClassFileType.INSTANCE) return
+        val virtualFile = file.virtualFile
+        if (file !is PsiJavaFile || file is PsiCompiledElement || virtualFile == null) {
+            // Light classes (for example over Kotlin sources) and non-physical PSI have no Java source to follow.
+            dependsOnAllPsiChanges = true
+            return
+        }
+        if (virtualFile == ruleVirtualFile) return
+        sourceFileStamps.putIfAbsent(virtualFile, SourceFileStamp(virtualFile.url, file.viewProvider.modificationStamp))
+    }
+
+    private fun PsiExpression.unwrapped(): PsiExpression = when (this) {
+        is PsiParenthesizedExpression -> expression?.unwrapped() ?: this
+        else -> this
+    }
+
+    /** Includes the receiver: a rule initializer is its own last DSL call, and a constant may be a bare reference. */
+    private inline fun <reified T : PsiElement> PsiElement.selfAndDescendants(): Collection<T> = PsiTreeUtil.findChildrenOfAnyType(this, false, T::class.java)
+}
+
+private const val ARCH_RULE_NAME = "ArchRule"
+private const val JAVA_LANG_PACKAGE = "java.lang"
+private const val ANALYZE_CLASSES_NAME = "AnalyzeClasses"
+private val DISCOVERY_ANNOTATION_NAMES = setOf("ArchTest", "ArchIgnore", ANALYZE_CLASSES_NAME)
+
+/** DSL methods whose dotted String arguments [ArchRuleParser] may look up as qualified class names. */
+private val TYPE_NAME_ARGUMENT_METHODS = setOf(
+    "areAnnotatedWith",
+    "areNotAnnotatedWith",
+    "beAnnotatedWith",
+    "notBeAnnotatedWith",
+    "areMetaAnnotatedWith",
+    "areNotMetaAnnotatedWith",
+    "beMetaAnnotatedWith",
+    "notBeMetaAnnotatedWith",
+    "beAssignableTo",
+    "areAssignableTo",
+    "areNotAssignableTo",
+    "implement",
+    "doNotImplement",
+    "haveRawReturnType",
+)

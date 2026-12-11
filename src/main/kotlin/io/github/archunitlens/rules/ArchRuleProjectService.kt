@@ -1,7 +1,6 @@
 package io.github.archunitlens.rules
 
 import com.intellij.ide.highlighter.JavaFileType
-import com.intellij.lang.java.JavaLanguage
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
@@ -11,29 +10,24 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.roots.ProjectRootModificationTracker
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.psi.PsiAnnotation
-import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiJavaFile
-import com.intellij.psi.PsiLiteralExpression
 import com.intellij.psi.PsiManager
-import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.search.PsiSearchHelper
 import com.intellij.psi.search.UsageSearchContext
 import com.intellij.psi.util.PsiModificationTracker
-import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Project-level rule index backed by indexed candidate lookup and per-rule-file text snapshots.
+ * Project-level rule index backed by indexed candidate lookup and per-rule-file dependency tracking.
  *
  * The service keeps inspection visitors cheap by caching parsed ArchUnit rules
  * until project PSI changes, then using IntelliJ's text index to avoid resolving
  * ordinary Java files to PSI during rule discovery. Only likely `@ArchTest`
- * files are inspected further, and unchanged rule candidates reuse cached
- * discoveries.
+ * files are inspected further, and a rule file is parsed again only when its
+ * content or an input recorded in [ArchRuleFileDependencies] changed.
  */
 @Service(Service.Level.PROJECT)
 class ArchRuleProjectService(private val project: Project) {
@@ -106,12 +100,6 @@ class ArchRuleProjectService(private val project: Project) {
                 val discoveryResult = collectDiscoveries(
                     cachedRuleFiles = cachedSnapshot.ruleFiles,
                     scanExclusions = ScanExclusions.parse(settingsFingerprint),
-                    resolutionStamp = ResolutionStamp(
-                        javaLanguageModificationCount = psiModificationTracker
-                            .forLanguage(JavaLanguage.INSTANCE)
-                            .modificationCount,
-                        projectRootModificationCount = currentProjectRootModificationCount,
-                    ),
                 )
                 ArchRuleCacheSnapshot(
                     modificationCount = currentModificationCount,
@@ -160,51 +148,34 @@ class ArchRuleProjectService(private val project: Project) {
     }
 
     private fun collectDiscoveries(
-        cachedRuleFiles: Map<String, CachedRuleFileDiscoveries>,
+        cachedRuleFiles: Map<String, CachedRuleFile>,
         scanExclusions: ScanExclusions,
-        resolutionStamp: ResolutionStamp,
     ): ArchRuleDiscoveryResult {
         val startedAt = System.nanoTime()
         val psiManager = PsiManager.getInstance(project)
         val projectFileIndex = ProjectFileIndex.getInstance(project)
+        val environment = ArchRuleFileEnvironment.capture(project)
         var indexedJavaCandidateFileCount = 0
         var candidateFileCount = 0
         var parsedCandidateFileCount = 0
         var ruleSourceCount = 0
-        val nextRuleFiles = mutableMapOf<String, CachedRuleFileDiscoveries>()
+        val nextRuleFiles = mutableMapOf<String, CachedRuleFile>()
+        val rules = mutableListOf<DiscoveredArchRule>()
         val candidates = indexedArchTestJavaFiles(projectFileIndex, scanExclusions)
-        val rules = candidates.files
-            .asSequence()
-            .mapNotNull { psiManager.findFile(it) as? PsiJavaFile }
-            .onEach { indexedJavaCandidateFileCount++ }
-            .filter { ArchRuleSourceFinder.mayContainArchRuleSources(it) }
-            .flatMap { file ->
+        candidates.files.forEach { virtualFile ->
+            val file = psiManager.findFile(virtualFile) as? PsiJavaFile ?: return@forEach
+            indexedJavaCandidateFileCount++
+            val cacheKey = virtualFile.path
+            val contentStamp = file.viewProvider.modificationStamp
+            val ruleFile = cachedRuleFiles[cacheKey]?.revalidated(contentStamp, psiManager, environment)
+                ?: parseRuleFile(file, contentStamp, environment).also { if (it.isCandidate) parsedCandidateFileCount++ }
+            nextRuleFiles[cacheKey] = ruleFile
+            if (ruleFile.isCandidate) {
                 candidateFileCount++
-                val cacheKey = file.virtualFile?.path ?: file.name
-                val sourceText = file.text
-                val cachedFile = cachedRuleFiles[cacheKey]
-                val resolutionDependent = file.requiresTypeResolution() || ArchRuleSourceFinder.scopeRequiresResolution(file)
-                val canReuseCachedFile = cachedFile?.sourceText == sourceText &&
-                    (!resolutionDependent || cachedFile.resolutionStamp == resolutionStamp)
-                var currentRuleSourceCount = cachedFile?.ruleSourceCount ?: 0
-                val ruleFileDiscoveries = if (canReuseCachedFile) {
-                    cachedFile.discoveries
-                } else {
-                    parsedCandidateFileCount++
-                    val sources = ArchRuleSourceFinder.findInFile(file)
-                    currentRuleSourceCount = sources.size
-                    sources.mapNotNull(ArchRuleParser::discover)
-                }
-                ruleSourceCount += currentRuleSourceCount
-                nextRuleFiles[cacheKey] = CachedRuleFileDiscoveries(
-                    sourceText = sourceText,
-                    resolutionStamp = resolutionStamp.takeIf { resolutionDependent },
-                    ruleSourceCount = currentRuleSourceCount,
-                    discoveries = ruleFileDiscoveries,
-                )
-                ruleFileDiscoveries.asSequence()
+                ruleSourceCount += ruleFile.ruleSourceCount
+                rules += ruleFile.discoveries
             }
-            .toList()
+        }
         val durationMs = (System.nanoTime() - startedAt) / NANOS_PER_MILLISECOND
         val scanMetrics = ArchRuleScanMetrics(
             indexedJavaCandidateFiles = indexedJavaCandidateFileCount,
@@ -234,9 +205,27 @@ class ArchRuleProjectService(private val project: Project) {
                 "durationMs=${scanMetrics.durationMs}"
         }
         return ArchRuleDiscoveryResult(
-            discoveries = rules,
+            discoveries = rules.toList(),
             ruleFiles = nextRuleFiles.toMap(),
             scanMetrics = scanMetrics,
+        )
+    }
+
+    private fun parseRuleFile(
+        file: PsiJavaFile,
+        contentStamp: Long,
+        environment: ArchRuleFileEnvironment,
+    ): CachedRuleFile {
+        if (!ArchRuleSourceFinder.mayContainArchRuleSources(file)) {
+            return CachedRuleFile(contentStamp = contentStamp, dependencies = null)
+        }
+        val sources = ArchRuleSourceFinder.findInFile(file)
+        val discoveries = sources.mapNotNull(ArchRuleParser::discover)
+        return CachedRuleFile(
+            contentStamp = contentStamp,
+            dependencies = ArchRuleFileDependencies.collect(file, sources, environment),
+            ruleSourceCount = sources.size,
+            discoveries = discoveries,
         )
     }
 
@@ -281,7 +270,7 @@ private data class ArchRuleCacheSnapshot(
     val projectRootModificationCount: Long = -1,
     val discoverySettingsFingerprint: String = "",
     val discoveries: List<DiscoveredArchRule> = emptyList(),
-    val ruleFiles: Map<String, CachedRuleFileDiscoveries> = emptyMap(),
+    val ruleFiles: Map<String, CachedRuleFile> = emptyMap(),
     val packageLookupModificationCount: Long = -1,
     val packageDiscoveries: Map<String, List<DiscoveredArchRule>> = emptyMap(),
     val packageLookupCacheHits: Int = 0,
@@ -297,7 +286,7 @@ private data class IndexedRuleCandidates(
 
 private data class ArchRuleDiscoveryResult(
     val discoveries: List<DiscoveredArchRule>,
-    val ruleFiles: Map<String, CachedRuleFileDiscoveries>,
+    val ruleFiles: Map<String, CachedRuleFile>,
     val scanMetrics: ArchRuleScanMetrics,
 )
 
@@ -368,80 +357,36 @@ internal enum class ArchRuleIndexingStatus {
     INDEXING,
 }
 
-private data class CachedRuleFileDiscoveries(
-    val sourceText: String,
-    val resolutionStamp: ResolutionStamp?,
-    val ruleSourceCount: Int,
-    val discoveries: List<DiscoveredArchRule>,
-)
+/**
+ * Discovery result of one indexed Java file, reusable while [contentStamp] and [dependencies] are current.
+ * Files rejected by the text prefilter have no [dependencies] because only their content was read.
+ */
+private class CachedRuleFile(
+    val contentStamp: Long,
+    val dependencies: ArchRuleFileDependencies?,
+    val ruleSourceCount: Int = 0,
+    val discoveries: List<DiscoveredArchRule> = emptyList(),
+) {
+    val isCandidate: Boolean
+        get() = dependencies != null
 
-private data class ResolutionStamp(
-    val javaLanguageModificationCount: Long,
-    val projectRootModificationCount: Long,
-)
+    /** Returns this entry, or a re-stamped copy, while it is valid; `null` when the file must be parsed again. */
+    fun revalidated(
+        currentContentStamp: Long,
+        psiManager: PsiManager,
+        environment: ArchRuleFileEnvironment,
+    ): CachedRuleFile? {
+        if (contentStamp != currentContentStamp) return null
+        val current = dependencies ?: return this
+        val revalidated = current.revalidate(psiManager, environment) ?: return null
+        return if (revalidated === current) this else CachedRuleFile(contentStamp, revalidated, ruleSourceCount, discoveries)
+    }
+}
 
 private val LOG = Logger.getInstance(ArchRuleProjectService::class.java)
 
 private const val ARCH_TEST_WORD = "ArchTest"
 private const val NANOS_PER_MILLISECOND = 1_000_000
-
-private fun PsiJavaFile.requiresTypeResolution(): Boolean {
-    if (
-        PsiTreeUtil.findChildrenOfType(this, PsiAnnotation::class.java).any {
-            it.nameReferenceElement?.referenceName == "ArchIgnore"
-        }
-    ) {
-        return true
-    }
-    if (PsiTreeUtil.findChildOfType(this, PsiClassObjectAccessExpression::class.java) != null) return true
-    val methodCalls = PsiTreeUtil.findChildrenOfType(this, PsiMethodCallExpression::class.java)
-    if (methodCalls.any { it.methodExpression.referenceName in ARCHUNIT_SUBJECT_ENTRY_POINTS }) return true
-    if (
-        methodCalls.any { call ->
-            call.methodExpression.referenceName in setOf(
-                "beAssignableTo",
-                "areAssignableTo",
-                "areNotAssignableTo",
-                "implement",
-                "doNotImplement",
-                "areMetaAnnotatedWith",
-                "areNotMetaAnnotatedWith",
-                "beMetaAnnotatedWith",
-                "notBeMetaAnnotatedWith",
-                "haveModifier",
-                "notHaveModifier",
-            ) ||
-                (
-                    call.methodExpression.referenceName == "resideInAnyPackage" &&
-                        call.argumentList.expressions.singleOrNull()
-                            ?.let { it !is PsiLiteralExpression } == true
-                    ) ||
-                (
-                    call.methodExpression.referenceName == "because" &&
-                        call.argumentList.expressions.any { it !is PsiLiteralExpression }
-                    )
-        }
-    ) {
-        return true
-    }
-    val hasMemberEntryPoint = methodCalls.any {
-        it.methodExpression.referenceName in setOf("noFields", "methods", "noMethods", "constructors")
-    }
-    return hasMemberEntryPoint &&
-        methodCalls.any {
-            it.methodExpression.referenceName in setOf(
-                "areAnnotatedWith",
-                "areNotAnnotatedWith",
-                "areMetaAnnotatedWith",
-                "areNotMetaAnnotatedWith",
-                "beAnnotatedWith",
-                "notBeAnnotatedWith",
-                "beMetaAnnotatedWith",
-                "notBeMetaAnnotatedWith",
-                "haveRawReturnType",
-            )
-        }
-}
 
 private fun DiscoveredArchRule.appliesToPackage(packageName: String): Boolean = liveRule?.appliesToPackage(packageName)
     ?: descriptor.scope.includes(packageName)
