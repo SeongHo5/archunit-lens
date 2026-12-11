@@ -135,5 +135,5 @@ warning이 뜨지 않는다면 다음을 확인하세요.
 1. rule이 `@ArchTest static final ArchRule` field인지 확인합니다.
 2. `@AnalyzeClasses(packages = ...)`가 있다면 현재 Java 파일 package가 scope 안인지 확인합니다.
 3. [support matrix](docs/rule-support-matrix.md)에서 rule 형태를 확인합니다.
-4. **ArchUnit Lens** tool window에서 unsupported metadata, scan metrics, 스캔에서 제외된 candidate 파일 수를 확인합니다([설정](#설정) 참고).
+4. **ArchUnit Lens** tool window에서 unsupported metadata, scan metrics, 스캔에서 제외된 candidate 파일 수를 확인합니다([설정](#설정) 참고). rule은 프로젝트 index로 찾으므로 rule 파일을 열어 둘 필요가 없습니다. 발견된 rule이 없으면 overview가 ArchUnit이 프로젝트 library에 없는 경우, 스캔 제외로 건너뛴 candidate, `static final ArchRule` field가 없는 `@ArchTest` 파일 같은 가능한 원인을 보여 줍니다. **현재 파일만**을 켠 상태에서 "이 package에 적용되는 rule이 없습니다"가 보이면 rule은 프로젝트의 다른 곳에 있다는 뜻입니다.
 5. `runIde`에서는 IDE log에서 `ArchUnit Lens scan completed`를 검색합니다.

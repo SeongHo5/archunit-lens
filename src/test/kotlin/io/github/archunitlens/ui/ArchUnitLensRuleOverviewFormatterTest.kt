@@ -4,6 +4,7 @@ import com.intellij.openapi.components.service
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensSettings
@@ -438,6 +439,75 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         } finally {
             state.excludedPathFragments = original
         }
+    }
+
+    fun testEmptyCurrentPackageResultReportsProjectTotalInsteadOfNotDiscovered() {
+        myFixture.addFileToProject("src/test/java/com/example/KeptRules.java", controllerSuffixRule("KeptRules", "kept_rule"))
+        val service = project.service<ArchRuleProjectService>()
+        fun render(packageName: String): String {
+            val snapshot = service.discoverySnapshot(packageName)
+            return ArchUnitLensRuleOverviewFormatter.render(
+                discoveries = snapshot.discoveries.toOverviewItems("KeptRules.java"),
+                metrics = snapshot.scanMetrics,
+                filter = RuleOverviewFilter(currentPackage = packageName, currentPackageOnly = true),
+            )
+        }
+
+        val matching = render("com.example.controller")
+        assertEquals(listOf("kept_rule"), service.discoverySnapshot("com.example.controller").discoveries.map { it.ruleName })
+        assertTrue(matching.contains("kept_rule"))
+        assertFalse(matching.contains(ArchUnitLensBundle.message("overview.empty.packageFiltered", 1)))
+
+        val unrelated = render("com.other")
+        assertEquals(emptyList<String>(), service.discoverySnapshot("com.other").discoveries.map { it.ruleName })
+        assertTrue(unrelated.lines().contains(ArchUnitLensBundle.message("overview.empty.packageFiltered", 1)))
+        assertTrue(unrelated.lines().contains(ArchUnitLensBundle.message("overview.empty.packageFiltered.hint")))
+        assertFalse(unrelated.contains(ArchUnitLensBundle.message("overview.empty.noRules")))
+        assertFalse(unrelated.contains(ArchUnitLensBundle.message("overview.empty.guidance")))
+    }
+
+    fun testEmptyDiscoveryDescribesIndexDiscoveryWithoutAskingToOpenRuleSources() {
+        val service = project.service<ArchRuleProjectService>()
+        val emptyProject = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = service.discoveries().toOverviewItems(null),
+            metrics = service.scanMetrics(),
+            filter = RuleOverviewFilter(currentPackage = "com.example", currentPackageOnly = true),
+        )
+        assertTrue(emptyProject.lines().contains(ArchUnitLensBundle.message("overview.empty.noRules")))
+        assertTrue(emptyProject.contains(ArchUnitLensBundle.message("overview.empty.guidance")))
+        assertFalse(emptyProject.contains("Open Java"))
+        assertFalse(emptyProject.contains("open rule sources", ignoreCase = true))
+        assertFalse(emptyProject.contains(ArchUnitLensBundle.message("overview.empty.packageFiltered", 0)))
+        assertFalse(emptyProject.contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
+
+        val withRules = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = emptyList(),
+            metrics = ArchRuleScanMetrics(supportedRules = 1),
+            filter = RuleOverviewFilter(currentPackage = "com.example", currentPackageOnly = true),
+        )
+        assertFalse(withRules.contains(ArchUnitLensBundle.message("overview.empty.guidance")))
+    }
+
+    fun testEmptyStateCauseLinesAreIndependentOfScanDiagnosticsVisibility() {
+        val metrics = ArchRuleScanMetrics(
+            indexedJavaCandidateFiles = 2,
+            excludedGeneratedSourceFiles = 1,
+            excludedDirectoryFiles = 3,
+        )
+        val output = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = emptyList(),
+            metrics = metrics,
+            filter = RuleOverviewFilter(showDiagnostics = false),
+            emptyStateDiagnosis = RuleOverviewEmptyStateDiagnosis(archUnitOnClasspath = false),
+        )
+
+        val causes = listOf(
+            ArchUnitLensBundle.message("overview.empty.cause.header"),
+            ArchUnitLensBundle.message("overview.empty.cause.noArchUnit"),
+            ArchUnitLensBundle.message("overview.empty.cause.excluded", 4, 1, 3),
+            ArchUnitLensBundle.message("overview.empty.cause.formMismatch", 2),
+        )
+        assertEquals(causes.joinToString("\n", postfix = "\n"), output.substring(output.indexOf(causes.first())))
     }
 
     private fun controllerSuffixRule(
