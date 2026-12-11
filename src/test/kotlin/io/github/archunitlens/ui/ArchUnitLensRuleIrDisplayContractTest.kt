@@ -1,0 +1,164 @@
+package io.github.archunitlens.ui
+
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.assertSamplesCoverSealedLeaves
+import io.github.archunitlens.rules.AnalyzeScope
+import io.github.archunitlens.rules.ArchRuleScanMetrics
+import io.github.archunitlens.rules.ClassModifier
+import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleDescriptor
+import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.SubjectKind
+import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedReason
+import io.github.archunitlens.unresolvedSourcePointer
+
+/**
+ * Pins that every rule IR node the Rule Overview renders has a display string. Concrete node types are
+ * enumerated from the sealed hierarchies, so a new node without a sample fails the coverage check, and a node
+ * whose bundle key is missing fails the rendering check.
+ */
+class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
+    fun testEverySubjectKindHasADistinctBundleBackedLabel() {
+        val subjects = listOf(
+            SubjectKind.Classes,
+            SubjectKind.SingleClass,
+            SubjectKind.Members,
+            SubjectKind.Fields,
+            SubjectKind.CodeUnits,
+            SubjectKind.Constructors,
+            SubjectKind.Methods,
+            SubjectKind.CustomTransformer("custom description"),
+            SubjectKind.CustomTransformer(null),
+        )
+        assertSamplesCoverSealedLeaves(SubjectKind::class.java, subjects)
+
+        assertDistinctDisplayedLines(subjects, "subject") { descriptor(subject = it) }
+    }
+
+    fun testEveryUnsupportedReasonHasADistinctBundleBackedLabel() {
+        val reasons = listOf(
+            UnsupportedReason.UnsupportedMultiPackageRuleShape,
+            UnsupportedReason.CustomOrMetaAnnotationPredicates,
+            UnsupportedReason.HelperBackedCustomCondition,
+            UnsupportedReason.UnsupportedEntryPoint("entry"),
+            UnsupportedReason.InvalidArity("method", "1", 2),
+            UnsupportedReason.UnsupportedArgument("method", 0, "kind"),
+            UnsupportedReason.UnresolvedSymbol("method", "symbol"),
+            UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+        )
+        assertSamplesCoverSealedLeaves(UnsupportedReason::class.java, reasons)
+
+        assertDistinctDisplayedLines(reasons, "status") { descriptor(supportStatus = SupportStatus.Unsupported(it)) }
+    }
+
+    fun testEveryAnalyzeScopeSupportStatusAndPolarityHasADistinctBundleBackedLabel() {
+        val scopes = listOf(AnalyzeScope.All, AnalyzeScope.Unknown, AnalyzeScope.Packages(listOf("com.example")))
+        assertSamplesCoverSealedLeaves(AnalyzeScope::class.java, scopes)
+        assertDistinctDisplayedLines(scopes, "scope") { descriptor(scope = it) }
+
+        val statuses = listOf(
+            SupportStatus.Supported,
+            SupportStatus.Unsupported(UnsupportedReason.HelperBackedCustomCondition),
+        )
+        assertSamplesCoverSealedLeaves(SupportStatus::class.java, statuses)
+        assertDistinctDisplayedLines(statuses, "status") { descriptor(supportStatus = it) }
+
+        assertDistinctDisplayedLines(RulePolarity.entries, "polarity") { descriptor(polarity = it) }
+    }
+
+    fun testEveryPredicateNodeHasADistinctDisplayString() {
+        val leaf = PredicateExpr.Leaf("leafPredicate")
+        val predicates = listOf(
+            PredicateExpr.All,
+            leaf,
+            PredicateExpr.AreAnnotatedWith("com.example.A"),
+            PredicateExpr.AreNotAnnotatedWith("com.example.A"),
+            PredicateExpr.AreMetaAnnotatedWith("com.example.A", true),
+            PredicateExpr.AreAssignableTo("com.example.A", true),
+            PredicateExpr.Implement("com.example.A", true),
+            PredicateExpr.ResideInPackages(listOf("..p..")),
+            PredicateExpr.HaveSimpleNameEndingWith("Suffix"),
+            PredicateExpr.HaveSimpleNameNotEndingWith("Suffix"),
+            PredicateExpr.AreInterfaces(true),
+            PredicateExpr.AreEnums(true),
+            PredicateExpr.AreRecords(true),
+            PredicateExpr.And(leaf, PredicateExpr.All),
+            PredicateExpr.Or(leaf, PredicateExpr.All),
+        )
+        assertSamplesCoverSealedLeaves(PredicateExpr::class.java, predicates)
+
+        assertDistinctDisplayedLines(predicates, "predicate") { descriptor(predicate = it) }
+    }
+
+    fun testEveryConditionNodeHasADistinctDisplayString() {
+        val leaf = ConditionExpr.Leaf("leafCondition")
+        val conditions = listOf(
+            leaf,
+            ConditionExpr.BeAnnotatedWith("com.example.A", true),
+            ConditionExpr.ResideInPackages(listOf("..p..")),
+            ConditionExpr.HaveSimpleNameEndingWith("Suffix", true),
+            ConditionExpr.BeInterfaces(true),
+            ConditionExpr.BeEnums(true),
+            ConditionExpr.BeRecords(true),
+            ConditionExpr.HaveModifier(ClassModifier.FINAL, true),
+            ConditionExpr.BeMetaAnnotatedWith("com.example.A", true),
+            ConditionExpr.BeAssignableTo("com.example.A"),
+            ConditionExpr.AccessField("com.example.A", "field"),
+            ConditionExpr.CallMethod("com.example.A", "method", listOf("java.lang.String")),
+            ConditionExpr.CallConstructor("com.example.A", listOf("java.lang.String")),
+            ConditionExpr.And(leaf, ConditionExpr.BeEnums(true)),
+            ConditionExpr.Or(leaf, ConditionExpr.BeEnums(true)),
+        )
+        assertSamplesCoverSealedLeaves(ConditionExpr::class.java, conditions)
+
+        assertDistinctDisplayedLines(conditions, "condition") { descriptor(condition = it) }
+    }
+
+    private fun <T : Any> assertDistinctDisplayedLines(
+        samples: Collection<T>,
+        labelKey: String,
+        descriptorFor: (T) -> RuleDescriptor,
+    ) {
+        val displayed = samples.associateWith { sample -> renderedLine(descriptorFor(sample), labelKey) }
+
+        displayed.forEach { (sample, line) ->
+            val value = line.substringAfter(':', "").trim()
+            assertFalse("No display string for $sample: '$line'", value.isBlank())
+            assertFalse("Unresolved bundle key while rendering $sample: '$line'", value.contains("!overview."))
+        }
+        val duplicates = displayed.entries.groupBy({ it.value }, { it.key }).filterValues { it.size > 1 }
+        assertTrue("Distinct IR nodes share a display string: $duplicates", duplicates.isEmpty())
+    }
+
+    private fun renderedLine(descriptor: RuleDescriptor, labelKey: String): String {
+        val output = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = listOf(RuleOverviewItem(DiscoveredArchRule("rule", descriptor, liveRule = null), "Rules.java")),
+            metrics = ArchRuleScanMetrics(),
+        )
+        val labelPrefix = ArchUnitLensBundle.message("overview.$labelKey", "").trim()
+        return output.lines().map { it.trim() }.firstOrNull { it.startsWith(labelPrefix) }
+            ?: error("Rule overview has no '$labelPrefix' line:\n$output")
+    }
+
+    private fun descriptor(
+        subject: SubjectKind = SubjectKind.Classes,
+        scope: AnalyzeScope = AnalyzeScope.All,
+        predicate: PredicateExpr = PredicateExpr.All,
+        condition: ConditionExpr = ConditionExpr.Leaf("condition"),
+        supportStatus: SupportStatus = SupportStatus.Supported,
+        polarity: RulePolarity = RulePolarity.POSITIVE,
+    ) = RuleDescriptor(
+        subject = subject,
+        sourcePointer = unresolvedSourcePointer(),
+        scope = scope,
+        predicate = predicate,
+        condition = condition,
+        reason = null,
+        supportStatus = supportStatus,
+        polarity = polarity,
+    )
+}
