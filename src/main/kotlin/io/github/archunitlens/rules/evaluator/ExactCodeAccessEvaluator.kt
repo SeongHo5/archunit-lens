@@ -1,16 +1,23 @@
 package io.github.archunitlens.rules.evaluator
 
+import com.intellij.psi.CommonClassNames
+import com.intellij.psi.PsiAnnotation
+import com.intellij.psi.PsiCaseLabelElementList
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiCompiledElement
 import com.intellij.psi.PsiEllipsisType
+import com.intellij.psi.PsiEnumConstant
 import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiNewExpression
+import com.intellij.psi.PsiPrimitiveType
 import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiStatement
 import com.intellij.psi.PsiType
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.util.InheritanceUtil
@@ -52,7 +59,9 @@ internal object ExactCodeAccessEvaluator {
     fun resolveFieldAccess(reference: PsiReferenceExpression): ResolvedFieldAccess? {
         val field = reference.resolve() as? PsiField ?: return null
         // Constant-variable reads are inlined; assignments still represent field accesses.
-        if (!PsiUtil.isAccessedForWriting(reference) && field.computeConstantValue() != null) return null
+        if (!PsiUtil.isAccessedForWriting(reference) && field.isConstantVariable()) return null
+        // Case labels are compiled into a synthetic switch-map class and annotation values are not accesses.
+        if (reference.isCaseLabelOrAnnotationValue()) return null
         val ownerQualifiedName = reference.qualifierExpression.symbolicOwnerQualifiedName(
             declarationOwner = field.containingClass,
             isStatic = field.hasModifierProperty(PsiModifier.STATIC),
@@ -61,6 +70,26 @@ internal object ExactCodeAccessEvaluator {
             ?: return null
         return ResolvedFieldAccess(ownerQualifiedName, field.name)
     }
+
+    /**
+     * JLS 4.12.4 constant variable: a `final` primitive or `String` field with a constant initializer.
+     * `computeConstantValue()` alone also answers for enum constants, which javac never inlines.
+     */
+    private fun PsiField.isConstantVariable(): Boolean {
+        if (this is PsiEnumConstant || !hasModifierProperty(PsiModifier.FINAL)) return false
+        val fieldType = type
+        val isPrimitiveOrString = fieldType is PsiPrimitiveType || fieldType.equalsToText(CommonClassNames.JAVA_LANG_STRING)
+        return isPrimitiveOrString && computeConstantValue() != null
+    }
+
+    private fun PsiReferenceExpression.isCaseLabelOrAnnotationValue(): Boolean = PsiTreeUtil.getParentOfType(
+        this,
+        true,
+        PsiCaseLabelElementList::class.java,
+        PsiAnnotation::class.java,
+        PsiStatement::class.java,
+        PsiMember::class.java,
+    ).let { it is PsiCaseLabelElementList || it is PsiAnnotation }
 
     fun resolveMethodCall(call: PsiMethodCallExpression): ResolvedMethodCall? {
         val method = call.resolveMethod()?.takeUnless(PsiMethod::isConstructor) ?: return null
