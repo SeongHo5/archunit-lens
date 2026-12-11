@@ -5,6 +5,7 @@ import org.jetbrains.intellij.platform.gradle.performanceTest.ProfilerName
 import org.jetbrains.intellij.platform.gradle.tasks.PublishPluginTask
 import org.jetbrains.intellij.platform.gradle.tasks.SignPluginTask
 import org.jetbrains.intellij.platform.gradle.tasks.TestIdePerformanceTask
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -17,6 +18,13 @@ group = "io.github.archunitlens"
 
 kotlin {
     jvmToolchain(21)
+
+    compilerOptions {
+        // The plugin ships without a Kotlin stdlib (kotlin.stdlib.default.dependency = false) and runs on the one
+        // bundled with the IDE. Keep the API version at the stdlib of the lowest supported platform (IntelliJ IDEA
+        // 2025.2 bundles kotlin-stdlib 2.2.0) and raise it only together with the intellijIdea(...) target below.
+        apiVersion = KotlinVersion.KOTLIN_2_2
+    }
 }
 
 val archUnitReferenceVersion = providers.gradleProperty("archUnit.reference.version")
