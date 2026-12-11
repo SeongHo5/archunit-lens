@@ -46,9 +46,14 @@ internal sealed interface DeclarationAnnotation {
 internal fun DeclarationAnnotation.matches(qualifiedName: String): Boolean? = when (this) {
     is DeclarationAnnotation.Stored -> type.qualifiedName?.let { it == qualifiedName }
     is DeclarationAnnotation.NotStored -> false
-    is DeclarationAnnotation.UnresolvedType,
-    is DeclarationAnnotation.Undetermined,
-    -> null
+    // Java has no import aliases, so an unresolved annotation can be the target only under the target's simple name.
+    is DeclarationAnnotation.UnresolvedType -> if (sources.any { it.mayName(qualifiedName) }) null else false
+    is DeclarationAnnotation.Undetermined -> null
+}
+
+private fun PsiAnnotation.mayName(qualifiedName: String): Boolean {
+    val writtenName = nameReferenceElement?.referenceName ?: return true
+    return writtenName == qualifiedName.substringAfterLast('.').substringAfterLast('$')
 }
 
 /** Three-valued "any": `true` when any element is `true`, otherwise `null` when any element is unknown. */

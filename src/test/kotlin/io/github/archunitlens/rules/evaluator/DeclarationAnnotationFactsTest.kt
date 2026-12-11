@@ -89,7 +89,7 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         assertEquals(true, DeclarationAnnotationFacts.isDeclarationAnnotationOn(type("TypeUseOnly"), aClass))
     }
 
-    fun testUnresolvedAnnotationTypeKeepsExistingPathHandling() {
+    fun testUnresolvedAnnotationTypeIsUnknownOnEveryPath() {
         val aClass = configureTarget("@$PACKAGE.Missing")
         val qualifiedName = "$PACKAGE.Missing"
         val pointer = SmartPointerManager.createPointer(aClass)
@@ -97,10 +97,23 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         assertNull(ClassSubjectEvaluator.matchesPredicate(aClass, PACKAGE, PredicateExpr.AreAnnotatedWith(qualifiedName)))
         assertNull(MetaAnnotationFacts.matches(aClass, qualifiedName))
         assertNull(DeclarationAnnotationFacts.isAnnotatedWith(aClass.fields.single(), qualifiedName))
-        val forbidden = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith(qualifiedName, false), pointer)
-        assertEquals(1, ClassSubjectEvaluator.violations(forbidden, aClass, PACKAGE).size)
+        assertEquals(false, DeclarationAnnotationFacts.isAnnotatedWith(aClass, "$PACKAGE.Marker"))
+        assertEquals(false, DeclarationAnnotationFacts.isAnnotatedWith(aClass, "$PACKAGE.Missing\$Inner"))
+        assertNull(DeclarationAnnotationFacts.isAnnotatedWith(aClass, "$PACKAGE.Outer\$Missing"))
+        assertNull(DeclarationAnnotationFacts.isAnnotatedWith(aClass, "other.Missing"))
+        for (required in listOf(true, false)) {
+            val sameSimpleName = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith(qualifiedName, required), pointer)
+            assertEquals("same simple name required=$required", 0, ClassSubjectEvaluator.violations(sameSimpleName, aClass, PACKAGE).size)
+            val otherName = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith("$PACKAGE.Marker", required), pointer)
+            assertEquals("other simple name required=$required", if (required) 1 else 0, ClassSubjectEvaluator.violations(otherName, aClass, PACKAGE).size)
+        }
         val exact = ForbiddenAnnotationRule("decl", "..decl..", qualifiedName, pointer)
-        assertTrue(ClassSubjectEvaluator.isForbiddenAnnotation(aClass.modifierList!!.annotations.single(), exact))
+        assertFalse(ClassSubjectEvaluator.isForbiddenAnnotation(aClass.modifierList!!.annotations.single(), exact))
+        assertFalse(ClassSubjectEvaluator.hasQualifiedAnnotation(aClass, AnnotationExclusivityRule("decl", qualifiedName, "$PACKAGE.Marker", pointer)))
+
+        val withResolved = configureTarget("@$PACKAGE.Missing @$PACKAGE.DefaultKept")
+        val forbidden = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith("$PACKAGE.DefaultKept", false), pointer)
+        assertEquals(1, ClassSubjectEvaluator.violations(forbidden, withResolved, PACKAGE).size)
     }
 
     private fun assertDirectFacts(

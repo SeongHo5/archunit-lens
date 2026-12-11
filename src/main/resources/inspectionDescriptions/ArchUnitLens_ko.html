@@ -27,7 +27,7 @@ ArchUnit이 rule 생성 시점에 거부하는 identifier가 있으면 rule 전�
 <p>
 direct annotation과 meta-annotation fact는 클래스 파일에 남는 선언 annotation만 사용하며, meta-annotation fact는 각 annotation 단계에서 CLASS/RUNTIME retention(기본 CLASS)을 따릅니다.
 반복해서 쓴 <code>@Repeatable</code> annotation은 container annotation으로만 취급하고, <code>@Target</code>이 type-use 전용인 annotation은 field, method, constructor에서 일치로 보지 않습니다.
-SOURCE retention 경로는 일치나 annotation 제거 fix를 만들지 않습니다. 미해결 meta-annotation 경로, retention 값, <code>@Target</code> 값은 일치를 증명하지 못하지만, 별도의 확인된 retained 경로가 일치하면 warning을 만들 수 있습니다. 미해결 annotation type은 경로별 기존 처리 방식을 유지합니다.
+SOURCE retention 경로는 일치나 annotation 제거 fix를 만들지 않습니다. 미해결 meta-annotation 경로, retention 값, <code>@Target</code> 값은 일치를 증명하지 못하지만, 별도의 확인된 retained 경로가 일치하면 warning을 만들 수 있습니다. type이 resolve되지 않는 annotation은 작성된 simple name이 rule의 annotation과 같을 때 fact를 알 수 없음으로 두고 warning을 만들지 않습니다. <code>beAssignableTo</code> condition과 interface naming rule에서는 대상을 상속하지 않으면서 <code>extends</code>/<code>implements</code> 계층에 resolve되지 않거나 순환하는 참조가 있는 후보도 알 수 없음으로 둡니다.
 </p>
 <p>
 소스의 non-static member constructor는 바로 바깥 클래스 타입을 첫 JVM parameter로 포함합니다. compiled inner constructor의 시그니처를 확정할 수 없으면 warning을 만들지 않습니다.

@@ -96,13 +96,33 @@ object ClassSubjectEvaluator {
         if (aClass.qualifiedName == rule.assignableToQualifiedName) return false
         val targetClass = JavaPsiFacade.getInstance(aClass.project).findClass(rule.assignableToQualifiedName, aClass.resolveScope)
             ?: return false
-        return !aClass.isInheritor(targetClass, true)
+        return isAssignableTo(aClass, targetClass) == false
+    }
+
+    /**
+     * `null` when [aClass] does not inherit [target] but an `extends`/`implements` reference in its hierarchy is
+     * unresolved or cyclic, since such a hierarchy cannot be compiled yet.
+     */
+    private fun isAssignableTo(aClass: PsiClass, target: PsiClass): Boolean? = when {
+        aClass == target || aClass.isInheritor(target, true) -> true
+        aClass.hasUnprovableSupertype(mutableSetOf(), mutableSetOf()) -> null
+        else -> false
+    }
+
+    private fun PsiClass.hasUnprovableSupertype(path: MutableSet<PsiClass>, checked: MutableSet<PsiClass>): Boolean {
+        if (this in checked) return false
+        if (!path.add(this)) return true
+        val supertypes = extendsList?.referencedTypes.orEmpty().asList() + implementsList?.referencedTypes.orEmpty().asList()
+        if (supertypes.any { type -> type.resolve()?.hasUnprovableSupertype(path, checked) ?: true }) return true
+        path.remove(this)
+        checked.add(this)
+        return false
     }
 
     fun hasQualifiedAnnotation(
         aClass: PsiClass,
         rule: AnnotationExclusivityRule,
-    ): Boolean = aClass.declarationAnnotationMatch(rule.requiredAnnotationQualifiedName) == true
+    ): Boolean = aClass.annotationMatch(rule.requiredAnnotationQualifiedName) == true
 
     fun isForbiddenAnnotation(
         annotation: PsiAnnotation,
@@ -115,18 +135,7 @@ object ClassSubjectEvaluator {
         annotatedClass: PsiClass,
     ): Boolean = annotation.isDeclaredAs(rule.forbiddenAnnotationQualifiedName) && hasQualifiedAnnotation(annotatedClass, rule)
 
-    private fun PsiAnnotation.isDeclaredAs(qualifiedName: String): Boolean = DeclarationAnnotationFacts.of(this)?.matchesOrSourceName(qualifiedName) == true
-
-    private fun PsiClass.declarationAnnotationMatch(qualifiedName: String): Boolean? = DeclarationAnnotationFacts.of(this)
-        .map { it.matchesOrSourceName(qualifiedName) }
-        .anyMatch()
-
-    /** Paths that compared source annotation names before #135 keep that comparison for an unresolved annotation type (#140). */
-    private fun DeclarationAnnotation.matchesOrSourceName(qualifiedName: String): Boolean? = if (this is DeclarationAnnotation.UnresolvedType) {
-        sources.any { it.qualifiedName == qualifiedName }
-    } else {
-        matches(qualifiedName)
-    }
+    private fun PsiAnnotation.isDeclaredAs(qualifiedName: String): Boolean = DeclarationAnnotationFacts.of(this)?.matches(qualifiedName) == true
 
     fun isForbiddenMetaAnnotation(
         annotation: PsiAnnotation,
@@ -202,7 +211,7 @@ object ClassSubjectEvaluator {
     ): List<ClassConditionViolation>? = when (condition) {
         is ConditionExpr.Leaf -> null
         is ConditionExpr.BeAnnotatedWith -> {
-            val annotated = aClass.declarationAnnotationMatch(condition.qualifiedName) ?: return null
+            val annotated = aClass.annotationMatch(condition.qualifiedName) ?: return null
             if (annotated == condition.required) {
                 emptyList()
             } else if (condition.required) {
@@ -270,7 +279,8 @@ object ClassSubjectEvaluator {
         is ConditionExpr.BeAssignableTo -> {
             val targetClass = JavaPsiFacade.getInstance(aClass.project).findClass(condition.qualifiedName, aClass.resolveScope)
                 ?: return null
-            if (aClass.qualifiedName == condition.qualifiedName || aClass.isInheritor(targetClass, true)) {
+            val assignable = aClass.qualifiedName == condition.qualifiedName || (isAssignableTo(aClass, targetClass) ?: return null)
+            if (assignable) {
                 emptyList()
             } else {
                 listOf(ClassConditionViolation.MissingAssignableType(condition.qualifiedName))

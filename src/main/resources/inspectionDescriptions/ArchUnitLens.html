@@ -39,7 +39,9 @@ follow CLASS/RUNTIME retention (default CLASS) at every annotation edge. A repea
 its container annotation, and a field, method, or constructor annotation whose <code>@Target</code> is type-use only does not count.
 SOURCE-retained paths cannot produce a match or an annotation removal fix. Unresolved meta-annotation paths, retention values, or
 <code>@Target</code> values cannot establish a match, but a known retained sibling path can still establish a match and warning.
-Unresolved annotation types keep their existing per-path handling.
+An annotation whose type does not resolve and whose written simple name equals the rule's annotation leaves the fact unknown and
+produces no warning. For <code>beAssignableTo</code> conditions and the interface naming rule, a candidate that does not inherit the
+target but whose <code>extends</code>/<code>implements</code> hierarchy has an unresolved or cyclic reference is also left unknown.
 </p>
 <p>
 Package scope combines literal/Java constant <code>@AnalyzeClasses(packages = ...)</code> and resolved
