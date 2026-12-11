@@ -170,7 +170,27 @@ sealed interface UnsupportedReason {
 }
 
 /**
+ * One call from the trailing run of `ArchRule` modifiers. These calls change only the rule text or
+ * how ArchUnit treats an empty selection, never which elements violate the rule.
+ *
+ * A `null` value means the call is present but its argument is not statically known.
+ */
+sealed interface RuleModifier {
+    /** `because(reason)` with the literal or constant-folded [reason]. */
+    data class Because(val reason: String?) : RuleModifier
+
+    /** `as(description)` with the literal replacement [description]. */
+    data class As(val description: String?) : RuleModifier
+
+    /** `allowEmptyShould(allowed)` with the literal [allowed] flag. */
+    data class AllowEmptyShould(val allowed: Boolean?) : RuleModifier
+}
+
+/**
  * Normalized rule descriptor for engine metadata.
+ *
+ * [ruleModifiers] keeps the trailing modifier run in source order; it never affects [supportStatus]
+ * beyond requiring a well-formed run.
  */
 data class RuleDescriptor(
     val subject: SubjectKind,
@@ -181,6 +201,7 @@ data class RuleDescriptor(
     val reason: String?,
     val supportStatus: SupportStatus,
     val polarity: RulePolarity = RulePolarity.POSITIVE,
+    val ruleModifiers: List<RuleModifier> = emptyList(),
 )
 
 /**

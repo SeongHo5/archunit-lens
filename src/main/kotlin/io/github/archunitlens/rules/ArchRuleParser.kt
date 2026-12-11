@@ -4,6 +4,8 @@ import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiLiteralExpression
+import com.intellij.psi.PsiMethodCallExpression
 
 internal val ARCHUNIT_SUBJECT_ENTRY_POINTS = setOf(
     "classes",
@@ -24,6 +26,13 @@ private val CODE_ACCESS_CONDITION_NAMES = setOf(
     "callConstructor",
     "callMethodWhere",
     "callConstructorWhere",
+)
+
+/** `ArchRule` calls that change only rule text or empty-selection handling, never the violations. */
+private val RULE_MODIFIER_NAMES = setOf(
+    "because",
+    "as",
+    "allowEmptyShould",
 )
 
 private val PRIMITIVE_TYPE_NAMES = setOf(
@@ -63,29 +72,30 @@ internal sealed interface ExactHandlerDecision {
 object ArchRuleParser {
     fun discover(source: ArchRuleSource): DiscoveredArchRule? {
         val callsWithSource = RawCallExtractor.callsWithSource(source.initializer)
-        val calls = callsWithSource.map { it.first }
-        if (calls.isEmpty()) return null
+        if (callsWithSource.isEmpty()) return null
+        val chain = callsWithSource.splitTrailingRuleModifiers()
         if (source.analyzeScope == AnalyzeScope.Unknown) {
             return DiscoveredArchRule(
                 ruleName = source.ruleName,
                 descriptor = unsupportedDescriptor(
                     source,
-                    calls,
+                    chain,
                     UnsupportedReason.UnsupportedArgument("AnalyzeClasses", 0, "unresolved or unsupported import scope"),
                 ),
                 liveRule = null,
             )
         }
 
-        return RuleNormalizer.normalize(source, calls, callsWithSource)
+        return RuleNormalizer.normalize(source, chain)
     }
 
     private object RuleNormalizer {
         fun normalize(
             source: ArchRuleSource,
-            calls: List<RawCall>,
-            callsWithSource: List<Pair<RawCall, com.intellij.psi.PsiMethodCallExpression>>,
+            chain: RuleChain,
         ): DiscoveredArchRule {
+            val calls = chain.calls
+            val callsWithSource = chain.callsWithSource
             if (calls.first().name in ARCHUNIT_SUBJECT_ENTRY_POINTS &&
                 !RawCallExtractor.isArchUnitEntryPoint(callsWithSource.first().second)
             ) {
@@ -93,18 +103,27 @@ object ArchRuleParser {
                     ruleName = source.ruleName,
                     descriptor = unsupportedDescriptor(
                         source,
-                        calls,
+                        chain,
                         calls.take(1).validateStaticArguments() ?: UnsupportedReason.UnsupportedEntryPoint(calls.first().name),
                     ),
                     liveRule = null,
                 )
+            }
+            if (calls.first().name in ARCHUNIT_SUBJECT_ENTRY_POINTS) {
+                chain.modifierFailure?.let { reason ->
+                    return DiscoveredArchRule(
+                        ruleName = source.ruleName,
+                        descriptor = unsupportedDescriptor(source, chain, reason),
+                        liveRule = null,
+                    )
+                }
             }
             calls.helperBackedCustomCondition()?.let { helper ->
                 return DiscoveredArchRule(
                     ruleName = source.ruleName,
                     descriptor = unsupportedDescriptor(
                         source = source,
-                        calls = calls,
+                        chain = chain,
                         reason = UnsupportedReason.HelperBackedCustomCondition,
                         condition = ConditionExpr.Leaf(helper.conditionMarker()),
                     ),
@@ -117,35 +136,119 @@ object ArchRuleParser {
                     parseConvention(source, calls, callsWithSource)
                 }
             ) {
-                is ExactHandlerDecision.Matched -> DiscoveredArchRule(
-                    ruleName = source.ruleName,
-                    descriptor = decision.rule.toDescriptor(calls, source),
-                    liveRule = decision.rule,
-                )
+                is ExactHandlerDecision.Matched -> {
+                    val rule = decision.rule.withReason(chain.reason)
+                    DiscoveredArchRule(
+                        ruleName = source.ruleName,
+                        descriptor = rule.toDescriptor(calls, source).copy(ruleModifiers = chain.modifiers),
+                        liveRule = rule,
+                    )
+                }
                 is ExactHandlerDecision.Unsupported -> DiscoveredArchRule(
                     ruleName = source.ruleName,
-                    descriptor = unsupportedDescriptor(source, calls, decision.reason),
+                    descriptor = unsupportedDescriptor(source, chain, decision.reason),
                     liveRule = null,
                 )
                 ExactHandlerDecision.NotApplicable -> DiscoveredArchRule(
                     ruleName = source.ruleName,
-                    descriptor = unsupportedDescriptor(source, calls),
+                    descriptor = unsupportedDescriptor(source, chain),
                     liveRule = null,
                 )
             }
         }
     }
 
+    /**
+     * Extracted call chain split into the [calls] that decide violations and the trailing
+     * [RuleModifier] run. The PSI half of [callsWithSource] is parser-only and must not be retained.
+     */
+    private class RuleChain(
+        val callsWithSource: List<Pair<RawCall, PsiMethodCallExpression>>,
+        val modifiers: List<RuleModifier>,
+        /** Why the modifier calls keep a subject rule metadata-only, or `null` when they are well-formed. */
+        val modifierFailure: UnsupportedReason?,
+    ) {
+        val calls: List<RawCall> = callsWithSource.map { it.first }
+
+        /**
+         * `because` texts joined the way ArchUnit appends them to the rule description, or `null`
+         * when any `because` argument is not statically known.
+         */
+        val reason: String? = modifiers.filterIsInstance<RuleModifier.Because>()
+            .takeIf { becauses -> becauses.isNotEmpty() && becauses.all { it.reason != null } }
+            ?.joinToString(separator = ", because ") { it.reason.orEmpty() }
+    }
+
+    /**
+     * Strips the maximal trailing run of [RULE_MODIFIER_NAMES] calls, never the root call. Whether
+     * the remaining calls form a completed rule is left to the shape handlers, so a run attached to
+     * an incomplete chain cannot make a rule live. A modifier name left in the remaining calls means
+     * another call follows it, which keeps the rule metadata-only.
+     */
+    private fun List<Pair<RawCall, PsiMethodCallExpression>>.splitTrailingRuleModifiers(): RuleChain {
+        var modifierStart = size
+        while (modifierStart > 1 && this[modifierStart - 1].first.name in RULE_MODIFIER_NAMES) {
+            modifierStart--
+        }
+        val verdictCalls = take(modifierStart)
+        val modifierCalls = drop(modifierStart)
+        val arityFailure = modifierCalls.firstNotNullOfOrNull { (call, _) ->
+            UnsupportedReason.InvalidArity(call.name, "1", call.arguments.size).takeIf { call.arguments.size != 1 }
+        }
+        val embeddedModifierFailure = UnsupportedReason.UnsupportedOrAmbiguousRuleChain
+            .takeIf { verdictCalls.any { (call, _) -> call.name in RULE_MODIFIER_NAMES } }
+        return RuleChain(
+            callsWithSource = verdictCalls,
+            modifiers = modifierCalls.map { (call, sourceCall) -> ruleModifier(call, sourceCall) },
+            modifierFailure = arityFailure ?: embeddedModifierFailure,
+        )
+    }
+
+    /**
+     * Reads modifier values without executing user code. Only `because` is constant-folded; `as`
+     * and `allowEmptyShould` keep literal values and record anything else as unknown.
+     */
+    private fun ruleModifier(
+        call: RawCall,
+        sourceCall: PsiMethodCallExpression,
+    ): RuleModifier {
+        val argument = sourceCall.argumentList.expressions.singleOrNull()
+        val literalString = (call.arguments.singleOrNull() as? RawArgument.StringLiteral)?.value
+        return when (call.name) {
+            "because" -> RuleModifier.Because(literalString ?: argument?.constantString())
+            "as" -> RuleModifier.As(literalString)
+            else -> RuleModifier.AllowEmptyShould((argument as? PsiLiteralExpression)?.value as? Boolean)
+        }
+    }
+
+    private fun PsiExpression.constantString(): String? = JavaPsiFacade.getInstance(project)
+        .constantEvaluationHelper
+        .computeConstantExpression(this) as? String
+
+    private fun LiveArchRule.withReason(reason: String?): LiveArchRule = when (this) {
+        is ClassConventionRule -> copy(reason = reason)
+        is PackageDependencyBanRule -> copy(reason = reason)
+        is ClassNameSuffixRule -> copy(reason = reason)
+        is ForbiddenAnnotationRule -> copy(reason = reason)
+        is AnnotationExclusivityRule -> copy(reason = reason)
+        is InterfaceNamingRule -> copy(reason = reason)
+        is ClassMetaAnnotationRule -> copy(reason = reason)
+        is MethodMetaAnnotationRule -> copy(reason = reason)
+        is NoClassesCodeAccessRule -> copy(reason = reason)
+        is MemberConventionRule -> copy(reason = reason)
+    }
+
     private fun List<RawCall>.helperBackedCustomCondition(): RawArgument.NestedCall? {
         if (firstOrNull()?.name !in ARCHUNIT_SUBJECT_ENTRY_POINTS) return null
         val shouldIndex = indexOfFirst { it.name == "should" }
         if (shouldIndex < 0 || count { it.name == "should" } != 1) return null
-        if (drop(shouldIndex + 1).withoutTrailingBecauseCall().isNotEmpty()) return null
+        if (drop(shouldIndex + 1).isNotEmpty()) return null
         return get(shouldIndex).arguments.singleOrNull() as? RawArgument.NestedCall
     }
 
     private fun RawArgument.NestedCall.conditionMarker(): String = "${methodName ?: "helper"}()"
 
+    /** [calls] must already exclude the trailing rule modifier run that [discover] splits off. */
     internal fun routeExactHandlers(
         source: ArchRuleSource,
         calls: List<RawCall>,
@@ -160,6 +263,10 @@ object ArchRuleParser {
         return fallback()
     }
 
+    /**
+     * [calls] must already exclude the trailing rule modifier run; a matched rule carries no reason
+     * until [discover] attaches it.
+     */
     internal fun classifyExactHandler(
         family: ExactHandlerFamily,
         source: ArchRuleSource,
@@ -240,14 +347,11 @@ object ArchRuleParser {
         if (calls.firstOrNull()?.name != "classes") return ExactHandlerDecision.NotApplicable
         val factResolver = StaticClassFactResolver(source, callsWithSource)
         calls.validateStaticClassArguments(factResolver)?.let { return ExactHandlerDecision.Unsupported(it) }
-        if (calls.dropLast(1).any { it.name == "because" }) {
-            return ExactHandlerDecision.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain)
-        }
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
         if (shouldIndex < 1) return ExactHandlerDecision.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain)
         val predicate = calls.take(shouldIndex).withIndexes().classPredicate(source.initializer, factResolver)
             ?: return ExactHandlerDecision.Unsupported(calls.classFallbackReason(source.initializer))
-        val condition = calls.drop(shouldIndex + 1).withoutTrailingBecauseCall()
+        val condition = calls.drop(shouldIndex + 1)
             .withIndexes(shouldIndex + 1)
             .classCondition(source.initializer, factResolver)
             ?: return ExactHandlerDecision.Unsupported(calls.classFallbackReason(source.initializer))
@@ -259,7 +363,6 @@ object ArchRuleParser {
                 condition = condition,
                 sourcePointer = source.fieldPointer,
                 analyzeScope = source.analyzeScope,
-                reason = calls.reason(),
                 suppressDuringDumbMode = calls.requiresDumbModeSuppression(),
             ),
         )
@@ -270,9 +373,6 @@ object ArchRuleParser {
         calls: List<RawCall>,
     ): ExactHandlerDecision {
         calls.validateStaticArguments()?.let { return ExactHandlerDecision.Unsupported(it) }
-        if (calls.dropLast(1).any { it.name == "because" }) {
-            return ExactHandlerDecision.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain)
-        }
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
         if (shouldIndex < 1 || calls.count { it.name == "should" } != 1) {
             return ExactHandlerDecision.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain)
@@ -289,7 +389,7 @@ object ArchRuleParser {
         }
         val predicate = calls.take(shouldIndex).memberPredicate(source.initializer, subject)
             ?: return ExactHandlerDecision.Unsupported(calls.memberFallbackReason(source.initializer))
-        val condition = calls.drop(shouldIndex + 1).withoutTrailingBecauseCall().memberCondition(
+        val condition = calls.drop(shouldIndex + 1).memberCondition(
             source.initializer,
             subject,
             polarity,
@@ -304,7 +404,6 @@ object ArchRuleParser {
                 polarity = polarity,
                 sourcePointer = source.fieldPointer,
                 analyzeScope = source.analyzeScope,
-                reason = calls.reason(),
             ),
         )
     }
@@ -319,7 +418,7 @@ object ArchRuleParser {
         val dependencyIndex = calls.indexOfFirst { it.name == "dependOnClassesThat" }
         if (shouldIndex < 0 || dependencyIndex < 0 || dependencyIndex < shouldIndex) return null
         val predicateCalls = calls.take(shouldIndex)
-        val conditionCalls = calls.drop(shouldIndex + 1).withoutTrailingBecauseCall()
+        val conditionCalls = calls.drop(shouldIndex + 1)
         if (!predicateCalls.matchesPackagePredicateShape()) return null
         if (!conditionCalls.matchesDependencyConditionShape()) return null
 
@@ -334,7 +433,6 @@ object ArchRuleParser {
             forbiddenPackagePatterns = forbiddenPatterns,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
-            reason = calls.reason(),
         )
     }
 
@@ -363,7 +461,6 @@ object ArchRuleParser {
             requiredSuffix = suffix,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
-            reason = calls.reason(),
         )
     }
 
@@ -395,7 +492,6 @@ object ArchRuleParser {
             forbiddenAnnotationQualifiedName = qualifyClassLiteral(annotationName, source.initializer) ?: return null,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
-            reason = calls.reason(),
         )
     }
 
@@ -429,7 +525,6 @@ object ArchRuleParser {
             forbiddenAnnotationQualifiedName = forbiddenAnnotation,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
-            reason = calls.reason(),
         )
     }
 
@@ -464,7 +559,6 @@ object ArchRuleParser {
             assignableToQualifiedName = assignableTo,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
-            reason = calls.reason(),
         )
     }
 
@@ -494,7 +588,6 @@ object ArchRuleParser {
             forbiddenMetaAnnotationQualifiedName = forbiddenMetaAnnotation,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
-            reason = calls.reason(),
         )
     }
 
@@ -526,7 +619,6 @@ object ArchRuleParser {
             forbiddenMetaAnnotationQualifiedName = forbiddenMetaAnnotation,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
-            reason = calls.reason(),
         )
     }
 
@@ -538,7 +630,7 @@ object ArchRuleParser {
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
         if (shouldIndex != 1 || calls.count { it.name == "should" } != 1) return null
 
-        val conditionCalls = calls.drop(shouldIndex + 1).withoutTrailingBecauseCall()
+        val conditionCalls = calls.drop(shouldIndex + 1)
         if (conditionCalls.isEmpty()) return null
         var condition: ConditionExpr? = null
         var pendingOperator: String? = null
@@ -565,7 +657,6 @@ object ArchRuleParser {
             condition = condition ?: return null,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
-            reason = calls.reason(),
         )
     }
 
@@ -601,7 +692,7 @@ object ArchRuleParser {
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
         if (shouldIndex < 0) return false
         val predicateNames = calls.take(shouldIndex).map { it.name }
-        val conditionNames = calls.drop(shouldIndex + 1).map { it.name }.withoutTrailingBecause()
+        val conditionNames = calls.drop(shouldIndex + 1).map { it.name }
         return when (this) {
             ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN ->
                 (
@@ -645,7 +736,7 @@ object ArchRuleParser {
                 "bePackagePrivate", "notBePackagePrivate", "beStatic", "notBeStatic", "beFinal", "notBeFinal",
                 -> ArgumentExpectation.None
                 "resideInAnyPackage" -> ArgumentExpectation.Strings(minimum = 1)
-                "resideInAPackage", "haveSimpleNameEndingWith", "haveSimpleNameNotEndingWith", "because",
+                "resideInAPackage", "haveSimpleNameEndingWith", "haveSimpleNameNotEndingWith",
                 "haveName", "notHaveName", "haveNameMatching", "notHaveNameMatching",
                 ->
                     ArgumentExpectation.Strings(exact = 1)
@@ -1211,21 +1302,22 @@ object ArchRuleParser {
 
     private fun unsupportedDescriptor(
         source: ArchRuleSource,
-        calls: List<RawCall>,
-        reason: UnsupportedReason = calls.unsupportedReason(),
+        chain: RuleChain,
+        reason: UnsupportedReason = chain.calls.unsupportedReason(),
         condition: ConditionExpr = ConditionExpr.Leaf(
-            calls.dropAfterShould().withoutTrailingBecauseCall().joinToString(".") { it.name }.ifBlank { "unknown" },
+            chain.calls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
         ),
     ): RuleDescriptor = RuleDescriptor(
-        subject = calls.subjectKind(),
+        subject = chain.calls.subjectKind(),
         sourcePointer = source.fieldPointer,
         scope = source.analyzeScope,
-        predicate = calls.predicateExpr(source.initializer)
-            ?: PredicateExpr.Leaf(calls.takeUntilShould().joinToString(".") { it.name }.ifBlank { "unknown" }),
+        predicate = chain.calls.predicateExpr(source.initializer)
+            ?: PredicateExpr.Leaf(chain.calls.takeUntilShould().joinToString(".") { it.name }.ifBlank { "unknown" }),
         condition = condition,
-        reason = calls.reason(),
+        reason = chain.reason,
         supportStatus = SupportStatus.Unsupported(reason),
-        polarity = calls.rootPolarity(),
+        polarity = chain.calls.rootPolarity(),
+        ruleModifiers = chain.modifiers,
     )
 
     private fun LiveArchRule.toDescriptor(
@@ -1413,8 +1505,6 @@ object ArchRuleParser {
 
     private fun List<RawCall>.firstStringArg(methodName: String): String? = firstOrNull { it.name == methodName }?.stringArgs?.firstOrNull()
 
-    private fun List<RawCall>.reason(): String? = firstStringArg("because")
-
     private fun List<RawCall>.matchesExactShape(
         predicateNames: List<String>,
         conditionNames: List<String>,
@@ -1422,20 +1512,8 @@ object ArchRuleParser {
         val shouldIndex = indexOfFirst { it.name == "should" }
         if (shouldIndex < 0) return false
         val actualPredicateNames = take(shouldIndex).map { it.name }
-        val actualConditionNames = drop(shouldIndex + 1).map { it.name }.withoutTrailingBecause()
+        val actualConditionNames = drop(shouldIndex + 1).map { it.name }
         return actualPredicateNames == predicateNames && actualConditionNames == conditionNames
-    }
-
-    private fun List<String>.withoutTrailingBecause(): List<String> = if (lastOrNull() == "because") {
-        dropLast(1)
-    } else {
-        this
-    }
-
-    private fun List<RawCall>.withoutTrailingBecauseCall(): List<RawCall> = if (lastOrNull()?.name == "because") {
-        dropLast(1)
-    } else {
-        this
     }
 
     private fun List<RawCall>.matchesPackagePredicateShape(): Boolean {
