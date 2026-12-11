@@ -5,7 +5,7 @@ description: Cut and publish an ArchUnit Lens version end-to-end. Use when the u
 
 # Release Plugin
 
-Run the complete release flow: prepare a release PR, merge it, tag the merged commit, wait for the user to approve publishing, and verify Marketplace publishing. The version supplied by the user is authoritative.
+Run the complete release flow: prepare a release PR, merge it, tag the merged commit, wait for the user to approve publishing, verify Marketplace publishing, and publish the attested GitHub Release. The version supplied by the user is authoritative.
 
 ## Guardrails
 
@@ -16,6 +16,8 @@ Run the complete release flow: prepare a release PR, merge it, tag the merged co
 - Stop before tagging if any required verification or PR check fails. Do not bypass branch protection or required review.
 - Start `Publish Plugin` manually only from the release tag, never from a branch.
 - Leave the approval of the `marketplace` deployment to the user.
+- Do not create or publish the GitHub Release for `VERSION` before the `release-assets` job attaches its assets. The job creates the release as a draft, and an immutable release cannot take assets after it is published.
+- Publish the draft GitHub Release only after the user confirms.
 
 ## Phase 1: Prepare and merge the release PR
 
@@ -100,11 +102,52 @@ git push origin VERSION
 4. After the approval, watch the run to completion.
 5. Confirm its `publish-plugin` job log shows `> Task :signPlugin` without `UP-TO-DATE` or `FROM-CACHE`.
 6. Confirm the same log shows `Publishing signed archive: archunit-lens-VERSION-signed.zip` before `> Task :publishPlugin` completes.
-7. Confirm the matching tag-triggered plugin-verification workflow completed and its artifacts are available.
-8. Confirm the Marketplace shows `VERSION` when the listing is accessible.
-9. Report the PR URL, merge commit, tag, workflow URLs, approval, Marketplace result, and any validation gap.
+7. Confirm the `publish-plugin` steps `Record signed archive digest` and `Upload signed archive` succeeded, and note the logged `Signed archive SHA-256`.
+8. Confirm the `release-assets` job passed and the draft release has both assets:
+
+```bash
+gh release view VERSION --json isDraft,assets --jq '{isDraft, assets: [.assets[].name]}'
+```
+
+The output must show `"isDraft": true` and the assets `archunit-lens-VERSION-signed.zip` and `archunit-lens-VERSION-signed.zip.sha256`.
+
+9. Download the assets into a new empty temporary directory and verify the checksum and the provenance attestation:
+
+```bash
+tmp="$(mktemp -d)"
+gh release download VERSION --pattern 'archunit-lens-VERSION-signed.zip*' --dir "$tmp"
+(cd "$tmp" && sha256sum -c archunit-lens-VERSION-signed.zip.sha256)
+gh attestation verify "$tmp/archunit-lens-VERSION-signed.zip" -R SeongHo5/archunit-lens
+```
+
+The checksum must match the logged `Signed archive SHA-256`.
+
+10. Show the user the draft release notes. They come from the `CHANGELOG.md` section, or are a placeholder when the `Extract release notes` step failed. After the user confirms or edits them, publish the draft:
+
+```bash
+gh release edit VERSION --draft=false
+```
+
+11. Confirm `gh release view VERSION --json isDraft,isImmutable` shows the release as published and immutable.
+12. Confirm the matching tag-triggered plugin-verification workflow completed and its artifacts are available.
+13. Confirm the Marketplace shows `VERSION` when the listing is accessible.
+14. Report the PR URL, merge commit, tag, workflow URLs, approval, Marketplace result, release URL, attestation result, and any validation gap.
 
 If publishing fails after the tag exists, do not retag:
 
+- Before any re-run of `publish-plugin`, check whether Marketplace already has `VERSION`. Check the `publish-plugin` log for a completed `> Task :publishPlugin`, and list the published versions; an update still under Marketplace review may be missing from the list:
+
+```bash
+curl -fsS 'https://plugins.jetbrains.com/api/plugins/32603/updates?size=5' | jq -r '.[].version'
+```
+
+- If Marketplace already has `VERSION`, do not re-run `publish-plugin`. Report the gap in the release assets and ask the user how to proceed.
 - If the tagged commit needs no change (for example a transient error, a missing secret, or a rejected approval), re-run the failed jobs with `gh run rerun RUN_ID --failed` and ask the user to approve again. Start a manual run with `gh workflow run publish-plugin.yml --ref VERSION` only when the tag push started no run or its run can no longer be re-run. Never start it from a branch: a branch run fails the version check and does not publish.
 - Otherwise, capture the failed workflow evidence, fix the cause on `main`, and start a new patch release.
+
+If only `release-assets` failed, Marketplace already has `VERSION`:
+
+- Re-run it with `gh run rerun RUN_ID --failed`. This does not run `publish-plugin` again and needs no approval. It reuses the existing draft and replaces its assets.
+- If `Upload signed archive` failed, the exact signed archive is lost and no draft exists. Do not re-run `publish-plugin`. Report the gap and ask the user whether to create and publish the release without assets.
+- If only `Record signed archive digest` failed, the `signed-plugin` artifact still exists, but `release-assets` fails its digest check and cannot attest it, and a re-run fails the same way. Do not re-run `publish-plugin`. Report the gap and offer the manual option: download the artifact with `gh run download RUN_ID -n signed-plugin`, create the draft release, and attach the ZIP and its `sha256sum` output by hand. Tell the user that this release has no provenance attestation.
+- If the release was already published, it cannot take assets. Report the gap.
