@@ -307,29 +307,31 @@ object ArchRuleParser {
     private fun exactHandlerPackagePatternReason(
         family: ExactHandlerFamily,
         calls: List<RawCall>,
-    ): UnsupportedReason? {
-        val packageCalls = when (family) {
-            ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN,
-            ExactHandlerFamily.CLASS_NAME_SUFFIX,
-            ExactHandlerFamily.FORBIDDEN_ANNOTATION,
-            ->
-                calls.filter { it.name == "resideInAPackage" || it.name == "resideInAnyPackage" }
+    ): UnsupportedReason? = when (family) {
+        ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN,
+        ExactHandlerFamily.CLASS_NAME_SUFFIX,
+        ExactHandlerFamily.FORBIDDEN_ANNOTATION,
+        -> calls.invalidPackageIdentifierReason()
 
-            else -> return null
-        }
+        else -> null
+    }
 
-        for (call in packageCalls) {
-            val unsupportedPattern = call.arguments
-                .filterIsInstance<RawArgument.StringLiteral>()
-                .firstOrNull { !PackagePattern.isSupported(it.value) }
-                ?: continue
-            return UnsupportedReason.UnsupportedArgument(
-                call.name,
-                unsupportedPattern.position,
-                "unsupported package pattern '${unsupportedPattern.value}'",
-            )
+    private fun List<RawCall>.invalidPackageIdentifierReason(): UnsupportedReason? {
+        for (call in this) {
+            if (call.name != "resideInAPackage" && call.name != "resideInAnyPackage") continue
+            for (argument in call.arguments.filterIsInstance<RawArgument.StringLiteral>()) {
+                invalidPackageIdentifierReason(call.name, argument.position, argument.value)?.let { return it }
+            }
         }
         return null
+    }
+
+    private fun invalidPackageIdentifierReason(
+        methodName: String,
+        position: Int,
+        identifier: String,
+    ): UnsupportedReason? = PackagePattern.invalidReason(identifier)?.let { detail ->
+        UnsupportedReason.UnsupportedArgument(methodName, position, "invalid package identifier '$identifier': $detail")
     }
 
     private fun parseConvention(
@@ -884,15 +886,7 @@ object ArchRuleParser {
                     } else {
                         when (val resolved = factResolver.packagePatterns(index)) {
                             is StaticArgumentResult.Resolved ->
-                                resolved.value
-                                    .firstOrNull { !PackagePattern.isSupported(it) }
-                                    ?.let { unsupportedPattern ->
-                                        UnsupportedReason.UnsupportedArgument(
-                                            call.name,
-                                            0,
-                                            "unsupported package pattern '$unsupportedPattern'",
-                                        )
-                                    }
+                                resolved.value.firstNotNullOfOrNull { invalidPackageIdentifierReason(call.name, 0, it) }
                             is StaticArgumentResult.Unresolved -> UnsupportedReason.UnresolvedSymbol(call.name, resolved.symbol)
                             is StaticArgumentResult.Unsupported -> UnsupportedReason.UnsupportedArgument(
                                 call.name,
@@ -1217,7 +1211,7 @@ object ArchRuleParser {
             ?.let { qualifyClassLiteral(it, context) }
 
     private fun RawCall.supportedPackagePatterns(): List<String>? = stringArgs.takeIf { patterns ->
-        patterns.isNotEmpty() && patterns.all(PackagePattern::isSupported)
+        patterns.isNotEmpty() && patterns.all { PackagePattern.isSupported(it) }
     }
 
     private fun IndexedRawCall.resolvedPackagePatterns(
@@ -1226,7 +1220,7 @@ object ArchRuleParser {
         call.supportedPackagePatterns()
     } else {
         factResolver.packagePatterns(index).resolvedOrNull()
-            ?.takeIf { patterns -> patterns.all(PackagePattern::isSupported) }
+            ?.takeIf { patterns -> patterns.all { PackagePattern.isSupported(it) } }
     }
 
     private fun RawCall.staticallyResolvableType(context: PsiExpression): String? {
@@ -1237,6 +1231,7 @@ object ArchRuleParser {
     }
 
     private fun List<RawCall>.classFallbackReason(context: PsiExpression): UnsupportedReason {
+        invalidPackageIdentifierReason()?.let { return it }
         val typeCall = firstOrNull {
             it.name in setOf(
                 "areAnnotatedWith",
@@ -1279,6 +1274,7 @@ object ArchRuleParser {
     }
 
     private fun List<RawCall>.memberFallbackReason(context: PsiExpression): UnsupportedReason {
+        invalidPackageIdentifierReason()?.let { return it }
         val typeCall = firstOrNull {
             it.name in setOf(
                 "areAnnotatedWith", "areMetaAnnotatedWith", "areNotAnnotatedWith", "areNotMetaAnnotatedWith",

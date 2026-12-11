@@ -1543,7 +1543,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningDescriptions().isEmpty())
     }
 
-    fun testUnsupportedClassPackagePatternsProduceNoWarning() {
+    fun testInvalidClassPackageIdentifiersProduceNoWarning() {
         addArchitectureRules(
             """
                 import com.tngtech.archunit.junit.ArchTest;
@@ -1552,21 +1552,27 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
                 class ArchitectureRules {
                     @ArchTest static final ArchRule invalid_middle_predicate = classes().that()
-                            .resideInAPackage("com..service").should().beEnums();
+                            .resideInAPackage("com...service").should().beEnums();
                     @ArchTest static final ArchRule invalid_star_condition = classes().that().areNotEnums()
-                            .should().resideInAPackage("com.*.service");
+                            .should().resideInAPackage("com.**.service");
                     @ArchTest static final ArchRule invalid_middle_condition = classes().that().areNotEnums()
-                            .should().resideInAPackage("com..service");
+                            .should().resideInAPackage("com.(..).service");
                     @ArchTest static final ArchRule invalid_any_condition = classes().that().areNotEnums()
-                            .should().resideInAnyPackage("com.*.service", "..allowed..");
+                            .should().resideInAnyPackage("com.[service]", "..allowed..");
+                    @ArchTest static final ArchRule valid_wildcard_control = classes().that()
+                            .resideInAPackage("com.*").should().beEnums();
                 }
             """.trimIndent(),
         )
 
         myFixture.configureByText("Candidate.java", "package com.service; class Candidate {}")
-        assertTrue(warningDescriptions().isEmpty())
+        val candidateWarnings = warningDescriptions()
+        assertEquals(candidateWarnings.toString(), 1, candidateWarnings.size)
+        assertTrue(candidateWarnings.single().startsWith(problemMessage("valid_wildcard_control")))
         myFixture.configureByText("Outside.java", "package com.other; class Outside {}")
-        assertTrue(warningDescriptions().isEmpty())
+        val outsideWarnings = warningDescriptions()
+        assertEquals(outsideWarnings.toString(), 1, outsideWarnings.size)
+        assertTrue(outsideWarnings.single().startsWith(problemMessage("valid_wildcard_control")))
     }
 
     fun testMalformedClassPredicateGrammarProducesNoWarning() {

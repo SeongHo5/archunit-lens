@@ -62,6 +62,8 @@ The initial live-warning subset includes:
 - trailing `.because(...)`, `.as(...)`, and `.allowEmptyShould(...)` calls in any order and count; they never change which declarations warn. `because` reason text can be a literal or a compile-time constant expression; a non-constant reason keeps the rule live without reason text. As in ArchUnit's final rule text, `.as(...)` replaces the description, so only `because` calls after the last `.as(...)` are shown as the reason. A modifier followed by any other call keeps the whole rule metadata-only
 - Real ArchUnit `@ArchIgnore` on a rule field or its declaring test class excludes the rule from live warnings and Rule Overview. An unrelated annotation with the same name does not disable a rule. Removing the annotation restores discovery after PSI refresh.
 
+Package identifiers in `resideInAPackage(...)` / `resideInAnyPackage(...)` follow ArchUnit 1.4.1 `PackageMatcher`, including `*`, inner `..`, `(*)` / `(**)` capture groups, and `[a|b]` alternations such as `..service.*`, `com.example.(*)..`, and `..[api|web]..`. Identifiers that ArchUnit rejects when the rule is created keep the whole rule metadata-only and show an `invalid package identifier` reason in the Rule Overview.
+
 An unresolved scope value makes the whole rule metadata-only; mixed arrays never drop unknown entries. Nonempty `locations`, `importOptions`, or `classes`, and `wholeClasspath = true` are also metadata-only because their exact imported classes are outside the static package-scope subset. Location providers and import options are never executed. Without `@AnalyzeClasses`, the existing all-package scope remains available.
 
 ## Rule Overview

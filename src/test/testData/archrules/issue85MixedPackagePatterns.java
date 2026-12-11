@@ -7,5 +7,10 @@ class ArchitectureRules {
     static final ArchRule domain_should_not_depend_on_unsupported_package_list =
             noClasses().that().resideInAPackage("..domain..")
                     .should().dependOnClassesThat()
-                    .resideInAnyPackage("..infrastructure..", "com.*.adapter");
+                    .resideInAnyPackage("..infrastructure..", "com.**.adapter");
+
+    @ArchTest
+    static final ArchRule domain_should_not_depend_on_infrastructure =
+            noClasses().that().resideInAPackage("..domain..")
+                    .should().dependOnClassesThat().resideInAPackage("..infrastructure..");
 }

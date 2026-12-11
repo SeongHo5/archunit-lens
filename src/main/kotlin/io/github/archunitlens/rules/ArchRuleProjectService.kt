@@ -448,9 +448,9 @@ private fun DiscoveredArchRule.appliesToPackage(packageName: String): Boolean = 
 
 private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyzeScope.includes(packageName) &&
     when (this) {
-        is PackageDependencyBanRule -> sourcePackagePatterns.any { PackagePattern.matches(it, packageName) }
-        is ClassNameSuffixRule -> PackagePattern.matches(sourcePackagePattern, packageName)
-        is ForbiddenAnnotationRule -> PackagePattern.matches(sourcePackagePattern, packageName)
+        is PackageDependencyBanRule -> compiledSourcePackagePatterns.any { it.matches(packageName) }
+        is ClassNameSuffixRule -> compiledSourcePackagePattern.matches(packageName)
+        is ForbiddenAnnotationRule -> compiledSourcePackagePattern.matches(packageName)
         is AnnotationExclusivityRule,
         is ClassConventionRule,
         is InterfaceNamingRule,

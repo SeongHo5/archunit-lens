@@ -30,7 +30,8 @@ data class ClassConventionRule(
 
 /**
  * Rule requiring classes in [sourcePackagePatterns] to avoid dependencies on
- * [forbiddenPackagePatterns].
+ * [forbiddenPackagePatterns]. Both lists must hold package identifiers that
+ * [PackagePattern.of] accepts; they are compiled once per rule.
  */
 data class PackageDependencyBanRule(
     override val ruleName: String,
@@ -39,10 +40,15 @@ data class PackageDependencyBanRule(
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
     override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
     override val reason: String? = null,
-) : LiveArchRule
+) : LiveArchRule {
+    internal val compiledSourcePackagePatterns = sourcePackagePatterns.map { PackagePattern.of(it) }
+    internal val compiledForbiddenPackagePatterns = forbiddenPackagePatterns.map { PackagePattern.of(it) }
+}
 
 /**
  * Rule requiring classes in [sourcePackagePattern] to end with [requiredSuffix].
+ * [sourcePackagePattern] must be a package identifier that [PackagePattern.of]
+ * accepts; it is compiled once per rule.
  */
 data class ClassNameSuffixRule(
     override val ruleName: String,
@@ -51,11 +57,14 @@ data class ClassNameSuffixRule(
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
     override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
     override val reason: String? = null,
-) : LiveArchRule
+) : LiveArchRule {
+    internal val compiledSourcePackagePattern = PackagePattern.of(sourcePackagePattern)
+}
 
 /**
  * Rule forbidding [forbiddenAnnotationQualifiedName] on classes in
- * [sourcePackagePattern].
+ * [sourcePackagePattern]. [sourcePackagePattern] must be a package identifier
+ * that [PackagePattern.of] accepts; it is compiled once per rule.
  */
 data class ForbiddenAnnotationRule(
     override val ruleName: String,
@@ -64,7 +73,9 @@ data class ForbiddenAnnotationRule(
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
     override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
     override val reason: String? = null,
-) : LiveArchRule
+) : LiveArchRule {
+    internal val compiledSourcePackagePattern = PackagePattern.of(sourcePackagePattern)
+}
 
 /**
  * Rule forbidding [forbiddenAnnotationQualifiedName] when a class already has
