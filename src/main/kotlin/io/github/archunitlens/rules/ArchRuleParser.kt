@@ -731,35 +731,73 @@ object ArchRuleParser {
 
     private fun List<RawCall>.validateStaticArguments(): UnsupportedReason? {
         for (call in this) {
-            val expectation = when (call.name) {
-                "classes", "noClasses", "fields", "noFields", "methods", "noMethods", "constructors",
-                "that", "should", "andShould", "orShould", "dependOnClassesThat",
-                "and", "or", "areInterfaces", "areNotInterfaces", "areEnums", "areNotEnums",
-                "areRecords", "areNotRecords", "beInterfaces", "notBeInterfaces", "beEnums", "notBeEnums",
-                "beRecords", "notBeRecords", "areDeclaredInClassesThat",
-                "bePrivate", "notBePrivate", "bePublic", "notBePublic", "beProtected", "notBeProtected",
-                "bePackagePrivate", "notBePackagePrivate", "beStatic", "notBeStatic", "beFinal", "notBeFinal",
-                -> ArgumentExpectation.None
-                "resideInAnyPackage" -> ArgumentExpectation.Strings(minimum = 1)
-                "resideInAPackage", "haveSimpleNameEndingWith", "haveSimpleNameNotEndingWith",
-                "haveName", "notHaveName", "haveNameMatching", "notHaveNameMatching",
-                ->
-                    ArgumentExpectation.Strings(exact = 1)
-                "areAnnotatedWith", "areNotAnnotatedWith", "beAnnotatedWith", "notBeAnnotatedWith",
-                "areMetaAnnotatedWith", "areNotMetaAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
-                "beAssignableTo",
-                "areAssignableTo", "areNotAssignableTo", "implement", "doNotImplement", "haveRawReturnType",
-                ->
-                    ArgumentExpectation.Annotation
-                "accessField" -> ArgumentExpectation.ExactOwnerAndName
-                "callMethod" -> ArgumentExpectation.ExactMethodTarget
-                "callConstructor" -> ArgumentExpectation.ExactConstructorTarget
-                else -> continue
-            }
+            val expectation = ARGUMENT_EXPECTATIONS[call.name] ?: continue
             expectation.validate(call)?.let { return it }
         }
         return null
     }
+
+    /** Names the parser accepts as leaves of each position. Every leaf name needs an entry in [ARGUMENT_EXPECTATIONS]. */
+    internal val CLASS_PREDICATE_LEAF_NAMES = setOf(
+        "areAnnotatedWith", "areNotAnnotatedWith", "areMetaAnnotatedWith", "areNotMetaAnnotatedWith",
+        "resideInAPackage", "resideInAnyPackage", "haveSimpleNameEndingWith", "haveSimpleNameNotEndingWith",
+        "areInterfaces", "areNotInterfaces", "areEnums", "areNotEnums", "areRecords", "areNotRecords",
+    )
+
+    internal val CLASS_CONDITION_LEAF_NAMES = setOf(
+        "beAnnotatedWith", "notBeAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
+        "resideInAPackage", "resideInAnyPackage", "haveSimpleNameEndingWith", "haveSimpleNameNotEndingWith",
+        "beInterfaces", "notBeInterfaces", "beEnums", "notBeEnums", "beRecords", "notBeRecords",
+        "haveModifier", "notHaveModifier", "beAssignableTo",
+    )
+
+    internal val MEMBER_PREDICATE_LEAF_NAMES = setOf("areAnnotatedWith", "areMetaAnnotatedWith")
+
+    internal val MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES = setOf(
+        "areAnnotatedWith", "areNotAnnotatedWith", "areMetaAnnotatedWith", "areAssignableTo", "implement",
+        "resideInAPackage", "resideInAnyPackage", "haveSimpleNameEndingWith", "haveSimpleNameNotEndingWith",
+        "areInterfaces", "areNotInterfaces", "areEnums", "areNotEnums",
+    )
+
+    internal val MEMBER_CONDITION_LEAF_NAMES = setOf(
+        "bePrivate", "notBePrivate", "bePublic", "notBePublic", "beProtected", "notBeProtected",
+        "bePackagePrivate", "notBePackagePrivate", "beStatic", "notBeStatic", "beFinal", "notBeFinal",
+        "beAnnotatedWith", "notBeAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
+        "haveName", "notHaveName", "haveNameMatching", "notHaveNameMatching", "haveRawReturnType",
+    )
+
+    private val ARGUMENT_EXPECTATIONS: Map<String, ArgumentExpectation> = buildMap {
+        listOf(
+            "classes", "noClasses", "fields", "noFields", "methods", "noMethods", "constructors",
+            "that", "should", "andShould", "orShould", "dependOnClassesThat",
+            "and", "or", "areInterfaces", "areNotInterfaces", "areEnums", "areNotEnums",
+            "areRecords", "areNotRecords", "beInterfaces", "notBeInterfaces", "beEnums", "notBeEnums",
+            "beRecords", "notBeRecords", "areDeclaredInClassesThat",
+            "bePrivate", "notBePrivate", "bePublic", "notBePublic", "beProtected", "notBeProtected",
+            "bePackagePrivate", "notBePackagePrivate", "beStatic", "notBeStatic", "beFinal", "notBeFinal",
+        ).forEach { put(it, ArgumentExpectation.None) }
+        put("resideInAnyPackage", ArgumentExpectation.Strings(minimum = 1))
+        listOf(
+            "resideInAPackage",
+            "haveSimpleNameEndingWith",
+            "haveSimpleNameNotEndingWith",
+            "haveName",
+            "notHaveName",
+            "haveNameMatching",
+            "notHaveNameMatching",
+        ).forEach { put(it, ArgumentExpectation.Strings(exact = 1)) }
+        listOf(
+            "areAnnotatedWith", "areNotAnnotatedWith", "beAnnotatedWith", "notBeAnnotatedWith",
+            "areMetaAnnotatedWith", "areNotMetaAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
+            "beAssignableTo",
+            "areAssignableTo", "areNotAssignableTo", "implement", "doNotImplement", "haveRawReturnType",
+        ).forEach { put(it, ArgumentExpectation.Annotation) }
+        put("accessField", ArgumentExpectation.ExactOwnerAndName)
+        put("callMethod", ArgumentExpectation.ExactMethodTarget)
+        put("callConstructor", ArgumentExpectation.ExactConstructorTarget)
+    }
+
+    internal val ARGUMENT_EXPECTATION_NAMES: Set<String> get() = ARGUMENT_EXPECTATIONS.keys
 
     private sealed interface ArgumentExpectation {
         fun validate(call: RawCall): UnsupportedReason?
@@ -994,6 +1032,7 @@ object ArchRuleParser {
         context: PsiExpression,
         factResolver: StaticClassFactResolver,
     ): PredicateExpr? = when (call.name) {
+        !in CLASS_PREDICATE_LEAF_NAMES -> null
         "areAnnotatedWith" -> call.staticQualifiedType(context)?.let(PredicateExpr::AreAnnotatedWith)
         "areNotAnnotatedWith" -> call.staticQualifiedType(context)?.let(PredicateExpr::AreNotAnnotatedWith)
         "areMetaAnnotatedWith" -> call.staticallyResolvableType(context)
@@ -1038,6 +1077,7 @@ object ArchRuleParser {
         context: PsiExpression,
         factResolver: StaticClassFactResolver,
     ): ConditionExpr? = when (call.name) {
+        !in CLASS_CONDITION_LEAF_NAMES -> null
         "beAnnotatedWith" -> call.staticQualifiedType(context)?.let { ConditionExpr.BeAnnotatedWith(it, required = true) }
         "notBeAnnotatedWith" -> call.staticQualifiedType(context)?.let { ConditionExpr.BeAnnotatedWith(it, required = false) }
         "beMetaAnnotatedWith" -> call.staticallyResolvableType(context)
@@ -1109,12 +1149,14 @@ object ArchRuleParser {
     }
 
     private fun RawCall.memberPredicateLeaf(context: PsiExpression): MemberPredicateExpr? = when (name) {
+        !in MEMBER_PREDICATE_LEAF_NAMES -> null
         "areAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberPredicateExpr.IsAnnotatedWith(it, metaAnnotated = false) }
         "areMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberPredicateExpr.IsAnnotatedWith(it, metaAnnotated = true) }
         else -> null
     }
 
     private fun RawCall.memberDeclaringClassPredicateLeaf(context: PsiExpression): PredicateExpr? = when (name) {
+        !in MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES -> null
         "areAnnotatedWith" -> staticallyResolvableType(context)?.let(PredicateExpr::AreAnnotatedWith)
         "areNotAnnotatedWith" -> staticallyResolvableType(context)?.let(PredicateExpr::AreNotAnnotatedWith)
         "areMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { PredicateExpr.AreMetaAnnotatedWith(it, true) }
@@ -1172,6 +1214,7 @@ object ArchRuleParser {
         subject: MemberSubjectKind,
         polarity: RulePolarity,
     ): MemberConditionExpr? = when (name) {
+        !in MEMBER_CONDITION_LEAF_NAMES -> null
         "bePrivate" -> if (subject == MemberSubjectKind.Constructors) {
             MemberConditionExpr.BePrivate
         } else {
