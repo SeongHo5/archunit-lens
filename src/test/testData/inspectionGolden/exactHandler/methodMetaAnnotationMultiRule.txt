@@ -1,0 +1,3 @@
+BothApi.java:6 | @Both | ArchUnit rule violation: interface_methods_must_not_be_Internal | Go to ArchUnit rule 'interface_methods_must_not_be_Internal'; Remove annotation forbidden by ArchUnit rule 'Both'
+OldApi.java:6 | @Legacy | ArchUnit rule violation: interface_methods_must_not_be_Internal | Go to ArchUnit rule 'interface_methods_must_not_be_Internal'; Remove annotation forbidden by ArchUnit rule 'Legacy'
+PreviewApi.java:6 | @Preview | ArchUnit rule violation: interface_methods_must_not_be_Experimental | Go to ArchUnit rule 'interface_methods_must_not_be_Experimental'; Remove annotation forbidden by ArchUnit rule 'Preview'

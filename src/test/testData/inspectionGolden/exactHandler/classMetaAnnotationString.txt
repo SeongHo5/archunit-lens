@@ -1,0 +1,3 @@
+Legacy.java:3 | @Internal | ArchUnit rule violation: interfaces_must_not_be_Internal | Go to ArchUnit rule 'interfaces_must_not_be_Internal'; Remove annotation forbidden by ArchUnit rule 'Internal'
+Obsolete.java:3 | @Legacy | ArchUnit rule violation: interfaces_must_not_be_Internal | Go to ArchUnit rule 'interfaces_must_not_be_Internal'; Remove annotation forbidden by ArchUnit rule 'Legacy'
+OldApi.java:5 | @Legacy | ArchUnit rule violation: interfaces_must_not_be_Internal | Go to ArchUnit rule 'interfaces_must_not_be_Internal'; Remove annotation forbidden by ArchUnit rule 'Legacy'

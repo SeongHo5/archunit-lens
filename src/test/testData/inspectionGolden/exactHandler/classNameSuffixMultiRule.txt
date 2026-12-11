@@ -1,0 +1,2 @@
+InvoiceHandler.java:3 | InvoiceHandler | ArchUnit rule violation: billing_classes_end_with_Service | Go to ArchUnit rule 'billing_classes_end_with_Service'; Rename class to end with 'Service'
+InvoiceService.java:3 | InvoiceService | ArchUnit rule violation: billing_classes_end_with_BillingService | Go to ArchUnit rule 'billing_classes_end_with_BillingService'; Rename class to end with 'BillingService'

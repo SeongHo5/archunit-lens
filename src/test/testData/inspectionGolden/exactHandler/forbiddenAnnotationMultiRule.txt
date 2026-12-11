@@ -1,0 +1,2 @@
+Account.java:5 | @Entity | ArchUnit rule violation: domain_must_not_be_Entity | Go to ArchUnit rule 'domain_must_not_be_Entity'; Remove annotation forbidden by ArchUnit rule 'Entity'
+Order.java:5 | @Entity | ArchUnit rule violation: domain_must_not_be_Entity | Go to ArchUnit rule 'domain_must_not_be_Entity'; Remove annotation forbidden by ArchUnit rule 'Entity'
