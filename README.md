@@ -21,6 +21,8 @@ Or install it from your IDE:
 4. Search for **ArchUnit Lens**
 5. Click **Install**
 
+To check that a plugin ZIP downloaded from [GitHub Releases](https://github.com/SeongHo5/archunit-lens/releases) was built by this repository's release workflow, run `gh attestation verify archunit-lens-VERSION-signed.zip -R SeongHo5/archunit-lens`.
+
 ## First five minutes
 
 1. Install the plugin or run it with `runIde`.
