@@ -24,7 +24,17 @@ class ArchUnitLensSettings : PersistentStateComponent<ArchUnitLensSettingsState>
 
     override fun getState(): ArchUnitLensSettingsState = currentState
 
+    /**
+     * Installs [state] loaded from storage, replacing a stored legacy exclusion default with the current default.
+     *
+     * The platform does not store values equal to the default, so users who kept the legacy default have no stored
+     * exclusion value and receive the current default without this step. Customized values are kept unchanged and are
+     * read as directory names by scan exclusion matching.
+     */
     override fun loadState(state: ArchUnitLensSettingsState) {
+        if (state.excludedPathFragments.trim() == LEGACY_DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
+            state.excludedPathFragments = DEFAULT_EXCLUDED_PATH_FRAGMENTS
+        }
         currentState = state
     }
 
@@ -66,7 +76,10 @@ class ArchUnitLensSettingsState {
     var excludedPathFragments: String = DEFAULT_EXCLUDED_PATH_FRAGMENTS
 }
 
-internal const val DEFAULT_EXCLUDED_PATH_FRAGMENTS = "build/generated,generated"
+internal const val DEFAULT_EXCLUDED_PATH_FRAGMENTS = "generated"
+
+/** Default through 0.3.3; `generated` alone matches every directory that `build/generated` matches. */
+private const val LEGACY_DEFAULT_EXCLUDED_PATH_FRAGMENTS = "build/generated,generated"
 
 internal fun interface ArchUnitLensSettingsListener {
     fun settingsChanged()

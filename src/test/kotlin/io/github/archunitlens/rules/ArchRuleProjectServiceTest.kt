@@ -66,7 +66,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 listOf("active_sibling", "active_nested"),
                 service.rulesForPackage("com.example.ignoredfield").map { it.ruleName },
             )
-            state.excludedPathFragments = "Rules.java"
+            state.excludedPathFragments = "example"
             assertTrue(service.discoveries().isEmpty())
             state.excludedPathFragments = ""
             assertEquals(listOf("active_sibling", "active_nested"), service.discoveries().map { it.ruleName })

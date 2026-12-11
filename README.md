@@ -66,7 +66,7 @@ An unresolved scope value makes the whole rule metadata-only; mixed arrays never
 
 ## Rule Overview
 
-Open **ArchUnit Lens** from the right tool window bar to review discovered rules. The overview shows supported and unsupported rule fields with filters, rule-name search, source navigation, current-file-only scope, subject/unsupported-reason grouping, reason text, scan metrics, package cache metrics, and indexing/stale fallback diagnostics.
+Open **ArchUnit Lens** from the right tool window bar to review discovered rules. The overview shows supported and unsupported rule fields with filters, rule-name search, source navigation, current-file-only scope, subject/unsupported-reason grouping, reason text, scan metrics, package cache metrics, and indexing/stale fallback diagnostics. When scan exclusions skip indexed candidate files, the scan diagnostics (shown while **Diagnostics** is selected) add a line with their number, split into files in generated source roots and files in excluded directories; the `ArchUnit Lens scan completed` log line reports the same counts.
 
 With **Current file only** enabled, the overview automatically follows the selected Java editor and shows rules applicable to its package. Selecting a non-Java file or closing all editors shows all project rules and reports that no Java package is selected.
 
@@ -97,7 +97,7 @@ ArchUnit Lens does not execute ArchUnit rules or user/project code. It intention
 
 ## Settings
 
-Use **Settings | Tools | ArchUnit Lens** for per-rule-family enable/disable, overview visibility, scan exclusions, diagnostics, and metrics logging. Preferences apply across open projects. Applying rule-family or scan-exclusion settings refreshes active editor diagnostics without editing source files. Existing Rule Overview panels synchronize visibility and diagnostic filters and refresh when scan exclusions change. Inspection severity remains controlled by IntelliJ inspection profiles.
+Use **Settings | Tools | ArchUnit Lens** for per-rule-family enable/disable, overview visibility, scan exclusions, diagnostics, and metrics logging. Rule files in source roots marked as generated sources (for example roots that a Gradle or Maven import marks as generated, or a directory marked with **Mark Directory as | Generated Sources Root**) are never scanned, regardless of the exclusion setting. The exclusion setting, `generated` by default, adds comma-separated directory names (for example `generated`) or directory sequences (for example `build/generated`). An entry matches whole directory names in the rule file's path inside the project, taken from the topmost content root that contains the file (normally the project directory), so `generated` excludes `build/generated/...` but not `regenerated/...`; directories above that content root and file names are never compared. Preferences apply across open projects. Applying rule-family or scan-exclusion settings refreshes active editor diagnostics without editing source files. Existing Rule Overview panels synchronize visibility and diagnostic filters and refresh when scan exclusions change. Inspection severity remains controlled by IntelliJ inspection profiles.
 
 ## Compatibility and local development
 
@@ -128,5 +128,5 @@ If a warning does not appear:
 1. Confirm the rule is an `@ArchTest static final ArchRule` field.
 2. Confirm the edited Java file is inside `@AnalyzeClasses(packages = ...)`, if that annotation is present.
 3. Check the rule shape in the [support matrix](docs/rule-support-matrix.md).
-4. Open the **ArchUnit Lens** tool window and look for unsupported metadata or scan metrics.
+4. Open the **ArchUnit Lens** tool window and look for unsupported metadata, scan metrics, or candidate files excluded from the scan (see [Settings](#settings)).
 5. In `runIde`, open the IDE log and search for `ArchUnit Lens scan completed`.
