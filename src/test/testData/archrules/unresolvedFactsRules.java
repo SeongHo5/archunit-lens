@@ -8,6 +8,8 @@ class ArchitectureRules {
             .should().beAnnotatedWith(com.example.shared.Marker.class);
     @ArchTest static final ArchRule forbid_marker = classes().that().resideInAPackage("..svcy..")
             .should().notBeAnnotatedWith(com.example.shared.Marker.class);
+    @ArchTest static final ArchRule require_tags = classes().that().resideInAPackage("..repeat..")
+            .should().beAnnotatedWith(com.example.shared.Tags.class);
     @ArchTest static final ArchRule assignable_to_base = classes().that().resideInAPackage("..assign..")
             .should().beAssignableTo(com.example.shared.Base.class);
     @ArchTest static final ArchRule ports_are_base_ports = classes().that().haveSimpleNameEndingWith("Port")

@@ -89,6 +89,22 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         assertEquals(true, DeclarationAnnotationFacts.isDeclarationAnnotationOn(type("TypeUseOnly"), aClass))
     }
 
+    fun testRepeatedUnresolvedAnnotationIsUnknownForAnyQuery() {
+        val repeated = configureTarget("@$PACKAGE.Missing @$PACKAGE.Missing")
+        val pointer = SmartPointerManager.createPointer(repeated)
+        for (queried in listOf("$PACKAGE.Missing", "$PACKAGE.Missings", "$PACKAGE.Marker")) {
+            assertNull(queried, DeclarationAnnotationFacts.isAnnotatedWith(repeated, queried))
+            repeated.members().forEach { (member, _) -> assertNull(queried, DeclarationAnnotationFacts.isAnnotatedWith(member, queried)) }
+            val required = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith(queried, true), pointer)
+            assertEquals(queried, 0, ClassSubjectEvaluator.violations(required, repeated, PACKAGE).size)
+        }
+
+        val single = configureTarget("@$PACKAGE.Missing")
+        assertEquals(false, DeclarationAnnotationFacts.isAnnotatedWith(single, "$PACKAGE.Missings"))
+        val required = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith("$PACKAGE.Missings", true), pointer)
+        assertEquals(1, ClassSubjectEvaluator.violations(required, single, PACKAGE).size)
+    }
+
     fun testUnresolvedAnnotationTypeIsUnknownOnEveryPath() {
         val aClass = configureTarget("@$PACKAGE.Missing")
         val qualifiedName = "$PACKAGE.Missing"

@@ -14,17 +14,23 @@ class UnresolvedFactsInspectionTest : BasePlatformTestCase() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
-        listOf("Marker", "Base", "Intermediate", "Generic", "Api", "BasePort").forEach {
+        listOf("Marker", "Base", "Intermediate", "Generic", "Api", "BasePort", "Tag", "Tags").forEach {
             myFixture.addFileToProject("src/test/java/com/example/shared/$it.java", testData("javaSources/unresolvedFacts/$it.java"))
         }
+        myFixture.addFileToProject("src/test/java/java/lang/annotation/Repeatable.java", testData("javaSources/declarationAnnotations/Repeatable.java"))
         myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("archrules/unresolvedFactsRules.java"))
         val discoveries = project.service<ArchRuleProjectService>().discoveries()
-        assertEquals(discoveries.toString(), 6, discoveries.count { it.liveRule != null })
+        assertEquals(discoveries.toString(), 7, discoveries.count { it.liveRule != null })
     }
 
     /** `@Marker` that does not resolve may be the rule's annotation; an unresolved `@Missing` cannot be. */
     fun testUnresolvedAnnotationWithTheRuleSimpleNameLeavesRequiredAnnotationConditionUnknown() {
         assertEquals(setOf("require_marker: NoMarker", "require_marker: UnrelatedUnresolved"), warnings("RequiredAnnotation.java"))
+    }
+
+    /** A repeated unresolved `@Tag` may be recorded as any container, including `Tags`; a single one cannot be `Tags`. */
+    fun testRepeatedUnresolvedAnnotationLeavesContainerConditionUnknown() {
+        assertEquals(setOf("require_tags: SingleUnresolved"), warnings("RepeatedAnnotation.java"))
     }
 
     fun testUnresolvedAnnotationLeavesForbiddenAnnotationConditionUnknown() {

@@ -35,7 +35,10 @@ internal sealed interface DeclarationAnnotation {
     /** Not recorded as a declaration annotation: SOURCE retention, or a member annotation whose `@Target` is type-use only. */
     data class NotStored(override val sources: List<PsiAnnotation>) : DeclarationAnnotation
 
-    /** The annotation type does not resolve. */
+    /**
+     * The annotation type does not resolve. [sources] holds every unresolved annotation written with the same simple
+     * name, so more than one source means a possibly repeated annotation that javac would record as an unknown container.
+     */
     data class UnresolvedType(override val sources: List<PsiAnnotation>) : DeclarationAnnotation
 
     /** The annotation type resolves, but its retention, `@Target`, or repeatable container cannot be determined. */
@@ -46,8 +49,9 @@ internal sealed interface DeclarationAnnotation {
 internal fun DeclarationAnnotation.matches(qualifiedName: String): Boolean? = when (this) {
     is DeclarationAnnotation.Stored -> type.qualifiedName?.let { it == qualifiedName }
     is DeclarationAnnotation.NotStored -> false
-    // Java has no import aliases, so an unresolved annotation can be the target only under the target's simple name.
-    is DeclarationAnnotation.UnresolvedType -> if (sources.any { it.mayName(qualifiedName) }) null else false
+    // Java has no import aliases, so a single unresolved annotation can be the target only under the target's simple
+    // name. A repeated one may be recorded as a container whose name is unknown, so it can be any target.
+    is DeclarationAnnotation.UnresolvedType -> if (sources.size > 1 || sources.any { it.mayName(qualifiedName) }) null else false
     is DeclarationAnnotation.Undetermined -> null
 }
 
@@ -74,15 +78,19 @@ internal object DeclarationAnnotationFacts {
     fun of(owner: PsiModifierListOwner): List<DeclarationAnnotation> {
         val entries = mutableListOf<DeclarationAnnotation>()
         val sourcesByType = linkedMapOf<String, Pair<PsiClass, MutableList<PsiAnnotation>>>()
+        val unresolvedByName = linkedMapOf<String, MutableList<PsiAnnotation>>()
         owner.modifierList?.annotations.orEmpty().forEach { annotation ->
             val type = annotation.annotationClass()
             val qualifiedName = type?.qualifiedName
+            val writtenName = annotation.nameReferenceElement?.referenceName
             when {
+                type == null && writtenName != null -> unresolvedByName.getOrPut(writtenName, ::mutableListOf) += annotation
                 type == null -> entries += DeclarationAnnotation.UnresolvedType(listOf(annotation))
                 qualifiedName == null -> entries += DeclarationAnnotation.Undetermined(listOf(annotation))
                 else -> sourcesByType.getOrPut(qualifiedName) { type to mutableListOf() }.second += annotation
             }
         }
+        unresolvedByName.values.forEach { sources -> entries += DeclarationAnnotation.UnresolvedType(sources) }
         sourcesByType.values.forEach { (type, sources) ->
             entries += if (sources.size == 1) {
                 type.declarationAnnotationOn(owner, sources)
