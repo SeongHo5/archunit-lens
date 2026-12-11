@@ -28,7 +28,11 @@ sealed interface PredicateExpr {
     data class AreMetaAnnotatedWith(val qualifiedName: String, val expected: Boolean) : PredicateExpr
     data class AreAssignableTo(val qualifiedName: String, val expected: Boolean) : PredicateExpr
     data class Implement(val qualifiedName: String, val expected: Boolean) : PredicateExpr
-    data class ResideInPackages(val patterns: List<String>) : PredicateExpr
+
+    /** [patterns] must be package identifiers that [PackagePattern.of] accepts; they are compiled once here. */
+    data class ResideInPackages(val patterns: List<String>) : PredicateExpr {
+        internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
+    }
     data class HaveSimpleNameEndingWith(val suffix: String) : PredicateExpr
     data class HaveSimpleNameNotEndingWith(val suffix: String) : PredicateExpr
     data class AreInterfaces(val expected: Boolean) : PredicateExpr
@@ -44,7 +48,11 @@ sealed interface PredicateExpr {
 sealed interface ConditionExpr {
     data class Leaf(val condition: String) : ConditionExpr
     data class BeAnnotatedWith(val qualifiedName: String, val required: Boolean) : ConditionExpr
-    data class ResideInPackages(val patterns: List<String>) : ConditionExpr
+
+    /** [patterns] must be package identifiers that [PackagePattern.of] accepts; they are compiled once here. */
+    data class ResideInPackages(val patterns: List<String>) : ConditionExpr {
+        internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
+    }
     data class HaveSimpleNameEndingWith(val suffix: String, val required: Boolean) : ConditionExpr
     data class BeInterfaces(val required: Boolean) : ConditionExpr
     data class BeEnums(val required: Boolean) : ConditionExpr

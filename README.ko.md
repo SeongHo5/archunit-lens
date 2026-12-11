@@ -62,6 +62,8 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 - 순서와 개수에 관계없이 rule 끝에 붙은 `.because(...)`, `.as(...)`, `.allowEmptyShould(...)` 호출. 이 호출은 warning 대상을 바꾸지 않습니다. `because` reason은 literal이나 컴파일 타임 상수 식이면 표시하고, 상수가 아니면 reason 없이 live rule로 유지합니다. ArchUnit의 최종 rule 설명과 같이 `.as(...)`는 설명 전체를 바꾸므로 마지막 `.as(...)` 뒤의 `because`만 reason으로 표시합니다. modifier 뒤에 다른 호출이 이어지면 rule 전체를 metadata로만 보존합니다.
 - rule field 또는 해당 field를 선언한 test class의 실제 ArchUnit `@ArchIgnore`는 해당 rule을 live warning과 Rule Overview에서 제외합니다. 이름만 같은 다른 annotation은 rule을 비활성화하지 않으며, annotation을 제거하면 PSI 갱신 후 다시 발견합니다.
 
+`resideInAPackage(...)` / `resideInAnyPackage(...)`의 package identifier는 ArchUnit 1.4.1 `PackageMatcher`와 같은 의미로 해석합니다. `..service.*`, `com.example.(*)..`, `..[api|web]..`처럼 `*`, 중간의 `..`, `(*)` / `(**)` capture group, `[a|b]` alternation을 사용할 수 있습니다. ArchUnit이 rule 생성 시점에 거부하는 identifier가 있으면 rule 전체를 metadata로만 보존하고 Rule Overview에 `invalid package identifier` reason을 표시합니다.
+
 범위 값 하나라도 해석할 수 없으면 rule 전체를 metadata로만 보존하며, 혼합 배열에서 알 수 없는 원소를 버리지 않습니다. 비어 있지 않은 `locations`, `importOptions`, `classes` 또는 `wholeClasspath = true`도 정확한 import 대상을 정적 package scope만으로 보장할 수 없어 metadata로만 보존합니다. Location provider나 import option은 실행하지 않습니다. `@AnalyzeClasses`가 없으면 기존 전체 package scope를 유지합니다.
 
 ## Rule Overview

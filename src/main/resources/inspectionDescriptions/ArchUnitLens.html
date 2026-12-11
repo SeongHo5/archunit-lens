@@ -27,6 +27,11 @@ Compiled inner constructor signatures that cannot be proven produce no warning. 
 code-access <code>andShould()</code>/<code>orShould()</code> are live only when every leaf is exact, statically supported, and resolved.
 </p>
 <p>
+Package identifiers in <code>resideInAPackage(...)</code> and <code>resideInAnyPackage(...)</code> follow ArchUnit 1.4.1
+<code>PackageMatcher</code>, including <code>*</code>, inner <code>..</code>, <code>(*)</code>/<code>(**)</code> capture groups,
+and <code>[a|b]</code> alternations. Identifiers that ArchUnit rejects when the rule is created keep the whole rule metadata-only.
+</p>
+<p>
 Meta-annotation facts follow CLASS/RUNTIME retention (default CLASS) at every annotation edge.
 SOURCE-retained paths cannot produce a meta-annotation match or an annotation removal fix. Unresolved paths or retention values cannot establish a match, but a known retained sibling path can still establish a match and warning.
 </p>

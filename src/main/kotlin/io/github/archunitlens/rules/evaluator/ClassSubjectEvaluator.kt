@@ -15,7 +15,6 @@ import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.InterfaceNamingRule
 import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
-import io.github.archunitlens.rules.PackagePattern
 import io.github.archunitlens.rules.PredicateExpr
 
 internal sealed interface ClassConditionViolation {
@@ -66,22 +65,22 @@ object ClassSubjectEvaluator {
         rule: PackageDependencyBanRule,
         packageName: String,
     ): Boolean = rule.analyzeScope.includes(packageName) &&
-        rule.sourcePackagePatterns.any { PackagePattern.matches(it, packageName) }
+        rule.compiledSourcePackagePatterns.any { it.matches(packageName) }
 
     fun appliesToPackage(
         rule: ClassNameSuffixRule,
         packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) && PackagePattern.matches(rule.sourcePackagePattern, packageName)
+    ): Boolean = rule.analyzeScope.includes(packageName) && rule.compiledSourcePackagePattern.matches(packageName)
 
     fun appliesToPackage(
         rule: ForbiddenAnnotationRule,
         packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) && PackagePattern.matches(rule.sourcePackagePattern, packageName)
+    ): Boolean = rule.analyzeScope.includes(packageName) && rule.compiledSourcePackagePattern.matches(packageName)
 
     fun matchedForbiddenDependencyPattern(
         rule: PackageDependencyBanRule,
         targetPackageName: String,
-    ): String? = rule.forbiddenPackagePatterns.firstOrNull { PackagePattern.matches(it, targetPackageName) }
+    ): String? = rule.compiledForbiddenPackagePatterns.firstOrNull { it.matches(targetPackageName) }?.identifier
 
     fun isMissingRequiredSuffix(
         aClass: PsiClass,
@@ -173,7 +172,7 @@ object ClassSubjectEvaluator {
                     )
             implementsTarget == predicate.expected
         }
-        is PredicateExpr.ResideInPackages -> predicate.patterns.any { PackagePattern.matches(it, packageName) }
+        is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
         is PredicateExpr.HaveSimpleNameEndingWith -> aClass.name?.endsWith(predicate.suffix)
         is PredicateExpr.HaveSimpleNameNotEndingWith -> aClass.name?.endsWith(predicate.suffix)?.not()
         is PredicateExpr.AreInterfaces -> aClass.isInterface == predicate.expected
@@ -217,7 +216,7 @@ object ClassSubjectEvaluator {
         } else {
             listOf(ClassConditionViolation.ForbiddenAnnotation(condition.qualifiedName))
         }
-        is ConditionExpr.ResideInPackages -> if (condition.patterns.any { PackagePattern.matches(it, packageName) }) {
+        is ConditionExpr.ResideInPackages -> if (condition.compiledPatterns.any { it.matches(packageName) }) {
             emptyList()
         } else {
             listOf(ClassConditionViolation.OutsidePackages(condition.patterns))
