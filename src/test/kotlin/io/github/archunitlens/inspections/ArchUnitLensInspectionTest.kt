@@ -208,21 +208,24 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testSettingsCanDisableDependencyRuleWarnings() {
         addArchitectureRulesFixture("packageDependencyBan")
+        addDependencyReferenceStubs()
         val state = service<ArchUnitLensSettings>().state
         val original = state.dependencyRulesEnabled
+        val orderService = """
+            package com.example.domain.order;
+
+            import com.example.infrastructure.persistence.OrderJpaRepository;
+
+            class OrderService {
+            }
+        """.trimIndent()
         try {
+            state.dependencyRulesEnabled = true
+            myFixture.configureByText("OrderService.java", orderService)
+            assertTrue(warningDescriptions().any { it.startsWith(problemMessage("domain_should_not_depend_on_infrastructure")) })
+
             state.dependencyRulesEnabled = false
-            myFixture.configureByText(
-                "OrderService.java",
-                """
-                    package com.example.domain.order;
-
-                    import com.example.infrastructure.persistence.OrderJpaRepository;
-
-                    class OrderService {
-                    }
-                """.trimIndent(),
-            )
+            myFixture.configureByText("OrderService.java", orderService)
 
             assertTrue(warningDescriptions().isEmpty())
         } finally {
@@ -309,6 +312,20 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testPackageDependencyBanIgnoresSegmentSubstring() {
         addPackageDependencyBanRule()
+        addDependencyReferenceStubs()
+
+        myFixture.configureByText(
+            "DomainService.java",
+            """
+                package com.example.domain.order;
+
+                import com.example.infrastructure.persistence.OrderJpaRepository;
+
+                class DomainService {
+                }
+            """.trimIndent(),
+        )
+        assertTrue(warningDescriptions().any { it.startsWith(problemMessage("domain_should_not_depend_on_infrastructure")) })
 
         myFixture.configureByText(
             "NotDomainService.java",
@@ -327,6 +344,27 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testPackageDependencyBanIgnoresAllowedImports() {
         addPackageDependencyBanRule()
+        addDependencyReferenceStubs()
+        myFixture.addFileToProject(
+            "src/test/java/com/example/domain/shared/Money.java",
+            "package com.example.domain.shared; public class Money {}",
+        )
+
+        myFixture.configureByText(
+            "OrderService.java",
+            """
+                package com.example.domain.order;
+
+                import com.example.domain.shared.Money;
+                import com.example.infrastructure.persistence.OrderJpaRepository;
+
+                class OrderService {
+                }
+            """.trimIndent(),
+        )
+        val controlWarnings = warningDescriptions()
+        assertTrue(controlWarnings.any { it.contains("com.example.infrastructure.persistence.OrderJpaRepository") })
+        assertFalse(controlWarnings.any { it.contains("com.example.domain.shared.Money") })
 
         myFixture.configureByText(
             "OrderService.java",
@@ -346,6 +384,24 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testPackageDependencyBanIgnoresWildcardImportsForV01() {
         addPackageDependencyBanRule()
+        myFixture.addFileToProject(
+            "com/example/infrastructure/persistence/OrderJpaRepository.java",
+            "package com.example.infrastructure.persistence; public class OrderJpaRepository {}",
+        )
+        assertNotNull(JavaPsiFacade.getInstance(project).findPackage("com.example.infrastructure.persistence"))
+
+        myFixture.configureByText(
+            "OrderService.java",
+            """
+                package com.example.domain.order;
+
+                import com.example.infrastructure.persistence.OrderJpaRepository;
+
+                class OrderService {
+                }
+            """.trimIndent(),
+        )
+        assertTrue(warningDescriptions().any { it.startsWith(problemMessage("domain_should_not_depend_on_infrastructure")) })
 
         myFixture.configureByText(
             "OrderService.java",
@@ -1598,7 +1654,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         addCodeAccessJdkStubs()
         addArchitectureRulesFixture("exactCodeAccess")
         myFixture.addFileToProject(
-            "src/main/java/com/example/Other.java",
+            "com/example/Other.java",
             "package com.example; class Other { static java.io.PrintStream out; }",
         )
         myFixture.configureByText(
@@ -1625,6 +1681,11 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
+
+        val otherOut = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiReferenceExpression::class.java)
+            .single { it.text == "Other.out" }
+            .resolve() as? PsiField
+        assertEquals("com.example.Other", otherOut?.containingClass?.qualifiedName)
 
         val resolvedTargets = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiMethodCallExpression::class.java)
             .filter { it.methodExpression.referenceName == "printStackTrace" }
@@ -2266,6 +2327,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             "DumbAccess.java",
             "package com.example; class DumbAccess { void run(java.lang.Throwable failure) { java.lang.System.out.println(); failure.printStackTrace(); } }",
         )
+        assertEquals(listOf("out", "printStackTrace"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         DumbModeTestUtils.runInDumbModeSynchronously(project) {
             val file = myFixture.file as PsiJavaFile
             val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
@@ -2292,6 +2354,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 "java.lang.System.out.println(); failure.printStackTrace(); " +
                 "new org.springframework.data.domain.PageImpl(items); } }",
         )
+        assertTrue(warningHighlights().isNotEmpty())
         DumbModeTestUtils.runInDumbModeSynchronously(project) {
             val file = myFixture.file as PsiJavaFile
             val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
@@ -2537,7 +2600,8 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(13, constructorResolves)
         println(
             "CODE_ACCESS_TIMING references=${references.size} calls=${calls.size} constructions=${constructions.size} " +
-                "candidateResolves=3 medianNanos=$medianNanos",
+                "fieldResolves=$fieldResolves methodResolves=$methodResolves constructorResolves=$constructorResolves " +
+                "medianNanos=$medianNanos",
         )
     }
 
