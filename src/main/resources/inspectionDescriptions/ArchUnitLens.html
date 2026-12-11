@@ -34,8 +34,12 @@ Package identifiers in <code>resideInAPackage(...)</code> and <code>resideInAnyP
 and <code>[a|b]</code> alternations. Identifiers that ArchUnit rejects when the rule is created keep the whole rule metadata-only.
 </p>
 <p>
-Meta-annotation facts follow CLASS/RUNTIME retention (default CLASS) at every annotation edge.
-SOURCE-retained paths cannot produce a meta-annotation match or an annotation removal fix. Unresolved paths or retention values cannot establish a match, but a known retained sibling path can still establish a match and warning.
+Direct and meta-annotation facts use only the declaration annotations that remain in class files, and meta-annotation facts
+follow CLASS/RUNTIME retention (default CLASS) at every annotation edge. A repeated <code>@Repeatable</code> annotation counts only as
+its container annotation, and a field, method, or constructor annotation whose <code>@Target</code> is type-use only does not count.
+SOURCE-retained paths cannot produce a match or an annotation removal fix. Unresolved meta-annotation paths, retention values, or
+<code>@Target</code> values cannot establish a match, but a known retained sibling path can still establish a match and warning.
+Unresolved annotation types keep their existing per-path handling.
 </p>
 <p>
 Package scope combines literal/Java constant <code>@AnalyzeClasses(packages = ...)</code> and resolved

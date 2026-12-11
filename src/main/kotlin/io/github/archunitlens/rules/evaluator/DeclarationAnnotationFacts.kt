@@ -1,0 +1,189 @@
+package io.github.archunitlens.rules.evaluator
+
+import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiAnnotation
+import com.intellij.psi.PsiAnnotationMemberValue
+import com.intellij.psi.PsiArrayInitializerMemberValue
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassObjectAccessExpression
+import com.intellij.psi.PsiClassType
+import com.intellij.psi.PsiEnumConstant
+import com.intellij.psi.PsiField
+import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiModifierList
+import com.intellij.psi.PsiModifierListOwner
+import com.intellij.psi.PsiReferenceExpression
+
+private const val RETENTION_ANNOTATION = "java.lang.annotation.Retention"
+private const val RETENTION_POLICY = "java.lang.annotation.RetentionPolicy"
+private const val TARGET_ANNOTATION = "java.lang.annotation.Target"
+private const val ELEMENT_TYPE = "java.lang.annotation.ElementType"
+private const val REPEATABLE_ANNOTATION = "java.lang.annotation.Repeatable"
+private const val TYPE_USE = "TYPE_USE"
+
+/**
+ * One declaration annotation as javac records it in the class file, derived from the source annotations of the
+ * same type written on one declaration. ArchUnit imports exactly these annotations.
+ */
+internal sealed interface DeclarationAnnotation {
+    /** Source annotations that this entry was compiled from; more than one only for a repeated annotation. */
+    val sources: List<PsiAnnotation>
+
+    /** Recorded as a declaration annotation of [type]; a repeated `@Repeatable` annotation is recorded as its container. */
+    data class Stored(val type: PsiClass, override val sources: List<PsiAnnotation>) : DeclarationAnnotation
+
+    /** Not recorded as a declaration annotation: SOURCE retention, or a member annotation whose `@Target` is type-use only. */
+    data class NotStored(override val sources: List<PsiAnnotation>) : DeclarationAnnotation
+
+    /** The annotation type does not resolve. */
+    data class UnresolvedType(override val sources: List<PsiAnnotation>) : DeclarationAnnotation
+
+    /** The annotation type resolves, but its retention, `@Target`, or repeatable container cannot be determined. */
+    data class Undetermined(override val sources: List<PsiAnnotation>) : DeclarationAnnotation
+}
+
+/** Whether this entry is recorded as [qualifiedName]; `null` when that cannot be determined. */
+internal fun DeclarationAnnotation.matches(qualifiedName: String): Boolean? = when (this) {
+    is DeclarationAnnotation.Stored -> type.qualifiedName?.let { it == qualifiedName }
+    is DeclarationAnnotation.NotStored -> false
+    is DeclarationAnnotation.UnresolvedType,
+    is DeclarationAnnotation.Undetermined,
+    -> null
+}
+
+/** Three-valued "any": `true` when any element is `true`, otherwise `null` when any element is unknown. */
+internal fun Iterable<Boolean?>.anyMatch(): Boolean? {
+    var unknown = false
+    forEach { match ->
+        when (match) {
+            true -> return true
+            null -> unknown = true
+            false -> Unit
+        }
+    }
+    return if (unknown) null else false
+}
+
+/** Derives the declaration annotations that remain in the class file, shared by direct and meta-annotation matching. */
+internal object DeclarationAnnotationFacts {
+    fun of(owner: PsiModifierListOwner): List<DeclarationAnnotation> {
+        val entries = mutableListOf<DeclarationAnnotation>()
+        val sourcesByType = linkedMapOf<String, Pair<PsiClass, MutableList<PsiAnnotation>>>()
+        owner.modifierList?.annotations.orEmpty().forEach { annotation ->
+            val type = annotation.annotationClass()
+            val qualifiedName = type?.qualifiedName
+            when {
+                type == null -> entries += DeclarationAnnotation.UnresolvedType(listOf(annotation))
+                qualifiedName == null -> entries += DeclarationAnnotation.Undetermined(listOf(annotation))
+                else -> sourcesByType.getOrPut(qualifiedName) { type to mutableListOf() }.second += annotation
+            }
+        }
+        sourcesByType.values.forEach { (type, sources) ->
+            entries += if (sources.size == 1) {
+                type.declarationAnnotationOn(owner, sources)
+            } else {
+                type.repeatableContainer()?.declarationAnnotationOn(owner, sources)
+                    ?: DeclarationAnnotation.Undetermined(sources)
+            }
+        }
+        return entries
+    }
+
+    /** The entry compiled from [annotation], or `null` when it is not written in a declaration modifier list. */
+    fun of(annotation: PsiAnnotation): DeclarationAnnotation? {
+        val owner = (annotation.owner as? PsiModifierList)?.parent as? PsiModifierListOwner ?: return null
+        return of(owner).firstOrNull { entry -> entry.sources.any { it === annotation } }
+    }
+
+    fun isAnnotatedWith(owner: PsiModifierListOwner, qualifiedName: String): Boolean? = of(owner).map { it.matches(qualifiedName) }.anyMatch()
+
+    private fun PsiAnnotation.annotationClass(): PsiClass? = resolveAnnotationType()
+        ?: qualifiedName?.let { JavaPsiFacade.getInstance(project).findClass(it, resolveScope) }
+
+    private fun PsiClass.declarationAnnotationOn(owner: PsiModifierListOwner, sources: List<PsiAnnotation>): DeclarationAnnotation {
+        val stored = when (isRetainedInClassFile(this)) {
+            false -> false
+            null -> null
+            true -> isDeclarationAnnotationOn(this, owner)
+        }
+        return when (stored) {
+            true -> DeclarationAnnotation.Stored(this, sources)
+            false -> DeclarationAnnotation.NotStored(sources)
+            null -> DeclarationAnnotation.Undetermined(sources)
+        }
+    }
+
+    /** Retention of [annotationType]: `false` for SOURCE, `true` for CLASS/RUNTIME or the default CLASS, `null` when unknown. */
+    fun isRetainedInClassFile(annotationType: PsiClass): Boolean? {
+        val retention = when (val lookup = annotationType.metaAnnotation(RETENTION_ANNOTATION)) {
+            MetaAnnotationLookup.Absent -> return true
+            MetaAnnotationLookup.Unknown -> return null
+            is MetaAnnotationLookup.Found -> lookup.annotation
+        }
+        return when (retention.findDeclaredAttributeValue("value")?.enumConstantName(RETENTION_POLICY)) {
+            "SOURCE" -> false
+            "CLASS", "RUNTIME" -> true
+            else -> null
+        }
+    }
+
+    /**
+     * Whether an [annotationType] annotation written on [owner] is recorded as a declaration annotation, ignoring retention;
+     * `null` when `@Target` cannot be resolved or [owner] is not a class, field, method, or constructor.
+     *
+     * javac records a class annotation as a declaration annotation, including a type-use-only one, but records a
+     * type-use-only member annotation only as a type annotation of the field, return, or constructed type.
+     */
+    fun isDeclarationAnnotationOn(annotationType: PsiClass, owner: PsiModifierListOwner): Boolean? {
+        val declarationTarget = when (owner) {
+            is PsiClass -> return true
+            is PsiField -> "FIELD"
+            is PsiMethod -> if (owner.isConstructor) "CONSTRUCTOR" else "METHOD"
+            else -> return null
+        }
+        val target = when (val lookup = annotationType.metaAnnotation(TARGET_ANNOTATION)) {
+            MetaAnnotationLookup.Absent -> return true
+            MetaAnnotationLookup.Unknown -> return null
+            is MetaAnnotationLookup.Found -> lookup.annotation
+        }
+        val value = target.findDeclaredAttributeValue("value") ?: return null
+        val elements = (value as? PsiArrayInitializerMemberValue)?.initializers?.toList() ?: listOf(value)
+        val elementTypes = elements.map { it.enumConstantName(ELEMENT_TYPE) ?: return null }
+        return when {
+            declarationTarget in elementTypes -> true
+            TYPE_USE in elementTypes -> false
+            else -> null
+        }
+    }
+
+    private fun PsiClass.repeatableContainer(): PsiClass? {
+        val repeatable = (metaAnnotation(REPEATABLE_ANNOTATION) as? MetaAnnotationLookup.Found)?.annotation ?: return null
+        val container = repeatable.findDeclaredAttributeValue("value") as? PsiClassObjectAccessExpression ?: return null
+        return (container.operand.type as? PsiClassType)?.resolve()
+    }
+
+    private fun PsiClass.metaAnnotation(qualifiedName: String): MetaAnnotationLookup {
+        val annotations = modifierList?.annotations.orEmpty()
+        val matches = annotations.filter { it.qualifiedName == qualifiedName }
+        if (matches.size > 1) return MetaAnnotationLookup.Unknown
+        matches.singleOrNull()?.let { return MetaAnnotationLookup.Found(it) }
+        // An unresolved declaration of the same simple name cannot establish the default.
+        val simpleName = qualifiedName.substringAfterLast('.')
+        return if (annotations.any { it.nameReferenceElement?.referenceName == simpleName && it.resolveAnnotationType() == null }) {
+            MetaAnnotationLookup.Unknown
+        } else {
+            MetaAnnotationLookup.Absent
+        }
+    }
+
+    private fun PsiAnnotationMemberValue.enumConstantName(enumQualifiedName: String): String? {
+        val constant = (this as? PsiReferenceExpression)?.resolve() as? PsiEnumConstant ?: return null
+        return constant.name.takeIf { constant.containingClass?.qualifiedName == enumQualifiedName }
+    }
+
+    private sealed interface MetaAnnotationLookup {
+        data object Absent : MetaAnnotationLookup
+        data object Unknown : MetaAnnotationLookup
+        data class Found(val annotation: PsiAnnotation) : MetaAnnotationLookup
+    }
+}

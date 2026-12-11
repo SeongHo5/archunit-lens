@@ -1,7 +1,5 @@
 package io.github.archunitlens.rules.evaluator
 
-import com.intellij.psi.JavaPsiFacade
-import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiField
@@ -113,9 +111,7 @@ internal object MemberSubjectEvaluator {
         classPredicateEvaluator: ClassPredicateEvaluator,
     ): Boolean? = when (predicate) {
         MemberPredicateExpr.All -> true
-        is MemberPredicateExpr.IsAnnotatedWith -> (member as? PsiModifierListOwner)?.modifierList?.annotations
-            ?.map { it.matches(predicate.qualifiedName, predicate.metaAnnotated) }
-            .orEmpty().combinedAnnotationMatch()
+        is MemberPredicateExpr.IsAnnotatedWith -> member.annotationMatch(predicate.qualifiedName, predicate.metaAnnotated)
         is MemberPredicateExpr.DeclaredInClasses -> member.containingClass?.let {
             classPredicateEvaluator(it, packageName, predicate.predicate)
         }
@@ -159,9 +155,7 @@ internal object MemberSubjectEvaluator {
                 conditionResult(resolved == condition.qualifiedName, MemberConditionViolation.WrongRawReturnType(condition.qualifiedName))
             }
             is MemberConditionExpr.BeAnnotatedWith -> {
-                val matches = (member as? PsiModifierListOwner)?.modifierList?.annotations
-                    ?.map { it.matches(condition.qualifiedName, condition.metaAnnotated) }
-                    .orEmpty().combinedAnnotationMatch() ?: return null
+                val matches = member.annotationMatch(condition.qualifiedName, condition.metaAnnotated) ?: return null
                 conditionResult(
                     matches == condition.required,
                     if (condition.required) MemberConditionViolation.MissingAnnotation(condition.qualifiedName) else MemberConditionViolation.ForbiddenAnnotation(condition.qualifiedName),
@@ -202,18 +196,10 @@ internal object MemberSubjectEvaluator {
 
     private fun conditionResult(satisfied: Boolean, violation: MemberConditionViolation): ConditionResult = ConditionResult(satisfied, if (satisfied) emptyList() else listOf(violation))
 
-    private fun PsiAnnotation.matches(qualifiedName: String, metaAnnotated: Boolean): Boolean? {
-        if (metaAnnotated) return MetaAnnotationFacts.matches(this, qualifiedName)
-        val annotationClass = resolveAnnotationType()
-            ?: this.qualifiedName?.let { JavaPsiFacade.getInstance(project).findClass(it, resolveScope) }
-            ?: return null
-        return annotationClass.qualifiedName == qualifiedName
-    }
-
-    private fun List<Boolean?>.combinedAnnotationMatch(): Boolean? = when {
-        any { it == true } -> true
-        any { it == null } -> null
-        else -> false
+    private fun PsiModifierListOwner.annotationMatch(qualifiedName: String, metaAnnotated: Boolean): Boolean? = if (metaAnnotated) {
+        MetaAnnotationFacts.matches(this, qualifiedName)
+    } else {
+        DeclarationAnnotationFacts.isAnnotatedWith(this, qualifiedName)
     }
 
     private fun <T> combineConditions(left: T?, right: T?, combine: (T, T) -> T): T? = if (left == null || right == null) null else combine(left, right)
