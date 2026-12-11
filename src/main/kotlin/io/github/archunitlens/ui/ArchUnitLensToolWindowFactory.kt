@@ -101,6 +101,7 @@ internal class ArchUnitLensRuleOverviewPanel(
     private val openSourceButton = JButton(ArchUnitLensBundle.message("toolwindow.openSource"))
     private val copyDiagnosticsButton = JButton(ArchUnitLensBundle.message("toolwindow.copyDiagnostics"))
     private val listModel = DefaultListModel<RuleOverviewRow>()
+    private var pendingRuleSelection: PendingRuleSelection? = null
     private val ruleList = JBList(listModel).apply {
         selectionMode = ListSelectionModel.SINGLE_SELECTION
     }
@@ -271,6 +272,7 @@ internal class ArchUnitLensRuleOverviewPanel(
                 if (!disposed && generation == refreshGeneration) {
                     latestSnapshot = snapshot
                     applyFilters()
+                    applyPendingRuleSelection(generation)
                 }
             }
             .submit(AppExecutorUtil.getAppExecutorService())
@@ -386,6 +388,38 @@ internal class ArchUnitLensRuleOverviewPanel(
     private fun copyOverviewDiagnostics() {
         CopyPasteManager.getInstance().setContents(StringSelection(latestOverviewText))
     }
+
+    /**
+     * Selects the rule identified by [key]. When the list does not show it, the overview refreshes and, once that
+     * refresh completes, selects the rule or says in the details that the current filters do not list it.
+     */
+    internal fun selectRule(key: RuleOverviewSelectionKey) {
+        if (disposed) return
+        if (selectListedRule(key)) {
+            pendingRuleSelection = null
+            return
+        }
+        refresh()
+        pendingRuleSelection = PendingRuleSelection(key, refreshGeneration)
+    }
+
+    private fun applyPendingRuleSelection(completedGeneration: Int) {
+        val pending = pendingRuleSelection?.takeIf { completedGeneration >= it.generation } ?: return
+        pendingRuleSelection = null
+        if (selectListedRule(pending.key)) return
+        ruleList.clearSelection()
+        details.text = ArchUnitLensBundle.message("toolwindow.selectRule.notListed", pending.key.ruleName) +
+            "\n\n" + latestOverviewText
+        details.caretPosition = 0
+    }
+
+    private fun selectListedRule(key: RuleOverviewSelectionKey): Boolean {
+        val index = (0 until listModel.size()).indexOfFirst { listModel.getElementAt(it).selectionKey == key }
+        if (index < 0) return false
+        ruleList.selectedIndex = index
+        ruleList.ensureIndexIsVisible(index)
+        return true
+    }
 }
 
 internal fun currentJavaPackage(project: Project): String? = readAction {
@@ -441,9 +475,15 @@ private class RuleOverviewRow(
  *
  * Rules with the same name in one file (for example in nested classes) share a key; the first one is selected.
  */
-private data class RuleOverviewSelectionKey(
+internal data class RuleOverviewSelectionKey(
     val sourceFileUrl: String?,
     val ruleName: String,
+)
+
+/** A gutter request to select [key] once the refresh numbered [generation] or a later one completes. */
+private class PendingRuleSelection(
+    val key: RuleOverviewSelectionKey,
+    val generation: Int,
 )
 
 private fun RuleOverviewItem.selectionKey(): RuleOverviewSelectionKey = RuleOverviewSelectionKey(
