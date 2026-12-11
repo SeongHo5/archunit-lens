@@ -5,7 +5,7 @@ description: Cut and publish an ArchUnit Lens version end-to-end. Use when the u
 
 # Release Plugin
 
-Run the complete release flow: prepare a release PR, merge it, tag the merged commit, and verify Marketplace publishing. The version supplied by the user is authoritative.
+Run the complete release flow: prepare a release PR, merge it, tag the merged commit, wait for the user to approve publishing, and verify Marketplace publishing. The version supplied by the user is authoritative.
 
 ## Guardrails
 
@@ -14,6 +14,8 @@ Run the complete release flow: prepare a release PR, merge it, tag the merged co
 - Never tag a release branch or an unmerged commit. Tag only the merged release-prep commit on `main`.
 - Never move, delete, or reuse an existing remote tag. Marketplace versions are immutable; recover with a new patch version.
 - Stop before tagging if any required verification or PR check fails. Do not bypass branch protection or required review.
+- Start `Publish Plugin` manually only from the release tag, never from a branch.
+- Leave the approval of the `marketplace` deployment to the user.
 
 ## Phase 1: Prepare and merge the release PR
 
@@ -73,23 +75,36 @@ Exclude dependency, CI, and workflow maintenance unless it changes user-visible 
 1. Refresh `main` and identify its merged release-prep commit.
 2. Confirm `origin/main` contains `version=VERSION`, the matching changelog heading, and matching README versions.
 3. Confirm `git ls-remote --tags origin VERSION` returns no existing tag.
-4. Create and push the bare tag on that exact `origin/main` commit:
+4. Confirm that the `marketplace` environment requires approval:
+
+```bash
+gh api 'repos/{owner}/{repo}/environments/marketplace' --jq '[.protection_rules[].type]'
+```
+
+The output must include `required_reviewers`. If it does not, or the call returns 404, the publish job starts without approval as soon as `verify-plugin` passes: GitHub creates a missing environment on first use without protection rules, and the job then reads the repository-level secrets. Tell the user, and push the tag only after the user confirms.
+
+5. Create and push the bare tag on that exact `origin/main` commit:
 
 ```bash
 git tag VERSION origin/main
 git push origin VERSION
 ```
 
-5. Re-read the tagged `gradle.properties` and confirm its version equals the tag before treating the release as published.
+6. Re-read the tagged `gradle.properties` and confirm its version equals the tag before treating the release as published.
 
 ## Phase 3: Verify publication
 
-1. Watch the tag-triggered `Publish Plugin` workflow to completion.
-2. Confirm its `verify-plugin` job passed `check`, `buildPlugin`, and `verifyPlugin`.
-3. Confirm its `publish-plugin` job log shows `> Task :signPlugin` without `UP-TO-DATE` or `FROM-CACHE`.
-4. Confirm the same log shows `Publishing signed archive: archunit-lens-VERSION-signed.zip` before `> Task :publishPlugin` completes.
-5. Confirm the matching tag-triggered plugin-verification workflow completed and its artifacts are available.
-6. Confirm the Marketplace shows `VERSION` when the listing is accessible.
-7. Report the PR URL, merge commit, tag, workflow URLs, Marketplace result, and any validation gap.
+1. Watch the tag-triggered `Publish Plugin` workflow.
+2. Confirm its `verify-plugin` job passed the tag version check, `check`, `buildPlugin`, and `verifyPlugin`.
+3. When the `publish-plugin` job waits for review on the `marketplace` environment, send the user the run URL and ask them to approve it with **Review deployments** and **Approve and deploy**. Rejecting it fails the run without publishing.
+4. After the approval, watch the run to completion.
+5. Confirm its `publish-plugin` job log shows `> Task :signPlugin` without `UP-TO-DATE` or `FROM-CACHE`.
+6. Confirm the same log shows `Publishing signed archive: archunit-lens-VERSION-signed.zip` before `> Task :publishPlugin` completes.
+7. Confirm the matching tag-triggered plugin-verification workflow completed and its artifacts are available.
+8. Confirm the Marketplace shows `VERSION` when the listing is accessible.
+9. Report the PR URL, merge commit, tag, workflow URLs, approval, Marketplace result, and any validation gap.
 
-If publishing fails after the tag exists, do not retag. Capture the failed workflow evidence, fix the cause on `main`, and start a new patch release.
+If publishing fails after the tag exists, do not retag:
+
+- If the tagged commit needs no change (for example a transient error, a missing secret, or a rejected approval), re-run the failed jobs with `gh run rerun RUN_ID --failed` and ask the user to approve again. Start a manual run with `gh workflow run publish-plugin.yml --ref VERSION` only when the tag push started no run or its run can no longer be re-run. Never start it from a branch: a branch run fails the version check and does not publish.
+- Otherwise, capture the failed workflow evidence, fix the cause on `main`, and start a new patch release.
