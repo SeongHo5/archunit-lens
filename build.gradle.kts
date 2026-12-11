@@ -115,6 +115,8 @@ class ArchUnitOracleVerdicts(
 }
 
 tasks.test {
+    // Tests read fixtures by relative path at run time, so edits must invalidate the up-to-date and build cache checks.
+    inputs.dir("src/test/testData").withPropertyName("testFixtures").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(archUnitOracleCorpus).withPropertyName("archUnitOracleCorpus").withPathSensitivity(PathSensitivity.RELATIVE)
     jvmArgumentProviders.add(ArchUnitOracleVerdicts(generateArchUnitOracleVerdicts.map { it.outputs.files.singleFile }))
 }
