@@ -1,10 +1,16 @@
 package io.github.archunitlens.rules
 
 import com.intellij.openapi.components.service
+import com.intellij.openapi.roots.ModuleRootModificationUtil
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.PsiTestUtil
+import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.DEFAULT_EXCLUDED_PATH_FRAGMENTS
+import org.jetbrains.jps.model.java.JavaSourceRootType
+import org.jetbrains.jps.model.java.JpsJavaExtensionService
 
 class ScanExclusionsTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -31,53 +37,191 @@ class ScanExclusionsTest : BasePlatformTestCase() {
         assertFalse(exclusions.excludes(listOf("generated")))
     }
 
-    fun testDiscoveryKeepsRulesWhenOnlyPartialSegmentMatchesDefaultSetting() {
-        myFixture.addFileToProject("src/test/java/com/example/regenerated/Rules.java", classSuffixRule())
+    fun testDefaultSettingKeepsPartialSegmentMatchesAndExcludesWholeGeneratedDirectories() {
+        addRules("src/test/java/com/example/regenerated/KeptRules.java", "KeptRules", "kept_rule")
+        addRules("src/test/java/build/generated/BuildRules.java", "BuildRules", "build_generated_rule")
+        addRules("src/test/java/com/example/generated/PackageRules.java", "PackageRules", "package_generated_rule")
 
-        assertEquals(1, project.service<ArchRuleProjectService>().discoveries().size)
+        withExcludedDirectories(DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
+            assertEquals(listOf("kept_rule"), discoveredRuleNames())
+        }
     }
 
-    fun testDiscoveryExcludesRealGeneratedDirectoryInsideProject() {
-        myFixture.addFileToProject("src/test/java/build/generated/Rules.java", classSuffixRule())
-        myFixture.addFileToProject("src/test/java/com/example/generated/OtherRules.java", classSuffixRule())
+    /**
+     * Gradle imports source roots below the build directory as content roots of their own, so only the directories
+     * between the project directory and that root reveal `build/generated`.
+     */
+    fun testDefaultSettingExcludesGeneratedTestSourceRootRegisteredAsSeparateContentRoot() {
+        val generatedRoot = addSourceContentRoot("build/generated/sources/annotationProcessor/java/test", generated = true)
+        try {
+            addRules(
+                "build/generated/sources/annotationProcessor/java/test/com/example/GeneratedRules.java",
+                "GeneratedRules",
+                "generated_rule",
+            )
+            addRules("src/test/java/com/example/KeptRules.java", "KeptRules", "kept_rule")
 
-        assertTrue(project.service<ArchRuleProjectService>().discoveries().isEmpty())
+            withExcludedDirectories(DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
+                assertEquals(listOf("kept_rule"), discoveredRuleNames())
+            }
+        } finally {
+            PsiTestUtil.removeContentEntry(module, generatedRoot)
+        }
     }
 
-    fun testDiscoveryIgnoresGeneratedDirectoryAboveContentRoot() {
-        val root = myFixture.tempDirFixture.findOrCreateDir("generated-sources-demo/generated/app")
-        PsiTestUtil.addContentRoot(module, root)
-        PsiTestUtil.addSourceRoot(module, root)
-        myFixture.addFileToProject("generated-sources-demo/generated/app/com/example/Rules.java", classSuffixRule())
+    fun testGeneratedSourceRootIsExcludedWithoutMatchingSettingEntry() {
+        val generatedRoot = addSourceContentRoot("codegen/test", generated = true)
+        try {
+            addRules("codegen/test/com/example/CodegenRules.java", "CodegenRules", "codegen_rule")
+            addRules("src/test/java/com/example/KeptRules.java", "KeptRules", "kept_rule")
 
-        assertEquals(1, project.service<ArchRuleProjectService>().discoveries().size)
+            withExcludedDirectories("") {
+                assertEquals(listOf("kept_rule"), discoveredRuleNames())
+            }
+        } finally {
+            PsiTestUtil.removeContentEntry(module, generatedRoot)
+        }
+    }
+
+    fun testChangingGeneratedFlagOfSourceRootInvalidatesCachedDiscovery() {
+        val root = addSourceContentRoot("codegen/test", generated = false)
+        try {
+            addRules("codegen/test/com/example/CodegenRules.java", "CodegenRules", "codegen_rule")
+            addRules("src/test/java/com/example/KeptRules.java", "KeptRules", "kept_rule")
+
+            withExcludedDirectories("") {
+                assertEquals(listOf("codegen_rule", "kept_rule"), discoveredRuleNames())
+                setGenerated(root, generated = true)
+                assertEquals(listOf("kept_rule"), discoveredRuleNames())
+                setGenerated(root, generated = false)
+                assertEquals(listOf("codegen_rule", "kept_rule"), discoveredRuleNames())
+            }
+        } finally {
+            PsiTestUtil.removeContentEntry(module, root)
+        }
+    }
+
+    fun testSettingExcludesNestedContentRootBelowGeneratedDirectoryInsideProject() {
+        val nestedRoot = addSourceContentRoot("modules/generated/app", generated = false)
+        try {
+            addRules("modules/generated/app/com/example/NestedRules.java", "NestedRules", "nested_rule")
+            addRules("src/test/java/com/example/KeptRules.java", "KeptRules", "kept_rule")
+
+            withExcludedDirectories(DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
+                assertEquals(listOf("kept_rule"), discoveredRuleNames())
+            }
+            withExcludedDirectories("") {
+                assertEquals(listOf("kept_rule", "nested_rule"), discoveredRuleNames())
+            }
+        } finally {
+            PsiTestUtil.removeContentEntry(module, nestedRoot)
+        }
+    }
+
+    fun testSettingIgnoresGeneratedDirectoryAboveContentRootOutsideProject() {
+        val fileSystemRoot = requireNotNull(myFixture.tempDirFixture.getFile("")?.parent) { "Expected temp file system root" }
+        val outsideCheckout = VfsTestUtil.createDir(fileSystemRoot, "scan-exclusions-outside")
+        val outsideRoot = VfsTestUtil.createDir(outsideCheckout, "generated/app")
+        ModuleRootModificationUtil.updateModel(module) { model ->
+            model.addContentEntry(outsideRoot).addSourceFolder(outsideRoot, true)
+        }
+        try {
+            IndexingTestUtil.waitUntilIndexesAreReady(project)
+            VfsTestUtil.createFile(outsideRoot, "com/example/OutsideRules.java", ruleSource("OutsideRules", "outside_rule"))
+            VfsTestUtil.createFile(
+                outsideRoot,
+                "com/generated/OutsideGeneratedRules.java",
+                ruleSource("OutsideGeneratedRules", "outside_generated_rule"),
+            )
+
+            withExcludedDirectories(DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
+                assertEquals(listOf("outside_rule"), discoveredRuleNames())
+            }
+        } finally {
+            PsiTestUtil.removeContentEntry(module, outsideRoot)
+            VfsTestUtil.deleteFile(outsideCheckout)
+        }
     }
 
     fun testChangingSettingInvalidatesCachedDiscovery() {
-        myFixture.addFileToProject("src/test/java/com/example/regenerated/Rules.java", classSuffixRule())
-        val service = project.service<ArchRuleProjectService>()
-        val state = service<ArchUnitLensSettings>().state
-        val original = state.excludedPathFragments
-        try {
+        addRules("src/test/java/com/example/regenerated/Rules.java", "Rules", "regenerated_rule")
+        withExcludedDirectories(DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
+            val service = project.service<ArchRuleProjectService>()
+            val state = service<ArchUnitLensSettings>().state
             assertEquals(1, service.discoveries().size)
             state.excludedPathFragments = "regenerated"
             assertTrue(service.discoveries().isEmpty())
             state.excludedPathFragments = "generated"
             assertEquals(1, service.discoveries().size)
+        }
+    }
+
+    private fun addSourceContentRoot(
+        relativePath: String,
+        generated: Boolean,
+    ): VirtualFile {
+        val root = myFixture.tempDirFixture.findOrCreateDir(relativePath)
+        ModuleRootModificationUtil.updateModel(module) { model ->
+            model.addContentEntry(root).addSourceFolder(root, JavaSourceRootType.TEST_SOURCE, testSourceRootProperties(generated))
+        }
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        return root
+    }
+
+    /** Re-adds the source folder in one model update, as the IDE's "Mark Directory as" actions do. */
+    private fun setGenerated(
+        root: VirtualFile,
+        generated: Boolean,
+    ) {
+        ModuleRootModificationUtil.updateModel(module) { model ->
+            val entry = model.contentEntries.single { it.file == root }
+            entry.sourceFolders.filter { it.file == root }.forEach(entry::removeSourceFolder)
+            entry.addSourceFolder(root, JavaSourceRootType.TEST_SOURCE, testSourceRootProperties(generated))
+        }
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+    }
+
+    private fun testSourceRootProperties(generated: Boolean) = JpsJavaExtensionService.getInstance().createSourceRootProperties("", generated)
+
+    private fun withExcludedDirectories(
+        value: String,
+        action: () -> Unit,
+    ) {
+        val state = service<ArchUnitLensSettings>().state
+        val original = state.excludedPathFragments
+        state.excludedPathFragments = value
+        try {
+            action()
         } finally {
             state.excludedPathFragments = original
         }
     }
 
-    private fun classSuffixRule(): String =
+    private fun discoveredRuleNames(): List<String> = project.service<ArchRuleProjectService>()
+        .discoveries()
+        .map { it.ruleName }
+        .sorted()
+
+    private fun addRules(
+        path: String,
+        className: String,
+        ruleName: String,
+    ) {
+        myFixture.addFileToProject(path, ruleSource(className, ruleName))
+    }
+
+    private fun ruleSource(
+        className: String,
+        ruleName: String,
+    ): String =
         """
         import com.tngtech.archunit.junit.ArchTest;
         import com.tngtech.archunit.lang.ArchRule;
         import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-        class Rules {
+        class $className {
             @ArchTest
-            static final ArchRule rule = classes().that().resideInAPackage("..controller..")
+            static final ArchRule $ruleName = classes().that().resideInAPackage("..controller..")
                 .should().haveSimpleNameEndingWith("Controller");
         }
         """.trimIndent()

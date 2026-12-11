@@ -248,7 +248,7 @@ class ArchRuleProjectService(private val project: Project) {
             if (
                 file.fileType == JavaFileType.INSTANCE &&
                 !projectFileIndex.isInLibrary(file) &&
-                !scanExclusions.excludes(file, projectFileIndex)
+                scanExclusions.exclusionReason(file, projectFileIndex) == null
             ) {
                 files += file
             }

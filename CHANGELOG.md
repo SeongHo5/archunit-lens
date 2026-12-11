@@ -6,6 +6,10 @@
 
 - Kept rules live when they end with `.because(...)`, `.as(...)`, or `.allowEmptyShould(...)` in any order and count, and showed the `because` reason that ends ArchUnit's final rule text (only `because` calls after the last `.as(...)`), including constant expressions such as `"a" + ADR_LINK`; a modifier followed by another call keeps the rule metadata-only.
 
+### Changed
+
+- Skipped rule files in source roots marked as generated sources regardless of the scan exclusion setting, so generated roots that a build import registers as content roots of their own (for example Gradle annotation-processor output below `build/generated`) stay excluded.
+
 ### Fixed
 
 - Translated the Rule Overview reason for helper-backed custom `ArchCondition` rules into Korean; it was shown in English because the key was missing from the Korean bundle.
@@ -14,6 +18,7 @@
 - Started the class suffix rename quick fix outside a write action so the IDE no longer logs "Refactorings should not be started inside write action" when it runs, and skipped the rename for read-only files.
 - Resolved the inspection name, inspection group, and settings page display names from the plugin message bundle instead of showing raw `%` keys, and moved the settings page under Settings | Tools as documented.
 - Matched scan exclusions by whole directory names relative to the content root instead of substrings of the absolute path, so rule files in paths such as `regenerated/` or under a checkout inside a `generated-*` directory are no longer silently excluded; multi-segment entries such as `build/generated` match consecutive directories.
+- Matched scan exclusions by whole directory names in the rule file's path inside the project, taken from the topmost content root that contains the file (normally the project directory), instead of substrings of the absolute path. Rule files in paths such as `regenerated/` or in a checkout below a `generated-*` directory are no longer silently excluded, and multi-segment entries such as `build/generated` match consecutive directories. A customized value that relied on matching part of a directory name or a file name no longer excludes those files.
 
 ## [0.3.3] - 2026-12-10
 
