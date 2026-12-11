@@ -14,4 +14,5 @@
 
 - [ ] No rule-support behavior changed
 - [ ] `docs/rule-support-matrix.md` updated
+- [ ] DSL leaf added or changed: code-side checklist in `CONTRIBUTING.md` ("Adding a DSL leaf") followed
 - [ ] Unsupported/custom/helper code remains metadata-only and emits no live warnings

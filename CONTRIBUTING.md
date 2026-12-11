@@ -31,6 +31,26 @@ New live-warning support is accepted only when all of the following are true:
 
 Unsupported or uncertain chains should be retained as metadata for the Rule Overview when possible, but they must not emit editor warnings.
 
+## Adding a DSL leaf
+
+A leaf is one supported ArchUnit DSL method, such as `haveSimpleNameEndingWith` or `bePackagePrivate`. Knowledge about a leaf is spread over several lists with no single registry, so a missed place usually compiles and passes the existing tests. Work through the list in order and search for the name of a neighbouring leaf to confirm that every place was found. Function names are given for orientation and may move; the purpose of each item stays.
+
+1. IR node (only when no existing node fits): `PredicateExpr`, `ConditionExpr`, `MemberPredicateExpr`, `MemberConditionExpr` in `rules/RuleIr.kt`. A new sealed subtype needs a sample in `ArchUnitLensRuleIrDisplayContractTest` or `ArchUnitViolationMessageContractTest`, which enumerate the hierarchies through `SealedHierarchy.kt`.
+2. Argument shape: register the leaf name with its argument expectation (`validateStaticArguments` and `ArgumentExpectation` in `rules/ArchRuleParser.kt`). A leaf missing here accepts invalid arguments without validation.
+3. Leaf conversion, once per position that supports it (`rules/ArchRuleParser.kt`): `classPredicateLeaf` (class selectors), `classConditionLeaf` (class conditions), `memberPredicateLeaf` (member selectors), `memberDeclaringClassPredicateLeaf` (class selectors after `areDeclaredInClassesThat`), `memberConditionLeaf` (member conditions). Support must be identical across positions, or the difference must be deliberate and documented.
+4. Cache invalidation: when the verdict depends on resolving other files, add the name to `requiresTypeResolution` in `rules/ArchRuleProjectService.kt`. Missing it leaves a stale verdict that no test notices.
+5. Indexing (dumb mode) suppression: when the leaf needs the index, add it to `requiresDumbModeSuppression` in `rules/ArchRuleParser.kt`. Missing it warns from stale facts while indexing.
+6. Unsupported-reason guessing: when the leaf takes a type or symbol argument, add it to `classFallbackReason` and `memberFallbackReason` in `rules/ArchRuleParser.kt`. Missing it collapses the reason into the catch-all reason.
+7. Display strings: every `display()` implementation that renders the node must print the DSL notation. Currently they are in `rules/ArchRuleParser.kt`, `ui/ArchUnitLensRuleOverviewFormatter.kt`, and `rules/evaluator/MemberSubjectEvaluator.kt`.
+8. Settings family: map the node to its toggle in `isEnabledBy` in `inspections/ArchUnitLensInspection.kt`. Missing it makes the toggle ineffective for the rule.
+9. Evaluation: handle the node in `rules/evaluator/ClassSubjectEvaluator.kt` or `MemberSubjectEvaluator.kt`. These are `when` expressions over sealed types, so a gap usually fails to compile.
+10. Violation and message: add the violation type in the evaluator and its message in `inspections/ArchUnitViolation.kt`, with the key in both `messages/ArchUnitLensBundle.properties` and `ArchUnitLensBundle_ko.properties`. Add Rule Overview keys (`overview.*`) in both bundles as well.
+11. Tests: parser tests for accepted and rejected shapes, an inspection fixture with a positive control for every no-warning assertion, and a sample in each contract test named above.
+12. ArchUnit oracle: add a scenario under `src/test/testData/archunitOracle/scenarios` (see the oracle section) and remove or add `known-differences.txt` entries as the verdicts change.
+13. Documentation: the files in "Documentation and release contract".
+
+`ArchUnitLensDisplayStringAgreementTest` checks the display strings of item 7. Tick the "Adding a DSL leaf" line of the pull request template once every item was checked.
+
 ## Test and fixture conventions
 
 - Production Kotlin code lives under `src/main/kotlin/io/github/archunitlens`.
