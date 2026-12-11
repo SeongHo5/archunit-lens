@@ -71,7 +71,9 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 ## Rule Overview
 
-오른쪽 tool window bar에서 **ArchUnit Lens**를 열면 발견된 rule을 확인할 수 있습니다. overview에는 지원/미지원 rule field filter, rule 이름 검색, source navigation, 현재 파일 기준 보기, subject/unsupported reason grouping, reason, scan metrics, package cache metrics, indexing/stale fallback 진단이 표시됩니다. scan exclusion 때문에 건너뛴 indexed candidate 파일이 있으면 스캔 진단(**진단**을 선택했을 때 표시)에 그 수를 generated source root의 파일과 제외 디렉터리의 파일로 나누어 한 줄 더 표시하며, `ArchUnit Lens scan completed` 로그에도 같은 수를 기록합니다.
+오른쪽 tool window bar에서 **ArchUnit Lens**를 열면 발견된 rule을 확인할 수 있습니다. overview에는 지원/미지원 rule field filter, 검색, source navigation, 현재 파일 기준 보기, subject/unsupported reason grouping, reason, scan metrics, package cache metrics, indexing/stale fallback 진단이 표시됩니다. scan exclusion 때문에 건너뛴 indexed candidate 파일이 있으면 스캔 진단(**진단**을 선택했을 때 표시)에 그 수를 generated source root의 파일과 제외 디렉터리의 파일로 나누어 한 줄 더 표시하며, `ArchUnit Lens scan completed` 로그에도 같은 수를 기록합니다.
+
+검색은 상세 화면에 표시된 그대로의 rule 이름, 대상, polarity, scope, 대상 조건, 위반 조건, 이유, 지원 상태, rule 파일 이름을 대상으로 합니다. 그래서 상세 화면에서 복사한 `resideInPackages(..svc..)` 같은 조건으로 해당 rule을 찾을 수 있습니다. 검색어와 **지원**, **미지원**, **진단** filter를 바꾸면 다시 스캔하지 않고 마지막 스캔 결과를 다시 거릅니다. tool window가 보이는 동안에는 Java 소스를 수정하면 **새로고침** 없이 잠시 후 목록과 상세 내용에 반영되고, 숨겨져 있는 동안 수정한 내용은 다시 표시될 때 반영됩니다. 선택한 rule은 갱신과 filter 변경 후에도 선택된 상태로 남으며, 선택한 rule이 목록에서 사라졌을 때만 첫 번째 rule을 선택합니다.
 
 **Current file only**를 켜면 선택한 Java 편집기를 자동으로 따라가며 해당 package에 적용되는 rule을 표시합니다. Java가 아닌 파일을 선택하거나 모든 편집기를 닫으면 전체 프로젝트 rule을 표시하고 선택한 Java package가 없음을 표시합니다.
 

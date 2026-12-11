@@ -363,6 +363,49 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertTrue(output.contains(ArchUnitLensBundle.message("overview.polarity", ArchUnitLensBundle.message("overview.polarity.negative"))))
     }
 
+    fun testSearchMatchesDisplayedPredicateConditionAndSourceFileName() {
+        myFixture.addFileToProject(
+            "src/test/java/com/example/ServiceRules.java",
+            structuredPredicateRule("ServiceRules", "svc_rule", "..svc..", "Service"),
+        )
+        myFixture.addFileToProject(
+            "src/test/java/com/example/ControllerRules.java",
+            structuredPredicateRule("ControllerRules", "controller_rule", "..controller..", "Controller"),
+        )
+        val items = project.service<ArchRuleProjectService>().discoveries().map {
+            RuleOverviewItem(it, it.descriptor.sourcePointer.virtualFile?.name)
+        }
+        fun search(query: String): List<String> = ArchUnitLensRuleOverviewFormatter
+            .filteredDiscoveries(items, RuleOverviewFilter(searchQuery = query))
+            .map { it.discovery.ruleName }
+
+        assertEquals(listOf("controller_rule", "svc_rule"), search(""))
+        assertEquals(listOf("svc_rule"), search("resideInPackages(..svc..)"))
+        assertEquals(listOf("svc_rule"), search("haveSimpleNameEndingWith(Service)"))
+        assertEquals(listOf("svc_rule"), search("servicerules.java"))
+        assertEquals(listOf("controller_rule"), search("ControllerRules"))
+        assertEmpty(search("ResideInPackages(patterns="))
+        assertEmpty(search("HaveSimpleNameEndingWith(suffix="))
+    }
+
+    private fun structuredPredicateRule(
+        className: String,
+        ruleName: String,
+        packagePattern: String,
+        suffix: String,
+    ): String =
+        """
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.lang.ArchRule;
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+            class $className {
+                @ArchTest
+                static final ArchRule $ruleName = classes().that().resideInAPackage("$packagePattern").and().areNotInterfaces()
+                        .should().haveSimpleNameEndingWith("$suffix");
+            }
+        """.trimIndent()
+
     fun testScanDiagnosticsShowExcludedCandidateCountOnlyWhenCandidatesAreExcluded() {
         myFixture.addFileToProject("src/test/java/com/example/KeptRules.java", controllerSuffixRule("KeptRules", "kept_rule"))
         myFixture.addFileToProject(
