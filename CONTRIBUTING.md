@@ -63,6 +63,8 @@ When changing rule behavior or user-visible messages, update the same slice:
 - inspection descriptions under `src/main/resources/inspectionDescriptions/`
 - `CHANGELOG.md`
 
+When you fix or newly find a verdict difference from ArchUnit, update the "Known differences from ArchUnit" section of `docs/rule-support-matrix.md` and keep it consistent with `src/test/testData/archunitOracle/known-differences.txt`.
+
 Release readiness requires a clean explanation of known limitations, the supported IntelliJ/JDK policy, Plugin Verifier status, and verification commands.
 
 ## Pull request checklist
