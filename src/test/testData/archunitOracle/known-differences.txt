@@ -28,10 +28,6 @@ nestedTypeName/nestedAnnotationName | handlers_selected_by_binary_name | com.exa
 nestedTypeName/nestedAnnotationName | handlers_selected_by_canonical_name | com.example.tagged.Tagged | lens-only | #134: ArchUnit does not match the canonical name Outer.Nested and selects no class, Lens does
 nestedTypeName/anonymousClassSimpleName | services_end_with_Service | com.example.service.OrderService$1 | archunit-only | #138: ArchUnit checks the anonymous class, whose simple name is empty; Lens skips classes without a name
 
-# Annotation retention (#135)
-annotationRetention/sourceRetentionForbiddenAnnotation | domain_must_not_be_SourceOnly | com.example.domain.Order | lens-only | #135: a SOURCE-retained annotation is absent from the class file
-annotationRetention/sourceRetentionAnnotatedSelector | SourceOnly_classes_end_with_Entity | com.example.domain.Order | lens-only | #135: a SOURCE-retained annotation is absent from the class file, so ArchUnit selects no class
-
 # Implicit members (#138, #139)
 implicitMember/enumImplicitMethods | model_methods_are_not_static | com.example.model.Kind | archunit-only | #138: values(), valueOf(String) and $values() are not written in the source
 implicitMember/recordCanonicalConstructor | model_constructors_are_private | com.example.model.Point | archunit-only | #138: the implicit canonical constructor of a record is not evaluated

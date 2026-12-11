@@ -102,37 +102,38 @@ object ClassSubjectEvaluator {
     fun hasQualifiedAnnotation(
         aClass: PsiClass,
         rule: AnnotationExclusivityRule,
-    ): Boolean = aClass.modifierList
-        ?.annotations
-        ?.any { it.qualifiedName == rule.requiredAnnotationQualifiedName } == true
+    ): Boolean = aClass.declarationAnnotationMatch(rule.requiredAnnotationQualifiedName) == true
 
     fun isForbiddenAnnotation(
         annotation: PsiAnnotation,
         rule: ForbiddenAnnotationRule,
-    ): Boolean = annotation.qualifiedName == rule.forbiddenAnnotationQualifiedName
+    ): Boolean = annotation.isDeclaredAs(rule.forbiddenAnnotationQualifiedName)
 
     fun isForbiddenAnnotation(
         annotation: PsiAnnotation,
         rule: AnnotationExclusivityRule,
         annotatedClass: PsiClass,
-    ): Boolean = annotation.qualifiedName == rule.forbiddenAnnotationQualifiedName && hasQualifiedAnnotation(annotatedClass, rule)
+    ): Boolean = annotation.isDeclaredAs(rule.forbiddenAnnotationQualifiedName) && hasQualifiedAnnotation(annotatedClass, rule)
+
+    private fun PsiAnnotation.isDeclaredAs(qualifiedName: String): Boolean = DeclarationAnnotationFacts.of(this)?.matchesOrSourceName(qualifiedName) == true
+
+    private fun PsiClass.declarationAnnotationMatch(qualifiedName: String): Boolean? = DeclarationAnnotationFacts.of(this)
+        .map { it.matchesOrSourceName(qualifiedName) }
+        .anyMatch()
+
+    /** Paths that compared source annotation names before #135 keep that comparison for an unresolved annotation type (#140). */
+    private fun DeclarationAnnotation.matchesOrSourceName(qualifiedName: String): Boolean? = if (this is DeclarationAnnotation.UnresolvedType) {
+        sources.any { it.qualifiedName == qualifiedName }
+    } else {
+        matches(qualifiedName)
+    }
 
     fun isForbiddenMetaAnnotation(
         annotation: PsiAnnotation,
         rule: ClassMetaAnnotationRule,
     ): Boolean = MetaAnnotationFacts.matches(annotation, rule.forbiddenMetaAnnotationQualifiedName) == true
 
-    private fun PsiClass.metaAnnotationState(qualifiedName: String): Boolean? {
-        var unresolved = false
-        modifierList?.annotations.orEmpty().forEach { annotation ->
-            when (MetaAnnotationFacts.matches(annotation, qualifiedName)) {
-                true -> return true
-                null -> unresolved = true
-                false -> Unit
-            }
-        }
-        return if (unresolved) null else false
-    }
+    private fun PsiClass.metaAnnotationState(qualifiedName: String): Boolean? = MetaAnnotationFacts.matches(this, qualifiedName)
 
     fun isForbiddenMetaAnnotation(
         annotation: PsiAnnotation,
@@ -192,16 +193,7 @@ object ClassSubjectEvaluator {
         }
     }
 
-    private fun PsiClass.annotationMatch(qualifiedName: String): Boolean? {
-        val matches = modifierList?.annotations.orEmpty().map { annotation ->
-            annotation.resolveAnnotationType()?.qualifiedName?.let { it == qualifiedName }
-        }
-        return when {
-            matches.any { it == true } -> true
-            matches.any { it == null } -> null
-            else -> false
-        }
-    }
+    private fun PsiClass.annotationMatch(qualifiedName: String): Boolean? = DeclarationAnnotationFacts.isAnnotatedWith(this, qualifiedName)
 
     private fun evaluateCondition(
         aClass: PsiClass,
@@ -209,12 +201,15 @@ object ClassSubjectEvaluator {
         condition: ConditionExpr,
     ): List<ClassConditionViolation>? = when (condition) {
         is ConditionExpr.Leaf -> null
-        is ConditionExpr.BeAnnotatedWith -> if (aClass.hasAnnotation(condition.qualifiedName) == condition.required) {
-            emptyList()
-        } else if (condition.required) {
-            listOf(ClassConditionViolation.MissingAnnotation(condition.qualifiedName))
-        } else {
-            listOf(ClassConditionViolation.ForbiddenAnnotation(condition.qualifiedName))
+        is ConditionExpr.BeAnnotatedWith -> {
+            val annotated = aClass.declarationAnnotationMatch(condition.qualifiedName) ?: return null
+            if (annotated == condition.required) {
+                emptyList()
+            } else if (condition.required) {
+                listOf(ClassConditionViolation.MissingAnnotation(condition.qualifiedName))
+            } else {
+                listOf(ClassConditionViolation.ForbiddenAnnotation(condition.qualifiedName))
+            }
         }
         is ConditionExpr.ResideInPackages -> if (condition.compiledPatterns.any { it.matches(packageName) }) {
             emptyList()
