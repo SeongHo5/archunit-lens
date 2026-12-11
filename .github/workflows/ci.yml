@@ -30,8 +30,21 @@ jobs:
       - name: Check Kotlin formatting
         run: ./gradlew ktlintCheck --no-daemon
 
-      - name: Run tests
-        run: ./gradlew test --no-daemon
-
-      - name: Run full check
+      # check depends on test and on the ktlint tasks, which are up to date
+      # after the formatting step.
+      - name: Run tests and checks
+        id: check
         run: ./gradlew check --no-daemon
+
+      - name: Build and verify plugin distribution
+        run: ./gradlew buildPlugin verifyPluginStructure --no-daemon
+
+      - name: Upload test reports
+        if: failure() && steps.check.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: |
+            build/reports/tests
+            build/test-results
+          if-no-files-found: warn
