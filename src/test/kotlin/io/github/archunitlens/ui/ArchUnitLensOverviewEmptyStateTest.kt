@@ -1,0 +1,197 @@
+package io.github.archunitlens.ui
+
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.application.impl.NonBlockingReadActionImpl
+import com.intellij.openapi.components.service
+import com.intellij.openapi.roots.ModuleRootModificationUtil
+import com.intellij.openapi.roots.ProjectFileIndex
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.util.io.FileUtil
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.ui.components.JBList
+import com.intellij.util.ui.UIUtil
+import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import org.jetbrains.org.objectweb.asm.ClassWriter
+import org.jetbrains.org.objectweb.asm.Opcodes
+import java.awt.Component
+import java.awt.Container
+import java.io.File
+import javax.swing.JButton
+import javax.swing.JPanel
+import javax.swing.JTextArea
+
+/**
+ * Pins the causes that the empty Rule Overview names for a project in which discovery finds no rule.
+ */
+class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
+    private val noArchUnitLine = ArchUnitLensBundle.message("overview.empty.cause.noArchUnit")
+    private val causeHeader = ArchUnitLensBundle.message("overview.empty.cause.header")
+    private val noRulesLine = ArchUnitLensBundle.message("overview.empty.noRules")
+
+    fun testMissingArchUnitLibraryIsReportedUntilArchRuleResolves() {
+        withOverview { panel ->
+            val withoutArchUnit = overviewText(panel)
+            assertTrue(withoutArchUnit.contains(noRulesLine))
+            assertTrue(withoutArchUnit.contains(causeHeader))
+            assertTrue(withoutArchUnit.contains(noArchUnitLine))
+
+            myFixture.addArchUnitEntryPointDeclarations()
+            refresh(panel)
+
+            val withArchUnit = overviewText(panel)
+            assertTrue(withArchUnit.contains(noRulesLine))
+            assertFalse(withArchUnit.contains(noArchUnitLine))
+            assertFalse(withArchUnit.contains(causeHeader))
+        }
+    }
+
+    fun testArchUnitInProjectLibraryCountsAsOnClasspath() {
+        withOverview { panel ->
+            assertTrue(overviewText(panel).contains(noArchUnitLine))
+            assertFalse(isArchUnitOnClasspathInReadAction())
+
+            val libraryRoot = compileArchRuleLibrary()
+            ModuleRootModificationUtil.addModuleLibrary(module, "archunit-stub", listOf(libraryRoot.url), emptyList())
+            refresh(panel)
+
+            assertTrue(ProjectFileIndex.getInstance(project).isInLibrary(requireNotNull(libraryRoot.findFileByRelativePath("com/tngtech/archunit/lang/ArchRule.class"))))
+            assertTrue(isArchUnitOnClasspathInReadAction())
+            assertTrue(overviewText(panel).contains(noRulesLine))
+            assertFalse(overviewText(panel).contains(noArchUnitLine))
+        }
+    }
+
+    fun testExcludedCandidatesAreReportedUntilTheExclusionIsRemoved() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("src/test/java/generated/ExcludedRules.java", archRuleFile("ExcludedRules", "excluded_rule"))
+        withOverview { panel ->
+            val excluded = overviewText(panel)
+            assertEquals(0, ruleCount(panel))
+            assertTrue(excluded.contains(ArchUnitLensBundle.message("overview.empty.cause.excluded", 1, 0, 1)))
+            assertFalse(excluded.contains(noArchUnitLine))
+            assertFalse(excluded.contains(ArchUnitLensBundle.message("overview.empty.cause.formMismatch", 1)))
+
+            service<ArchUnitLensSettings>().update { it.excludedPathFragments = "" }
+            awaitRefresh()
+
+            assertEquals(1, ruleCount(panel))
+            assertFalse(overviewText(panel).contains(causeHeader))
+        }
+    }
+
+    fun testCandidatesWithoutStaticFinalArchRuleFieldAreReportedUntilOneIsDeclared() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject(
+            "src/test/java/com/example/MismatchedRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                class MismatchedRules {
+                    @ArchTest
+                    void rule_method(Object classes) {}
+
+                    @ArchTest
+                    ArchRule instance_field = classes().should().haveSimpleNameEndingWith("Rules");
+                }
+            """.trimIndent(),
+        )
+        withOverview { panel ->
+            val mismatched = overviewText(panel)
+            assertEquals(0, ruleCount(panel))
+            assertTrue(mismatched.contains(ArchUnitLensBundle.message("overview.empty.cause.formMismatch", 1)))
+            assertFalse(mismatched.contains(noArchUnitLine))
+            assertFalse(mismatched.contains(ArchUnitLensBundle.message("overview.empty.cause.excluded", 1, 0, 1)))
+
+            myFixture.addFileToProject("src/test/java/com/example/ValidRules.java", archRuleFile("ValidRules", "valid_rule"))
+            refresh(panel)
+
+            assertEquals(1, ruleCount(panel))
+            assertFalse(overviewText(panel).contains(causeHeader))
+        }
+    }
+
+    override fun tearDown() {
+        try {
+            ModuleRootModificationUtil.updateModel(module) { model ->
+                model.moduleLibraryTable.libraries.forEach(model.moduleLibraryTable::removeLibrary)
+            }
+        } finally {
+            super.tearDown()
+        }
+    }
+
+    private fun compileArchRuleLibrary(): VirtualFile {
+        val classes = FileUtil.createTempDirectory("archUnitLibraryClasses", null, true)
+        val bytes = ClassWriter(0).apply {
+            visit(Opcodes.V17, Opcodes.ACC_PUBLIC or Opcodes.ACC_INTERFACE or Opcodes.ACC_ABSTRACT, ARCH_RULE_INTERNAL_NAME, null, "java/lang/Object", null)
+            visitEnd()
+        }.toByteArray()
+        File(classes, "$ARCH_RULE_INTERNAL_NAME.class").apply {
+            parentFile.mkdirs()
+            writeBytes(bytes)
+        }
+        return requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByIoFile(classes))
+    }
+
+    private fun isArchUnitOnClasspathInReadAction(): Boolean = ReadAction.compute<Boolean, RuntimeException> {
+        isArchUnitOnClasspath(project)
+    }
+
+    private fun withOverview(action: (JPanel) -> Unit) {
+        val settings = service<ArchUnitLensSettings>()
+        val original = settings.state
+        settings.loadState(ArchUnitLensSettingsState())
+        val panel = ArchUnitLensRuleOverviewPanel(project)
+        try {
+            awaitRefresh()
+            action(panel)
+        } finally {
+            Disposer.dispose(panel)
+            settings.loadState(original)
+        }
+    }
+
+    private fun archRuleFile(
+        className: String,
+        ruleName: String,
+    ): String =
+        """
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.lang.ArchRule;
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+            class $className {
+                @ArchTest
+                static final ArchRule $ruleName = classes().that().resideInAPackage("..controller..")
+                        .should().haveSimpleNameEndingWith("Controller");
+            }
+        """.trimIndent()
+
+    private fun refresh(panel: JPanel) {
+        descendants(panel).filterIsInstance<JButton>().single {
+            it.text == ArchUnitLensBundle.message("toolwindow.refresh")
+        }.doClick()
+        awaitRefresh()
+    }
+
+    private fun awaitRefresh() {
+        NonBlockingReadActionImpl.waitForAsyncTaskCompletion()
+        UIUtil.dispatchAllInvocationEvents()
+    }
+
+    private fun overviewText(panel: JPanel): String = descendants(panel).filterIsInstance<JTextArea>().single().text
+
+    private fun ruleCount(panel: JPanel): Int = descendants(panel).filterIsInstance<JBList<*>>().single().model.size
+
+    private fun descendants(component: Component): List<Component> = listOf(component) +
+        if (component is Container) component.components.flatMap(::descendants) else emptyList()
+}
+
+private const val ARCH_RULE_INTERNAL_NAME = "com/tngtech/archunit/lang/ArchRule"

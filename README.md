@@ -135,5 +135,5 @@ If a warning does not appear:
 1. Confirm the rule is an `@ArchTest static final ArchRule` field.
 2. Confirm the edited Java file is inside `@AnalyzeClasses(packages = ...)`, if that annotation is present.
 3. Check the rule shape in the [support matrix](docs/rule-support-matrix.md).
-4. Open the **ArchUnit Lens** tool window and look for unsupported metadata, scan metrics, or candidate files excluded from the scan (see [Settings](#settings)).
+4. Open the **ArchUnit Lens** tool window and look for unsupported metadata, scan metrics, or candidate files excluded from the scan (see [Settings](#settings)). Rules are found through the project index, so no rule file has to be open. When no rule is discovered, the overview lists likely causes: ArchUnit missing from the project libraries, candidates skipped by scan exclusions, or `@ArchTest` files without a `static final ArchRule` field. With **Current file only** on, "No rules apply to this package" means rules exist elsewhere in the project.
 5. In `runIde`, open the IDE log and search for `ArchUnit Lens scan completed`.

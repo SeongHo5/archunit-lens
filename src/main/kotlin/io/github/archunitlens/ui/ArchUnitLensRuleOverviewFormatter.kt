@@ -34,6 +34,15 @@ internal data class RuleOverviewItem(
 )
 
 /**
+ * Causes of an empty overview that cannot be derived from the scan metrics.
+ *
+ * [archUnitOnClasspath] is `null` when it was not checked, which suppresses the corresponding cause line.
+ */
+internal data class RuleOverviewEmptyStateDiagnosis(
+    val archUnitOnClasspath: Boolean? = null,
+)
+
+/**
  * Builds the textual rule overview shown in the ArchUnit Lens tool window.
  */
 internal object ArchUnitLensRuleOverviewFormatter {
@@ -41,6 +50,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
         discoveries: List<RuleOverviewItem>,
         metrics: ArchRuleScanMetrics,
         filter: RuleOverviewFilter = RuleOverviewFilter(),
+        emptyStateDiagnosis: RuleOverviewEmptyStateDiagnosis = RuleOverviewEmptyStateDiagnosis(),
     ): String = buildString {
         appendLine(ArchUnitLensBundle.message("overview.title"))
         appendLine()
@@ -76,8 +86,14 @@ internal object ArchUnitLensRuleOverviewFormatter {
         appendLine()
 
         if (discoveries.isEmpty()) {
-            appendLine(ArchUnitLensBundle.message("overview.empty.noRules"))
-            appendLine(ArchUnitLensBundle.message("overview.empty.openSources"))
+            // The metrics are project-wide, so they still count the rules that the current-package lookup filtered out.
+            val projectRuleCount = metrics.supportedRules + metrics.unsupportedRules
+            if (filter.currentPackageOnly && projectRuleCount > 0) {
+                appendLine(ArchUnitLensBundle.message("overview.empty.packageFiltered", projectRuleCount))
+                appendLine(ArchUnitLensBundle.message("overview.empty.packageFiltered.hint"))
+            } else {
+                appendNoRulesDiscovered(metrics, emptyStateDiagnosis)
+            }
             return@buildString
         }
 
@@ -119,6 +135,36 @@ internal object ArchUnitLensRuleOverviewFormatter {
             currentPackage?.let { ArchUnitLensBundle.message("overview.currentPackage", it) }
                 ?: ArchUnitLensBundle.message("overview.currentPackage.none"),
         )
+    }
+
+    private fun StringBuilder.appendNoRulesDiscovered(
+        metrics: ArchRuleScanMetrics,
+        diagnosis: RuleOverviewEmptyStateDiagnosis,
+    ) {
+        appendLine(ArchUnitLensBundle.message("overview.empty.noRules"))
+        appendLine(ArchUnitLensBundle.message("overview.empty.guidance"))
+        val causes = buildList {
+            if (diagnosis.archUnitOnClasspath == false) {
+                add(ArchUnitLensBundle.message("overview.empty.cause.noArchUnit"))
+            }
+            if (metrics.excludedCandidateFiles > 0) {
+                add(
+                    ArchUnitLensBundle.message(
+                        "overview.empty.cause.excluded",
+                        metrics.excludedCandidateFiles,
+                        metrics.excludedGeneratedSourceFiles,
+                        metrics.excludedDirectoryFiles,
+                    ),
+                )
+            }
+            if (metrics.indexedJavaCandidateFiles > 0 && metrics.archRuleSources == 0) {
+                add(ArchUnitLensBundle.message("overview.empty.cause.formMismatch", metrics.indexedJavaCandidateFiles))
+            }
+        }
+        if (causes.isEmpty()) return
+        appendLine()
+        appendLine(ArchUnitLensBundle.message("overview.empty.cause.header"))
+        causes.forEach(::appendLine)
     }
 
     private fun StringBuilder.appendFilterSummary(filter: RuleOverviewFilter) {

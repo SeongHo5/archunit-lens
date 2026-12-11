@@ -14,15 +14,18 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
+import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiTreeAnyChangeAbstractAdapter
+import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.JBTextField
 import com.intellij.util.concurrency.AppExecutorUtil
+import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleDiscoverySnapshot
 import io.github.archunitlens.rules.ArchRuleProjectService
@@ -289,6 +292,7 @@ internal class ArchUnitLensRuleOverviewPanel(
             discoveries = snapshot.discoveries,
             metrics = snapshot.metrics,
             filter = filter,
+            emptyStateDiagnosis = snapshot.emptyStateDiagnosis,
         )
         rebuildList(ArchUnitLensRuleOverviewFormatter.filteredDiscoveries(snapshot.discoveries, filter).map(::RuleOverviewRow))
     }
@@ -338,7 +342,14 @@ internal class ArchUnitLensRuleOverviewPanel(
             currentFileOnly = request.currentFileOnly,
             discoveries = discoverySnapshot.discoveries.map { it.toOverviewItem() },
             metrics = discoverySnapshot.scanMetrics,
+            emptyStateDiagnosis = diagnoseEmptyState(discoverySnapshot.scanMetrics),
         )
+    }
+
+    private fun diagnoseEmptyState(metrics: ArchRuleScanMetrics): RuleOverviewEmptyStateDiagnosis = if (metrics.supportedRules + metrics.unsupportedRules == 0) {
+        RuleOverviewEmptyStateDiagnosis(archUnitOnClasspath = isArchUnitOnClasspath(project))
+    } else {
+        RuleOverviewEmptyStateDiagnosis()
     }
 
     private fun currentRefreshRequest(): RuleOverviewRefreshRequest = RuleOverviewRefreshRequest(
@@ -392,8 +403,14 @@ private fun packageNameForJavaFile(
     return psiFile.packageName
 }
 
+/** Checks the whole project scope, including libraries. */
+@RequiresReadLock
+internal fun isArchUnitOnClasspath(project: Project): Boolean = JavaPsiFacade.getInstance(project)
+    .findClass(ARCH_RULE_FQN, GlobalSearchScope.allScope(project)) != null
+
 private fun <T> readAction(action: () -> T): T = ApplicationManager.getApplication().runReadAction<T>(action)
 
+private const val ARCH_RULE_FQN = "com.tngtech.archunit.lang.ArchRule"
 private const val SEARCH_FIELD_COLUMNS = 24
 private const val SEARCH_DEBOUNCE_MILLIS = 250
 private const val SOURCE_CHANGE_DEBOUNCE_MILLIS = 500
@@ -408,6 +425,7 @@ private class RuleOverviewSnapshot(
     val currentFileOnly: Boolean,
     val discoveries: List<RuleOverviewItem>,
     val metrics: ArchRuleScanMetrics,
+    val emptyStateDiagnosis: RuleOverviewEmptyStateDiagnosis,
 )
 
 private class RuleOverviewRow(
