@@ -82,10 +82,43 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         assertTrue(failures.single(), failures.single().contains(removed.difference.toEntry()))
     }
 
+    /**
+     * Pins which javac version ArchUnit Lens agrees with for every row of the version table. Lens gives one verdict
+     * per rule and class, so the verdict is compared with the oracle verdict of each javac version.
+     */
+    fun testLensMatchesTheJavacVersionsListedInTheVersionTable() {
+        val table = JavacMatrix.parseTable(versionTableFile.readLines())
+        val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
+        val lensViolations = table.map { it.scenario }.distinct().associateWith { id ->
+            val (violations, harnessProblems) = lensVerdicts(checkNotNull(scenarios[id]) { "$id is not an oracle scenario" })
+            assertTrue("$id: $harnessProblems", harnessProblems.isEmpty())
+            violations
+        }
+
+        val failures = JavacMatrix.lensMatchFailures(table, lensViolations)
+
+        println("ArchUnit Lens against the javac versions of $JAVAC_MATRIX_TABLE:\n${JavacMatrix.summary(table)}")
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        val partiallyMatched = table.any { it.lensMatchesJavac.isNotEmpty() && it.lensMatchesJavac.size < JavacMatrix.VERSIONS.size }
+        assertTrue("$JAVAC_MATRIX_TABLE must hold a row that Lens matches for some javac versions only", partiallyMatched)
+    }
+
     private fun scenarioFailures(
         scenario: OracleScenario,
         known: List<KnownOracleDifference>,
     ): List<String> {
+        val (lensViolations, harnessProblems) = lensVerdicts(scenario)
+        if (harnessProblems.isNotEmpty()) return harnessProblems
+
+        val differences = ArchUnitOracleComparison.differences(scenario, lensViolations)
+        return ArchUnitOracleComparison.failures(scenario, differences, known)
+    }
+
+    /**
+     * Returns the `(rule, class)` pairs ArchUnit Lens warns about for the sources of [scenario], and the problems
+     * that make that result incomparable with the oracle verdicts.
+     */
+    private fun lensVerdicts(scenario: OracleScenario): Pair<Set<RuleClass>, List<String>> {
         val added = mutableListOf<VirtualFile>()
         try {
             val sources = javaSources(scenariosRoot.resolve(scenario.id))
@@ -106,10 +139,7 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
                 harnessProblems += "Rule $rule selects no class in ArchUnit and ArchUnit Lens reports nothing for it, " +
                     "so the scenario compares nothing. Check the that() clause of the rule."
             }
-            if (harnessProblems.isNotEmpty()) return harnessProblems
-
-            val differences = ArchUnitOracleComparison.differences(scenario, lensViolations)
-            return ArchUnitOracleComparison.failures(scenario, differences, known)
+            return lensViolations to harnessProblems
         } finally {
             runWriteAction { added.forEach { it.delete(this) } }
         }
@@ -214,6 +244,7 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
 private const val VERDICTS_PROPERTY = "archunitlens.oracle.verdicts"
 private const val RULES_FILE_NAME = "ArchitectureRules.java"
 private const val TYPE_PARAMETER_MARKER = "<"
+private const val JAVAC_MATRIX_TABLE = JavacMatrix.VERSION_TABLE_FILE
 
 private val corpus: File = Path.of("src/test/testData/archunitOracle").toFile()
 private val scenariosRoot: File = corpus.resolve("scenarios")
