@@ -21,7 +21,7 @@ JetBrains Marketplace에서 플러그인을 설치합니다.
 4. **ArchUnit Lens**를 검색합니다.
 5. **Install**을 클릭합니다.
 
-[GitHub Releases](https://github.com/SeongHo5/archunit-lens/releases)에서 받은 플러그인 ZIP이 이 저장소의 릴리스 워크플로에서 빌드되었는지는 `gh attestation verify archunit-lens-VERSION-signed.zip -R SeongHo5/archunit-lens`로 확인합니다.
+[GitHub Releases](https://github.com/SeongHo5/archunit-lens/releases)에서 받은 플러그인 ZIP이 이 저장소의 릴리스 워크플로에서 빌드되었는지는 `gh attestation verify archunit-lens-VERSION-signed.zip -R SeongHo5/archunit-lens`로 확인합니다. 이 ZIP은 0.3.3 이후 릴리스부터 첨부됩니다. JetBrains Marketplace에서 받은 ZIP에는 Marketplace 서명이 추가되어 있어 이 방법으로 검증되지 않습니다.
 
 ## 처음 5분 흐름
 

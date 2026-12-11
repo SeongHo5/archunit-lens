@@ -21,7 +21,7 @@ Or install it from your IDE:
 4. Search for **ArchUnit Lens**
 5. Click **Install**
 
-To check that a plugin ZIP downloaded from [GitHub Releases](https://github.com/SeongHo5/archunit-lens/releases) was built by this repository's release workflow, run `gh attestation verify archunit-lens-VERSION-signed.zip -R SeongHo5/archunit-lens`.
+To check that a plugin ZIP downloaded from [GitHub Releases](https://github.com/SeongHo5/archunit-lens/releases) was built by this repository's release workflow, run `gh attestation verify archunit-lens-VERSION-signed.zip -R SeongHo5/archunit-lens`. Releases after 0.3.3 attach this ZIP. A ZIP downloaded from JetBrains Marketplace carries an additional Marketplace signature and does not verify this way.
 
 ## First five minutes
 

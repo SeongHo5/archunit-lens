@@ -135,11 +135,19 @@ gh release edit VERSION --draft=false
 
 If publishing fails after the tag exists, do not retag:
 
+- Before any re-run of `publish-plugin`, check whether Marketplace already has `VERSION`. Check the `publish-plugin` log for a completed `> Task :publishPlugin`, and list the published versions; an update still under Marketplace review may be missing from the list:
+
+```bash
+curl -fsS 'https://plugins.jetbrains.com/api/plugins/32603/updates?size=5' | jq -r '.[].version'
+```
+
+- If Marketplace already has `VERSION`, do not re-run `publish-plugin`. Report the gap in the release assets and ask the user how to proceed.
 - If the tagged commit needs no change (for example a transient error, a missing secret, or a rejected approval), re-run the failed jobs with `gh run rerun RUN_ID --failed` and ask the user to approve again. Start a manual run with `gh workflow run publish-plugin.yml --ref VERSION` only when the tag push started no run or its run can no longer be re-run. Never start it from a branch: a branch run fails the version check and does not publish.
 - Otherwise, capture the failed workflow evidence, fix the cause on `main`, and start a new patch release.
 
 If only `release-assets` failed, Marketplace already has `VERSION`:
 
 - Re-run it with `gh run rerun RUN_ID --failed`. This does not run `publish-plugin` again and needs no approval. It reuses the existing draft and replaces its assets.
-- If `Record signed archive digest` or `Upload signed archive` failed, the exact signed archive is lost and no draft exists. Do not re-run `publish-plugin`. Report the gap and ask the user whether to create and publish the release without assets.
+- If `Upload signed archive` failed, the exact signed archive is lost and no draft exists. Do not re-run `publish-plugin`. Report the gap and ask the user whether to create and publish the release without assets.
+- If only `Record signed archive digest` failed, the `signed-plugin` artifact still exists, but `release-assets` fails its digest check and cannot attest it, and a re-run fails the same way. Do not re-run `publish-plugin`. Report the gap and offer the manual option: download the artifact with `gh run download RUN_ID -n signed-plugin`, create the draft release, and attach the ZIP and its `sha256sum` output by hand. Tell the user that this release has no provenance attestation.
 - If the release was already published, it cannot take assets. Report the gap.
