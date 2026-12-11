@@ -10,6 +10,7 @@
 ### Changed
 
 - Skipped rule files in source roots marked as generated sources regardless of the scan exclusion setting, so generated roots that a build import registers as content roots of their own (for example Gradle annotation-processor output below `build/generated`) stay excluded.
+- Changed the scan exclusion default from `build/generated,generated` to `generated`, which excludes the same directories under whole-directory matching. A stored value equal to the previous default is migrated on load; customized values are kept and read as directory names.
 
 ### Fixed
 

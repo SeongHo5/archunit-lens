@@ -97,7 +97,7 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 
 ## 설정
 
-**Settings | Tools | ArchUnit Lens**에서 rule family별 enable/disable, overview 표시, scan exclusion, 진단, metrics logging을 설정합니다. generated source로 표시된 source root(예: Gradle이나 Maven import가 generated로 표시한 root, **Mark Directory as | Generated Sources Root**로 표시한 디렉터리)의 rule 파일은 exclusion 설정과 관계없이 스캔하지 않습니다. exclusion 설정에는 쉼표로 구분한 디렉터리 이름(예: `generated`)이나 디렉터리 순서(예: `build/generated`)를 추가합니다. 각 항목은 파일을 포함하는 가장 바깥 content root(보통 프로젝트 디렉터리)부터의 프로젝트 내부 경로에서 디렉터리 이름 전체가 일치할 때만 제외하므로, `generated`는 `build/generated/...`는 제외하지만 `regenerated/...`는 제외하지 않습니다. 그 content root보다 위의 디렉터리와 파일 이름은 비교하지 않습니다. 설정은 열린 프로젝트 전체에 적용됩니다. Rule family나 scan exclusion 설정을 적용하면 소스를 수정하지 않아도 활성 편집기의 진단이 갱신됩니다. 이미 열린 Rule Overview 패널의 표시·진단 필터도 동기화되며 scan exclusion이 바뀌면 목록을 갱신합니다. Inspection severity는 IntelliJ inspection profile을 기준으로 유지합니다.
+**Settings | Tools | ArchUnit Lens**에서 rule family별 enable/disable, overview 표시, scan exclusion, 진단, metrics logging을 설정합니다. generated source로 표시된 source root(예: Gradle이나 Maven import가 generated로 표시한 root, **Mark Directory as | Generated Sources Root**로 표시한 디렉터리)의 rule 파일은 exclusion 설정과 관계없이 스캔하지 않습니다. exclusion 설정(기본값 `generated`)에는 쉼표로 구분한 디렉터리 이름(예: `generated`)이나 디렉터리 순서(예: `build/generated`)를 추가합니다. 각 항목은 파일을 포함하는 가장 바깥 content root(보통 프로젝트 디렉터리)부터의 프로젝트 내부 경로에서 디렉터리 이름 전체가 일치할 때만 제외하므로, `generated`는 `build/generated/...`는 제외하지만 `regenerated/...`는 제외하지 않습니다. 그 content root보다 위의 디렉터리와 파일 이름은 비교하지 않습니다. 설정은 열린 프로젝트 전체에 적용됩니다. Rule family나 scan exclusion 설정을 적용하면 소스를 수정하지 않아도 활성 편집기의 진단이 갱신됩니다. 이미 열린 Rule Overview 패널의 표시·진단 필터도 동기화되며 scan exclusion이 바뀌면 목록을 갱신합니다. Inspection severity는 IntelliJ inspection profile을 기준으로 유지합니다.
 
 ## 호환성과 로컬 개발
 
