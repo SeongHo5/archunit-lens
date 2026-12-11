@@ -1,1 +1,1 @@
-PaymentManager.java:3 | PaymentManager | ArchUnit rule violation: services_end_with_Service | Go to ArchUnit rule 'services_end_with_Service'; Rename class to end with 'Service'
+PaymentManager.java:3 | PaymentManager | ArchUnit rule violation: services_end_with_Service\nClass name must end with Service | Go to ArchUnit rule 'services_end_with_Service'; Rename class to end with 'Service'

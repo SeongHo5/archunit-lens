@@ -1,5 +1,9 @@
 package io.github.archunitlens.inspections
 
+import com.intellij.codeInspection.InspectionManager
+import com.intellij.codeInspection.LocalQuickFix
+import com.intellij.codeInspection.ProblemDescriptorUtil
+import com.intellij.codeInspection.ProblemHighlightType
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.assertSamplesCoverSealedLeaves
@@ -23,6 +27,8 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         requiredSuffix = "Suffix",
         sourcePointer = unresolvedSourcePointer(),
     )
+
+    private val renderTarget by lazy { myFixture.configureByText("Rendered.java", "class Rendered {}") }
 
     fun testEveryClassConditionViolationHasADistinctResolvedMessage() {
         val violations = listOf(
@@ -72,7 +78,9 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         val violations = listOf(
             ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", "import"),
             ArchUnitViolation.MissingClassNameSuffix(rule, "Suffix"),
-            ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A"),
+            ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_ANNOTATION, "com.example.A"),
+            ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_META_ANNOTATION, "com.example.Meta"),
+            ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.METHOD_META_ANNOTATION, "com.example.Meta"),
             ArchUnitViolation.MissingInterface(rule),
             ArchUnitViolation.MissingAssignableType(rule, "com.example.A"),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeEnum),
@@ -88,27 +96,82 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ArchUnitViolation.MemberConvention(rule, MemberConditionViolation.MustBeStatic),
         )
         assertSamplesCoverSealedLeaves(ArchUnitViolation::class.java, violations)
-
-        val genericOnly = ArchUnitLensBundle.message("inspection.problem.message", rule.ruleName)
-        val withoutDetail = violations.filter { it.problemMessage() == genericOnly }.map { it.javaClass.simpleName }
         assertEquals(
-            "Violation types that report only the generic rule message (no detail key); extend the bundle and " +
-                "ArchUnitViolation.detailMessage() before adding a type here",
-            listOf("MissingClassNameSuffix", "ForbiddenAnnotation", "MissingInterface", "MissingAssignableType"),
-            withoutDetail,
+            ForbiddenAnnotationKind.entries.toSet(),
+            violations.filterIsInstance<ArchUnitViolation.ForbiddenAnnotation>().map { it.kind }.toSet(),
         )
-        violations.forEach { assertNoUnresolvedKey(it, it.problemMessage()) }
+
+        violations.forEach { violation ->
+            val lines = violation.renderedMessage().lines()
+            assertEquals("Rule line for $violation", ArchUnitLensBundle.message("inspection.problem.message", rule.ruleName), lines[0])
+            assertEquals("Detail line for $violation: $lines", 2, lines.size)
+            assertNoUnresolvedKey(violation, lines[1])
+        }
+    }
+
+    fun testExactHandlerViolationsNameTheirRequirement() {
+        val expectedDetails = listOf(
+            ArchUnitViolation.MissingClassNameSuffix(rule, "Controller") to
+                ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Controller"),
+            ArchUnitViolation.MissingInterface(rule) to ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface"),
+            ArchUnitViolation.MissingAssignableType(rule, "com.example.QueryMapper") to
+                ArchUnitLensBundle.message("inspection.problem.class.assignableTo", "com.example.QueryMapper"),
+            ArchUnitViolation.ForbiddenAnnotation(
+                rule,
+                "com.example.Service",
+                ForbiddenAnnotationKind.CLASS_ANNOTATION,
+                "com.example.Service",
+            ) to ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.Service"),
+            ArchUnitViolation.ForbiddenAnnotation(
+                rule,
+                "com.example.Transactional",
+                ForbiddenAnnotationKind.CLASS_META_ANNOTATION,
+                "com.example.Proxy",
+            ) to ArchUnitLensBundle.message("inspection.problem.class.forbiddenMetaAnnotation", "com.example.Proxy"),
+            ArchUnitViolation.ForbiddenAnnotation(
+                rule,
+                "com.example.Transactional",
+                ForbiddenAnnotationKind.METHOD_META_ANNOTATION,
+                "com.example.Proxy",
+            ) to ArchUnitLensBundle.message("inspection.problem.member.forbiddenMetaAnnotation", "com.example.Proxy"),
+        )
+
+        expectedDetails.forEach { (violation, detail) ->
+            assertEquals(
+                violation.toString(),
+                listOf(ArchUnitLensBundle.message("inspection.problem.message", rule.ruleName), detail),
+                violation.renderedMessage().lines(),
+            )
+        }
+        assertEquals(
+            "Each forbidden-annotation kind needs its own detail",
+            3,
+            expectedDetails.filter { it.first is ArchUnitViolation.ForbiddenAnnotation }.map { it.second }.distinct().size,
+        )
     }
 
     private fun assertDistinctResolvedMessages(violations: List<Pair<Any, ArchUnitViolation>>) {
         val detailLines = violations.associate { (detail, violation) ->
-            val lines = violation.problemMessage().lines()
+            val lines = violation.renderedMessage().lines()
             assertTrue("No detail message for $detail: $lines", lines.size >= 2)
             assertNoUnresolvedKey(detail, lines[1])
             detail to lines[1]
         }
         val duplicates = detailLines.entries.groupBy({ it.value }, { it.key }).filterValues { it.size > 1 }
         assertTrue("Distinct violations share a message: $duplicates", duplicates.isEmpty())
+    }
+
+    /** Message as the platform displays it, so samples with template markers are compared by what users see. */
+    private fun ArchUnitViolation.renderedMessage(): String {
+        val element = renderTarget
+        val descriptor = InspectionManager.getInstance(project).createProblemDescriptor(
+            element,
+            problemMessage(),
+            null as LocalQuickFix?,
+            ProblemHighlightType.GENERIC_ERROR_OR_WARNING,
+            true,
+        )
+        return ProblemDescriptorUtil.renderDescriptionMessage(descriptor, element)
     }
 
     private fun assertNoUnresolvedKey(subject: Any, message: String) {

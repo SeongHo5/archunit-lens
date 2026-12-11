@@ -511,7 +511,15 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
 
         val warnings = warningDescriptions()
-        assertTrue(warnings.contains(problemMessage("controller_classes_should_end_with_controller")))
+        assertEquals(
+            listOf(
+                problemMessage(
+                    "controller_classes_should_end_with_controller",
+                    ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Controller"),
+                ),
+            ),
+            warnings,
+        )
         assertTrue(myFixture.getAllQuickFixes().any { it.text.contains(appendControllerSuffixFixText()) })
         assertCorrectiveFixAndNavigationAvailable(
             appendControllerSuffixFixText(),
@@ -589,7 +597,15 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
 
         val warnings = warningDescriptions()
-        assertTrue(warnings.contains(problemMessage("domain_should_not_be_service")))
+        assertEquals(
+            listOf(
+                problemMessage(
+                    "domain_should_not_be_service",
+                    ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "org.springframework.stereotype.Service"),
+                ),
+            ),
+            warnings,
+        )
         assertTrue(myFixture.getAllQuickFixes().any { it.text.contains(removeAnnotationFixText("Service")) })
         assertCorrectiveFixAndNavigationAvailable(
             removeAnnotationFixText("Service"),
@@ -628,7 +644,12 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(suffixFixes.last() is LowPriorityAction)
         assertTrue(suffixFixes.last().name.contains(goToRuleFixText("sample_rule")))
 
-        val annotationFixes = ArchUnitViolation.ForbiddenAnnotation(annotationRule, "Service").quickFixes()
+        val annotationFixes = ArchUnitViolation.ForbiddenAnnotation(
+            annotationRule,
+            "Service",
+            ForbiddenAnnotationKind.CLASS_ANNOTATION,
+            "Service",
+        ).quickFixes()
         assertTrue(annotationFixes.first().name.contains(removeAnnotationFixText("Service")))
         assertTrue(annotationFixes.last() is LowPriorityAction)
         assertTrue(annotationFixes.last().name.contains(goToRuleFixText("sample_rule")))
@@ -851,12 +872,15 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        val warnings = warningDescriptions()
-        assertTrue(
-            warnings.any {
-                it.contains("mapper_annotation_must_be_exclusive") &&
-                    it.contains("Primary and secondary mapper annotations must be exclusive.")
-            },
+        assertEquals(
+            listOf(
+                problemMessage(
+                    "mapper_annotation_must_be_exclusive",
+                    ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "org.example.SecondaryMapper"),
+                    ArchUnitLensBundle.message("inspection.problem.reason", "Primary and secondary mapper annotations must be exclusive."),
+                ),
+            ),
+            warningDescriptions(),
         )
         assertTrue(
             myFixture.getAllQuickFixes().first().text.contains(removeAnnotationFixText("SecondaryMapper")),
@@ -941,7 +965,15 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertTrue(warningDescriptions().contains(problemMessage("query_mappers_should_be_interfaces")))
+        assertEquals(
+            listOf(
+                problemMessage(
+                    "query_mappers_should_be_interfaces",
+                    ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface"),
+                ),
+            ),
+            warningDescriptions(),
+        )
 
         myFixture.configureByText(
             "UserQueryMapper.java",
@@ -952,7 +984,15 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertTrue(warningDescriptions().contains(problemMessage("query_mappers_should_be_interfaces")))
+        assertEquals(
+            listOf(
+                problemMessage(
+                    "query_mappers_should_be_interfaces",
+                    ArchUnitLensBundle.message("inspection.problem.class.assignableTo", "com.example.QueryMapper"),
+                ),
+            ),
+            warningDescriptions(),
+        )
     }
 
     fun testQueryMapperRuleAcceptsAssignableInterfaceAndScope() {
@@ -1011,7 +1051,16 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             )
             assertEquals(
                 annotation,
-                if (expectedWarning) listOf(problemMessage("proxy_annotations_belong_on_concrete_classes")) else emptyList(),
+                if (expectedWarning) {
+                    listOf(
+                        problemMessage(
+                            "proxy_annotations_belong_on_concrete_classes",
+                            ArchUnitLensBundle.message("inspection.problem.class.forbiddenMetaAnnotation", "com.example.Proxy"),
+                        ),
+                    )
+                } else {
+                    emptyList()
+                },
                 warningDescriptions(),
             )
         }
@@ -1063,7 +1112,16 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             )
             assertEquals(
                 annotation,
-                if (expectedWarning) listOf(problemMessage("interface_methods_must_not_have_proxy_annotations")) else emptyList(),
+                if (expectedWarning) {
+                    listOf(
+                        problemMessage(
+                            "interface_methods_must_not_have_proxy_annotations",
+                            ArchUnitLensBundle.message("inspection.problem.member.forbiddenMetaAnnotation", "com.example.Proxy"),
+                        ),
+                    )
+                } else {
+                    emptyList()
+                },
                 warningDescriptions(),
             )
         }
@@ -3552,6 +3610,9 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     private fun problemMessage(ruleName: String): String = ArchUnitLensBundle.message("inspection.problem.message", ruleName)
+
+    private fun problemMessage(ruleName: String, vararg lines: String): String = listOf(problemMessage(ruleName), *lines)
+        .joinToString(separator = "\n")
 
     private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", ruleName)
 

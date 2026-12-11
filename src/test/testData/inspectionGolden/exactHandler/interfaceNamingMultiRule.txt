@@ -1,3 +1,3 @@
-BaseRepository.java:3 | BaseRepository | ArchUnit rule violation: Repositories_are_Auditable_interfaces | Go to ArchUnit rule 'Repositories_are_Auditable_interfaces'
-LegacyRepository.java:3 | LegacyRepository | ArchUnit rule violation: Repositories_are_BaseRepository_interfaces | Go to ArchUnit rule 'Repositories_are_BaseRepository_interfaces'
-OrderRepository.java:3 | OrderRepository | ArchUnit rule violation: Repositories_are_Auditable_interfaces | Go to ArchUnit rule 'Repositories_are_Auditable_interfaces'
+BaseRepository.java:3 | BaseRepository | ArchUnit rule violation: Repositories_are_Auditable_interfaces\nType must be assignable to com.example.repo.Auditable | Go to ArchUnit rule 'Repositories_are_Auditable_interfaces'
+LegacyRepository.java:3 | LegacyRepository | ArchUnit rule violation: Repositories_are_BaseRepository_interfaces\nType must be an interface | Go to ArchUnit rule 'Repositories_are_BaseRepository_interfaces'
+OrderRepository.java:3 | OrderRepository | ArchUnit rule violation: Repositories_are_Auditable_interfaces\nType must be assignable to com.example.repo.Auditable | Go to ArchUnit rule 'Repositories_are_Auditable_interfaces'

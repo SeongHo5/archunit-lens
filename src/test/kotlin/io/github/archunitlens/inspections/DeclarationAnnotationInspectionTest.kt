@@ -55,6 +55,20 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
         assertTrue(myFixture.getAllQuickFixes().any { it.text.contains(removeAnnotationFixText("Foo")) })
     }
 
+    fun testRepeatedAnnotationWarningNamesTheForbiddenContainer() {
+        addRules("declarationAnnotationContainerRules", liveRules = 1)
+        myFixture.configureByText("DomainClasses.java", testData("javaSources/declarationAnnotations/DomainClasses.java"))
+
+        val expected = listOf(
+            ArchUnitLensBundle.message("inspection.problem.message", "no_foos"),
+            ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.decl.Foos"),
+        ).joinToString(separator = "\n")
+        val descriptions = myFixture.doHighlighting()
+            .mapNotNull { it.description }
+            .filter { it.startsWith(ArchUnitLensBundle.message("inspection.problem.message", "")) }
+        assertEquals(listOf(expected, expected), descriptions)
+    }
+
     fun testSourceRetainedAnnotationDoesNotSatisfyOrViolateClassConditions() {
         addRules("declarationAnnotationRequiredRules", liveRules = 4)
         myFixture.configureByText("RequiredClasses.java", testData("javaSources/declarationAnnotations/RequiredClasses.java"))
