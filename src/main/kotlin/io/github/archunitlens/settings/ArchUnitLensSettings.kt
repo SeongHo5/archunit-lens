@@ -45,10 +45,10 @@ class ArchUnitLensSettings : PersistentStateComponent<ArchUnitLensSettingsState>
      * exclusion value and receive the current default without this step. Customized values are kept unchanged and are
      * read as directory names by scan exclusion matching.
      *
-     * After initialization, a loaded state that differs from the last published one in an inspection, discovery, or
-     * overview value takes the same refresh path as [update]; the platform may call this off the EDT, so the
-     * refresh runs on the EDT. The load during service creation does not refresh because no consumer can have read
-     * the defaults before [initializeComponent] returns.
+     * After initialization, a loaded state that differs from the last published one in an inspection, discovery,
+     * rule-file status, or overview value takes the same refresh path as [update]; the platform may call this off the
+     * EDT, so the refresh runs on the EDT. The load during service creation does not refresh because no consumer can
+     * have read the defaults before [initializeComponent] returns.
      */
     override fun loadState(state: ArchUnitLensSettingsState) {
         state.excludedPathFragments = state.excludedPathFragments.trim()
@@ -81,8 +81,9 @@ class ArchUnitLensSettings : PersistentStateComponent<ArchUnitLensSettingsState>
     private fun publishChange(previous: ArchUnitLensSettingsState, updated: ArchUnitLensSettingsState) {
         val inspectionsChanged = previous.inspectionPreferences() != updated.inspectionPreferences()
         val discoveryChanged = previous.excludedPathFragments != updated.excludedPathFragments
+        val ruleFileStatusChanged = previous.showRuleStatusInRuleFiles != updated.showRuleStatusInRuleFiles
         val overviewChanged = previous.overviewPreferences() != updated.overviewPreferences()
-        if (inspectionsChanged || discoveryChanged) {
+        if (inspectionsChanged || discoveryChanged || ruleFileStatusChanged) {
             ProjectManager.getInstance().openProjects.filterNot { it.isDisposed }.forEach {
                 // Keep the no-argument overload for IntelliJ 2025.2 compatibility; restart(reason) was added in 2025.3.
                 // Switch to the reason overload when the minimum supported platform is raised to 253.
@@ -109,6 +110,7 @@ class ArchUnitLensSettingsState {
     var showDiagnosticsInOverview: Boolean = true
     var metricsLoggingEnabled: Boolean = true
     var excludedPathFragments: String = DEFAULT_EXCLUDED_PATH_FRAGMENTS
+    var showRuleStatusInRuleFiles: Boolean = true
 }
 
 internal const val DEFAULT_EXCLUDED_PATH_FRAGMENTS = "generated"
@@ -151,4 +153,5 @@ private fun ArchUnitLensSettingsState.copy(): ArchUnitLensSettingsState = ArchUn
     it.showDiagnosticsInOverview = showDiagnosticsInOverview
     it.metricsLoggingEnabled = metricsLoggingEnabled
     it.excludedPathFragments = excludedPathFragments
+    it.showRuleStatusInRuleFiles = showRuleStatusInRuleFiles
 }

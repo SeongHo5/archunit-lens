@@ -1,9 +1,15 @@
 package io.github.archunitlens
 
+import com.intellij.codeInsight.daemon.LineMarkerProviderDescriptor
+import com.intellij.codeInsight.daemon.LineMarkerProviders
 import com.intellij.codeInspection.LocalInspectionEP
 import com.intellij.codeInspection.ex.LocalInspectionToolWrapper
+import com.intellij.lang.LanguageAnnotators
+import com.intellij.lang.java.JavaLanguage
 import com.intellij.openapi.options.Configurable
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ui.ArchRuleStatusLineMarkerProvider
+import io.github.archunitlens.ui.ArchRuleUnevaluatedCallAnnotator
 
 /** Verifies that display names registered in the real `plugin.xml` resolve to bundle values instead of raw `%key` text. */
 class PluginXmlDisplayNamesTest : BasePlatformTestCase() {
@@ -28,6 +34,17 @@ class PluginXmlDisplayNamesTest : BasePlatformTestCase() {
         assertEquals("tools", ep.parentId)
         assertEquals(ArchUnitLensBundle.message("settings.display.name"), ep.getDisplayName())
         assertResolved(ep.getDisplayName())
+    }
+
+    fun testRuleFileStatusExtensionsAreRegisteredForJavaWithResolvedGutterName() {
+        val lineMarkerProvider = LineMarkerProviders.getInstance().allForLanguage(JavaLanguage.INSTANCE)
+            .filterIsInstance<ArchRuleStatusLineMarkerProvider>()
+            .single()
+        val name = (lineMarkerProvider as LineMarkerProviderDescriptor).name
+
+        assertEquals(ArchUnitLensBundle.message("ruleFile.marker.name"), name)
+        assertResolved(name)
+        assertEquals(1, LanguageAnnotators.INSTANCE.allForLanguage(JavaLanguage.INSTANCE).filterIsInstance<ArchRuleUnevaluatedCallAnnotator>().size)
     }
 
     private fun assertResolved(vararg names: String?) {
