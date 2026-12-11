@@ -2,7 +2,11 @@ package io.github.archunitlens.rules
 
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
+import com.intellij.openapi.roots.LanguageLevelModuleExtension
+import com.intellij.openapi.roots.ModuleRootManager
+import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.pom.java.LanguageLevel
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
 import com.intellij.testFramework.DumbModeTestUtils
@@ -213,6 +217,49 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertEquals(1, service.recollect().parsedRuleCandidateFiles)
         assertEquals("Why: Services keep their suffix.", service.discoveries().single().liveRule?.reason)
         assertEquals("Why: Services keep their suffix.", service.discoveries().single().descriptor.reason)
+    }
+
+    fun testNewSamePackageClassShadowingCastTypeReparsesRuleFile() {
+        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        myFixture.addFileToProject("com/example/reasons/CastReasons.java", testData("CastReasons.java"))
+        myFixture.addFileToProject("com/example/rules/CastReasonRules.java", testData("CastReasonRules.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals("Services stay explicit.", service.discoveries().single().liveRule?.reason)
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        myFixture.addFileToProject("com/example/rules/String.java", "package com.example.rules; public class String {}")
+
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNull(service.discoveries().single().liveRule?.reason)
+    }
+
+    fun testRuleFileWithModuleImportRefreshesAfterAnyJavaEditAndShadowingClass() {
+        val original = ModuleRootManager.getInstance(module).getModuleExtension(LanguageLevelModuleExtension::class.java).languageLevel
+        setModuleLanguageLevel(LanguageLevel.JDK_25)
+        try {
+            myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+            myFixture.addFileToProject("com/example/rules/ModuleImportRules.java", testData("ModuleImportRules.java"))
+            myFixture.addFileToProject("com/example/rules/PackageListRules.java", testData("PackageListRules.java"))
+            val unrelated = addUnrelatedJavaFile()
+            val service = project.service<ArchRuleProjectService>()
+            assertEquals(listOf("util_records", "util_records"), service.discoveries().map { it.ruleName })
+            assertTrue(service.discoveries().all { it.liveRule is ClassConventionRule })
+
+            // A module import makes every package of the module visible on demand, and those packages are not
+            // enumerated, so only the file with the module import follows Java-wide changes.
+            unrelated.edit { "// touched\n$it" }
+            assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+
+            myFixture.addFileToProject("com/example/rules/String.java", "package com.example.rules; public class String {}")
+
+            assertEquals(2, service.recollect().parsedRuleCandidateFiles)
+            assertTrue(service.discoveries().all { it.liveRule == null })
+        } finally {
+            setModuleLanguageLevel(original)
+        }
     }
 
     fun testMovingClassLiteralTargetOutOfTheResolveScopeReparsesRuleFile() {
@@ -438,6 +485,12 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
             assertEquals("Handler", service.requiredSuffix())
         } finally {
             state.excludedPathFragments = original
+        }
+    }
+
+    private fun setModuleLanguageLevel(level: LanguageLevel?) {
+        ModuleRootModificationUtil.updateModel(module) {
+            it.getModuleExtension(LanguageLevelModuleExtension::class.java).languageLevel = level
         }
     }
 
