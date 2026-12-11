@@ -314,7 +314,12 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 annotationRules
                     .firstOrNull { ClassSubjectEvaluator.isForbiddenAnnotation(annotation, it) }
                     ?.let { rule ->
-                        val violation = ArchUnitViolation.ForbiddenAnnotation(rule, annotationName, ForbiddenAnnotationKind.CLASS_ANNOTATION, annotationName)
+                        val violation = ArchUnitViolation.ForbiddenAnnotation(
+                            rule,
+                            annotationName,
+                            ForbiddenAnnotationKind.CLASS_ANNOTATION,
+                            rule.forbiddenAnnotationQualifiedName,
+                        )
                         holder.registerProblem(
                             annotation,
                             violation.problemMessage(),
@@ -324,7 +329,12 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 annotationExclusivityRules
                     .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenAnnotation(annotation, rule, annotatedClass) }
                     ?.let { rule ->
-                        val violation = ArchUnitViolation.ForbiddenAnnotation(rule, annotationName, ForbiddenAnnotationKind.CLASS_ANNOTATION, annotationName)
+                        val violation = ArchUnitViolation.ForbiddenAnnotation(
+                            rule,
+                            annotationName,
+                            ForbiddenAnnotationKind.CLASS_ANNOTATION,
+                            rule.forbiddenAnnotationQualifiedName,
+                        )
                         holder.registerProblem(
                             annotation,
                             violation.problemMessage(),
