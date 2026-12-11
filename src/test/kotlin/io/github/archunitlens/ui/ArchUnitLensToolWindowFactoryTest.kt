@@ -114,6 +114,34 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
         }
     }
 
+    fun testOverviewShowsExcludedCandidateCountWhenScanExclusionsHideEveryRule() {
+        val settings = service<ArchUnitLensSettings>()
+        val original = settings.state
+        settings.loadState(ArchUnitLensSettingsState())
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/lang/syntax/ArchRuleDefinition.java",
+            testData("stubs/settingsRefresh/ArchRuleDefinition.java"),
+        )
+        myFixture.addFileToProject(
+            "src/test/java/generated/ArchitectureRules.java",
+            testData("archrules/classSuffixQuickFix.java"),
+        )
+        val panel = ArchUnitLensRuleOverviewPanel(project)
+        try {
+            awaitRefresh()
+            assertEquals(0, ruleCount(panel))
+            assertTrue(detailsText(panel).lines().contains(ArchUnitLensBundle.message("overview.scan.excluded", 1, 0, 1)))
+
+            settings.update { it.excludedPathFragments = "" }
+            awaitRefresh()
+
+            assertEquals(1, ruleCount(panel))
+        } finally {
+            Disposer.dispose(panel)
+            settings.loadState(original)
+        }
+    }
+
     fun testCurrentFileOverviewFollowsSelectedJavaEditorWithoutManualRefresh() {
         withEditorSelectionOverview { panel, first, second ->
             checkbox(panel, "currentFile").doClick()
@@ -256,6 +284,8 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             ?: ArchUnitLensBundle.message("overview.currentPackage.none")
         assertTrue(descendants(panel).filterIsInstance<JTextArea>().single().text.contains(expected))
     }
+
+    private fun detailsText(panel: JPanel): String = descendants(panel).filterIsInstance<JTextArea>().single().text
 
     private fun refreshGeneration(panel: JPanel): Int = panel.javaClass.getDeclaredField("refreshGeneration").let {
         it.isAccessible = true

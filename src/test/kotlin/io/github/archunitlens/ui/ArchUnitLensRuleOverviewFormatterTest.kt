@@ -6,6 +6,7 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.settings.ArchUnitLensSettings
 import java.nio.file.Path
 
 class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
@@ -361,6 +362,56 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertTrue(output.contains(ArchUnitLensBundle.message("overview.subject", ArchUnitLensBundle.message("overview.subject.fields"))))
         assertTrue(output.contains(ArchUnitLensBundle.message("overview.polarity", ArchUnitLensBundle.message("overview.polarity.negative"))))
     }
+
+    fun testScanDiagnosticsShowExcludedCandidateCountOnlyWhenCandidatesAreExcluded() {
+        myFixture.addFileToProject("src/test/java/com/example/KeptRules.java", controllerSuffixRule("KeptRules", "kept_rule"))
+        myFixture.addFileToProject(
+            "src/test/java/com/example/generated/ExcludedRules.java",
+            controllerSuffixRule("ExcludedRules", "excluded_rule"),
+        )
+        val service = project.service<ArchRuleProjectService>()
+        val state = service<ArchUnitLensSettings>().state
+        val original = state.excludedPathFragments
+        val excludedLine = ArchUnitLensBundle.message("overview.scan.excluded", 1, 0, 1)
+        val excludedLinePrefix = ArchUnitLensBundle.message("overview.scan.excluded", "", "", "").substringBefore(':')
+        fun render(showDiagnostics: Boolean = true): List<String> = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = service.discoveries().toOverviewItems("KeptRules.java"),
+            metrics = service.scanMetrics(),
+            filter = RuleOverviewFilter(showDiagnostics = showDiagnostics),
+        ).lines()
+        try {
+            state.excludedPathFragments = "generated"
+            val excludedOutput = render()
+            assertEquals(listOf("kept_rule"), service.discoveries().map { it.ruleName })
+            assertEquals(1, excludedOutput.count { it == excludedLine })
+            assertEquals(excludedOutput.indexOfFirst { it.startsWith(scanLabelPrefix()) } + 1, excludedOutput.indexOf(excludedLine))
+            assertFalse(render(showDiagnostics = false).any { it.startsWith(excludedLinePrefix) })
+
+            state.excludedPathFragments = ""
+            val unexcludedOutput = render()
+            assertEquals(listOf("excluded_rule", "kept_rule"), service.discoveries().map { it.ruleName }.sorted())
+            assertTrue(unexcludedOutput.any { it.startsWith(scanLabelPrefix()) })
+            assertFalse(unexcludedOutput.any { it.startsWith(excludedLinePrefix) })
+        } finally {
+            state.excludedPathFragments = original
+        }
+    }
+
+    private fun controllerSuffixRule(
+        className: String,
+        ruleName: String,
+    ): String =
+        """
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.lang.ArchRule;
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+            class $className {
+                @ArchTest
+                static final ArchRule $ruleName = classes().that().resideInAPackage("..controller..")
+                        .should().haveSimpleNameEndingWith("Controller");
+            }
+        """.trimIndent()
 
     private fun statusLine(status: String): String = ArchUnitLensBundle.message("overview.status", status)
 

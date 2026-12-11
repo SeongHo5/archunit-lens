@@ -172,7 +172,8 @@ class ArchRuleProjectService(private val project: Project) {
         var parsedCandidateFileCount = 0
         var ruleSourceCount = 0
         val nextRuleFiles = mutableMapOf<String, CachedRuleFileDiscoveries>()
-        val rules = indexedArchTestJavaFiles(projectFileIndex, scanExclusions)
+        val candidates = indexedArchTestJavaFiles(projectFileIndex, scanExclusions)
+        val rules = candidates.files
             .asSequence()
             .mapNotNull { psiManager.findFile(it) as? PsiJavaFile }
             .onEach { indexedJavaCandidateFileCount++ }
@@ -215,9 +216,14 @@ class ArchRuleProjectService(private val project: Project) {
             durationMs = durationMs,
             indexingStatus = ArchRuleIndexingStatus.SMART,
             staleCacheFallback = false,
+            excludedGeneratedSourceFiles = candidates.excludedGeneratedSourceFiles,
+            excludedDirectoryFiles = candidates.excludedDirectoryFiles,
         )
         logMetrics {
             "ArchUnit Lens scan completed: indexedJavaCandidateFiles=${scanMetrics.indexedJavaCandidateFiles}, " +
+                "excludedCandidateFiles=${scanMetrics.excludedCandidateFiles}, " +
+                "excludedGeneratedSourceFiles=${scanMetrics.excludedGeneratedSourceFiles}, " +
+                "excludedDirectoryFiles=${scanMetrics.excludedDirectoryFiles}, " +
                 "archRuleCandidateFiles=${scanMetrics.archRuleCandidateFiles}, " +
                 "parsedRuleCandidateFiles=${scanMetrics.parsedRuleCandidateFiles}, " +
                 "archRuleSources=${scanMetrics.archRuleSources}, " +
@@ -237,24 +243,26 @@ class ArchRuleProjectService(private val project: Project) {
     private fun indexedArchTestJavaFiles(
         projectFileIndex: ProjectFileIndex,
         scanExclusions: ScanExclusions,
-    ): Set<VirtualFile> {
+    ): IndexedRuleCandidates {
         val files = linkedSetOf<VirtualFile>()
+        var excludedGeneratedSourceFiles = 0
+        var excludedDirectoryFiles = 0
         PsiSearchHelper.getInstance(project).processCandidateFilesForText(
             GlobalSearchScope.projectScope(project),
             UsageSearchContext.IN_CODE,
             true,
             ARCH_TEST_WORD,
         ) { file ->
-            if (
-                file.fileType == JavaFileType.INSTANCE &&
-                !projectFileIndex.isInLibrary(file) &&
-                scanExclusions.exclusionReason(file, projectFileIndex) == null
-            ) {
-                files += file
+            if (file.fileType == JavaFileType.INSTANCE && !projectFileIndex.isInLibrary(file)) {
+                when (scanExclusions.exclusionReason(file, projectFileIndex)) {
+                    null -> files += file
+                    ScanExclusionReason.GENERATED_SOURCE_ROOT -> excludedGeneratedSourceFiles++
+                    ScanExclusionReason.EXCLUDED_DIRECTORY -> excludedDirectoryFiles++
+                }
             }
             true
         }
-        return files
+        return IndexedRuleCandidates(files, excludedGeneratedSourceFiles, excludedDirectoryFiles)
     }
 
     private fun discoverySettingsFingerprint(): String = service<ArchUnitLensSettings>()
@@ -279,6 +287,12 @@ private data class ArchRuleCacheSnapshot(
     val packageLookupCacheHits: Int = 0,
     val packageLookupCacheMisses: Int = 0,
     val scanMetrics: ArchRuleScanMetrics = ArchRuleScanMetrics(),
+)
+
+private data class IndexedRuleCandidates(
+    val files: Set<VirtualFile>,
+    val excludedGeneratedSourceFiles: Int,
+    val excludedDirectoryFiles: Int,
 )
 
 private data class ArchRuleDiscoveryResult(
@@ -341,7 +355,13 @@ internal data class ArchRuleScanMetrics(
     val packageLookupCacheMisses: Int = 0,
     val indexingStatus: ArchRuleIndexingStatus = ArchRuleIndexingStatus.SMART,
     val staleCacheFallback: Boolean = false,
-)
+    val excludedGeneratedSourceFiles: Int = 0,
+    val excludedDirectoryFiles: Int = 0,
+) {
+    /** Indexed Java candidates that the last scan skipped because of a scan exclusion. */
+    val excludedCandidateFiles: Int
+        get() = excludedGeneratedSourceFiles + excludedDirectoryFiles
+}
 
 internal enum class ArchRuleIndexingStatus {
     SMART,

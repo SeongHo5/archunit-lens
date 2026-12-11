@@ -5,6 +5,7 @@
 ### Added
 
 - Kept rules live when they end with `.because(...)`, `.as(...)`, or `.allowEmptyShould(...)` in any order and count, and showed the `because` reason that ends ArchUnit's final rule text (only `because` calls after the last `.as(...)`), including constant expressions such as `"a" + ADR_LINK`; a modifier followed by another call keeps the rule metadata-only.
+- Showed how many indexed rule candidate files scan exclusions skipped, split into generated source roots and excluded directories, as an extra Rule Overview scan diagnostics line and in the `ArchUnit Lens scan completed` metrics log.
 
 ### Changed
 

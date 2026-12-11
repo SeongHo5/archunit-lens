@@ -44,6 +44,7 @@ class ScanExclusionsTest : BasePlatformTestCase() {
 
         withExcludedDirectories(DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
             assertEquals(listOf("kept_rule"), discoveredRuleNames())
+            assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 2)
         }
     }
 
@@ -63,6 +64,7 @@ class ScanExclusionsTest : BasePlatformTestCase() {
 
             withExcludedDirectories(DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
                 assertEquals(listOf("kept_rule"), discoveredRuleNames())
+                assertExcludedCandidates(generatedSourceRoots = 1, excludedDirectories = 0)
             }
         } finally {
             PsiTestUtil.removeContentEntry(module, generatedRoot)
@@ -77,6 +79,7 @@ class ScanExclusionsTest : BasePlatformTestCase() {
 
             withExcludedDirectories("") {
                 assertEquals(listOf("kept_rule"), discoveredRuleNames())
+                assertExcludedCandidates(generatedSourceRoots = 1, excludedDirectories = 0)
             }
         } finally {
             PsiTestUtil.removeContentEntry(module, generatedRoot)
@@ -91,10 +94,13 @@ class ScanExclusionsTest : BasePlatformTestCase() {
 
             withExcludedDirectories("") {
                 assertEquals(listOf("codegen_rule", "kept_rule"), discoveredRuleNames())
+                assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 0)
                 setGenerated(root, generated = true)
                 assertEquals(listOf("kept_rule"), discoveredRuleNames())
+                assertExcludedCandidates(generatedSourceRoots = 1, excludedDirectories = 0)
                 setGenerated(root, generated = false)
                 assertEquals(listOf("codegen_rule", "kept_rule"), discoveredRuleNames())
+                assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 0)
             }
         } finally {
             PsiTestUtil.removeContentEntry(module, root)
@@ -109,9 +115,11 @@ class ScanExclusionsTest : BasePlatformTestCase() {
 
             withExcludedDirectories(DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
                 assertEquals(listOf("kept_rule"), discoveredRuleNames())
+                assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 1)
             }
             withExcludedDirectories("") {
                 assertEquals(listOf("kept_rule", "nested_rule"), discoveredRuleNames())
+                assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 0)
             }
         } finally {
             PsiTestUtil.removeContentEntry(module, nestedRoot)
@@ -136,6 +144,7 @@ class ScanExclusionsTest : BasePlatformTestCase() {
 
             withExcludedDirectories(DEFAULT_EXCLUDED_PATH_FRAGMENTS) {
                 assertEquals(listOf("outside_rule"), discoveredRuleNames())
+                assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 1)
             }
         } finally {
             PsiTestUtil.removeContentEntry(module, outsideRoot)
@@ -149,10 +158,13 @@ class ScanExclusionsTest : BasePlatformTestCase() {
             val service = project.service<ArchRuleProjectService>()
             val state = service<ArchUnitLensSettings>().state
             assertEquals(1, service.discoveries().size)
+            assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 0)
             state.excludedPathFragments = "regenerated"
             assertTrue(service.discoveries().isEmpty())
+            assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 1)
             state.excludedPathFragments = "generated"
             assertEquals(1, service.discoveries().size)
+            assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 0)
         }
     }
 
@@ -201,6 +213,17 @@ class ScanExclusionsTest : BasePlatformTestCase() {
         .discoveries()
         .map { it.ruleName }
         .sorted()
+
+    private fun assertExcludedCandidates(
+        generatedSourceRoots: Int,
+        excludedDirectories: Int,
+    ) {
+        val metrics = project.service<ArchRuleProjectService>().scanMetrics()
+        assertEquals(ArchRuleIndexingStatus.SMART, metrics.indexingStatus)
+        assertEquals(generatedSourceRoots, metrics.excludedGeneratedSourceFiles)
+        assertEquals(excludedDirectories, metrics.excludedDirectoryFiles)
+        assertEquals(generatedSourceRoots + excludedDirectories, metrics.excludedCandidateFiles)
+    }
 
     private fun addRules(
         path: String,

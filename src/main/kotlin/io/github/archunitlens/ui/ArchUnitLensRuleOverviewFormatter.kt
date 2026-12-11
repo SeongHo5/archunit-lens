@@ -61,6 +61,16 @@ internal object ArchUnitLensRuleOverviewFormatter {
                     metrics.staleCacheFallback.label(),
                 ),
             )
+            if (metrics.excludedCandidateFiles > 0) {
+                appendLine(
+                    ArchUnitLensBundle.message(
+                        "overview.scan.excluded",
+                        metrics.excludedCandidateFiles,
+                        metrics.excludedGeneratedSourceFiles,
+                        metrics.excludedDirectoryFiles,
+                    ),
+                )
+            }
         }
         appendLine()
 
