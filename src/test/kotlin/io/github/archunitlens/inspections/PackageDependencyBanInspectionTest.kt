@@ -8,7 +8,9 @@ import com.intellij.openapi.projectRoots.Sdk
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiImportList
 import com.intellij.psi.PsiImportStatement
+import com.intellij.psi.PsiImportStatementBase
 import com.intellij.psi.PsiJavaCodeReferenceElement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.search.GlobalSearchScope
@@ -18,6 +20,7 @@ import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import java.nio.file.Path
 
@@ -92,26 +95,52 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
     }
 
     fun testDoesNotResolveImportsWhenNoDependencyRuleApplies() {
-        val file = myFixture.configureByText(
+        val noRuleFile = myFixture.configureByText(
             "NoDependencyRule.java",
             "package com.example; import java.util.List; class NoDependencyRule { List<String> values; }",
         ) as PsiJavaFile
-        val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
-        val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
-        val importStatement = PsiTreeUtil.findChildOfType(file, PsiImportStatement::class.java) ?: error("Expected import statement")
+        assertTrue(project.service<ArchRuleProjectService>().rulesForPackage(noRuleFile.packageName).isEmpty())
+
+        assertEquals(0, importResolutionsDuringBuildVisitor(noRuleFile))
+
+        addRuleFixture("dependencyPackageExact")
+        val ruleFile = myFixture.configureByText(
+            "WithDependencyRule.java",
+            "package com.example; import java.util.List; class WithDependencyRule { List<String> values; }",
+        ) as PsiJavaFile
+        assertTrue(
+            project.service<ArchRuleProjectService>().rulesForPackage(ruleFile.packageName).any { it is PackageDependencyBanRule },
+        )
+
+        assertTrue(importResolutionsDuringBuildVisitor(ruleFile) > 0)
+    }
+
+    private fun importResolutionsDuringBuildVisitor(file: PsiJavaFile): Int {
         var resolveCount = 0
-        val countingImport = object : PsiImportStatement by importStatement {
-            override fun resolve(): PsiElement? {
-                resolveCount += 1
-                return importStatement.resolve()
+        val countingFile = object : PsiJavaFile by file {
+            override fun getImportList(): PsiImportList? {
+                val importList = file.importList ?: return null
+                return object : PsiImportList by importList {
+                    override fun getAllImportStatements(): Array<PsiImportStatementBase> = importList.allImportStatements
+                        .map { statement ->
+                            if (statement is PsiImportStatement) {
+                                object : PsiImportStatement by statement {
+                                    override fun resolve(): PsiElement? {
+                                        resolveCount += 1
+                                        return statement.resolve()
+                                    }
+                                }
+                            } else {
+                                statement
+                            }
+                        }
+                        .toTypedArray()
+                }
             }
         }
-
-        visitor.visitImportStatement(countingImport)
-
-        assertEquals(0, resolveCount)
-        assertTrue(holder.results.isEmpty())
-        assertTrue(project.service<ArchRuleProjectService>().rulesForPackage(file.packageName).isEmpty())
+        val holder = ProblemsHolder(InspectionManager.getInstance(project), countingFile, false)
+        ArchUnitLensInspection().buildVisitor(holder, false)
+        return resolveCount
     }
 
     fun testDependencyImportsAndReferencesStaySafeDuringDumbModeAfterWarmup() {
