@@ -120,21 +120,21 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
                 "sub::im" to SymbolicOwner.Type("com.example.owners.Base"),
                 "Sub::hashCode" to SymbolicOwner.Type("java.lang.Object"),
                 "super::im" to SymbolicOwner.Type("com.example.owners.Base"),
-                "names::clone" to SymbolicOwner.Array("$string[]", string),
-                "numbers::clone" to SymbolicOwner.Array("int[]", null),
+                "names::clone" to SymbolicOwner.Array(string, 1, primitiveElement = false),
+                "numbers::clone" to SymbolicOwner.Array("int", 1, primitiveElement = true),
                 "Sub::vm" to SymbolicOwner.Type("com.example.owners.Sub"),
                 "Sub::vm" to SymbolicOwner.Type("com.example.owners.Base"),
                 "Exposed::hm" to SymbolicOwner.Type("com.example.owners.Exposed"),
                 "Sub::new" to SymbolicOwner.Type("com.example.owners.Sub"),
-                "String[]::new" to SymbolicOwner.Array("$string[]", string),
+                "String[]::new" to SymbolicOwner.Array(string, 1, primitiveElement = false),
                 "Local::new" to SymbolicOwner.Unknown,
             ),
             references,
         )
         val arrayLength = PsiTreeUtil.findChildrenOfType(file, PsiReferenceExpression::class.java).single { it.text == "names.length" }
-        assertEquals(SymbolicOwner.Array("$string[]", string), SymbolicAccessOwner.of(arrayLength, arrayLength.resolve() as? PsiMember))
+        assertEquals(SymbolicOwner.Array(string, 1, primitiveElement = false), SymbolicAccessOwner.of(arrayLength, arrayLength.resolve() as? PsiMember))
         assertEquals(
-            listOf(SymbolicOwner.Array("$string[]", string), SymbolicOwner.Type("java.lang.Object")),
+            listOf(SymbolicOwner.Array(string, 1, primitiveElement = false), SymbolicOwner.Type("java.lang.Object")),
             PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java)
                 .map { call -> SymbolicAccessOwner.of(call.methodExpression, call.resolveMethod()) },
         )

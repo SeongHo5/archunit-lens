@@ -3,6 +3,7 @@ package io.github.archunitlens.rules.evaluator
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiModifierListOwner
+import io.github.archunitlens.rules.jvmBinaryName
 
 /** Matches only annotation paths that the compiler retains in class files as declaration annotations, including direct matches. */
 internal object MetaAnnotationFacts {
@@ -32,7 +33,7 @@ internal object MetaAnnotationFacts {
         qualifiedName: String,
         visited: MutableSet<String>,
     ): Boolean? {
-        val current = annotationClass.qualifiedName ?: return null
+        val current = annotationClass.jvmBinaryName ?: return null
         if (current == qualifiedName) return true
         if (!visited.add(current)) return false
         var unresolved = false

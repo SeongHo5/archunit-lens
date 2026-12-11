@@ -20,6 +20,11 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             "src/test/java/com/example/QueryMapper.java",
             "package com.example; public interface QueryMapper {}",
         )
+        // Interface naming resolves its beAssignableTo target at parse time.
+        myFixture.addFileToProject(
+            "src/test/java/com/example/Mapper.java",
+            "package com.example; public interface Mapper {}",
+        )
         myFixture.addFileToProject(
             "src/test/java/java/lang/Throwable.java",
             "package java.lang; public class Throwable { public void printStackTrace() {} }",
