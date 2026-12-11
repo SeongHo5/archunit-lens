@@ -2,11 +2,14 @@ package io.github.archunitlens.ui
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.impl.NonBlockingReadActionImpl
+import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiDocumentManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.components.JBList
 import com.intellij.util.ui.UIUtil
@@ -17,12 +20,16 @@ import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
 import java.awt.Component
 import java.awt.Container
+import java.awt.event.HierarchyEvent
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JPanel
 import javax.swing.JTextArea
 import javax.swing.JTextField
+import javax.swing.Timer
 import javax.swing.event.ListDataEvent
 import javax.swing.event.ListDataListener
 
@@ -239,7 +246,172 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
         }
     }
 
-    private fun withEditorSelectionOverview(action: (ArchUnitLensRuleOverviewPanel, VirtualFile, VirtualFile) -> Unit) {
+    fun testRefreshKeepsSelectedRuleAndSelectsFirstRuleOnlyWhenSelectedRuleDisappears() {
+        withEditorSelectionOverview { panel, _, _ ->
+            assertEquals(listOf("package_a_rule", "package_b_rule"), ruleNames(panel))
+            assertEquals("package_a_rule", selectedRuleName(panel))
+
+            ruleList(panel).selectedIndex = 1
+            assertTrue(detailsText(panel).contains("package_b_rule"))
+            refreshButton(panel).doClick()
+            awaitRefresh()
+
+            assertEquals("package_b_rule", selectedRuleName(panel))
+            assertTrue(detailsText(panel).contains("package_b_rule"))
+
+            editRuleFile { it.replace("package_b_rule", "package_c_rule") }
+            refreshButton(panel).doClick()
+            awaitRefresh()
+
+            assertEquals(listOf("package_a_rule", "package_c_rule"), ruleNames(panel))
+            assertEquals("package_a_rule", selectedRuleName(panel))
+            assertTrue(detailsText(panel).contains("package_a_rule"))
+        }
+    }
+
+    fun testRuleFileEditWhileOverviewIsVisibleUpdatesListAndDetailsWithoutRefresh() {
+        var visible = true
+        withEditorSelectionOverview(
+            createPanel = { ArchUnitLensRuleOverviewPanel(project, isOverviewVisible = { visible }) },
+        ) { panel, _, _ ->
+            ruleList(panel).selectedIndex = 1
+            assertTrue(detailsText(panel).contains("haveSimpleNameEndingWith(Repository)"))
+
+            editRuleFile { it.replace("package_a_rule", "package_x_rule").replace("\"Repository\"", "\"Dao\"") }
+            awaitCondition { ruleNames(panel) == listOf("package_b_rule", "package_x_rule") }
+
+            assertEquals("package_b_rule", selectedRuleName(panel))
+            assertTrue(detailsText(panel).contains("haveSimpleNameEndingWith(Dao)"))
+
+            visible = false
+            val generation = refreshGeneration(panel)
+            editRuleFile { it.replace("\"Dao\"", "\"Gateway\"") }
+            awaitRefresh()
+
+            assertFalse(sourceChangeRefreshScheduled(panel))
+            assertEquals(generation, refreshGeneration(panel))
+            assertTrue(detailsText(panel).contains("haveSimpleNameEndingWith(Dao)"))
+
+            visible = true
+            panel.dispatchEvent(
+                HierarchyEvent(panel, HierarchyEvent.HIERARCHY_CHANGED, panel, null, HierarchyEvent.SHOWING_CHANGED.toLong()),
+            )
+            awaitRefresh()
+
+            assertEquals("package_b_rule", selectedRuleName(panel))
+            assertTrue(detailsText(panel).contains("haveSimpleNameEndingWith(Gateway)"))
+        }
+    }
+
+    fun testSourceEditThatKeepsRulesUnchangedKeepsListRowsAndDetailsCaret() {
+        withEditorSelectionOverview(
+            createPanel = { ArchUnitLensRuleOverviewPanel(project, isOverviewVisible = { true }) },
+        ) { panel, _, _ ->
+            ruleList(panel).selectedIndex = 1
+            details(panel).caretPosition = 10
+            val structuralChanges = observeRuleListStructuralChanges(panel)
+            val generation = refreshGeneration(panel)
+
+            editRuleFile { "$it\n// unrelated comment\n" }
+            awaitCondition { refreshGeneration(panel) > generation }
+            awaitRefresh()
+
+            assertEquals(0, structuralChanges())
+            assertEquals("package_b_rule", selectedRuleName(panel))
+            assertEquals(10, details(panel).caretPosition)
+
+            val changedGeneration = refreshGeneration(panel)
+            editRuleFile { it.replace("\"Repository\"", "\"Dao\"") }
+            awaitCondition { refreshGeneration(panel) > changedGeneration }
+            awaitRefresh()
+
+            assertTrue(detailsText(panel).contains("haveSimpleNameEndingWith(Dao)"))
+            assertEquals(0, details(panel).caretPosition)
+        }
+    }
+
+    fun testDisposedOverviewIgnoresRuleFileEdits() {
+        val reads = AtomicInteger()
+        withEditorSelectionOverview(
+            createPanel = {
+                ArchUnitLensRuleOverviewPanel(
+                    project,
+                    readDiscoveries = { packageName ->
+                        reads.incrementAndGet()
+                        project.service<ArchRuleProjectService>().discoverySnapshot(packageName)
+                    },
+                    isOverviewVisible = { true },
+                )
+            },
+        ) { panel, _, _ ->
+            editRuleFile { it.replace("\"Repository\"", "\"Dao\"") }
+            awaitCondition { reads.get() == 2 }
+            assertTrue(detailsText(panel).contains("package_a_rule"))
+
+            Disposer.dispose(panel)
+            val generation = refreshGeneration(panel)
+            editRuleFile { it.replace("\"Dao\"", "\"Gateway\"") }
+            awaitRefresh()
+
+            assertFalse(sourceChangeRefreshScheduled(panel))
+            assertEquals(generation, refreshGeneration(panel))
+            assertEquals(2, reads.get())
+        }
+    }
+
+    fun testSearchByRuleFileNameUsesDiscoveredSourceFile() {
+        withEditorSelectionOverview { panel, _, _ ->
+            searchField(panel).text = "TargetA.java"
+            awaitCondition { ruleNames(panel).isEmpty() }
+
+            searchField(panel).text = "architecturerules.java"
+            awaitCondition { ruleNames(panel).isNotEmpty() }
+
+            assertEquals(listOf("package_a_rule", "package_b_rule"), ruleNames(panel))
+            assertTrue(detailsText(panel).contains(ArchUnitLensBundle.message("overview.source", "ArchitectureRules.java")))
+        }
+    }
+
+    fun testSearchAndDisplayFilterChangesReFilterWithoutReadingDiscoveriesAgain() {
+        val reads = AtomicInteger()
+        withEditorSelectionOverview(
+            createPanel = {
+                ArchUnitLensRuleOverviewPanel(
+                    project,
+                    readDiscoveries = { packageName ->
+                        reads.incrementAndGet()
+                        project.service<ArchRuleProjectService>().discoverySnapshot(packageName)
+                    },
+                )
+            },
+        ) { panel, _, _ ->
+            assertEquals(1, reads.get())
+            assertEquals(listOf("package_a_rule", "package_b_rule"), ruleNames(panel))
+
+            searchField(panel).text = "resideInAPackage(com.example.b..)"
+            awaitCondition { ruleNames(panel) == listOf("package_b_rule") }
+            assertTrue(detailsText(panel).contains("package_b_rule"))
+
+            checkbox(panel, "supported").doClick()
+            awaitRefresh()
+            assertEmpty(ruleNames(panel))
+
+            checkbox(panel, "supported").doClick()
+            awaitRefresh()
+            assertEquals(listOf("package_b_rule"), ruleNames(panel))
+            assertEquals(1, reads.get())
+
+            refreshButton(panel).doClick()
+            awaitRefresh()
+            assertEquals(2, reads.get())
+            assertEquals(listOf("package_b_rule"), ruleNames(panel))
+        }
+    }
+
+    private fun withEditorSelectionOverview(
+        createPanel: () -> ArchUnitLensRuleOverviewPanel = { ArchUnitLensRuleOverviewPanel(project) },
+        action: (ArchUnitLensRuleOverviewPanel, VirtualFile, VirtualFile) -> Unit,
+    ) {
         val settings = service<ArchUnitLensSettings>()
         val original = settings.state
         settings.loadState(ArchUnitLensSettingsState())
@@ -260,7 +432,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             testData("javaSources/editorSelectionOverview/TargetB.java"),
         ).virtualFile
         selectEditor(first)
-        val panel = ArchUnitLensRuleOverviewPanel(project)
+        val panel = createPanel()
         try {
             awaitRefresh()
             action(panel, first, second)
@@ -287,10 +459,64 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
 
     private fun detailsText(panel: JPanel): String = descendants(panel).filterIsInstance<JTextArea>().single().text
 
+    private fun details(panel: JPanel): JTextArea = descendants(panel).filterIsInstance<JTextArea>().single()
+
+    private fun observeRuleListStructuralChanges(panel: JPanel): () -> Int {
+        var changes = 0
+        ruleList(panel).model.addListDataListener(object : ListDataListener {
+            override fun intervalAdded(event: ListDataEvent) {
+                changes++
+            }
+
+            override fun intervalRemoved(event: ListDataEvent) {
+                changes++
+            }
+
+            override fun contentsChanged(event: ListDataEvent) = Unit
+        })
+        return { changes }
+    }
+
+    private fun ruleList(panel: JPanel): JBList<*> = descendants(panel).filterIsInstance<JBList<*>>().single()
+
+    private fun selectedRuleName(panel: JPanel): String? = ruleList(panel).selectedValue?.toString()
+
+    private fun searchField(panel: JPanel): JTextField = descendants(panel).filterIsInstance<JTextField>().single()
+
+    private fun refreshButton(panel: JPanel): JButton = descendants(panel).filterIsInstance<JButton>().single {
+        it.text == ArchUnitLensBundle.message("toolwindow.refresh")
+    }
+
+    private fun editRuleFile(transform: (String) -> String) {
+        val file = requireNotNull(myFixture.findFileInTempDir("src/test/java/ArchitectureRules.java"))
+        val document = requireNotNull(FileDocumentManager.getInstance().getDocument(file))
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.setText(transform(document.text))
+            PsiDocumentManager.getInstance(project).commitDocument(document)
+        }
+    }
+
+    private fun awaitCondition(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (true) {
+            awaitRefresh()
+            if (condition()) return
+            assertTrue("Condition was not met within 10 seconds", System.nanoTime() < deadline)
+            Thread.sleep(20)
+        }
+    }
+
     private fun refreshGeneration(panel: JPanel): Int = panel.javaClass.getDeclaredField("refreshGeneration").let {
         it.isAccessible = true
         it.getInt(panel)
     }
+
+    private fun sourceChangeRefreshScheduled(panel: JPanel): Boolean = panel.javaClass
+        .getDeclaredField("sourceChangeDebounceTimer")
+        .let {
+            it.isAccessible = true
+            (it.get(panel) as Timer).isRunning
+        }
 
     private fun observeRuleListChanges(panel: JPanel): () -> Int {
         var changes = 0

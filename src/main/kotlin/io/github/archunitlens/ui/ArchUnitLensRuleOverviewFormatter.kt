@@ -30,6 +30,7 @@ internal data class RuleOverviewFilter(
 internal data class RuleOverviewItem(
     val discovery: DiscoveredArchRule,
     val sourceFileName: String?,
+    val sourceFileUrl: String? = null,
 )
 
 /**
@@ -102,7 +103,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
     ): List<RuleOverviewItem> = discoveries
         .filter { filter.showSupported || it.discovery.liveRule == null }
         .filter { filter.showUnsupported || it.discovery.liveRule != null }
-        .filter { it.discovery.matchesSearch(filter.searchQuery) }
+        .filter { it.matchesSearch(filter.searchQuery) }
         .sortedWith(
             compareBy<RuleOverviewItem> { it.discovery.liveRule == null }
                 .thenBy { it.discovery.descriptor.subject.label() }
@@ -170,19 +171,21 @@ internal object ArchUnitLensRuleOverviewFormatter {
         ArchUnitLensBundle.message("overview.diagnostic.unsupported", unsupportedReasonLabel().orEmpty())
     }
 
-    private fun DiscoveredArchRule.matchesSearch(searchQuery: String): Boolean {
+    private fun RuleOverviewItem.matchesSearch(searchQuery: String): Boolean {
         val query = searchQuery.trim()
         if (query.isEmpty()) return true
+        val descriptor = discovery.descriptor
         val haystack = listOfNotNull(
-            ruleName,
+            discovery.ruleName,
             descriptor.subject.label(),
             descriptor.polarity.label(),
             descriptor.scope.label(),
-            descriptor.predicate.toString(),
-            descriptor.condition.toString(),
+            descriptor.predicate.display(),
+            descriptor.condition.display(),
             descriptor.reason,
             descriptor.supportStatus.label(),
-            unsupportedReasonLabel(),
+            discovery.unsupportedReasonLabel(),
+            sourceFileName,
         )
         return haystack.any { it.contains(query, ignoreCase = true) }
     }
