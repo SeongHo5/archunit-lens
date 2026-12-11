@@ -17,6 +17,7 @@
 ### Fixed
 
 - Showed `Unsupported or ambiguous ArchUnit rule chain` instead of `cannot resolve symbol` in the Rule Overview for rules whose class literals resolve but whose shape is unsupported, such as `noClasses().that()...should().callMethod(Base.class, "sm")` or `classes().should().callMethod(Base.class, "sm")`. For these shapes, `cannot resolve symbol` now appears only when a referenced class literal actually fails to resolve.
+- Stopped the `Go to ArchUnit rule` quick fix from asking to make a read-only file writable when it only navigates; it is no longer offered in batch inspection results or as a "Fix all" action.
 - Translated the Rule Overview reason for helper-backed custom `ArchCondition` rules into Korean; it was shown in English because the key was missing from the Korean bundle.
 - Stopped class rules from reporting warnings on the type parameters of generic classes and methods, which ArchUnit never treats as classes.
 - Restored exact `accessField` warnings for enum constant reads, which 0.3.2 wrongly treated as inlined constants. Only `final` primitive and `String` constant variables remain excluded; `case` labels and annotation attribute values still produce no warning.
