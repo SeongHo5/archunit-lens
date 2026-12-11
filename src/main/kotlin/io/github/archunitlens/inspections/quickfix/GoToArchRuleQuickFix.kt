@@ -15,6 +15,9 @@ import io.github.archunitlens.ArchUnitLensBundle
 
 /**
  * Navigates from an inspection warning to the ArchUnit field that produced it.
+ *
+ * The fix only opens an editor, so it does not start in a write action, never asks to make the current file
+ * writable, and is excluded from batch inspection fixes.
  */
 class GoToArchRuleQuickFix(
     private val ruleName: String,
@@ -24,6 +27,12 @@ class GoToArchRuleQuickFix(
     override fun getFamilyName() = ArchUnitLensBundle.message("quickfix.goto.family")
 
     override fun getName() = ArchUnitLensBundle.message("quickfix.goto.name", ruleName)
+
+    override fun startInWriteAction(): Boolean = false
+
+    override fun getElementToMakeWritable(currentFile: PsiFile): PsiElement? = null
+
+    override fun availableInBatchMode(): Boolean = false
 
     override fun generatePreview(project: Project, descriptor: ProblemDescriptor): IntentionPreviewInfo = IntentionPreviewInfo.EMPTY
 
