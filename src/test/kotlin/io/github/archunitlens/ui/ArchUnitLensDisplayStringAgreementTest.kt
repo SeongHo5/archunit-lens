@@ -23,14 +23,16 @@ import io.github.archunitlens.unresolvedSourcePointer
  * The same condition or predicate gets a display string in three places: `ArchRuleParser` (member rule
  * descriptors), `ArchUnitLensRuleOverviewFormatter` (class rules) and `MemberSubjectEvaluator` (the warning for
  * a satisfied forbidden member condition). This test drives real rules through discovery and compares the three
- * strings with the DSL notation. A known difference is pinned with its actual value, so it fails once it is fixed
- * and the entry must be deleted.
+ * strings with the DSL notation: the method name plus its arguments, with class literals qualified. The only
+ * accepted deviations are the documented [NORMALIZED_NOTATIONS] and the pinned known differences. A known
+ * difference carries its actual value, so it fails once it is fixed and the entry must be deleted.
  */
 class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("src/com/example/Marker.java", "package com.example; public @interface Marker {}")
+        myFixture.addFileToProject("src/com/example/Annot.java", "package com.example; @com.example.Marker public @interface Annot {}")
         myFixture.addFileToProject("src/com/example/Base.java", "package com.example; public class Base {}")
         myFixture.addFileToProject("src/com/example/Iface.java", "package com.example; public interface Iface {}")
         myFixture.addFileToProject("src/com/example/Dto.java", "package com.example; public class Dto {}")
@@ -73,7 +75,10 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
 
     fun testDeclaringClassPredicateDisplayMatchesBetweenParserAndOverviewFormatter() {
         val failures = mutableListOf<String>()
-        declaringClassPredicateCases().forEach { (leaf, expected) ->
+        declaringClassPredicateCases().forEach { (leaf, dslNotation) ->
+            val expected = NORMALIZED_NOTATIONS[leaf]?.also {
+                assertFalse("Normalization for $leaf equals the DSL notation; delete it", dslNotation == it)
+            } ?: dslNotation
             val rule = discoverMemberRule("methods", "that().areDeclaredInClassesThat().$leaf.should().beStatic()")
             val live = rule.liveRule as MemberConventionRule
             val declaring = (live.predicate as MemberPredicateExpr.DeclaredInClasses).predicate
@@ -172,6 +177,8 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
             method("notHaveNameMatching(\"x.*\")", "void m() {}", "notHaveNameMatching(x.*)"),
             method("beAnnotatedWith(Marker.class)", "@com.example.Marker void m() {}", "beAnnotatedWith(com.example.Marker)"),
             method("notBeAnnotatedWith(Marker.class)", "void m() {}", "notBeAnnotatedWith(com.example.Marker)"),
+            method("beMetaAnnotatedWith(Marker.class)", "@com.example.Annot void m() {}", "beMetaAnnotatedWith(com.example.Marker)"),
+            method("notBeMetaAnnotatedWith(Marker.class)", "void m() {}", "notBeMetaAnnotatedWith(com.example.Marker)"),
             method("haveRawReturnType(Dto.class)", "com.example.Dto m() { return null; }", "haveRawReturnType(com.example.Dto)"),
         )
     }
@@ -182,8 +189,8 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
         "areMetaAnnotatedWith(Marker.class)" to "areMetaAnnotatedWith(com.example.Marker)",
         "areAssignableTo(Base.class)" to "areAssignableTo(com.example.Base)",
         "implement(Iface.class)" to "implement(com.example.Iface)",
-        "resideInAPackage(\"..x..\")" to "resideInPackages(..x..)",
-        "resideInAnyPackage(\"..x..\", \"..y..\")" to "resideInPackages(..x.., ..y..)",
+        "resideInAPackage(\"..x..\")" to "resideInAPackage(..x..)",
+        "resideInAnyPackage(\"..x..\", \"..y..\")" to "resideInAnyPackage(..x.., ..y..)",
         "haveSimpleNameEndingWith(\"Impl\")" to "haveSimpleNameEndingWith(Impl)",
         "haveSimpleNameNotEndingWith(\"Impl\")" to "haveSimpleNameNotEndingWith(Impl)",
         "areInterfaces()" to "areInterfaces",
@@ -193,6 +200,12 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
     )
 
     private companion object {
+        /** `PredicateExpr.ResideInPackages` merges both DSL methods, so every generator prints `resideInPackages(...)`. */
+        val NORMALIZED_NOTATIONS = mapOf(
+            "resideInAPackage(\"..x..\")" to "resideInPackages(..x..)",
+            "resideInAnyPackage(\"..x..\", \"..y..\")" to "resideInPackages(..x.., ..y..)",
+        )
+
         const val MODIFIER_DISPLAY_ISSUE = "#179 (unified generator: #180)"
 
         fun String.withMethodsEntryPoint(): String = if (contains('.')) this else "noMethods.$this"
