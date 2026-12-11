@@ -72,6 +72,10 @@ No test code changes are needed. Run the comparison alone with `./gradlew test -
 
 When the two disagree, the test prints the line to add to `src/test/testData/archunitOracle/known-differences.txt`. List a difference there with a one-line reason and its tracking issue instead of bending a verdict to make the scenario pass. A listed difference that no longer occurs fails the test too, so remove the entry in the change that fixes the verdict.
 
+### Construct coverage table
+
+`src/test/testData/archunitOracle/construct-coverage.txt` is the table of Java constructs of the code under inspection (type parameters, nested, inner, local and anonymous classes, records, enums, interfaces, sealed types, `package-info`) against the rule families (class names, class annotations, members, code access, dependencies). Every cell names the oracle scenarios that cover it, reusing existing scenarios where they already do, or states `n/a: <reason>`. `ConstructCoverageTableTest` fails for a missing or empty cell, a scenario that does not exist, and a scenario whose sources lack the construct of its row or whose rules lack the rule family of its column. When you add a construct or a rule family, add a `row` or `column` line with the regular expression that recognizes it and fill the new cells, with new scenarios under `scenarios/constructCoverage/` whose expected values come from the oracle. List the differences from ArchUnit that a new scenario shows in `known-differences.txt` with their tracking issue.
+
 ### javac version matrix
 
 Verdicts that depend on the compiler (the owner javac records for `Runnable.toString()` changed in javac 18, and javac 25 adds a null check to inner class constructors) are pinned per javac version. `generateArchUnitOracleVerdicts` records the baseline with javac 21, and `generateArchUnitOracleVerdictsJavac17` and `generateArchUnitOracleVerdictsJavac25` record the same corpus with javac 17 and 25. Each task runs the oracle on a Gradle toolchain launcher of that version, so the JDKs come from the machine or are downloaded by the toolchain resolver; no `setup-java` entry is needed for them. `test` depends on all three.
