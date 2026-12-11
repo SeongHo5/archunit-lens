@@ -421,6 +421,64 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
     }
 
+    fun testBecauseExternalConstantEditRefreshesLiveRuleReason() {
+        myFixture.addFileToProject("java/lang/String.java", testData("archrules/analyzeScopeString.java"))
+        val constants = myFixture.addFileToProject("com/rules/ReasonConstants.java", testData("archrules/becauseReasonConstants.java"))
+        addArchitectureRules("ArchitectureRules.java", testData("archrules/becauseExternalConstant.java"))
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals("Services stay explicit.", service.discoveries().single().descriptor.reason)
+        assertEquals("Services stay explicit.", service.rulesForPackage("com.example.service").single().reason)
+
+        replaceText(constants, "Services stay explicit.", "Services keep their suffix.")
+
+        assertEquals("Services keep their suffix.", service.discoveries().single().descriptor.reason)
+        assertEquals("Services keep their suffix.", service.rulesForPackage("com.example.service").single().reason)
+        assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
+    }
+
+    fun testBecauseExternalConstantEditRefreshesRuleFileWithoutEntryPoints() {
+        myFixture.addFileToProject("java/lang/String.java", testData("archrules/analyzeScopeString.java"))
+        val constants = myFixture.addFileToProject("com/rules/ReasonConstants.java", testData("archrules/becauseReasonConstants.java"))
+        addArchitectureRules("LayerRules.java", testData("archrules/becauseExternalConstantWithoutEntryPoint.java"))
+        val service = project.service<ArchRuleProjectService>()
+        assertNull(service.discoveries().single().liveRule)
+        assertEquals("Layers stay ordered.", service.discoveries().single().descriptor.reason)
+        assertEquals("Layers stay ordered.", service.discoveriesForPackage("com.example.service").single().descriptor.reason)
+
+        replaceText(constants, "Layers stay ordered.", "Layers stay acyclic.")
+
+        assertEquals("Layers stay acyclic.", service.discoveries().single().descriptor.reason)
+        assertEquals("Layers stay acyclic.", service.discoveriesForPackage("com.example.service").single().descriptor.reason)
+        assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
+    }
+
+    fun testConcatenatedExternalConstantReasonRefreshesRuleFileWithoutEntryPoints() {
+        myFixture.addFileToProject("java/lang/String.java", testData("archrules/analyzeScopeString.java"))
+        val constants = myFixture.addFileToProject("com/rules/ReasonConstants.java", testData("archrules/becauseReasonConstants.java"))
+        addArchitectureRules("LayerRules.java", testData("archrules/becauseConcatenatedConstantWithoutEntryPoint.java"))
+        val service = project.service<ArchRuleProjectService>()
+        assertNull(service.discoveries().single().liveRule)
+        assertEquals("Why: Layers stay ordered.", service.discoveries().single().descriptor.reason)
+
+        replaceText(constants, "Layers stay ordered.", "Layers stay acyclic.")
+
+        assertEquals("Why: Layers stay acyclic.", service.discoveries().single().descriptor.reason)
+        assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
+    }
+
+    private fun replaceText(
+        file: PsiFile,
+        oldValue: String,
+        newValue: String,
+    ) {
+        val documentManager = PsiDocumentManager.getInstance(project)
+        val document = documentManager.getDocument(file) ?: error("Expected document for ${file.name}")
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.setText(document.text.replace(oldValue, newValue))
+            documentManager.commitDocument(document)
+        }
+    }
+
     fun testAnalyzeClassesPackageRootEditInvalidatesProvenScope() {
         val anchor = myFixture.addFileToProject("com/allowed/domain/ScopeAnchor.java", testData("archrules/analyzeScopeAnchor.java"))
         addArchitectureRules("ArchitectureRules.java", testData("archrules/analyzeScopePackagesOf.java"))

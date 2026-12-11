@@ -400,6 +400,10 @@ private fun PsiJavaFile.requiresTypeResolution(): Boolean {
                     call.methodExpression.referenceName == "resideInAnyPackage" &&
                         call.argumentList.expressions.singleOrNull()
                             ?.let { it !is PsiLiteralExpression } == true
+                    ) ||
+                (
+                    call.methodExpression.referenceName == "because" &&
+                        call.argumentList.expressions.any { it !is PsiLiteralExpression }
                     )
         }
     ) {
