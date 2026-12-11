@@ -171,10 +171,13 @@ object ArchRuleParser {
         val calls: List<RawCall> = callsWithSource.map { it.first }
 
         /**
-         * `because` texts joined the way ArchUnit appends them to the rule description, or `null`
-         * when any `because` argument is not statically known.
+         * Reason that ends ArchUnit's final rule text. `because(r)` appends `", because " + r` to the
+         * description and `as(...)` replaces the whole description, so only `because` calls after the
+         * last `as(...)` contribute, joined with `", because "`. `null` when there is no such call or
+         * one of them is not statically known; every call still stays in [modifiers].
          */
-        val reason: String? = modifiers.filterIsInstance<RuleModifier.Because>()
+        val reason: String? = modifiers.takeLastWhile { it !is RuleModifier.As }
+            .filterIsInstance<RuleModifier.Because>()
             .takeIf { becauses -> becauses.isNotEmpty() && becauses.all { it.reason != null } }
             ?.joinToString(separator = ", because ") { it.reason.orEmpty() }
     }

@@ -4,7 +4,7 @@
 
 ### Added
 
-- Kept rules live when they end with `.because(...)`, `.as(...)`, or `.allowEmptyShould(...)` in any order and count, and showed `because` reasons built from constant expressions such as `"a" + ADR_LINK`; a modifier followed by another call keeps the rule metadata-only.
+- Kept rules live when they end with `.because(...)`, `.as(...)`, or `.allowEmptyShould(...)` in any order and count, and showed the `because` reason that ends ArchUnit's final rule text (only `because` calls after the last `.as(...)`), including constant expressions such as `"a" + ADR_LINK`; a modifier followed by another call keeps the rule metadata-only.
 
 ### Fixed
 

@@ -39,8 +39,9 @@ keep the whole rule metadata-only; project providers and options are never execu
 <p>
 Trailing <code>because(...)</code>, <code>as(...)</code>, and <code>allowEmptyShould(...)</code> calls, in any order and count,
 never change which declarations are reported. A <code>because</code> reason given as a literal or a compile-time constant
-expression is added to the warning; a non-constant reason keeps the rule live without reason text. A modifier followed by
-any other call keeps the whole rule metadata-only.
+expression is added to the warning; a non-constant reason keeps the rule live without reason text. As in ArchUnit's final
+rule text, <code>as(...)</code> replaces the description, so only <code>because</code> calls after the last <code>as(...)</code>
+provide the reason. A modifier followed by any other call keeps the whole rule metadata-only.
 </p>
 <p>
 Unsupported, custom, or ambiguous helper-based rules are retained as Rule Overview metadata when possible

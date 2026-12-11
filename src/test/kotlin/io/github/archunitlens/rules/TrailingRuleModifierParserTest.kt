@@ -44,7 +44,7 @@ class TrailingRuleModifierParserTest : BasePlatformTestCase() {
         }
     }
 
-    fun testEveryModifierOrderAndRepeatedModifiersStayLiveInSourceOrder() {
+    fun testEveryModifierOrderStaysLiveAndKeepsEveryModifierInSourceOrder() {
         val modifiers = listOf(
             ".because(\"r\")" to RuleModifier.Because("r"),
             ".as(\"d\")" to RuleModifier.As("d"),
@@ -58,18 +58,41 @@ class TrailingRuleModifierParserTest : BasePlatformTestCase() {
             orders.forEach { order ->
                 val suffix = order.joinToString(separator = "") { it.first }
                 val modified = discover(base + suffix)
+                val becauseFollowsAs = order.indexOfFirst { it.second is RuleModifier.Because } >
+                    order.indexOfFirst { it.second is RuleModifier.As }
+                val expectedReason = "r".takeIf { becauseFollowsAs }
                 assertSameVerdict("$family$suffix", plain, modified)
-                assertEquals("$family$suffix", "r", modified.liveRule?.reason)
+                assertEquals("$family$suffix", expectedReason, modified.descriptor.reason)
+                assertEquals("$family$suffix", expectedReason, modified.liveRule?.reason)
                 assertEquals("$family$suffix", order.map { it.second }, modified.descriptor.ruleModifiers)
             }
         }
+    }
+
+    fun testReasonIsTheBecauseTextAfterTheLastDescriptionOverride() {
+        val base = supportedBaseRules.first().second
+        val plain = discover(base)
+        mapOf(
+            ".because(\"a\").because(\"b\")" to "a, because b",
+            ".because(\"a\").as(\"X\")" to null,
+            ".because(\"a\").as(\"X\").because(\"b\")" to "b",
+            ".as(\"X\").because(\"a\").allowEmptyShould(true).because(\"b\")" to "a, because b",
+            ".because(\"a\").as(\"first\").because(\"b\").as(\"second\").because(\"c\")" to "c",
+            ".because(reasonHelper()).as(\"X\").because(\"b\")" to "b",
+            ".because(\"a\").as(descriptionHelper()).because(\"b\")" to "b",
+            ".as(\"X\").because(\"a\").because(reasonHelper())" to null,
+        ).forEach { (suffix, reason) ->
+            val discovered = discover(base + suffix)
+            assertSameVerdict(suffix, plain, discovered)
+            assertEquals(suffix, reason, discovered.descriptor.reason)
+            assertEquals(suffix, reason, discovered.liveRule?.reason)
+        }
 
         val repeated = discover(
-            supportedBaseRules.first().second +
-                ".because(\"a\").as(\"first\").allowEmptyShould(false).because(\"b\").as(\"second\").allowEmptyShould(true)",
+            base + ".because(\"a\").as(\"first\").allowEmptyShould(false).because(\"b\").as(\"second\").allowEmptyShould(true)",
         )
-        assertSameVerdict("repeated", discover(supportedBaseRules.first().second), repeated)
-        assertEquals("a, because b", repeated.liveRule?.reason)
+        assertSameVerdict("repeated", plain, repeated)
+        assertNull(repeated.liveRule?.reason)
         assertEquals(
             listOf(
                 RuleModifier.Because("a"),
@@ -81,6 +104,37 @@ class TrailingRuleModifierParserTest : BasePlatformTestCase() {
             ),
             repeated.descriptor.ruleModifiers,
         )
+    }
+
+    fun testRootCallNamedLikeAModifierIsNeverStripped() {
+        listOf("otherRule.because(\"x\")", "because(\"x\")").forEach { initializer ->
+            val discovered = discover(initializer)
+            assertNull(initializer, discovered.liveRule)
+            assertEquals(
+                initializer,
+                SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint("because")),
+                discovered.descriptor.supportStatus,
+            )
+            assertEquals(initializer, SubjectKind.CustomTransformer("because"), discovered.descriptor.subject)
+            assertTrue(initializer, discovered.descriptor.ruleModifiers.isEmpty())
+            assertNull(initializer, discovered.descriptor.reason)
+        }
+    }
+
+    fun testSubjectRootIsKeptWhenOnlyModifiersFollowIt() {
+        val discovered = discover("classes().because(\"x\").as(\"y\")")
+
+        assertNull(discovered.liveRule)
+        assertEquals(
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain),
+            discovered.descriptor.supportStatus,
+        )
+        assertEquals(SubjectKind.Classes, discovered.descriptor.subject)
+        assertEquals(
+            listOf(RuleModifier.Because("x"), RuleModifier.As("y")),
+            discovered.descriptor.ruleModifiers,
+        )
+        assertNull(discovered.descriptor.reason)
     }
 
     fun testBecauseConstantFoldsAndNonConstantReasonKeepsTheRuleLiveWithoutText() {

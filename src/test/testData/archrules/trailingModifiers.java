@@ -27,8 +27,8 @@ class ArchitectureRules {
             .areDeclaredInClassesThat().resideInAPackage("..service..")
             .should().beStatic()
             .allowEmptyShould(false)
-            .because(reasonHelper())
-            .as("Service methods are static");
+            .as("Service methods are static")
+            .because(reasonHelper());
 
     @ArchTest
     static final ArchRule no_system_out = noClasses()

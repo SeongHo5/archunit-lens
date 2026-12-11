@@ -452,6 +452,20 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
     }
 
+    fun testConcatenatedExternalConstantReasonRefreshesRuleFileWithoutEntryPoints() {
+        myFixture.addFileToProject("java/lang/String.java", testData("archrules/analyzeScopeString.java"))
+        val constants = myFixture.addFileToProject("com/rules/ReasonConstants.java", testData("archrules/becauseReasonConstants.java"))
+        addArchitectureRules("LayerRules.java", testData("archrules/becauseConcatenatedConstantWithoutEntryPoint.java"))
+        val service = project.service<ArchRuleProjectService>()
+        assertNull(service.discoveries().single().liveRule)
+        assertEquals("Why: Layers stay ordered.", service.discoveries().single().descriptor.reason)
+
+        replaceText(constants, "Layers stay ordered.", "Layers stay acyclic.")
+
+        assertEquals("Why: Layers stay acyclic.", service.discoveries().single().descriptor.reason)
+        assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
+    }
+
     private fun replaceText(
         file: PsiFile,
         oldValue: String,
