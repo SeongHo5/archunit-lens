@@ -82,6 +82,11 @@ internal object ArchUnitLensRuleOverviewFormatter {
                     ),
                 )
             }
+            if (metrics.ignoredOutsideSourceRootFiles > 0) {
+                appendLine(
+                    ArchUnitLensBundle.message("overview.scan.outsideSourceRoot", metrics.ignoredOutsideSourceRootFiles),
+                )
+            }
         }
         appendLine()
 
@@ -156,6 +161,9 @@ internal object ArchUnitLensRuleOverviewFormatter {
                         metrics.excludedDirectoryFiles,
                     ),
                 )
+            }
+            if (metrics.ignoredOutsideSourceRootFiles > 0) {
+                add(ArchUnitLensBundle.message("overview.empty.cause.outsideSourceRoot", metrics.ignoredOutsideSourceRootFiles))
             }
             if (metrics.indexedJavaCandidateFiles > 0 && metrics.archRuleSources == 0) {
                 add(ArchUnitLensBundle.message("overview.empty.cause.formMismatch", metrics.indexedJavaCandidateFiles))

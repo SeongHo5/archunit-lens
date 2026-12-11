@@ -8,6 +8,8 @@ Verdicts that are known to differ from ArchUnit are listed in
 Rules with the resolved ArchUnit <code>@ArchIgnore</code> annotation on their field or declaring test class
 are excluded from live warnings and Rule Overview. Removing the annotation restores discovery after PSI refresh;
 unrelated annotations with the same name do not disable rules.
+Only Java files under production or test source roots are rule sources and inspected files; Java files elsewhere in the project
+(for example templates in resource directories) are ignored because ArchUnit analyzes compiled classes only.
 </p>
 <p>
 Live rules require a uniquely resolved static entry-point declaration owned by

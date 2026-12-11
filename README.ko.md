@@ -72,7 +72,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 ## Rule Overview
 
-오른쪽 tool window bar에서 **ArchUnit Lens**를 열면 발견된 rule을 확인할 수 있습니다. overview에는 지원/미지원 rule field filter, 검색, source navigation, 현재 파일 기준 보기, subject/unsupported reason grouping, reason, scan metrics, package cache metrics, indexing/stale fallback 진단이 표시됩니다. scan exclusion 때문에 건너뛴 indexed candidate 파일이 있으면 스캔 진단(**진단**을 선택했을 때 표시)에 그 수를 generated source root의 파일과 제외 디렉터리의 파일로 나누어 한 줄 더 표시하며, `ArchUnit Lens scan completed` 로그에도 같은 수를 기록합니다.
+오른쪽 tool window bar에서 **ArchUnit Lens**를 열면 발견된 rule을 확인할 수 있습니다. overview에는 지원/미지원 rule field filter, 검색, source navigation, 현재 파일 기준 보기, subject/unsupported reason grouping, reason, scan metrics, package cache metrics, indexing/stale fallback 진단이 표시됩니다. scan exclusion 때문에 건너뛴 indexed candidate 파일이 있으면 스캔 진단(**진단**을 선택했을 때 표시)에 그 수를 generated source root의 파일과 제외 디렉터리의 파일로 나누어 한 줄 더 표시하며, `ArchUnit Lens scan completed` 로그에도 같은 수를 기록합니다. ArchUnit은 컴파일된 클래스만 분석하므로, 프로덕션 또는 테스트 Java source root 아래의 Java 파일만 rule source와 inspection 대상이 됩니다. resource 디렉터리의 템플릿이나 source root가 아닌 테스트 데이터 디렉터리처럼 그 밖에 있는 rule candidate는 무시하며, 스캔 진단에 그 수를 한 줄 더 표시합니다. 경고가 보이지 않으면 해당 디렉터리가 source root로 표시되어 있는지 확인하세요.
 
 검색은 상세 화면에 표시된 그대로의 rule 이름, 대상, polarity, scope, 대상 조건, 위반 조건, 이유, 지원 상태, rule 파일 이름을 대상으로 합니다. 그래서 상세 화면에서 복사한 `resideInPackages(..svc..)` 같은 조건으로 해당 rule을 찾을 수 있습니다. 검색어와 **지원**, **미지원**, **진단** filter를 바꾸면 다시 스캔하지 않고 마지막 스캔 결과를 다시 거릅니다. tool window가 보이는 동안에는 Java 소스를 수정하면 **새로고침** 없이 잠시 후 목록과 상세 내용에 반영되고, 숨겨져 있는 동안 수정한 내용은 다시 표시될 때 반영됩니다. 선택한 rule은 갱신과 filter 변경 후에도 선택된 상태로 남으며, 선택한 rule이 목록에서 사라졌을 때만 첫 번째 rule을 선택합니다.
 
@@ -138,5 +138,5 @@ warning이 뜨지 않는다면 다음을 확인하세요.
 1. rule이 `@ArchTest static final ArchRule` field인지 확인합니다.
 2. `@AnalyzeClasses(packages = ...)`가 있다면 현재 Java 파일 package가 scope 안인지 확인합니다.
 3. [support matrix](docs/rule-support-matrix.md)에서 rule 형태를 확인합니다.
-4. **ArchUnit Lens** tool window에서 unsupported metadata, scan metrics, 스캔에서 제외된 candidate 파일 수를 확인합니다([설정](#설정) 참고). rule은 프로젝트 index로 찾으므로 rule 파일을 열어 둘 필요가 없습니다. 발견된 rule이 없으면 overview가 ArchUnit이 프로젝트 library에 없는 경우, 스캔 제외로 건너뛴 candidate, `static final ArchRule` field가 없는 `@ArchTest` 파일 같은 가능한 원인을 보여 줍니다. **현재 파일만**을 켠 상태에서 "이 package에 적용되는 rule이 없습니다"가 보이면 rule은 프로젝트의 다른 곳에 있다는 뜻입니다.
+4. **ArchUnit Lens** tool window에서 unsupported metadata, scan metrics, 스캔에서 제외되었거나 source root 밖이라 무시된 candidate 파일 수를 확인합니다([설정](#설정) 참고). rule은 프로젝트 index로 찾으므로 rule 파일을 열어 둘 필요가 없습니다. 발견된 rule이 없으면 overview가 ArchUnit이 프로젝트 library에 없는 경우, 스캔 제외로 건너뛰었거나 source root 밖이라 무시한 candidate, `static final ArchRule` field가 없는 `@ArchTest` 파일 같은 가능한 원인을 보여 줍니다. **현재 파일만**을 켠 상태에서 "이 package에 적용되는 rule이 없습니다"가 보이면 rule은 프로젝트의 다른 곳에 있다는 뜻입니다.
 5. `runIde`에서는 IDE log에서 `ArchUnit Lens scan completed`를 검색합니다.

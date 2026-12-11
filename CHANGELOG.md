@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- Stopped treating Java files outside production and test source roots, such as templates in resource directories or test data directories that are not source roots, as rule sources or inspection targets, because ArchUnit analyzes compiled classes only. Rule candidates ignored for this reason are counted in the Rule Overview scan diagnostics and the `ArchUnit Lens scan completed` log line; marking or unmarking a directory as a source root takes effect without editing the files in it.
 - Showed `Unsupported or ambiguous ArchUnit rule chain` instead of `cannot resolve symbol` in the Rule Overview for rules whose class literals resolve but whose shape is unsupported, such as `noClasses().that()...should().callMethod(Base.class, "sm")` or `classes().should().callMethod(Base.class, "sm")`. For these shapes, `cannot resolve symbol` now appears only when a referenced class literal actually fails to resolve.
 - Stopped the `Go to ArchUnit rule` quick fix from asking to make a read-only file writable when it only navigates; it is no longer offered in batch inspection results or as a "Fix all" action.
 - Stopped the settings page from keeping Apply enabled after saving exclusion paths with leading or trailing whitespace, and made settings reloaded from storage at runtime rerun inspections and refresh the Rule Overview when inspection, scan exclusion, or overview values change.
