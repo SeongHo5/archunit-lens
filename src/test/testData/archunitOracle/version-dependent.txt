@@ -1,0 +1,33 @@
+# Verdicts of real ArchUnit that depend on the javac that compiled the class files (#144).
+#
+# The Gradle build records the oracle verdicts of the whole corpus once per javac version (17, 21, 25).
+# ArchUnitOracleJavacMatrixTest fails when a row differs from the verdicts of its version, and when a
+# verdict differs between versions without a row here. A verdict that is the same in every version may be
+# listed too, as a control that the version does not matter for it.
+#
+# Format: scenario | rule | class | javac17 | javac21 | javac25 | lens-matches
+#   javacNN       true when ArchUnit reports a violation for the class compiled with javac NN, else false
+#   lens-matches  the javac versions whose verdict ArchUnit Lens gives, as a comma-separated list, or none.
+#                 ArchUnit Lens reads no javac version yet (#142), so it gives one verdict for all of them.
+#                 ArchUnitOracleDifferentialTest recomputes this column from the live warnings.
+# The scenarios are compared with ArchUnit Lens at javac 21 in known-differences.txt; a verdict that
+# Lens misses only for another version has no entry there and is documented by this column alone.
+
+# JDK-8272564: since javac 18 a call of an Object method on an interface receiver records the interface
+# as owner, whatever --release says. Earlier javac versions record java.lang.Object. (#136, #142)
+codeAccessOwner/objectMethodOnInterfaceReceiver | no_Object_toString | com.example.access.ObjectMethodOnInterfaceReceiver | true | false | false | 21,25
+codeAccessOwner/objectMethodOnInterfaceReceiver | no_Runnable_toString | com.example.access.ObjectMethodOnInterfaceReceiver | false | true | true | 21,25
+codeAccessOwner/objectMethodOnInterfaceReceiverEquals | no_Object_equals | com.example.access.ObjectMethodOnInterfaceReceiverEquals | true | false | false | 21,25
+codeAccessOwner/objectMethodOnInterfaceReceiverEquals | no_CharSequence_equals | com.example.access.ObjectMethodOnInterfaceReceiverEquals | false | true | true | 21,25
+
+# JDK-8164714: javac with a default target release of 25 makes the constructor of an inner class check its
+# outer instance with Objects.requireNonNull. No source line calls it, so ArchUnit Lens is silent. (#139, #142)
+codeAccessOwner/innerClassConstructor | no_Objects_requireNonNull | com.example.access.InnerClassConstructor$Inner | false | false | true | 17,21
+codeAccessOwner/innerClassConstructor | no_Objects_requireNonNull | com.example.access.InnerClassConstructor | true | true | true | 17,21,25
+
+# Controls: the owner of an unqualified static call through an enclosing class or a static import is the
+# same in every version.
+codeAccessOwner/inheritedStaticInInnerClass | no_Base_staticMethod | com.example.access.InheritedStaticInInnerClass$Inner | true | true | true | 17,21,25
+codeAccessOwner/inheritedStaticInInnerClass | no_Outer_staticMethod | com.example.access.InheritedStaticInInnerClass$Inner | false | false | false | 17,21,25
+codeAccessOwner/staticImportViaSubclass | no_Sub_staticMethod | com.example.access.StaticImportViaSubclass | true | true | true | 17,21,25
+codeAccessOwner/staticImportViaSubclass | no_Base_staticMethod | com.example.access.StaticImportViaSubclass | false | false | false | 17,21,25

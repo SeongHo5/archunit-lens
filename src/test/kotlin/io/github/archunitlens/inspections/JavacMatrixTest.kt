@@ -1,0 +1,139 @@
+package io.github.archunitlens.inspections
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Pins the pass and fail conditions of the javac version table without an IntelliJ fixture.
+ */
+class JavacMatrixTest {
+    private val owner = "com.example.Owner"
+
+    private fun verdicts(javac: String, vararg lines: String) = ArchUnitOracleComparison.parseVerdicts(
+        listOf("# archunit=1.4.1 javac=$javac") + lines.map { "family/case\t$it" },
+    )
+
+    private fun matrix(javac17: Boolean, javac21: Boolean, javac25: Boolean): Map<Int, OracleVerdicts> = mapOf(
+        17 to verdicts("17.0.21.1", "rule\t$owner\t$javac17"),
+        21 to verdicts("21.0.11", "rule\t$owner\t$javac21"),
+        25 to verdicts("25.0.2", "rule\t$owner\t$javac25"),
+    )
+
+    private fun row(javac17: Boolean, javac21: Boolean, javac25: Boolean, lensMatches: Set<Int>) = VersionedVerdict(
+        "family/case",
+        "rule",
+        owner,
+        mapOf(17 to javac17, 21 to javac21, 25 to javac25),
+        lensMatches,
+    )
+
+    @Test
+    fun parsesTableRowsAndSkipsCommentsAndBlankLines() {
+        val table = JavacMatrix.parseTable(
+            listOf(
+                "# scenario | rule | class | javac17 | javac21 | javac25 | lens-matches",
+                "",
+                "family/case | rule | $owner\$Inner | true | false | false | 21,25",
+                "family/case|other|$owner|false|false|false|none",
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                VersionedVerdict("family/case", "rule", "$owner\$Inner", mapOf(17 to true, 21 to false, 25 to false), setOf(21, 25)),
+                VersionedVerdict("family/case", "other", owner, mapOf(17 to false, 21 to false, 25 to false), emptySet()),
+            ),
+            table,
+        )
+        assertEquals(listOf(true, false), table.map { it.isVersionDependent })
+        assertEquals("family/case | rule | $owner\$Inner | true | false | false | 21,25", table.first().toEntry())
+        assertEquals("family/case | other | $owner | false | false | false | none", table.last().toEntry())
+    }
+
+    @Test
+    fun rejectsMalformedRowsAndRowsListedTwice() {
+        listOf(
+            listOf("family/case | rule | $owner | true | false | false"),
+            listOf("family/case | rule | $owner | true | false | maybe | 21"),
+            listOf("family/case | rule | $owner | true | false | false | 11"),
+            listOf("family/case | rule | $owner | true | false | false | "),
+            listOf(
+                "family/case | rule | $owner | true | false | false | 21",
+                "family/case | rule | $owner | true | true | true | 21",
+            ),
+        ).forEach { lines ->
+            assertThrows(lines.toString(), IllegalArgumentException::class.java) { JavacMatrix.parseTable(lines) }
+        }
+    }
+
+    @Test
+    fun matchingTableAndOracleProduceNoFailure() {
+        val table = listOf(row(javac17 = true, javac21 = false, javac25 = false, lensMatches = setOf(21, 25)))
+
+        assertTrue(JavacMatrix.oracleFailures(matrix(true, false, false), table).isEmpty())
+    }
+
+    @Test
+    fun changedOracleVerdictFailsTheRowOfItsVersion() {
+        val table = listOf(row(javac17 = true, javac21 = false, javac25 = false, lensMatches = setOf(21, 25)))
+
+        val failure = JavacMatrix.oracleFailures(matrix(true, false, true), table).single()
+
+        assertTrue(failure, failure.startsWith("javac 25: family/case | rule | $owner: the table expects violated=false"))
+        assertTrue(failure, failure.contains("the ArchUnit oracle gives true"))
+    }
+
+    @Test
+    fun rowWithoutOracleVerdictFails() {
+        val missing = row(javac17 = true, javac21 = true, javac25 = true, lensMatches = setOf(17, 21, 25)).copy(className = "com.example.Gone")
+
+        val failures = JavacMatrix.oracleFailures(matrix(true, true, true), listOf(missing))
+
+        assertEquals(JavacMatrix.VERSIONS.size, failures.size)
+        assertTrue(failures.first(), failures.first().contains("gives no verdict"))
+    }
+
+    @Test
+    fun verdictThatDiffersBetweenVersionsWithoutRowFailsAndIsPrintedAsRow() {
+        val failure = JavacMatrix.oracleFailures(matrix(false, false, true), emptyList()).single()
+
+        assertTrue(failure, failure.startsWith("Unlisted version-dependent verdict"))
+        assertTrue(failure, failure.contains("family/case | rule | $owner | false | false | true | <javac versions Lens matches>"))
+    }
+
+    @Test
+    fun verdictThatIsTheSameInEveryVersionNeedsNoRow() {
+        assertTrue(JavacMatrix.oracleFailures(matrix(true, true, true), emptyList()).isEmpty())
+    }
+
+    @Test
+    fun verdictFileOfAnotherJavacVersionFails() {
+        val wrongToolchain = matrix(true, false, false) + (17 to verdicts("21.0.11", "rule\t$owner\ttrue"))
+
+        val failure = JavacMatrix.oracleFailures(wrongToolchain, emptyList()).single()
+
+        assertTrue(failure, failure.startsWith("The javac 17 verdicts were produced by 'archunit=1.4.1 javac=21.0.11'"))
+    }
+
+    @Test
+    fun versionsThatAgreeWithTheLensVerdictAreTheMatches() {
+        val row = row(javac17 = true, javac21 = false, javac25 = false, lensMatches = setOf(21, 25))
+
+        assertEquals(setOf(17), JavacMatrix.matchingVersions(row, lensViolated = true))
+        assertEquals(setOf(21, 25), JavacMatrix.matchingVersions(row, lensViolated = false))
+    }
+
+    @Test
+    fun lensMatchColumnOfTheTableMustFollowTheLiveVerdict() {
+        val row = row(javac17 = true, javac21 = false, javac25 = false, lensMatches = setOf(21, 25))
+        val silent = mapOf("family/case" to emptySet<RuleClass>())
+        val warns = mapOf("family/case" to setOf(RuleClass("rule", owner)))
+
+        assertTrue(JavacMatrix.lensMatchFailures(listOf(row), silent).isEmpty())
+
+        val failure = JavacMatrix.lensMatchFailures(listOf(row), warns).single()
+        assertTrue(failure, failure.contains("ArchUnit Lens warns, which matches javac 17, but the table lists 21,25"))
+    }
+}

@@ -72,6 +72,12 @@ No test code changes are needed. Run the comparison alone with `./gradlew test -
 
 When the two disagree, the test prints the line to add to `src/test/testData/archunitOracle/known-differences.txt`. List a difference there with a one-line reason and its tracking issue instead of bending a verdict to make the scenario pass. A listed difference that no longer occurs fails the test too, so remove the entry in the change that fixes the verdict.
 
+### javac version matrix
+
+Verdicts that depend on the compiler (the owner javac records for `Runnable.toString()` changed in javac 18, and javac 25 adds a null check to inner class constructors) are pinned per javac version. `generateArchUnitOracleVerdicts` records the baseline with javac 21, and `generateArchUnitOracleVerdictsJavac17` and `generateArchUnitOracleVerdictsJavac25` record the same corpus with javac 17 and 25. Each task runs the oracle on a Gradle toolchain launcher of that version, so the JDKs come from the machine or are downloaded by the toolchain resolver; no `setup-java` entry is needed for them. `test` depends on all three.
+
+A verdict that differs between the versions needs a row in `src/test/testData/archunitOracle/version-dependent.txt` (`scenario | rule | class | javac17 | javac21 | javac25 | lens-matches`). `ArchUnitOracleJavacMatrixTest` fails for a wrong row and for a version-dependent verdict without a row, and prints the line to add. `ArchUnitOracleDifferentialTest` recomputes the `lens-matches` column from the live warnings. The corpus is still compared with Lens at javac 21 only, through `known-differences.txt`. Run the matrix with `./gradlew test --tests '*ArchUnitOracle*' --tests '*JavacMatrix*'`.
+
 ArchUnit and the SLF4J API are dependencies of the `oracle` source set (`src/oracle/java`) only. `verifyArchUnitOracleIsolation`, which is part of `check`, fails when they reach a plugin or IntelliJ test classpath.
 
 ## Documentation and release contract

@@ -83,42 +83,70 @@ tasks.register<Copy>("unpackArchUnitReferenceSources") {
 
 val archUnitOracleCorpus = layout.projectDirectory.dir("src/test/testData/archunitOracle")
 
-/**
- * Compiles every corpus scenario with javac and records the verdicts of real ArchUnit, which the
- * differential test in the `test` task compares with the warnings ArchUnit Lens reports.
- */
-val generateArchUnitOracleVerdicts = tasks.register<JavaExec>("generateArchUnitOracleVerdicts") {
-    group = "verification"
-    description = "Record real ArchUnit verdicts for the oracle corpus in build/archunit-oracle/verdicts.tsv."
+/** The javac versions the oracle compiles the corpus with. The first is the baseline of the differential test. */
+val archUnitOracleJavacVersions = listOf(21, 17, 25)
+val archUnitOracleBaselineJavacVersion = archUnitOracleJavacVersions.first()
 
-    val corpus = archUnitOracleCorpus
-    val verdicts = layout.buildDirectory.file("archunit-oracle/verdicts.tsv")
-    val workDirectory = temporaryDir
-    classpath = oracle.runtimeClasspath
-    mainClass = "io.github.archunitlens.oracle.ArchUnitOracle"
-    // The oracle needs no log output; this silences the notice about the absent SLF4J binding.
-    systemProperty("slf4j.internal.verbosity", "ERROR")
-    inputs.dir(corpus).withPropertyName("corpus").withPathSensitivity(PathSensitivity.RELATIVE)
-    outputs.file(verdicts).withPropertyName("verdicts")
-    argumentProviders.add(
-        CommandLineArgumentProvider { listOf(corpus.asFile.path, verdicts.get().asFile.path, workDirectory.path) },
-    )
+tasks.named<JavaCompile>(oracle.compileJavaTaskName) {
+    // The oracle must start on the oldest javac of the matrix.
+    options.release = archUnitOracleJavacVersions.min()
 }
 
-/** Hands the generated oracle verdicts to the test JVM as a declared, relocatable task input. */
+/**
+ * Compiles every corpus scenario with the javac of the JDK that runs the task and records the verdicts of real
+ * ArchUnit, which the differential test in the `test` task compares with the warnings ArchUnit Lens reports.
+ * The javac version of the baseline is the one the plugin builds with; the other versions pin the verdicts
+ * that depend on the compiler (issue #144).
+ */
+val archUnitOracleVerdictTasks: Map<Int, TaskProvider<JavaExec>> = archUnitOracleJavacVersions.associateWith { javacVersion ->
+    val baseline = javacVersion == archUnitOracleBaselineJavacVersion
+    val outputDirectory = if (baseline) "archunit-oracle" else "archunit-oracle/javac$javacVersion"
+    tasks.register<JavaExec>(if (baseline) "generateArchUnitOracleVerdicts" else "generateArchUnitOracleVerdictsJavac$javacVersion") {
+        group = "verification"
+        description = "Record real ArchUnit verdicts for the oracle corpus compiled with javac $javacVersion in " +
+            "build/$outputDirectory/verdicts.tsv."
+
+        val corpus = archUnitOracleCorpus
+        val verdicts = layout.buildDirectory.file("$outputDirectory/verdicts.tsv")
+        val workDirectory = temporaryDir
+        classpath = oracle.runtimeClasspath
+        mainClass = "io.github.archunitlens.oracle.ArchUnitOracle"
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(javacVersion) }
+        // The oracle needs no log output; this silences the notice about the absent SLF4J binding.
+        systemProperty("slf4j.internal.verbosity", "ERROR")
+        inputs.dir(corpus).withPropertyName("corpus").withPathSensitivity(PathSensitivity.RELATIVE)
+        outputs.file(verdicts).withPropertyName("verdicts")
+        argumentProviders.add(
+            CommandLineArgumentProvider { listOf(corpus.asFile.path, verdicts.get().asFile.path, workDirectory.path) },
+        )
+    }
+}
+
+/** Hands the generated oracle verdicts to the test JVM as declared, relocatable task inputs. */
 class ArchUnitOracleVerdicts(
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    val verdicts: Provider<File>,
+    @get:Internal
+    val verdictsByJavacVersion: Map<Int, Provider<File>>,
+    @get:Internal
+    val baselineVersion: Int,
+    private val verdictFiles: ConfigurableFileCollection,
 ) : CommandLineArgumentProvider {
-    override fun asArguments(): Iterable<String> = listOf("-Darchunitlens.oracle.verdicts=${verdicts.get().path}")
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    val verdicts: FileCollection get() = verdictFiles
+
+    override fun asArguments(): Iterable<String> = listOf(
+        "-Darchunitlens.oracle.verdicts=${verdictsByJavacVersion.getValue(baselineVersion).get().path}",
+    ) + verdictsByJavacVersion.map { (version, file) -> "-Darchunitlens.oracle.verdicts.javac$version=${file.get().path}" }
 }
 
 tasks.test {
     // Tests read fixtures by relative path at run time, so edits must invalidate the up-to-date and build cache checks.
     inputs.dir("src/test/testData").withPropertyName("testFixtures").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(archUnitOracleCorpus).withPropertyName("archUnitOracleCorpus").withPathSensitivity(PathSensitivity.RELATIVE)
-    jvmArgumentProviders.add(ArchUnitOracleVerdicts(generateArchUnitOracleVerdicts.map { it.outputs.files.singleFile }))
+    val verdictFiles = archUnitOracleVerdictTasks.mapValues { (_, task) -> task.map { it.outputs.files.singleFile } }
+    jvmArgumentProviders.add(
+        ArchUnitOracleVerdicts(verdictFiles, archUnitOracleBaselineJavacVersion, objects.fileCollection().from(verdictFiles.values)),
+    )
 }
 
 /**
