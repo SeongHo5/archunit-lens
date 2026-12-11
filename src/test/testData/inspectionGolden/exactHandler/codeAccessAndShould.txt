@@ -1,0 +1,2 @@
+UsesBoth.java:7 | counter | ArchUnit rule violation: no_Util_counter_and_reset\nForbidden field access: com.example.util.Util.counter | Go to ArchUnit rule 'no_Util_counter_and_reset'
+UsesBoth.java:8 | reset | ArchUnit rule violation: no_Util_counter_and_reset\nForbidden method call: com.example.util.Util.reset() | Go to ArchUnit rule 'no_Util_counter_and_reset'

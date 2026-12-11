@@ -1,0 +1,4 @@
+Cache.java:5 | @Transient | ArchUnit rule violation: domain_must_not_be_Transient | Go to ArchUnit rule 'domain_must_not_be_Transient'; Remove annotation forbidden by ArchUnit rule 'Transient'
+Order.java:7 | @Transient | ArchUnit rule violation: Entity_must_not_be_Transient | Go to ArchUnit rule 'Entity_must_not_be_Transient'; Remove annotation forbidden by ArchUnit rule 'Transient'
+Order.java:7 | @Transient | ArchUnit rule violation: domain_must_not_be_Transient | Go to ArchUnit rule 'domain_must_not_be_Transient'; Remove annotation forbidden by ArchUnit rule 'Transient'
+OrderRecord.java:7 | @Transient | ArchUnit rule violation: Entity_must_not_be_Transient | Go to ArchUnit rule 'Entity_must_not_be_Transient'; Remove annotation forbidden by ArchUnit rule 'Transient'
