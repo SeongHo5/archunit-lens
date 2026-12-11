@@ -37,9 +37,16 @@ val archUnitReferenceSources by configurations.creating {
 
 /**
  * Pure-JVM source set that runs real ArchUnit as the oracle of the differential tests. Its configurations
- * extend nothing from the plugin, so ArchUnit and SLF4J stay off every plugin and IntelliJ test classpath.
+ * extend nothing from the plugin, so ArchUnit and SLF4J stay off every plugin and IntelliJ test classpath, and
+ * its resources leave out the plugin descriptor.
  */
 val oracle: SourceSet = sourceSets.create("oracle")
+
+tasks.named<ProcessResources>(oracle.processResourcesTaskName) {
+    // The IntelliJ Platform Gradle Plugin copies the patched plugin.xml into META-INF of every ProcessResources
+    // task. Exclude patterns match source paths, and that copy has the source path plugin.xml.
+    exclude("**/plugin.xml")
+}
 
 dependencies {
     archUnitReferenceSources("com.tngtech.archunit:archunit:${archUnitReferenceVersion.get()}:sources@jar")
