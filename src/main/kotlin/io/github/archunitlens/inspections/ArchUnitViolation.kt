@@ -32,9 +32,15 @@ internal sealed interface ArchUnitViolation {
         val requiredSuffix: String,
     ) : ArchUnitViolation
 
+    /**
+     * [annotationName] is the annotation present on the element, which the removal quick fix targets;
+     * [forbiddenQualifiedName] is the annotation or meta-annotation the rule forbids, which the message names.
+     */
     data class ForbiddenAnnotation(
         override val rule: LiveArchRule,
         val annotationName: String,
+        val kind: ForbiddenAnnotationKind,
+        val forbiddenQualifiedName: String,
     ) : ArchUnitViolation
 
     data class MissingInterface(
@@ -94,23 +100,105 @@ internal fun ArchUnitViolation.quickFixes(): Array<LocalQuickFix> = when (this) 
     is ArchUnitViolation.MemberConvention -> navigationFixes()
 }
 
+/**
+ * Element and requirement a [ArchUnitViolation.ForbiddenAnnotation] reports.
+ */
+internal enum class ForbiddenAnnotationKind {
+    CLASS_ANNOTATION,
+    CLASS_META_ANNOTATION,
+    METHOD_META_ANNOTATION,
+}
+
+/**
+ * Builds the description template passed to `ProblemsHolder.registerProblem`. The message embeds user-written
+ * text (rule name, reason, patterns, type names), so it is escaped with [literalProblemDescriptionTemplate] to
+ * be displayed verbatim instead of being read as platform template markup.
+ */
 @InspectionMessage
-internal fun ArchUnitViolation.problemMessage(): String = listOfNotNull(
-    ArchUnitLensBundle.message("inspection.problem.message", rule.ruleName),
-    detailMessage(),
-    rule.reason?.let { ArchUnitLensBundle.message("inspection.problem.reason", it) },
-).joinToString(separator = "\n")
+internal fun ArchUnitViolation.problemMessage(): String = literalProblemDescriptionTemplate(
+    listOfNotNull(
+        ArchUnitLensBundle.message("inspection.problem.message", rule.ruleName),
+        detailMessage(),
+        rule.reason?.let { ArchUnitLensBundle.message("inspection.problem.reason", it) },
+    ).joinToString(separator = "\n"),
+)
+
+/**
+ * Escapes the renderer markers in [text] so that `ProblemDescriptorUtil.renderDescriptionMessage` renders it
+ * unchanged, and returns text without such markers as is.
+ *
+ * The escape mirrors the renderer order, which is the same in IntelliJ Platform 2025.2.6.2, 2025.3.6.3, and
+ * 2026.1.5.2. The renderer first replaces `<code>` and `</code>` with `'`, takes a separate path for `<xml-code>`,
+ * skips the rest of this step for text wrapped in `<html>`, and otherwise decodes the XML entities that
+ * `StringUtil.unescapeXmlEntities` knows. It then removes `#loc`, cuts the text at `#treeend` in the inspection
+ * results tree, replaces `#ref` with the highlighted element text, and finally removes `#end` and `#treeend`.
+ * The platform has no escape for these markers. So a marker `#` gets an `#end` marker that the last step removes
+ * after `#ref` and `#loc` were looked up. `#treeend` is rebuilt from parts that only the final `#treeend` removal
+ * joins. A tag or entity start is entity-escaped, and the first step decodes it before any `#` marker lookup.
+ *
+ * Consumers that read the raw template without this renderer, such as the XML and HTML inspection result
+ * exports, show the escapes literally. This happens only when [text] contains a marker.
+ */
+internal fun literalProblemDescriptionTemplate(text: String): String = buildString(text.length) {
+    var index = 0
+    while (index < text.length) {
+        val char = text[index]
+        when {
+            char == '&' && RENDERER_DECODED_ENTITIES.any { text.startsWith(it, index) } -> append("&amp;")
+            char == '<' && startsRendererTag(text, index) -> append("&lt;")
+            char == '#' && text.startsWith(TREE_END_MARKER, index) -> {
+                append("#tree##endtreeendend")
+                index += TREE_END_MARKER.length
+                continue
+            }
+            char == '#' && HASH_MARKER_SUFFIXES.any { text.startsWith(it, index + 1) } -> append("##end")
+            else -> append(char)
+        }
+        index++
+    }
+}
+
+private const val TREE_END_MARKER = "#treeend"
+
+private val HASH_MARKER_SUFFIXES = listOf("ref", "loc", "end")
+
+private val RENDERER_DECODED_ENTITIES = listOf("&lt;", "&gt;", "&amp;", "&#39;", "&quot;")
+
+private val RENDERER_TAGS = listOf("<code>", "</code>", "<xml-code>")
+
+private fun startsRendererTag(text: String, index: Int): Boolean = RENDERER_TAGS.any { text.startsWith(it, index) } ||
+    (index == 0 && text.startsWith("<html>", ignoreCase = true))
 
 private fun ArchUnitViolation.navigationFixes(): Array<LocalQuickFix> = arrayOf(
     GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer),
 )
 
-private fun ArchUnitViolation.detailMessage(): String? = when (this) {
+private fun ArchUnitViolation.detailMessage(): String = when (this) {
     is ArchUnitViolation.ForbiddenDependency -> ArchUnitLensBundle.message(
         "inspection.problem.dependency",
         referenceKind,
         targetQualifiedName,
         forbiddenPackagePattern,
+    )
+    is ArchUnitViolation.MissingClassNameSuffix -> ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", requiredSuffix)
+    is ArchUnitViolation.ForbiddenAnnotation -> when (kind) {
+        ForbiddenAnnotationKind.CLASS_ANNOTATION -> ArchUnitLensBundle.message(
+            "inspection.problem.class.forbiddenAnnotation",
+            forbiddenQualifiedName,
+        )
+        ForbiddenAnnotationKind.CLASS_META_ANNOTATION -> ArchUnitLensBundle.message(
+            "inspection.problem.class.forbiddenMetaAnnotation",
+            forbiddenQualifiedName,
+        )
+        ForbiddenAnnotationKind.METHOD_META_ANNOTATION -> ArchUnitLensBundle.message(
+            "inspection.problem.member.forbiddenMetaAnnotation",
+            forbiddenQualifiedName,
+        )
+    }
+    is ArchUnitViolation.MissingInterface -> ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")
+    is ArchUnitViolation.MissingAssignableType -> ArchUnitLensBundle.message(
+        "inspection.problem.class.assignableTo",
+        assignableToQualifiedName,
     )
     is ArchUnitViolation.ClassConvention -> detail.message()
     is ArchUnitViolation.ForbiddenFieldAccess -> ArchUnitLensBundle.message(
@@ -130,7 +218,6 @@ private fun ArchUnitViolation.detailMessage(): String? = when (this) {
         condition.parameterTypeQualifiedNames.joinToString(),
     )
     is ArchUnitViolation.MemberConvention -> detail.message()
-    else -> null
 }
 
 private fun MemberConditionViolation.message(): String = when (this) {
