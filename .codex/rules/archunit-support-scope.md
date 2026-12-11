@@ -13,3 +13,9 @@
 
 - Do not execute ArchUnit from the plugin.
 - Do not partially support unsupported DSL chains without tests.
+
+## CONDITIONAL
+
+IF adding or changing a supported ArchUnit DSL method:
+
+- Follow the "Adding a DSL leaf" checklist in `CONTRIBUTING.md`.
