@@ -15,6 +15,7 @@ import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 
 class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -433,10 +434,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         addAnnotation("Transactional")
         addAnnotation("ComposedTransactional", "@com.example.Transactional")
         addAnnotation("DeepComposedTransactional", "@com.example.ComposedTransactional")
-        myFixture.addFileToProject(
-            "src/test/java/com/tngtech/archunit/core/domain/JavaModifier.java",
-            "package com.tngtech.archunit.core.domain; public enum JavaModifier { FINAL }",
-        )
+        myFixture.addArchUnitJavaModifierDeclaration()
         val directlyAnnotatedClass = addJavaClass(
             "src/test/java/com/example/DirectlyAnnotatedClass.java",
             "package com.example; @com.example.Transactional public class DirectlyAnnotatedClass {}",

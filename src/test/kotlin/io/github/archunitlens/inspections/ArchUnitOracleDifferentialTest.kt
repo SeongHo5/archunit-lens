@@ -4,8 +4,6 @@ import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.application.runWriteAction
 import com.intellij.openapi.components.service
-import com.intellij.openapi.projectRoots.JavaSdk
-import com.intellij.openapi.projectRoots.Sdk
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
@@ -19,6 +17,7 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import java.io.File
@@ -34,7 +33,7 @@ import java.nio.file.Path
  * every listed difference that no longer occurs.
  */
 class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
-    override fun getProjectDescriptor(): LightProjectDescriptor = oracleProjectDescriptor
+    override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
 
     override fun setUp() {
         super.setUp()
@@ -248,7 +247,3 @@ private const val JAVAC_MATRIX_TABLE = JavacMatrix.VERSION_TABLE_FILE
 
 private val corpus: File = Path.of("src/test/testData/archunitOracle").toFile()
 private val scenariosRoot: File = corpus.resolve("scenarios")
-
-private val oracleProjectDescriptor = object : LightProjectDescriptor() {
-    override fun getSdk(): Sdk = JavaSdk.getInstance().createJdk("ArchUnit oracle JDK", System.getProperty("java.home"), false)
-}

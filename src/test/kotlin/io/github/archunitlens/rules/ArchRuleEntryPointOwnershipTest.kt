@@ -29,7 +29,12 @@ class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {
         }
     }
 
-    fun testInheritedArchUnitStaticEntryPointPreservesItsDeclarationOwner() {
+    /**
+     * Impossible with real ArchUnit: `ArchRuleDefinition` is final with a private constructor, so no project class
+     * can inherit its static roots and javac rejects the fixture. The case only guards that the owner of a resolved
+     * static entry point is the declaring class, not the class the static import names.
+     */
+    fun testStubOnlyInheritanceOfFinalArchRuleDefinitionPreservesItsDeclarationOwner() {
         myFixture.addArchUnitEntryPointDeclarations()
         addProjectOwner("RealRoots", "RealRoots")
         val source = sources("InheritedArchUnit").single()
