@@ -1401,27 +1401,23 @@ class ArchRuleParserTest : BasePlatformTestCase() {
 
     fun testSignatureAwareCodeAccessRequiresCompleteClassLiteralSchemas() {
         addSignatureCodeAccessTypeStubs()
-        val rules = listOf(
-            "noClasses().should().callMethod(org.slf4j.Logger.class)",
-            "noClasses().should().callMethod(org.slf4j.Logger.class, dynamicName, java.lang.String.class)",
-            "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\", dynamicType)",
-            "noClasses().should().callMethod(\"org.slf4j.Logger\", \"error\", \"java.lang.String\")",
-            "noClasses().should().callConstructor()",
-            "noClasses().should().callConstructor(org.springframework.data.domain.PageImpl.class, dynamicType)",
-            "noClasses().should().callConstructor(\"org.springframework.data.domain.PageImpl\", \"java.util.List\")",
-            "noClasses().should().callMethod(long.class, \"valueOf\")",
-            "noClasses().should().callConstructor(java.lang.Object[].class)",
-            "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\", com.example.Missing.class)",
-            "noClasses().should().callConstructor(com.example.Missing.class, java.util.List.class)",
-            "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\").orShould(customCondition())",
-            "noClasses().should().callConstructorWhere(customPredicate())",
+        assertReasons(
+            listOf(
+                ReasonCase("schema-0", "noClasses().should().callMethod(org.slf4j.Logger.class)", "noClasses", UnsupportedReason.InvalidArity("callMethod", "at least 2", 1)),
+                ReasonCase("schema-1", "noClasses().should().callMethod(org.slf4j.Logger.class, dynamicName, java.lang.String.class)", "noClasses", UnsupportedReason.UnsupportedArgument("callMethod", 1, "dynamic reference")),
+                ReasonCase("schema-2", "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\", dynamicType)", "noClasses", UnsupportedReason.UnsupportedArgument("callMethod", 2, "dynamic reference")),
+                ReasonCase("schema-3", "noClasses().should().callMethod(\"org.slf4j.Logger\", \"error\", \"java.lang.String\")", "noClasses", UnsupportedReason.UnsupportedArgument("callMethod", 0, "string literal")),
+                ReasonCase("schema-4", "noClasses().should().callConstructor()", "noClasses", UnsupportedReason.InvalidArity("callConstructor", "at least 1", 0)),
+                ReasonCase("schema-5", "noClasses().should().callConstructor(org.springframework.data.domain.PageImpl.class, dynamicType)", "noClasses", UnsupportedReason.UnsupportedArgument("callConstructor", 1, "dynamic reference")),
+                ReasonCase("schema-6", "noClasses().should().callConstructor(\"org.springframework.data.domain.PageImpl\", \"java.util.List\")", "noClasses", UnsupportedReason.UnsupportedArgument("callConstructor", 0, "string literal")),
+                ReasonCase("schema-7", "noClasses().should().callMethod(long.class, \"valueOf\")", "noClasses", UnsupportedReason.UnsupportedArgument("callMethod", 0, "non-class owner")),
+                ReasonCase("schema-8", "noClasses().should().callConstructor(java.lang.Object[].class)", "noClasses", UnsupportedReason.UnsupportedArgument("callConstructor", 0, "non-class owner")),
+                ReasonCase("schema-9", "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\", com.example.Missing.class)", "noClasses", UnsupportedReason.UnresolvedSymbol("callMethod", "com.example.Missing")),
+                ReasonCase("schema-10", "noClasses().should().callConstructor(com.example.Missing.class, java.util.List.class)", "noClasses", UnsupportedReason.UnresolvedSymbol("callConstructor", "com.example.Missing")),
+                ReasonCase("schema-11", "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\").orShould(customCondition())", "noClasses", UnsupportedReason.InvalidArity("orShould", "0", 1)),
+                ReasonCase("schema-12", "noClasses().should().callConstructorWhere(customPredicate())", "noClasses", UnsupportedReason.UnsupportedOrAmbiguousRuleChain),
+            ),
         )
-
-        rules.forEach { initializer ->
-            val discovered = discoverSingleRule(exactRule(initializer, "noClasses"))
-            assertNull(initializer, discovered.liveRule)
-            assertTrue(initializer, discovered.descriptor.supportStatus is SupportStatus.Unsupported)
-        }
     }
 
     fun testParsesBoundedStaticClassFacts() {
@@ -1616,44 +1612,99 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
     }
 
-    fun testCodeAccessRequiresNoClassesAndEverySiblingToBeSupported() {
-        val rules = listOf(
-            exactRule(
+    fun testUnsupportedReasonsNameTheActualCauseByValue() {
+        myFixture.addFileToProject(
+            "com/example/acc/Base.java",
+            "package com.example.acc; public class Base { public void sm() {} }",
+        )
+        val unsupportedShape = UnsupportedReason.UnsupportedOrAmbiguousRuleChain
+        val cases = listOf(
+            ReasonCase(
+                "selector-with-resolved-owner",
+                "noClasses().that().resideInAPackage(\"..domain..\").should().callMethod(com.example.acc.Base.class, \"sm\")",
+                "noClasses",
+                unsupportedShape,
+            ),
+            ReasonCase(
+                "positive-form-with-resolved-owner",
+                "classes().should().callMethod(com.example.acc.Base.class, \"sm\")",
+                "classes",
+                unsupportedShape,
+            ),
+            ReasonCase(
+                "unresolved-owner-control",
+                "noClasses().should().callMethod(com.example.Missing.class, \"sm\")",
+                "noClasses",
+                UnsupportedReason.UnresolvedSymbol("callMethod", "com.example.Missing"),
+            ),
+            ReasonCase(
+                "selector-with-unresolved-owner-control",
+                "noClasses().that().resideInAPackage(\"..domain..\").should().callMethod(com.example.Missing.class, \"sm\")",
+                "noClasses",
+                UnsupportedReason.UnresolvedSymbol("callMethod", "com.example.Missing"),
+            ),
+            ReasonCase(
+                "positive-form-jdk-owner",
                 "classes().should().callMethod(java.lang.Throwable.class, \"printStackTrace\")",
                 "classes",
+                unsupportedShape,
             ),
-            exactRule(
-                "noClasses().that().resideInAPackage(\"..service..\").should()" +
-                    ".accessField(java.lang.System.class, \"out\")",
+            ReasonCase(
+                "selector-field-access",
+                "noClasses().that().resideInAPackage(\"..service..\").should().accessField(java.lang.System.class, \"out\")",
                 "noClasses",
+                unsupportedShape,
             ),
-            exactRule(
+            ReasonCase(
+                "foreign-sibling-condition",
                 "noClasses().should().accessField(java.lang.System.class, \"out\").orShould().bePublic()",
                 "noClasses",
+                unsupportedShape,
             ),
-            exactRule(
-                "noClasses().should().accessField(java.lang.System.class, \"out\")" +
-                    ".orShould((item, events) -> {})",
+            ReasonCase(
+                "lambda-sibling-condition",
+                "noClasses().should().accessField(java.lang.System.class, \"out\").orShould((item, events) -> {})",
                 "noClasses",
+                UnsupportedReason.InvalidArity("orShould", "0", 1),
             ),
-            exactRule(
+            ReasonCase(
+                "unresolved-parameter-type",
                 "noClasses().should().callMethod(java.lang.Throwable.class, \"printStackTrace\", String.class)",
                 "noClasses",
+                UnsupportedReason.UnresolvedSymbol("callMethod", "String"),
             ),
-            exactRule(
+            ReasonCase(
+                "unresolved-field-owner",
                 "noClasses().should().accessField(com.example.Missing.class, \"out\")",
                 "noClasses",
+                UnsupportedReason.UnresolvedSymbol("accessField", "com.example.Missing"),
             ),
-            exactRule("methods().should().bePublic()", "methods"),
-            exactRule("constructors().should().bePublic()", "constructors"),
+            ReasonCase("methods-subject", "methods().should().bePublic()", "methods", unsupportedShape),
+            ReasonCase("constructors-subject", "constructors().should().bePublic()", "constructors", unsupportedShape),
         )
 
-        rules.forEach { ruleSource ->
-            val discovered = discoverSingleRule(ruleSource)
-            assertNull(discovered.liveRule)
-            assertTrue(discovered.descriptor.supportStatus is SupportStatus.Unsupported)
-        }
+        assertReasons(cases)
     }
+
+    private fun assertReasons(cases: List<ReasonCase>) {
+        val mismatches = cases.mapNotNull { case ->
+            val discovered = discoverSingleRule(exactRule(case.initializer, case.entryPoint))
+            val actual = (discovered.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason
+            if (discovered.liveRule == null && actual == case.expected) {
+                null
+            } else {
+                "${case.id}: expected ${case.expected} but was $actual (liveRule=${discovered.liveRule})"
+            }
+        }
+        assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
+    }
+
+    private class ReasonCase(
+        val id: String,
+        val initializer: String,
+        val entryPoint: String,
+        val expected: UnsupportedReason,
+    )
 
     fun testEveryExactHandlerClassifiesOwnedForeignAndMalformedShapes() {
         val cases = exactHandlerCases()

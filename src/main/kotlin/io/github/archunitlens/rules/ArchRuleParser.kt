@@ -944,13 +944,12 @@ object ArchRuleParser {
     }
 
     private fun List<RawCall>.unresolvedReason(): UnsupportedReason {
-        val call = firstOrNull { rawCall -> rawCall.arguments.any { it is RawArgument.ClassLiteral } }
-        val symbol = call?.classLiteralArgs?.firstOrNull()
-        return if (call != null && symbol != null) {
-            UnsupportedReason.UnresolvedSymbol(call.name, symbol)
-        } else {
-            UnsupportedReason.UnsupportedOrAmbiguousRuleChain
+        forEach { call ->
+            call.arguments.filterIsInstance<RawArgument.ClassLiteral>()
+                .firstOrNull { it.resolvedQualifiedName == null }
+                ?.let { return UnsupportedReason.UnresolvedSymbol(call.name, it.canonicalName) }
         }
+        return UnsupportedReason.UnsupportedOrAmbiguousRuleChain
     }
 
     private data class IndexedRawCall(
