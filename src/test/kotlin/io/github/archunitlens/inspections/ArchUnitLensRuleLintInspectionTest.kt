@@ -86,6 +86,7 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
                 "string_owner_with_subtype: WEAK WARNING \"com.example.lint.Base\"",
                 "compiled_owner_with_subtype: WEAK WARNING Throwable.class",
                 "overridden_object_method_owner: WEAK WARNING Base.class",
+                "own_overload_owner: WEAK WARNING Base.class",
                 "interface_owner: WEAK WARNING Api.class",
                 "not_static: ERROR \"com...instance\"",
             ),

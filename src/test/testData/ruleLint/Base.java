@@ -9,6 +9,10 @@ public class Base {
     private void hidden() {
     }
 
+    public boolean equals(Base other) {
+        return other == this;
+    }
+
     @Override
     public String toString() {
         return "Base";

@@ -7,8 +7,10 @@ import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.psi.CommonClassNames
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.JavaRecursiveElementWalkingVisitor
+import com.intellij.psi.PsiArrayType
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassObjectAccessExpression
+import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiEllipsisType
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiLambdaExpression
@@ -17,6 +19,8 @@ import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiParameter
+import com.intellij.psi.PsiPrimitiveType
+import com.intellij.psi.PsiType
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.search.searches.DirectClassInheritorsSearch
 import com.intellij.psi.util.PsiUtil
@@ -80,7 +84,7 @@ internal class RuleLintChecks(
                 if (positions.includes(index, arguments.size) && method.parameterFor(index).isString()) checkTypeName(argument)
             }
         }
-        if (name in OWNER_LEAVES && arguments.size >= 2) checkOwner(name, arguments[0], arguments[1], method.parameterFor(0))
+        if (name in OWNER_LEAVES && arguments.size >= 2) checkOwner(name, arguments, method)
     }
 
     private fun checkPackageIdentifier(argument: PsiExpression) {
@@ -140,10 +144,12 @@ internal class RuleLintChecks(
 
     private fun checkOwner(
         leafName: String,
-        ownerArgument: PsiExpression,
-        memberArgument: PsiExpression,
-        ownerParameter: PsiParameter?,
+        arguments: Array<PsiExpression>,
+        method: PsiMethod,
     ) {
+        val ownerArgument = arguments[0]
+        val memberArgument = arguments[1]
+        val ownerParameter = method.parameterFor(0)
         val classLiteral = ownerArgument as? PsiClassObjectAccessExpression
         val owner = when {
             classLiteral != null && ownerParameter.isClass() -> PsiUtil.resolveClassInClassTypeOnly(classLiteral.operand.type)
@@ -156,7 +162,7 @@ internal class RuleLintChecks(
         if (memberName != null && owner.declaresOnlyUninherited(leafName, memberName)) return
         // javac records `Object` as the owner of a call to a method that only `Object` declares, whatever the receiver
         // class, so neither this rule nor the `assignableTo` form matches such a call.
-        if (memberName != null && leafName == "callMethod" && owner.findsOnlyObjectMethods(memberName)) return
+        if (memberName != null && leafName == "callMethod" && owner.targetsOnlyObjectMethods(memberName, parameterTypeNames(arguments, method))) return
         val subtypeName = firstSubtypeName(owner) ?: return
         val ownerName = owner.jvmBinaryName ?: return
         val memberPredicate = memberName?.let { ".and(target(name(\"$it\")))" }.orEmpty()
@@ -210,10 +216,47 @@ internal class RuleLintChecks(
             }
     }
 
-    /** Whether every method named [methodName] that this class declares or inherits is declared in `java.lang.Object`. */
-    private fun PsiClass.findsOnlyObjectMethods(methodName: String): Boolean {
-        val methods = findMethodsByName(methodName, true)
-        return methods.isNotEmpty() && methods.all { it.containingClass?.qualifiedName == CommonClassNames.JAVA_LANG_OBJECT }
+    /**
+     * Whether every method named [methodName] that this class declares or inherits, and that takes exactly the
+     * [parameterTypeNames] of the rule, is declared in `java.lang.Object`. An interface inherits the public `Object`
+     * methods too. When the rule's parameter types are not known, every method of that name counts.
+     */
+    private fun PsiClass.targetsOnlyObjectMethods(
+        methodName: String,
+        parameterTypeNames: List<String>?,
+    ): Boolean {
+        val objectMethods = if (isInterface) {
+            JavaPsiFacade.getInstance(project).findClass(CommonClassNames.JAVA_LANG_OBJECT, resolveScope)
+                ?.findMethodsByName(methodName, false)
+                .orEmpty()
+                .filter { it.hasModifierProperty(PsiModifier.PUBLIC) }
+        } else {
+            emptyList()
+        }
+        val candidates = (findMethodsByName(methodName, true).toList() + objectMethods).distinct()
+        val targets = if (parameterTypeNames == null) {
+            candidates
+        } else {
+            candidates.filter { candidate -> candidate.parameterList.parameters.map { it.type.archUnitTypeName() } == parameterTypeNames }
+        }
+        return targets.isNotEmpty() && targets.all { it.containingClass?.qualifiedName == CommonClassNames.JAVA_LANG_OBJECT }
+    }
+
+    /**
+     * The parameter types that a `callMethod` rule names after the method name, as `JavaClass.getName()` spells them,
+     * or null when one of them is not a resolved class literal or a constant string.
+     */
+    private fun parameterTypeNames(
+        arguments: Array<PsiExpression>,
+        method: PsiMethod,
+    ): List<String>? = arguments.drop(2).mapIndexed { offset, argument ->
+        val parameter = method.parameterFor(offset + 2)
+        val classLiteral = argument as? PsiClassObjectAccessExpression
+        when {
+            classLiteral != null && parameter.isClass() -> classLiteral.operand.type.archUnitTypeName()
+            classLiteral == null && parameter.isString() -> argument.constantString()
+            else -> null
+        } ?: return null
     }
 
     private fun PsiExpression.constantString(): String? = JavaPsiFacade.getInstance(project)
@@ -236,7 +279,8 @@ internal class RuleLintChecks(
 
     private fun PsiParameter?.isClass(): Boolean {
         val type = this?.type ?: return false
-        return TypeConversionUtil.erasure(type).equalsToText(CommonClassNames.JAVA_LANG_CLASS)
+        val elementType = (type as? PsiEllipsisType)?.componentType ?: type
+        return TypeConversionUtil.erasure(elementType).equalsToText(CommonClassNames.JAVA_LANG_CLASS)
     }
 }
 
@@ -293,3 +337,33 @@ private val TYPE_NAME_LEAVES: Map<String, TypeNamePositions> = (
 
 /** Exact field access and method call leaves, whose owner ArchUnit compares with the static type of the receiver. */
 private val OWNER_LEAVES = setOf("callMethod", "accessField", "getField", "setField")
+
+/**
+ * The name ArchUnit gives the erasure of this type with `JavaClass.getName()`: the binary name of a class, the keyword
+ * of a primitive type, and the JVM descriptor form of an array, such as `[Ljava.lang.String;`. Null when it does not
+ * resolve.
+ */
+private fun PsiType.archUnitTypeName(): String? = when (val erased = TypeConversionUtil.erasure(this)) {
+    is PsiPrimitiveType -> erased.name
+    is PsiArrayType -> erased.componentType.descriptor()?.let { "[$it" }
+    is PsiClassType -> erased.resolve()?.jvmBinaryName
+    else -> null
+}
+
+private fun PsiType.descriptor(): String? = when (this) {
+    is PsiPrimitiveType -> PRIMITIVE_DESCRIPTORS[name]
+    is PsiArrayType -> componentType.descriptor()?.let { "[$it" }
+    is PsiClassType -> resolve()?.jvmBinaryName?.let { "L$it;" }
+    else -> null
+}
+
+private val PRIMITIVE_DESCRIPTORS = mapOf(
+    "boolean" to "Z",
+    "byte" to "B",
+    "char" to "C",
+    "short" to "S",
+    "int" to "I",
+    "long" to "J",
+    "float" to "F",
+    "double" to "D",
+)

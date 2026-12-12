@@ -71,11 +71,17 @@ class ArchitectureRules {
     // Base does not override hashCode, so javac records Object as the owner of every such call; Base overrides toString.
     @ArchTest static final ArchRule object_method_owner = noClasses().should().callMethod(Base.class, "hashCode");
     @ArchTest static final ArchRule overridden_object_method_owner = noClasses().should().callMethod(Base.class, "toString");
+    // Base declares only the overload equals(Base), so a call of equals(Object) always has the owner Object.
+    @ArchTest static final ArchRule object_method_beside_overload = noClasses().should().callMethod(Base.class, "equals", Object.class);
+    @ArchTest static final ArchRule object_method_beside_overload_name = noClasses().should()
+            .callMethod("com.example.lint.Base", "equals", "java.lang.Object");
+    @ArchTest static final ArchRule own_overload_owner = noClasses().should().callMethod(Base.class, "equals", Base.class);
     @ArchTest static final ArchRule final_owner = noClasses().should().callMethod(String.class, "length");
     @ArchTest static final ArchRule owner_without_subtype = noClasses().should().callMethod(Sub.class, "work");
     @ArchTest static final ArchRule private_member = noClasses().should().callMethod(Base.class, "hidden");
     @ArchTest static final ArchRule interface_owner = noClasses().should().callMethod(Api.class, "run");
     @ArchTest static final ArchRule interface_static_method = noClasses().should().callMethod(Api.class, "create");
+    @ArchTest static final ArchRule interface_object_method = noClasses().should().callMethod(Api.class, "hashCode");
     @ArchTest static final ArchRule constructor_owner = noClasses().should().callConstructor(Base.class);
     @ArchTest static final ArchRule unresolved_owner = noClasses().should().callMethod(MissingOwner.class, "work");
     @ArchTest static final ArchRule where_form = noClasses().should()
