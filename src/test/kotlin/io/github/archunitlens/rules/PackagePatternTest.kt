@@ -94,33 +94,7 @@ class PackagePatternTest {
 
     @Test
     fun acceptsTheIdentifiersThatArchUnitAccepts() {
-        listOf(
-            "com.example.service",
-            "..domain..",
-            "..controller",
-            "org.springframework.web..",
-            "..service.*",
-            "com.example.(*)..",
-            "..[api|web]..",
-            "com..service",
-            "com.*.service",
-            "com.example..service",
-            "com..example..service",
-            "com.(*)",
-            ".com.example",
-            "com.(**)",
-            "com.*(**)",
-            "com.()",
-            "com.(|)",
-            "com.[|]",
-            "pack.[a.c|b*].d",
-            "[..|x]",
-            "한글..",
-            "a\$b..",
-            "..",
-            "*",
-            "",
-        ).forEach { identifier ->
+        ArchUnitPackageIdentifiers.ACCEPTED.forEach { identifier ->
             assertEquals(identifier, null, PackagePattern.invalidReason(identifier))
             assertTrue(identifier, PackagePattern.isSupported(identifier))
             assertEquals(identifier, PackagePattern.of(identifier).identifier)
@@ -129,24 +103,7 @@ class PackagePatternTest {
 
     @Test
     fun rejectsIdentifiersWithTheArchUnitReason() {
-        listOf(
-            "..." to "Package Identifier may not contain more than two '.' in a row",
-            "com...service" to "Package Identifier may not contain more than two '.' in a row",
-            "com.**.service" to "Package Identifier may not contain more than one '*' in a row",
-            "(..)" to "Package Identifier does not support capturing via (..), use (**) instead",
-            "com.(..).service" to "Package Identifier does not support capturing via (..), use (**) instead",
-            "[]" to "Package Identifier does not allow alternation brackets '[]' without specifying any alternative via '|' inside",
-            "com.[service].impl" to
-                "Package Identifier does not allow alternation brackets '[]' without specifying any alternative via '|' inside",
-            "com.service|impl" to "Package Identifier only supports '|' inside of '[]' or '()'",
-            "com.(a|[b|c])" to "Package Identifier does not support nesting '()' or '[]' within other '()' or '[]'",
-            "com.ex-ample" to "Package Identifier 'com.ex-ample' may only consist of valid java identifier parts or the symbols '.)(*'",
-            // `validate` accepts these, but ArchUnit then fails to compile the converted regular expression.
-            "com.(service" to "Unclosed group",
-            "(" to "Unclosed group",
-            "com.service)" to "Unmatched closing ')'",
-            "com.[a|b" to "Unclosed character class",
-        ).forEach { (identifier, reason) ->
+        ArchUnitPackageIdentifiers.REJECTED.forEach { (identifier, reason) ->
             assertEquals(identifier, reason, PackagePattern.invalidReason(identifier))
             assertFalse(identifier, PackagePattern.isSupported(identifier))
             val exception = runCatching { PackagePattern.of(identifier) }.exceptionOrNull()
