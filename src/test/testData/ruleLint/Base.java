@@ -6,6 +6,9 @@ public class Base {
     public void work() {
     }
 
+    public void work(String task) {
+    }
+
     private void hidden() {
     }
 

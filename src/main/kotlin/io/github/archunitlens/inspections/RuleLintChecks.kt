@@ -165,17 +165,25 @@ internal class RuleLintChecks(
         if (memberName != null && leafName == "callMethod" && owner.targetsOnlyObjectMethods(memberName, parameterTypeNames(arguments, method))) return
         val subtypeName = firstSubtypeName(owner) ?: return
         val ownerName = owner.jvmBinaryName ?: return
-        val memberPredicate = memberName?.let { ".and(target(name(\"$it\")))" }.orEmpty()
-        holder.registerProblem(
-            ownerArgument,
+        // The replacement widens the owner only: it keeps the rule's own name and, for a method, its parameter types,
+        // which ArchUnit's `callMethod` always compares, an empty list included.
+        val ownerPredicate = "target(owner(assignableTo(${ownerArgument.text})))"
+        val namePredicate = "target(name(${memberArgument.text}))"
+        val message = if (leafName == "callMethod") {
+            val parameterTypes = arguments.drop(2).joinToString { it.text }.ifEmpty { NO_PARAMETER_TYPES }
+            // The parameter types come first: only `JavaCall.Predicates.target` accepts them, and a predicate that
+            // `JavaAccess.Predicates.target` built first would turn the next `.and(...)` into the static
+            // `DescribedPredicate.and`, which drops the predicates before it, when a file imports both.
             ArchUnitLensBundle.message(
-                "ruleLint.owner.subtypes",
+                "ruleLint.owner.subtypes.call",
                 ownerName,
                 subtypeName,
-                "${leafName}Where(target(owner(assignableTo(${ownerArgument.text})))$memberPredicate)",
-            ),
-            ProblemHighlightType.WEAK_WARNING,
-        )
+                "callMethodWhere(target(rawParameterTypes($parameterTypes)).and($ownerPredicate).and($namePredicate))",
+            )
+        } else {
+            ArchUnitLensBundle.message("ruleLint.owner.subtypes", ownerName, subtypeName, "${leafName}Where($ownerPredicate.and($namePredicate))")
+        }
+        holder.registerProblem(ownerArgument, message, ProblemHighlightType.WEAK_WARNING)
     }
 
     /**
@@ -302,6 +310,12 @@ private enum class TypeNamePositions {
 }
 
 private const val ARCHUNIT_PACKAGE_PREFIX = "com.tngtech.archunit."
+
+/**
+ * The argument of `rawParameterTypes` that matches a method without parameters. A call without arguments is ambiguous
+ * between its `Class<?>...` and `String...` overloads.
+ */
+private const val NO_PARAMETER_TYPES = "new String[0]"
 
 /** Leaves whose `String` arguments from the given index on reach `PackageMatcher.of`. */
 private val PACKAGE_IDENTIFIER_LEAVES: Map<String, Int> = listOf(

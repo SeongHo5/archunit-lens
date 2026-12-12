@@ -85,6 +85,8 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
                 "owner_with_subtype: WEAK WARNING Base.class",
                 "field_owner_with_subtype: WEAK WARNING Base.class",
                 "string_owner_with_subtype: WEAK WARNING \"com.example.lint.Base\"",
+                "owner_with_parameters: WEAK WARNING Base.class",
+                "string_owner_with_parameters: WEAK WARNING \"com.example.lint.Base\"",
                 "compiled_owner_with_subtype: WEAK WARNING Throwable.class",
                 "overridden_object_method_owner: WEAK WARNING Base.class",
                 "own_overload_owner: WEAK WARNING Base.class",
@@ -118,24 +120,27 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
             ArchUnitLensBundle.message("ruleLint.typeName.nested", "com.example.lint.Outer.Nested", "com.example.lint.Outer\$Nested"),
             messages.getValue("nested_dot \"com.example.lint.Outer.Nested\""),
         )
-        assertEquals(
-            ArchUnitLensBundle.message(
-                "ruleLint.owner.subtypes",
-                "com.example.lint.Base",
-                "com.example.lint.Sub",
-                "callMethodWhere(target(owner(assignableTo(Base.class))).and(target(name(\"work\"))))",
-            ),
-            messages.getValue("owner_with_subtype Base.class"),
+        val suggestions = mapOf(
+            "owner_with_subtype Base.class" to
+                "callMethodWhere(target(rawParameterTypes(new String[0])).and(target(owner(assignableTo(Base.class)))).and(target(name(\"work\"))))",
+            "owner_with_parameters Base.class" to
+                "callMethodWhere(target(rawParameterTypes(String.class)).and(target(owner(assignableTo(Base.class)))).and(target(name(\"work\"))))",
+            "string_owner_with_parameters \"com.example.lint.Base\"" to
+                "callMethodWhere(target(rawParameterTypes(\"java.lang.String\")).and(target(owner(assignableTo(\"com.example.lint.Base\")))).and(target(name(\"work\"))))",
         )
+        suggestions.forEach { (problem, suggestion) ->
+            assertEquals(
+                problem,
+                ArchUnitLensBundle.message("ruleLint.owner.subtypes.call", "com.example.lint.Base", "com.example.lint.Sub", suggestion),
+                messages.getValue(problem),
+            )
+        }
+        val fieldSuggestion = "accessFieldWhere(target(owner(assignableTo(Base.class))).and(target(name(\"counter\"))))"
         assertEquals(
-            ArchUnitLensBundle.message(
-                "ruleLint.owner.subtypes",
-                "com.example.lint.Base",
-                "com.example.lint.Sub",
-                "accessFieldWhere(target(owner(assignableTo(Base.class))).and(target(name(\"counter\"))))",
-            ),
+            ArchUnitLensBundle.message("ruleLint.owner.subtypes", "com.example.lint.Base", "com.example.lint.Sub", fieldSuggestion),
             messages.getValue("field_owner_with_subtype Base.class"),
         )
+        assertSuggestionsCompileInTheOracle(suggestions.values + fieldSuggestion)
     }
 
     fun testJdkOwnerNamesALibrarySubtypeWithoutAProjectSubtype() {
@@ -147,15 +152,19 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
         val subtypeName = LibrarySubtypes.directSubtypeNames(throwable).first()
         val subtype = findClassByBinaryName(project, subtypeName, GlobalSearchScope.allScope(project))!!
         assertTrue(subtypeName, ProjectFileIndex.getInstance(project).isInLibrary(subtype.containingFile.virtualFile))
+        val suggestion =
+            "callMethodWhere(target(rawParameterTypes(new String[0])).and(target(owner(assignableTo(Throwable.class)))).and(target(name(\"printStackTrace\"))))"
         assertEquals(
-            ArchUnitLensBundle.message(
-                "ruleLint.owner.subtypes",
-                "java.lang.Throwable",
-                subtypeName,
-                "callMethodWhere(target(owner(assignableTo(Throwable.class))).and(target(name(\"printStackTrace\"))))",
-            ),
+            ArchUnitLensBundle.message("ruleLint.owner.subtypes.call", "java.lang.Throwable", subtypeName, suggestion),
             lintProblems().single { (_, field) -> field.name == "compiled_owner_with_subtype" }.first.description,
         )
+        assertSuggestionsCompileInTheOracle(listOf(suggestion))
+    }
+
+    /** The oracle source set compiles [suggestions] against ArchUnit, which proves them valid ArchUnit. */
+    private fun assertSuggestionsCompileInTheOracle(suggestions: Collection<String>) {
+        val compiled = RULE_LINT_SUGGESTIONS.toFile().readText()
+        suggestions.forEach { assertTrue("$it is not compiled in $RULE_LINT_SUGGESTIONS", it in compiled) }
     }
 
     fun testProjectOwnerHintFollowsAddedAndDeletedSubtypes() {
@@ -456,3 +465,5 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
         }
     }
 }
+
+private val RULE_LINT_SUGGESTIONS: Path = Path.of("src/oracle/java/io/github/archunitlens/oracle/RuleLintSuggestions.java")

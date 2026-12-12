@@ -3,10 +3,11 @@ package com.example.lint;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
-import static com.tngtech.archunit.core.domain.JavaAccess.Predicates.target;
+import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
 import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.name;
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
+import static com.tngtech.archunit.core.domain.properties.HasParameterTypes.Predicates.rawParameterTypes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.codeUnits;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
@@ -66,6 +67,9 @@ class ArchitectureRules {
     @ArchTest static final ArchRule owner_with_subtype = noClasses().should().callMethod(Base.class, "work");
     @ArchTest static final ArchRule field_owner_with_subtype = noClasses().should().accessField(Base.class, "counter");
     @ArchTest static final ArchRule string_owner_with_subtype = noClasses().should().callMethod("com.example.lint.Base", "work");
+    @ArchTest static final ArchRule owner_with_parameters = noClasses().should().callMethod(Base.class, "work", String.class);
+    @ArchTest static final ArchRule string_owner_with_parameters = noClasses().should()
+            .callMethod("com.example.lint.Base", "work", "java.lang.String");
     @ArchTest static final ArchRule compiled_owner_with_subtype = noClasses().should().callMethod(Throwable.class, "printStackTrace");
     @ArchTest static final ArchRule object_owner = noClasses().should().callMethod(Object.class, "hashCode");
     // Base does not override hashCode, so javac records Object as the owner of every such call; Base overrides toString.
@@ -85,7 +89,7 @@ class ArchitectureRules {
     @ArchTest static final ArchRule constructor_owner = noClasses().should().callConstructor(Base.class);
     @ArchTest static final ArchRule unresolved_owner = noClasses().should().callMethod(MissingOwner.class, "work");
     @ArchTest static final ArchRule where_form = noClasses().should()
-            .callMethodWhere(target(owner(assignableTo(Base.class))).and(target(name("work"))));
+            .callMethodWhere(target(rawParameterTypes(new String[0])).and(target(owner(assignableTo(Base.class)))).and(target(name("work"))));
 
     // @ArchTest fields that are not static final: ArchUnit runs them, so their rules are checked too.
     @ArchTest static ArchRule not_final = classes().that().resideInAPackage("com...mutable").should().bePublic();
