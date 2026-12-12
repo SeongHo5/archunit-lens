@@ -5,7 +5,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest static final ArchRule selected_classes = classes().that()
             .areMetaAnnotatedWith("com.example.Marker").should().beInterfaces();
     @ArchTest static final ArchRule selected_methods = methods().that()

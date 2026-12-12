@@ -108,6 +108,7 @@ class ArchUnitLensSettingsState {
     var memberDeclarationRulesEnabled: Boolean = true
     var showSupportedRulesInOverview: Boolean = true
     var showUnsupportedRulesInOverview: Boolean = true
+    var showUnconfirmedRulesInOverview: Boolean = true
     var showDiagnosticsInOverview: Boolean = true
     var excludedPathFragments: String = DEFAULT_EXCLUDED_PATH_FRAGMENTS
     var showRuleStatusInRuleFiles: Boolean = true
@@ -142,6 +143,7 @@ private fun ArchUnitLensSettingsState.inspectionPreferences(): List<Boolean> = l
 private fun ArchUnitLensSettingsState.overviewPreferences(): List<Boolean> = listOf(
     showSupportedRulesInOverview,
     showUnsupportedRulesInOverview,
+    showUnconfirmedRulesInOverview,
     showDiagnosticsInOverview,
 )
 
@@ -153,6 +155,7 @@ internal fun ArchUnitLensSettingsState.copy(): ArchUnitLensSettingsState = ArchU
     it.memberDeclarationRulesEnabled = memberDeclarationRulesEnabled
     it.showSupportedRulesInOverview = showSupportedRulesInOverview
     it.showUnsupportedRulesInOverview = showUnsupportedRulesInOverview
+    it.showUnconfirmedRulesInOverview = showUnconfirmedRulesInOverview
     it.showDiagnosticsInOverview = showDiagnosticsInOverview
     it.excludedPathFragments = excludedPathFragments
     it.showRuleStatusInRuleFiles = showRuleStatusInRuleFiles

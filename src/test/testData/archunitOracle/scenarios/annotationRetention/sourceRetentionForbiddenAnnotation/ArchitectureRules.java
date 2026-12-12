@@ -3,7 +3,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     // ArchUnit rejects the class literal of a SOURCE-retained annotation when the rule is created,
     // so the rule has to name the annotation.
     @ArchTest

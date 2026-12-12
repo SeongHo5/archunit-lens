@@ -58,6 +58,7 @@ class ArchUnitLensConfigurable(project: Project? = null) : BoundConfigurable(Arc
         group(ArchUnitLensBundle.message("settings.section.overview")) {
             displayRow("settings.overview.showSupported", ArchUnitLensSettingsState::showSupportedRulesInOverview)
             displayRow("settings.overview.showUnsupported", ArchUnitLensSettingsState::showUnsupportedRulesInOverview)
+            displayRow("settings.overview.showUnconfirmed", ArchUnitLensSettingsState::showUnconfirmedRulesInOverview)
             displayRow("settings.overview.showDiagnostics", ArchUnitLensSettingsState::showDiagnosticsInOverview)
         }
         group(ArchUnitLensBundle.message("settings.section.ruleFiles")) {

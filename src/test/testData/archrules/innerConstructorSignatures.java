@@ -2,7 +2,7 @@ package com.example;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest static final ArchRule source_signatures = noClasses().should()
             .callConstructor(org.example.Outer.ImplicitInner.class)
             .orShould().callConstructor(org.example.Outer.ExplicitInner.class)

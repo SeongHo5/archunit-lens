@@ -17,6 +17,7 @@ import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.util.concurrency.annotations.RequiresEdt
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.rules.ArchRuleParser
+import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.RawArgument
@@ -28,27 +29,42 @@ import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.settings.archUnitLensSettingsFor
 
 /**
- * Evaluation status of the `@ArchTest` fields and methods in one Java rule file, shared by the rule-file gutter icons
- * and call highlights.
- *
- * It runs the source finder and parser that project discovery uses, but only on the file that contains the member, so
- * showing the status never starts a project-wide scan. It therefore reads the scope of the `@AnalyzeClasses` on the
- * member's own class and leaves out members of an `@ArchIgnore`d class, without following the test classes that inherit
- * or include the member. Files that discovery skips (outside Java source roots, in a
- * library, or matched by a scan exclusion) show no status, and nothing is computed while the setting is off.
+ * Evaluation status of the `@ArchTest` fields and methods in one Java rule file, for the rule-file gutter icons and
+ * call highlights. Files that discovery skips (outside Java source roots, in a library, or matched by a scan
+ * exclusion) show no status, and nothing is computed while the setting is off.
  */
 internal object RuleFileStatus {
-    /** Returns the discovered rule declared by [member], or null when the member shows no rule-file status. */
+    /**
+     * Returns the rule declared by [member] as the project scan that the inspection and the Rule Overview use lists it,
+     * with the status and scope that the test classes running it give, or null when the member shows no rule-file
+     * status. It shares that scan, collecting when the cached one is not current; with the setting off it collects
+     * nothing.
+     */
+    @RequiresReadLock
+    fun projectDiscoveryFor(member: PsiMember): DiscoveredArchRule? {
+        if (!member.showsRuleFileStatus()) return null
+        return member.project.service<ArchRuleProjectService>().discoveryOf(member)
+    }
+
+    /**
+     * Returns the discovered rule declared by [member], or null when the member shows no rule-file status. It runs the
+     * source finder and parser on the member's file only, so it gives the support status of the rule call chain without
+     * the scope or status that the test classes running the rule give.
+     */
     @RequiresReadLock
     fun discoveryFor(member: PsiMember): DiscoveredArchRule? {
-        val state = archUnitLensSettingsFor(member.project)
-        if (!state.showRuleStatusInRuleFiles || !member.mayDeclareRule()) return null
-        val file = member.containingFile as? PsiJavaFile ?: return null
-        val virtualFile = file.virtualFile ?: return null
+        if (!member.showsRuleFileStatus()) return null
+        return discoveriesByMember(member.containingFile as PsiJavaFile)[member]
+    }
+
+    private fun PsiMember.showsRuleFileStatus(): Boolean {
+        val state = archUnitLensSettingsFor(project)
+        if (!state.showRuleStatusInRuleFiles || !mayDeclareRule()) return false
+        val file = containingFile as? PsiJavaFile ?: return false
+        val virtualFile = file.virtualFile ?: return false
         val fileIndex = ProjectFileIndex.getInstance(file.project)
-        if (!fileIndex.isInJavaSourceRoot(virtualFile) || fileIndex.isInLibrary(virtualFile)) return null
-        if (ScanExclusions.parse(state.excludedPathFragments).exclusionReason(virtualFile, fileIndex) != null) return null
-        return discoveriesByMember(file)[member]
+        if (!fileIndex.isInJavaSourceRoot(virtualFile) || fileIndex.isInLibrary(virtualFile)) return false
+        return ScanExclusions.parse(state.excludedPathFragments).exclusionReason(virtualFile, fileIndex) == null
     }
 
     /**

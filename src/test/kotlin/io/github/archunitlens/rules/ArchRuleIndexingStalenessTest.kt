@@ -21,10 +21,8 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiPackage
-import com.intellij.psi.impl.PsiModificationTrackerImpl
 import com.intellij.psi.impl.light.LightPsiClassBuilder
 import com.intellij.psi.search.GlobalSearchScope
-import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -485,6 +483,11 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     }
 
     private fun addShadowRules(moduleImport: Boolean = false) {
+        // The rule class carries @AnalyzeClasses; declared, its name is no unresolved name that a Java change could resolve.
+        myFixture.addFileToProject(
+            "com/tngtech/archunit/junit/AnalyzeClasses.java",
+            "package com.tngtech.archunit.junit;\npublic @interface AnalyzeClasses { String[] packages() default {}; }",
+        )
         myFixture.addFileToProject("com/example/model/Entity.java", "package com.example.model;\npublic class Entity {}")
         val source = testData("ForeignShadowRules.java")
         myFixture.addFileToProject(
@@ -501,39 +504,45 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     /** The execution graph reads a class again when the supertype that did not resolve appears in a foreign file. */
     fun testExecutionGraphRereadsClassWhoseSupertypeAppearsInForeignFile() {
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
-        myFixture.addFileToProject(
+        val subclass = myFixture.addFileToProject(
             "com/example/rules/ForeignSubclass.java",
             "package com.example.rules;\nimport com.example.foreign.ForeignBase;\nclass ForeignSubclass extends ForeignBase {}",
         )
+        val ref = ClassRef(FOREIGN_SUBCLASS, subclass.virtualFile.url)
         val scope = GlobalSearchScope.allScope(project)
         val before = ArchRuleFileEnvironment.capture(project)
-        val cached = CachedClassFacts.read(FOREIGN_SUBCLASS, project, before, scope)
+        val cached = CachedClassFacts.read(ref, project, before, scope)
         assertNull(cached.facts!!.superclass)
-        assertSame(cached, cached.revalidated(FOREIGN_SUBCLASS, project, before, scope, ClassPresenceLookups(project)))
+        assertSame(cached, cached.revalidated(project, before, ClassPresenceLookups(project)))
 
         declarations.edit { "$it\ncom.example.foreign.ForeignBase" }
 
         val after = ArchRuleFileEnvironment.capture(project)
         assertFalse("no Java change", before.javaDeclarationsMayDifferFrom(after))
-        assertNull(cached.revalidated(FOREIGN_SUBCLASS, project, after, scope, ClassPresenceLookups(project)))
-        assertEquals("com.example.foreign.ForeignBase", CachedClassFacts.read(FOREIGN_SUBCLASS, project, after, scope).facts!!.superclass)
+        assertNull(cached.revalidated(project, after, ClassPresenceLookups(project)))
+        assertEquals("com.example.foreign.ForeignBase", CachedClassFacts.read(ref, project, after, scope).facts!!.superclass?.binaryName)
     }
 
-    /** A class name declared twice is counted again when the foreign duplicate disappears without a Java change. */
-    fun testExecutionGraphCountsClassAgainWhenForeignDuplicateDisappears() {
-        val declarations = addForeignDeclarations(FOREIGN_SUBCLASS)
+    /**
+     * A class that is not declared in its file is looked up again when a foreign declaration adds it to that file
+     * without a Java change. A Java class of the same binary name elsewhere is another class and does not count.
+     */
+    fun testExecutionGraphLooksUpMissingClassAgainWhenForeignFileDeclaresIt() {
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
         myFixture.addFileToProject("com/example/rules/ForeignSubclass.java", "package com.example.rules;\nclass ForeignSubclass {}")
+        val ref = ClassRef(FOREIGN_SUBCLASS, declarations.virtualFile.url)
         val scope = GlobalSearchScope.allScope(project)
         val before = ArchRuleFileEnvironment.capture(project)
-        val cached = CachedClassFacts.read(FOREIGN_SUBCLASS, project, before, scope)
-        assertNull("a name declared twice has no facts", cached.facts)
+        val cached = CachedClassFacts.read(ref, project, before, scope)
+        assertNull("the foreign file does not declare the class yet", cached.facts)
+        assertSame(cached, cached.revalidated(project, before, ClassPresenceLookups(project)))
 
-        declarations.edit { it.replace(FOREIGN_SUBCLASS, "com.example.foreign.OtherMarker") }
+        declarations.edit { "$it\n$FOREIGN_SUBCLASS" }
 
         val after = ArchRuleFileEnvironment.capture(project)
         assertFalse("no Java change", before.javaDeclarationsMayDifferFrom(after))
-        assertNull(cached.revalidated(FOREIGN_SUBCLASS, project, after, scope, ClassPresenceLookups(project)))
-        assertNotNull(CachedClassFacts.read(FOREIGN_SUBCLASS, project, after, scope).facts)
+        assertNull(cached.revalidated(project, after, ClassPresenceLookups(project)))
+        assertNotNull(CachedClassFacts.read(ref, project, after, scope).facts)
     }
 
     /** The inspection sees a rule revived by a foreign declaration without a Java edit. */
@@ -552,13 +561,16 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     }
 
     /**
-     * Collects again after a change that moves only the global PSI count. The first collection of a test JVM can overlap
-     * a Java PSI change of the fixture setup; without this, the next collection parses every rule file again whatever
-     * the change under test does, and a test that expects a reparse passes when it runs first.
+     * Collects again after a change that moves only the global PSI count: a content edit of a plain-text file, which
+     * changes no Java PSI and no VFS structure. The file is created before the first collection, so its creation is
+     * not that change. The first collection of a test JVM can overlap a Java PSI change of the fixture setup; without
+     * this, the next collection parses every rule file again whatever the change under test does, and a test that
+     * expects a reparse passes when it runs first.
      */
     private fun ArchRuleProjectService.settled(): ArchRuleProjectService {
+        val settleFile = myFixture.addFileToProject("settle/settle.txt", "settle")
         discoverySnapshot()
-        WriteAction.run<Throwable> { (PsiModificationTracker.getInstance(project) as PsiModificationTrackerImpl).incCounter() }
+        settleFile.edit { "$it\nsettled" }
         discoverySnapshot()
         return this
     }

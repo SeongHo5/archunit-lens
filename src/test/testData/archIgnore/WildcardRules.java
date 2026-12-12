@@ -4,7 +4,7 @@ import com.example.fake.*;
 import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class WildcardRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class WildcardRules {
     @ArchIgnore
     @ArchTest static final ArchRule wildcard_rule = classes().should().beInterfaces();
 }
