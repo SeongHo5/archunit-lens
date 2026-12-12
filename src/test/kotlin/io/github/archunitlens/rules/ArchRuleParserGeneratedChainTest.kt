@@ -87,6 +87,11 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
         assertTrue("No valid chain stayed metadata-only", outcomes.any { !it.live && it.invalidJava == null })
     }
 
+    fun testEntryPointListsCoverTheParserEntryPoints() {
+        assertEquals(emptySet<String>(), CLASS_ENTRY_POINTS intersect MEMBER_ENTRY_POINTS)
+        assertEquals(ARCHUNIT_SUBJECT_ENTRY_POINTS, CLASS_ENTRY_POINTS + MEMBER_ENTRY_POINTS)
+    }
+
     private data class Outcome(
         val thrown: Throwable?,
         val discovered: DiscoveredArchRule?,
@@ -288,6 +293,7 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
 
         val ENTRY_POINTS = ARCHUNIT_SUBJECT_ENTRY_POINTS.sorted()
         val CLASS_ENTRY_POINTS = setOf("classes", "noClasses", "theClass")
+        val MEMBER_ENTRY_POINTS = setOf("members", "fields", "noFields", "codeUnits", "constructors", "methods", "noMethods")
         val CLASS_PREDICATES = ArchRuleParser.CLASS_PREDICATE_LEAF_NAMES.sorted()
         val MEMBER_PREDICATES = (ArchRuleParser.MEMBER_PREDICATE_LEAF_NAMES + "areDeclaredInClassesThat").sorted()
         val MEMBER_DECLARING_CLASS_PREDICATES = ArchRuleParser.MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES.sorted()

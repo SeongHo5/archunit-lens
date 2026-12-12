@@ -63,9 +63,12 @@ class ThreeValuedEvaluationGeneratedTest : BasePlatformTestCase() {
             }
             CLASS_CONDITION_LEAVES.forEach { (fact, leaves) ->
                 leaves.forEach { leaf ->
-                    val violated = ClassSubjectEvaluator.violations(classRule(PredicateExpr.All, leaf), subjectClass, PACKAGE).isNotEmpty()
                     // Unknown and satisfied both give no violation; the negated leaf tells them apart.
-                    if (violated != (fact == Fact.FALSE)) add("class condition $leaf: violated=$violated, intended $fact")
+                    val violated = classConditionViolated(leaf)
+                    val negationViolated = classConditionViolated(negated(leaf))
+                    if (violated != (fact == Fact.FALSE) || negationViolated != (fact == Fact.TRUE)) {
+                        add("class condition $leaf: violated=$violated, negation violated=$negationViolated, intended $fact")
+                    }
                 }
             }
             MEMBER_CONDITION_LEAVES.forEach { (fact, leaves) ->
@@ -163,6 +166,18 @@ class ThreeValuedEvaluationGeneratedTest : BasePlatformTestCase() {
         sourcePointer = unresolvedSourcePointer(),
         analyzeScope = AnalyzeScope.All,
     )
+
+    private fun classConditionViolated(condition: ConditionExpr): Boolean = ClassSubjectEvaluator.violations(classRule(PredicateExpr.All, condition), subjectClass, PACKAGE).isNotEmpty()
+
+    /** The leaf with the opposite requirement; an unparsed leaf stands for an unknown fact either way. */
+    private fun negated(leaf: ConditionExpr): ConditionExpr = when (leaf) {
+        is ConditionExpr.BeInterfaces -> leaf.copy(required = !leaf.required)
+        is ConditionExpr.BeEnums -> leaf.copy(required = !leaf.required)
+        is ConditionExpr.BeRecords -> leaf.copy(required = !leaf.required)
+        is ConditionExpr.BeAssignableTo -> leaf.copy(required = !leaf.required)
+        is ConditionExpr.Leaf -> leaf
+        else -> error("No negation for $leaf")
+    }
 
     private fun classWarns(predicate: Tree, condition: Tree): Boolean {
         val rule = classRule(predicate.toPredicate(), condition.toCondition())
