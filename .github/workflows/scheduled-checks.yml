@@ -1,0 +1,186 @@
+name: Scheduled Checks
+
+# Runs every Monday and on demand what pull requests do not run:
+# - the tests and the Plugin Verifier on the latest stable IntelliJ IDEA release, which
+#   .github/scripts/latest-intellij-idea-version.sh reads from JetBrains on every run;
+# - the testIdePerformance smoke (src/test/performance/README.md) on the default platform.
+# Reports and the smoke artifacts are kept as workflow artifacts. A failed run
+# opens an issue, or comments on the one that is still open. The jobs restore
+# the Gradle cache entry that CI writes on main and write none, so the IDE
+# downloads of this workflow do not evict that entry.
+
+on:
+  schedule:
+    - cron: "37 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-checks-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  latest-platform:
+    name: Resolve the latest IntelliJ IDEA release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve the latest stable release
+        id: resolve
+        run: |
+          version="$(bash .github/scripts/latest-intellij-idea-version.sh)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Latest stable IntelliJ IDEA release: $version" >> "$GITHUB_STEP_SUMMARY"
+
+  latest-platform-tests:
+    name: Tests on the latest IntelliJ IDEA
+    needs: latest-platform
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - name: Run tests
+        env:
+          PLATFORM_VERSION: ${{ needs.latest-platform.outputs.version }}
+        run: ./gradlew test -PplatformVersion="$PLATFORM_VERSION" --no-daemon
+
+      - name: Upload test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: latest-platform-test-reports
+          path: |
+            build/reports/tests
+            build/test-results
+          if-no-files-found: warn
+          retention-days: 90
+
+  latest-platform-verification:
+    name: Plugin Verifier on the latest IntelliJ IDEA
+    needs: latest-platform
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      # Verifies the plugin as it is published, built on the default platform.
+      - name: Verify plugin compatibility
+        env:
+          PLATFORM_VERSION: ${{ needs.latest-platform.outputs.version }}
+        run: ./gradlew verifyPlugin -PpluginVerifierIdeVersion="$PLATFORM_VERSION" --no-daemon
+
+      - name: Upload Plugin Verifier reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: latest-platform-verifier-reports
+          path: build/reports/pluginVerifier
+          if-no-files-found: warn
+          retention-days: 90
+
+  performance-smoke:
+    name: Performance smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      # testIdePerformance starts the IDE with its UI, so it runs on the virtual
+      # X display of xvfb-run (preinstalled on the Ubuntu runner), the way the
+      # IntelliJ IDE Starter runs IDEs on Linux without a display. The artifacts
+      # directory is an input of the task and has to exist before it starts.
+      - name: Run the performance smoke
+        run: |
+          mkdir -p build/reports/testIdePerformance
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" ./gradlew testIdePerformance --no-daemon
+
+      # Holds idea.log of the smoke run with the discovery metrics and the
+      # "ArchUnit Lens Performance Smoke | Total Time Execution" statistic.
+      - name: Upload performance artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performance-smoke
+          path: build/reports/testIdePerformance
+          if-no-files-found: warn
+          retention-days: 90
+
+  report-failure:
+    name: Report a failed run
+    needs: [latest-platform, latest-platform-tests, latest-platform-verification, performance-smoke]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PLATFORM_VERSION: ${{ needs.latest-platform.outputs.version }}
+          RESULTS: >-
+            latest-platform=${{ needs.latest-platform.result }},
+            latest-platform-tests=${{ needs.latest-platform-tests.result }},
+            latest-platform-verification=${{ needs.latest-platform-verification.result }},
+            performance-smoke=${{ needs.performance-smoke.result }}
+        run: |
+          title="Scheduled Checks failed"
+          body="The [Scheduled Checks run]($RUN_URL) of $GITHUB_SHA ($GITHUB_EVENT_NAME on $GITHUB_REF_NAME) failed.
+
+          - Latest stable IntelliJ IDEA release: ${PLATFORM_VERSION:-not resolved}
+          - Job results: $RESULTS
+
+          The reports and the performance smoke artifacts are attached to the run."
+          number="$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+            --jq "map(select(.title == \"$title\")) | first | .number // empty")"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body" --label "type: maintenance" --label "component: ci"
+          fi

@@ -19,6 +19,29 @@ $env:JAVA_HOME='C:\Program Files\Java\jdk-21'
 
 On Unix-like shells, use the same task names with `./gradlew`.
 
+### Other IntelliJ Platform versions
+
+The build compiles and tests against the lowest supported platform, IntelliJ IDEA 2025.2.6.2, which is also the `since-build` (252) of the plugin. The `platformVersion` property selects another IntelliJ IDEA release for compiling and running the tests; it changes neither the bytecode level nor the `since-build`, so never build a distribution with it. The tests run on the JetBrains Runtime bundled with the selected release (JBR 25 from 2026.1 on), the compiler stays on the JDK 21 toolchain. The `pluginVerifierIdeVersion` property makes `verifyPlugin` check the plugin against that one IntelliJ IDEA release instead of the default selection.
+
+```powershell
+.\gradlew.bat test "-PplatformVersion=2026.3.1"
+.\gradlew.bat verifyPlugin "-PpluginVerifierIdeVersion=2026.3.1"
+```
+
+`bash .github/scripts/latest-intellij-idea-version.sh` prints the latest stable release (it needs `curl` and `jq`). Each release is downloaded once into the Gradle cache and takes several GB there.
+
+### Continuous integration
+
+| Workflow | When | What |
+| --- | --- | --- |
+| `CI`, job `Gradle verification` | every pull request and push to `main` | `ktlintCheck`, `check`, `buildPlugin`, `verifyPluginStructure` on the default platform |
+| `CI`, job `Tests on the latest IntelliJ IDEA` | every push to `main` | `test` on the latest stable IntelliJ IDEA release |
+| `Plugin Verification` | pushes to `main`, tags, and pull requests that change the build or the plugin descriptor | `buildPlugin` and `verifyPlugin` on the default IDE selection |
+| `Scheduled Checks` | every Monday and on demand | `test` and `verifyPlugin` on the latest stable release, and the `testIdePerformance` smoke on the default platform |
+| `ArchUnit DSL Comparison` | every Monday and on demand | `compareArchUnitDsl` against the latest ArchUnit release |
+
+The workflows resolve the latest stable release on every run with `.github/scripts/latest-intellij-idea-version.sh`, so a new IntelliJ IDEA release is tested from its first run on without a change in the repository. A pull request is tested on the default platform only, because a new release could otherwise fail it without any change of its own; to test a branch on the latest release, start `Scheduled Checks` on that branch from the Actions tab. A failed `Scheduled Checks` run opens an issue titled "Scheduled Checks failed", or comments on it while it is open; close the issue once the failure is resolved. The run keeps the test reports, the Plugin Verifier reports, and the performance smoke artifacts, including its `idea.log`, for 90 days.
+
 ## Rule-support policy
 
 New live-warning support is accepted only when all of the following are true:
