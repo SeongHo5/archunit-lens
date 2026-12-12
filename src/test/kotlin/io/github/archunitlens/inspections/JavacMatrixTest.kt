@@ -118,6 +118,45 @@ class JavacMatrixTest {
     }
 
     @Test
+    fun scenarioThatAnOlderJavacSkipsCountsOnlyTheVersionsThatCompileIt() {
+        val skippedBy17 = matrix(true, false, true) + (17 to verdicts("17.0.21.1").copy(skippedScenarios = setOf("family/case")))
+        val row = VersionedVerdict("family/case", "rule", owner, mapOf(17 to null, 21 to false, 25 to true), setOf(21))
+
+        assertTrue(JavacMatrix.oracleFailures(skippedBy17, listOf(row)).isEmpty())
+        assertEquals("family/case | rule | $owner | - | false | true | 21", row.toEntry())
+        assertTrue(row.isVersionDependent)
+        assertEquals(setOf(21), JavacMatrix.matchingVersions(row, lensViolated = false))
+        assertTrue(JavacMatrix.oracleFailures(matrix(true, false, false) + (17 to skippedBy17.getValue(17)), emptyList()).isEmpty())
+
+        val unlisted = JavacMatrix.oracleFailures(skippedBy17, emptyList()).single()
+        assertTrue(unlisted, unlisted.contains("family/case | rule | $owner | - | false | true | <javac versions Lens matches>"))
+    }
+
+    @Test
+    fun skippedScenarioMustBeWrittenAsNotCompiledAndOnlyForTheSkippingVersion() {
+        val skippedBy17 = matrix(true, false, false) + (17 to verdicts("17.0.21.1").copy(skippedScenarios = setOf("family/case")))
+        val expectsVerdict = row(javac17 = true, javac21 = false, javac25 = false, lensMatches = setOf(21, 25))
+        val expectsSkip = VersionedVerdict("family/case", "rule", owner, mapOf(17 to null, 21 to false, 25 to false), setOf(21, 25))
+
+        val missing = JavacMatrix.oracleFailures(skippedBy17, listOf(expectsVerdict)).single()
+        assertTrue(missing, missing.contains("the table expects violated=true, the ArchUnit oracle gives a skipped scenario"))
+        val compiled = JavacMatrix.oracleFailures(matrix(true, false, false), listOf(expectsSkip)).single()
+        assertTrue(compiled, compiled.contains("the table expects a skipped scenario, the ArchUnit oracle gives true"))
+    }
+
+    @Test
+    fun parsesSkippedScenarioMarkersAndNotCompiledTableCells() {
+        val parsed = ArchUnitOracleComparison.parseVerdicts(
+            listOf("# archunit=1.4.1 javac=17.0.21.1", "requires-javac\tfamily/case\t21", "other/case\trule\t$owner\tfalse"),
+        )
+        val table = JavacMatrix.parseTable(listOf("family/case | rule | $owner | - | false | true | 21"))
+
+        assertEquals(setOf("family/case"), parsed.skippedScenarios)
+        assertEquals(listOf("other/case"), parsed.scenarios.map { it.id })
+        assertEquals(mapOf(17 to null, 21 to false, 25 to true), table.single().violatedByJavac)
+    }
+
+    @Test
     fun versionsThatAgreeWithTheLensVerdictAreTheMatches() {
         val row = row(javac17 = true, javac21 = false, javac25 = false, lensMatches = setOf(21, 25))
 
