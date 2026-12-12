@@ -88,6 +88,7 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
                 "overridden_object_method_owner: WEAK WARNING Base.class",
                 "own_overload_owner: WEAK WARNING Base.class",
                 "interface_owner: WEAK WARNING Api.class",
+                "not_final: ERROR \"com...mutable\"",
                 "not_static: ERROR \"com...instance\"",
             ),
             lintProblems().map { (info, field) -> "${field.name}: ${info.severity.name} ${info.text}" },

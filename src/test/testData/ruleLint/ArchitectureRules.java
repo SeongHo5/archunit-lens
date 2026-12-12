@@ -88,7 +88,7 @@ class ArchitectureRules {
             .callMethodWhere(target(owner(assignableTo(Base.class))).and(target(name("work"))));
 
     // @ArchTest fields that are not static final: ArchUnit runs them, so their rules are checked too.
-    @ArchTest static ArchRule not_final = classes().should().bePublic();
+    @ArchTest static ArchRule not_final = classes().that().resideInAPackage("com...mutable").should().bePublic();
     @ArchTest final ArchRule not_static = classes().that().resideInAPackage("com...instance").should().bePublic();
 
     // Not an @ArchTest field, so not a rule that ArchUnit runs.
