@@ -89,12 +89,17 @@ The platform's Java suppressor honors these forms (`ArchUnitLensSuppressionInspe
 
 | Form | Suppresses | Notice |
 | --- | --- | --- |
-| `@SuppressWarnings` on a class, method, field, local variable, or parameter, with the id as a string literal, a string constant, an array element, the `value =` attribute, or an element of a comma-separated list such as `"unchecked, ArchUnitLens"` | Yes, everything inside the annotated declaration | On the value |
-| `@SuppressWarnings("ArchUnitLens")` on the package statement of `package-info.java` | No | No |
-| `@SuppressWarnings("ALL")` or `"all"`, `//noinspection ALL`, `@noinspection ALL` | Yes | No |
+| `@SuppressWarnings` on a class, method, field, local variable, or record component, with the id in its first attribute as a string literal, a reference to a string constant, an array element, or an element of a comma-separated list such as `"unchecked, ArchUnitLens"` | Yes, inside the annotated declaration | On the value |
+| `@SuppressWarnings` on a parameter | Only inside the parameter declaration, not in the method body | On the value |
+| `@SuppressWarnings` on a type parameter, an annotation named `SuppressWarnings` that is not `java.lang.SuppressWarnings`, a constant with another value, a longer id such as `ArchUnitLensX`, or the id in a second attribute | No | No |
+| Any form on a class: a warning on an `import` statement, or on the `package` statement of `package-info.java`, lies outside every declaration, so no form hides it | No | The notice on the class stays |
+| `@SuppressWarnings("ArchUnitLens")` on the package statement of `package-info.java` | No, neither in the package nor on the package statement | No |
+| `@javax.annotation.processing.Generated` on an enclosing class or on the package in `package-info.java`; according to the platform's source also `@javax.annotation.Generated` | Yes, every inspection, ArchUnit Lens included | No |
+| `@SuppressWarnings("ALL")` or `"all"`, `//noinspection ALL`, `@noinspection ALL`; `ALL` together with an id of this plugin, such as `{"ALL", "ArchUnitLens"}` | Yes | No: `ALL` also suppresses the notice |
 | `//noinspection ArchUnitLens` (also in a comma-separated list) directly before a statement | Only warnings in that statement outside nested statements; a comment before an `if` does not reach the statements of its block | On the id |
-| `//noinspection` before a class, method, or field; `/* noinspection ... */` block comment | No | No |
-| `@noinspection ArchUnitLens` tag in the doc comment of a class, method, or field (the first such tag) | Yes | On the id |
+| `//noinspection Foo ArchUnitLens` (ids separated by a blank: only `Foo` is read), `//noinspection` before a class, method, or field, `/* noinspection ... */` block comment | No | No |
+| `@noinspection ArchUnitLens` in the first `@noinspection` tag of the doc comment of a class (also a local class), method, or field | Yes | On the id |
+| The id in a second `@noinspection` tag | No | No |
 | Another id, including `ArchUnitLensRuleLint` for `ArchUnitLens` warnings and the reverse | No | Only for an id of this plugin, with the message of that inspection |
 
 The rule lint reports only in the initializers of `@ArchTest` fields, so for `ArchUnitLensRuleLint` the annotation on the field or its class and the doc tag of the field suppress, while a `//noinspection` comment before the field does not.

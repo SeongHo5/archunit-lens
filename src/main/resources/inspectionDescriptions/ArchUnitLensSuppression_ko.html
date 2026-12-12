@@ -13,11 +13,15 @@ ArchUnit 테스트는 여전히 위반을 보고하고, 결함이 있는 rule도
 이 inspection을 끄세요.
 </p>
 <p>
-Java에서 실제로 억제가 되는 형태만 보고합니다. class, method, field, 지역 변수, parameter에 붙은 <code>@SuppressWarnings</code> 값(문자열 literal, 문자열 상수, 배열 원소, 쉼표로 구분한 목록) 안의 id, statement 바로 앞의
-<code>//noinspection</code> 한 줄 주석 안의 id, class, method, field의 doc comment에서 첫 번째 <code>@noinspection</code> tag 안의 id입니다.
-<code>package-info.java</code>의 <code>@SuppressWarnings</code>와 class나 member 앞의 <code>//noinspection</code> 주석은 아무것도
-억제하지 않으므로 보고하지 않고, block 주석, 다른 id, <code>ALL</code>도 보고하지 않습니다. <b>ArchUnit Lens</b>
-inspection과 같은 파일, 즉 production 또는 test source root 아래의 Java 파일만 검사합니다.
+Java에서 실제로 억제가 되는 형태만 보고합니다. class, method, field, 지역 변수, parameter, record component에 붙은
+<code>@SuppressWarnings</code>의 첫 번째 속성 값(문자열 literal, 문자열 상수, 배열 원소, 쉼표로 구분한 목록) 안의 id, statement 바로
+앞의 <code>//noinspection</code> 한 줄 주석 안의 id, class(지역 class 포함), method, field의 doc comment에서 첫 번째
+<code>@noinspection</code> tag 안의 id입니다. parameter에 붙은 annotation은 그 parameter 선언에만 적용되고 method 본문에는 적용되지
+않습니다. <code>package-info.java</code>나 type parameter의 <code>@SuppressWarnings</code>, class나 member 앞의 <code>//noinspection</code>
+주석은 아무것도 억제하지 않으므로 보고하지 않고, block 주석, 다른 id, <code>ALL</code>도 보고하지 않습니다. <code>ALL</code>은 이 알림도
+숨깁니다. <code>import</code> 문과 <code>package</code> 문의 경고는 어떤 선언에도 속하지 않으므로 어떤 형태로도 억제되지 않습니다.
+바깥 선언이나 package에 붙은 <code>@Generated</code>는 ArchUnit Lens를 포함한 모든 inspection을 억제하며 알림도 붙지 않습니다.
+<b>ArchUnit Lens</b> inspection과 같은 파일, 즉 production 또는 test source root 아래의 Java 파일만 검사합니다.
 </p>
 </body>
 </html>
