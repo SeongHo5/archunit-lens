@@ -852,7 +852,7 @@ object ArchRuleParser {
         "bePrivate", "notBePrivate", "bePublic", "notBePublic", "beProtected", "notBeProtected",
         "bePackagePrivate", "notBePackagePrivate", "beStatic", "notBeStatic", "beFinal", "notBeFinal",
         "beAnnotatedWith", "notBeAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
-        "haveName", "notHaveName", "haveNameMatching", "notHaveNameMatching", "haveRawReturnType",
+        "haveName", "notHaveName", "haveNameMatching", "haveRawReturnType",
     )
 
     private val ARGUMENT_EXPECTATIONS: Map<String, ArgumentExpectation> = buildMap {
@@ -878,7 +878,6 @@ object ArchRuleParser {
             "haveName",
             "notHaveName",
             "haveNameMatching",
-            "notHaveNameMatching",
             "haveSimpleName",
             "doNotHaveSimpleName",
             "notHaveSimpleName",
@@ -905,6 +904,9 @@ object ArchRuleParser {
     }
 
     internal val ARGUMENT_EXPECTATION_NAMES: Set<String> get() = ARGUMENT_EXPECTATIONS.keys
+
+    /** DSL methods whose argument names a type, which the parser may look up as a qualified class name. */
+    internal val TYPE_NAME_ARGUMENT_NAMES: Set<String> = ARGUMENT_EXPECTATIONS.filterValues { it == ArgumentExpectation.Annotation }.keys
 
     private sealed interface ArgumentExpectation {
         fun validate(call: RawCall): UnsupportedReason?
@@ -1393,7 +1395,6 @@ object ArchRuleParser {
         "haveName" -> stringArgs.singleOrNull()?.let { MemberConditionExpr.HaveName(it, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "notHaveName" -> stringArgs.singleOrNull()?.let { MemberConditionExpr.HaveName(it, false) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "haveNameMatching" -> stringArgs.singleOrNull()?.takeIf(::isValidRegex)?.let { MemberConditionExpr.HaveNameMatching(it, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
-        "notHaveNameMatching" -> stringArgs.singleOrNull()?.takeIf(::isValidRegex)?.let { MemberConditionExpr.HaveNameMatching(it, false) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "haveRawReturnType" -> staticallyResolvableType(context)
             ?.takeIf { subject == MemberSubjectKind.Methods }
             ?.let(MemberConditionExpr::HaveRawReturnType)
@@ -1664,6 +1665,7 @@ object ArchRuleParser {
             condition = condition,
             reason = reason,
             supportStatus = SupportStatus.Supported,
+            polarity = RulePolarity.NEGATIVE,
         )
         is MemberConventionRule -> RuleDescriptor(
             subject = when (subject) {
@@ -1703,9 +1705,9 @@ object ArchRuleParser {
         MemberConditionExpr.BeStatic -> "beStatic"
         is MemberConditionExpr.HaveRawReturnType -> "haveRawReturnType($qualifiedName)"
         is MemberConditionExpr.BeAnnotatedWith -> "${if (required) "be" else "notBe"}${if (metaAnnotated) "Meta" else ""}AnnotatedWith($qualifiedName)"
-        is MemberConditionExpr.HaveModifier -> "${if (required) "be" else "notBe"}${modifier.replaceFirstChar(Char::uppercase)}"
+        is MemberConditionExpr.HaveModifier -> dslMethodName
         is MemberConditionExpr.HaveName -> "${if (required) "haveName" else "notHaveName"}($name)"
-        is MemberConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "notHaveNameMatching"}($pattern)"
+        is MemberConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
         is MemberConditionExpr.And -> "(${left.display()} AND ${right.display()})"
         is MemberConditionExpr.Or -> "(${left.display()} OR ${right.display()})"
     }
