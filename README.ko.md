@@ -119,7 +119,7 @@ IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가�
 
 - 플러그인 버전: `0.3.3`
 - Gradle toolchain과 GitHub Actions CI: JDK 21 사용
-- ArchUnit reference source는 `gradle.properties`의 `archUnit.reference.version`으로 고정하고 로컬 DSL 분석용으로만 풀어둡니다. ArchUnit은 플러그인 compile/runtime classpath에 올라가지 않습니다.
+- ArchUnit reference source는 `gradle/libs.versions.toml`의 `archunit` 버전으로 고정하고 로컬 DSL 분석용으로만 풀어둡니다. ArchUnit은 플러그인 compile/runtime classpath에 올라가지 않습니다.
 
 ```sh
 ./gradlew runIde

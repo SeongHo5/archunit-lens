@@ -46,7 +46,7 @@ import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
 import io.github.archunitlens.settings.ArchUnitLensSettings
-import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.nio.file.Path
 import javax.swing.JCheckBox
 import javax.swing.JPanel
@@ -55,14 +55,12 @@ import javax.swing.JTextField
 class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
     }
 
     fun testSettingsApplyRestartsActiveDiagnosticsWithoutSourceEdit() {
-        val settings = service<ArchUnitLensSettings>()
-        val original = settings.state
-        settings.loadState(ArchUnitLensSettingsState())
         val configurable = ArchUnitLensConfigurable()
         try {
             addControllerSuffixRule()
@@ -95,14 +93,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             assertEquals(sourceStamp, myFixture.file.modificationStamp)
         } finally {
             configurable.disposeUIResources()
-            settings.loadState(original)
         }
     }
 
     fun testPresentationSettingsApplyDoesNotRestartActiveDiagnostics() {
-        val settings = service<ArchUnitLensSettings>()
-        val original = settings.state
-        settings.loadState(ArchUnitLensSettingsState())
         val configurable = ArchUnitLensConfigurable()
         try {
             configureJavaFixture("Plain.java", "javaSources/settingsRefresh/Plain.java")
@@ -122,7 +116,6 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
         } finally {
             configurable.disposeUIResources()
-            settings.loadState(original)
         }
     }
 

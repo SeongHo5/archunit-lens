@@ -119,7 +119,7 @@ Use **Settings | Tools | ArchUnit Lens** for per-rule-family enable/disable, ove
 
 - Plugin version: `0.3.3`
 - Gradle toolchain and GitHub Actions CI: use JDK 21.
-- ArchUnit reference sources are pinned by `archUnit.reference.version` in `gradle.properties` and unpacked only for local DSL analysis; ArchUnit is not on the plugin compile/runtime classpath.
+- ArchUnit reference sources are pinned by the `archunit` version in `gradle/libs.versions.toml` and unpacked only for local DSL analysis; ArchUnit is not on the plugin compile/runtime classpath.
 
 ```sh
 ./gradlew runIde

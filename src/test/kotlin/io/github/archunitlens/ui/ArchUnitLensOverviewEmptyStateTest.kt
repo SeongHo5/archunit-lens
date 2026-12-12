@@ -15,7 +15,8 @@ import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensSettings
-import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import org.jetbrains.org.objectweb.asm.ClassWriter
 import org.jetbrains.org.objectweb.asm.Opcodes
 import java.awt.Component
@@ -32,6 +33,12 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
     private val noArchUnitLine = ArchUnitLensBundle.message("overview.empty.cause.noArchUnit")
     private val causeHeader = ArchUnitLensBundle.message("overview.empty.cause.header")
     private val noRulesLine = ArchUnitLensBundle.message("overview.empty.noRules")
+
+    override fun setUp() {
+        super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
+    }
 
     fun testMissingArchUnitLibraryIsReportedUntilArchRuleResolves() {
         withOverview { panel ->
@@ -145,16 +152,12 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
     }
 
     private fun withOverview(action: (JPanel) -> Unit) {
-        val settings = service<ArchUnitLensSettings>()
-        val original = settings.state
-        settings.loadState(ArchUnitLensSettingsState())
         val panel = ArchUnitLensRuleOverviewPanel(project)
         try {
             awaitRefresh()
             action(panel)
         } finally {
             Disposer.dispose(panel)
-            settings.loadState(original)
         }
     }
 
