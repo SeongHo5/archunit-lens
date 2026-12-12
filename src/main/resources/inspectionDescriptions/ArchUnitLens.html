@@ -91,7 +91,9 @@ When several rules report the same requirement on the same element, they share o
 the requirement once and the reason of each rule after its name, and offers navigation to each rule.
 </p>
 <p>
-A forbidden annotation or meta-annotation is reported on each annotation that carries it, and a quick fix removes it. A rename
+A forbidden annotation or meta-annotation of a <code>classes()</code> rule, or of a <code>noFields()</code>/<code>noMethods()</code>
+rule whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
+quick fix can remove it. Other warnings, such as those of a member rule with more than one condition, stay on the name. A rename
 or removal is offered only when applying it cannot make another condition of the same rule fail, and a warning that several
 rules share offers only the fixes that every rule offers.
 </p>
