@@ -47,10 +47,12 @@ collect_diagnostics() {
     echo "::warning::No screenshot: DISPLAY is not set or java is not on the PATH"
   fi
 
-  # The sandbox of testIdePerformance: config, log, and system directories with the -testIdePerformance suffix.
+  # The sandbox of testIdePerformance: config, log, and system directories with the -testIdePerformance suffix. The
+  # copies leave out the .intellijPlatform/sandbox/ prefix: actions/upload-artifact skips paths with a hidden segment.
   find .intellijPlatform/sandbox -mindepth 3 -maxdepth 3 -type d -name 'log*' 2>/dev/null | while read -r log; do
-    mkdir -p "$diagnostics/sandbox/$(dirname "$log")"
-    cp -R "$log" "$diagnostics/sandbox/$log"
+    target="$diagnostics/sandbox/${log#.intellijPlatform/sandbox/}"
+    mkdir -p "$(dirname "$target")"
+    cp -R "$log" "$target"
   done
 }
 
