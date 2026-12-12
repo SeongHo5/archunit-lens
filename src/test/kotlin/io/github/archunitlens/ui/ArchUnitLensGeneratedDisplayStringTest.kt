@@ -46,6 +46,7 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
     private lateinit var differences: List<DisplayDifference>
     private val exercised = mutableSetOf<DisplayDifference>()
     private var rulesFiles = 0
+    private val evaluatorReached = mutableSetOf<String>()
 
     override fun setUp() {
         super.setUp()
@@ -68,9 +69,7 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
 
     fun testRuleNodesRenderTheSameTextEverywhere() {
         val catalogue = catalogue()
-        Position.entries.forEach { position ->
-            assertTrue("No catalogue leaf for $position", catalogue.getValue(position).isNotEmpty())
-        }
+        assertCatalogueCoversTheLeafTables(catalogue)
         // The generated cases come first; the fixed shapes after them make sure that every site is reached.
         val chains = GeneratedCases.generate(SEED, CASES) { random, _ -> randomChain(random, catalogue) } +
             exactHandlerChains(catalogue) +
@@ -89,6 +88,8 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
         )
         val unused = differences - exercised
         assertTrue("Known differences that no generated rule exercised: $unused", unused.isEmpty())
+        val unreached = catalogue.getValue(Position.MEMBER_CONDITION).map { it.name }.toSet() - evaluatorReached
+        assertTrue("No member of Subjects satisfies these conditions, so their warning text was not checked: $unreached", unreached.isEmpty())
     }
 
     fun testCodeAccessWarningsNameTheTargetTheRuleOverviewShows() {
@@ -156,6 +157,20 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
 
         fun shrinkCandidates(): List<GeneratedChain> = condition.leaves.indices.filter { condition.leaves.size > 1 }.map { copy(condition = condition.withoutLeaf(it)) } +
             predicate?.leaves?.indices?.filter { predicate.leaves.size > 1 }?.map { copy(predicate = predicate.withoutLeaf(it)) }.orEmpty()
+    }
+
+    /**
+     * Every leaf name of the parser's tables is in the catalogue, unless [CATALOGUE_EXCLUSIONS] says why no argument
+     * candidate fits it; an exclusion of a leaf that is in the catalogue is stale.
+     */
+    private fun assertCatalogueCoversTheLeafTables(catalogue: Map<Position, List<Leaf>>) {
+        val failures = Position.entries.flatMap { position ->
+            val found = catalogue.getValue(position).map { it.name }.toSet()
+            val excluded = CATALOGUE_EXCLUSIONS[position].orEmpty().keys
+            (position.leafNames - found - excluded).map { "$position $it: no argument candidate makes it live; add a candidate or an exclusion" } +
+                (excluded intersect found).map { "$position $it: excluded, but in the catalogue; delete the exclusion" }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
     /** Tries every leaf name of every position with every candidate argument and keeps what becomes a live rule. */
@@ -254,12 +269,16 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
         }
     }
 
-    /** The warning of a member that satisfies the forbidden condition names it in the evaluator's rendering. */
+    /**
+     * The warning of a member that satisfies the forbidden condition names it in the evaluator's rendering. A condition
+     * that no member of `Subjects` satisfies is not checked here; [evaluatorReached] records the single leaves that were.
+     */
     private fun evaluatorProblem(rule: MemberConventionRule, condition: Clause): String? {
         val violation = SUBJECT_MEMBERS.asSequence()
             .map(::member)
             .mapNotNull { MemberSubjectEvaluator.violations(rule, it).singleOrNull() as? MemberConditionViolation.ForbiddenCondition }
             .firstOrNull() ?: return null
+        condition.leaves.singleOrNull()?.let { evaluatorReached += it.name }
         val expected = render("evaluator", condition)
         val message = ArchUnitViolation.MemberConvention(rule, violation).problemMessage()
         return when {
@@ -328,6 +347,9 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
         const val MAX_LEAVES = 3
         const val DIFFERENCES_FILE = "src/test/testData/displayStrings/known-differences.txt"
         val OR_OPERATORS = setOf("or", "orShould")
+
+        /** Leaf names that no argument candidate turns into a live rule at a position, with the reason. */
+        val CATALOGUE_EXCLUSIONS: Map<Position, Map<String, String>> = emptyMap()
 
         /** Java argument lists with their DSL notation; `null` notation means no argument. */
         val ARGUMENT_CANDIDATES: List<Pair<String, String?>> = listOf(
