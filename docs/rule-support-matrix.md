@@ -5,7 +5,7 @@ This is the canonical support reference for the current ArchUnit Lens implementa
 Legend:
 
 - **Supported**: produces live editor warnings when static PSI evidence is sufficient.
-- **Metadata only**: discovered and shown in the Rule Overview, but never registered as a live warning.
+- **Metadata only**: discovered and shown in the Rule Overview and in the gutter of the rule field, but never registered as a live warning.
 - **Unsupported**: intentionally outside the current static-analysis subset.
 - **Planned**: accepted backlog item that still needs tests before it can be marked supported.
 
