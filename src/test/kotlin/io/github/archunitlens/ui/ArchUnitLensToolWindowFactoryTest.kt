@@ -426,12 +426,15 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             testData("javaSources/editorSelectionOverview/TargetB.java"),
         ).virtualFile
         selectEditor(first)
+        // The parent disposes the panel unless the action already did.
+        val panelParent = Disposer.newDisposable()
         val panel = createPanel()
+        Disposer.register(panelParent, panel)
         try {
             awaitRefresh()
             action(panel, first, second)
         } finally {
-            if (!Disposer.isDisposed(panel)) Disposer.dispose(panel)
+            Disposer.dispose(panelParent)
         }
     }
 
