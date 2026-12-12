@@ -8,7 +8,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /** Chains with the call names of an exact handler shape that the shape rejects, and chains next to those shapes. */
-class ExactHandlerShapeReasons {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ExactHandlerShapeReasons {
     static final String SUFFIX = "Service";
     static final String[] INFRA_PACKAGES = {"..infra.."};
 

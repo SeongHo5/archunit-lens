@@ -3,7 +3,7 @@ package com.example;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     private static Object classes() { return null; }
     private static Object noClasses() { return null; }
     private static Object methods() { return null; }

@@ -3,7 +3,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class FieldRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class FieldRules {
     @ArchIgnore(reason = "disabled field")
     @ArchTest static final ArchRule ignored_field = classes().that()
             .resideInAPackage("..ignoredfield..").should().beInterfaces();
@@ -12,11 +12,11 @@ class FieldRules {
 }
 
 @ArchIgnore(reason = "disabled class")
-class IgnoredClassRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class IgnoredClassRules {
     @ArchTest static final ArchRule ignored_class = classes().that()
             .resideInAPackage("..ignoredclass..").should().beInterfaces();
 
-    static class IndependentNestedRules {
+    @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") static class IndependentNestedRules {
         @ArchTest static final ArchRule active_nested = classes().that()
                 .resideInAPackage("..nested..").should().beInterfaces();
     }
@@ -24,12 +24,12 @@ class IgnoredClassRules {
 
 class NestedRules {
     @com.tngtech.archunit.junit.ArchIgnore
-    static class IgnoredNestedRules {
+    @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") static class IgnoredNestedRules {
         @ArchTest static final ArchRule ignored_nested = classes().should().beInterfaces();
     }
 }
 
-class FullyQualifiedRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class FullyQualifiedRules {
     @com.tngtech.archunit.junit.ArchIgnore
     @ArchTest static final ArchRule ignored_qualified_field = classes().should().beInterfaces();
 }

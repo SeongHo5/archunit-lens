@@ -7,7 +7,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class IgnoredMemberRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class IgnoredMemberRules {
     @ArchIgnore
     @ArchTest
     static void ignored_method(JavaClasses classes) {
@@ -23,7 +23,7 @@ class IgnoredMemberRules {
 }
 
 @ArchIgnore
-class IgnoredMethodClass {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class IgnoredMethodClass {
     @ArchTest
     static void ignored_by_class(JavaClasses classes) {
     }

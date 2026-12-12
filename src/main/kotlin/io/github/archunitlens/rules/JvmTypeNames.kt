@@ -48,16 +48,28 @@ internal fun findClassByBinaryName(
     project: Project,
     binaryName: String,
     scope: GlobalSearchScope,
+): PsiClass? = findClassByBinaryName(binaryName) { name -> JavaPsiFacade.getInstance(project).findClass(name, scope)?.let(::listOf).orEmpty() }
+
+/** Finds the class [ref] stands for: the class with its binary name that is declared in its file. */
+internal fun findClassByRef(
+    project: Project,
+    ref: ClassRef,
+    scope: GlobalSearchScope,
+): PsiClass? = findClassByBinaryName(ref.binaryName) { name ->
+    JavaPsiFacade.getInstance(project).findClasses(name, scope).filter { ClassRef.of(it)?.fileUrl == ref.fileUrl }
+}
+
+private fun findClassByBinaryName(
+    binaryName: String,
+    findClasses: (String) -> List<PsiClass>,
 ): PsiClass? {
-    val facade = JavaPsiFacade.getInstance(project)
-    val lookups = binaryNameLookups(binaryName)
-    facade.findClass(binaryName, scope)?.takeIf { it.jvmBinaryName == binaryName }?.let { return it }
+    findClasses(binaryName).firstOrNull { it.jvmBinaryName == binaryName }?.let { return it }
 
     // A dollar can belong to a legal identifier. Follow only declared member classes, never javac's
     // numbered local/anonymous classes (ClassUtil.findPsiClass parses their suffix as an Int).
     val candidates = ArrayDeque<PsiClass>()
-    lookups.drop(1).forEach { prefix ->
-        facade.findClass(prefix, scope)?.takeIf { it.jvmBinaryName == prefix }?.let(candidates::addLast)
+    binaryNameLookups(binaryName).drop(1).forEach { prefix ->
+        findClasses(prefix).filter { it.jvmBinaryName == prefix }.forEach(candidates::addLast)
     }
     while (candidates.isNotEmpty()) {
         for (nested in candidates.removeFirst().innerClasses) {

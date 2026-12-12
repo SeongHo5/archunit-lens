@@ -2,6 +2,7 @@ package io.github.archunitlens.ui
 
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnalyzeScope
+import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.ExecutionPath
 import io.github.archunitlens.rules.ExecutionVia
 import io.github.archunitlens.rules.SubjectKind
@@ -14,6 +15,20 @@ import io.github.archunitlens.rules.UnsupportedReason
 internal fun SupportStatus.label(): String = when (this) {
     SupportStatus.Supported -> ArchUnitLensBundle.message("overview.status.supported")
     is SupportStatus.Unsupported -> ArchUnitLensBundle.message("overview.status.unsupported", reason.label())
+}
+
+/** The status of [this] rule: execution path unconfirmed when no test class runs it, otherwise its support status. */
+internal fun DiscoveredArchRule.statusLabel(): String = if (executionPathUnconfirmed) {
+    ArchUnitLensBundle.message("overview.status.unconfirmed")
+} else {
+    descriptor.supportStatus.label()
+}
+
+/** What makes [this] rule evaluated, or `null` when nothing is to be done or nothing would help. */
+internal fun DiscoveredArchRule.statusHint(): String? = if (executionPathUnconfirmed) {
+    ArchUnitLensBundle.message("overview.hint.unconfirmed")
+} else {
+    (descriptor.supportStatus as? SupportStatus.Unsupported)?.reason?.hint()
 }
 
 internal fun SubjectKind.label(): String = when (this) {

@@ -274,7 +274,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule domain_should_not_depend_on_infrastructure =
                             noClasses().that().resideInAPackage("..domain..")
@@ -1514,7 +1514,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule unresolved = classes().that().areNotEnums()
                             .should().beAssignableTo("com.example.Missing");
@@ -1564,7 +1564,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule service_enums = classes().that()
                             .resideInAPackage("..service..")
                             .should().beEnums();
@@ -1583,7 +1583,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     static String dynamicPackage = "..service..";
                     @ArchTest static final ArchRule dynamic_predicate = classes().that()
                             .resideInAnyPackage("..api..", dynamicPackage)
@@ -1603,7 +1603,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule invalid_middle_predicate = classes().that()
                             .resideInAPackage("com...service").should().beEnums();
                     @ArchTest static final ArchRule invalid_star_condition = classes().that().areNotEnums()
@@ -1635,7 +1635,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule consecutive = classes().that()
                             .resideInAPackage("..service..").haveSimpleNameNotEndingWith("Never")
                             .should().beEnums();
@@ -1659,7 +1659,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule selectorless = classes()
                             .areNotEnums().should().beEnums();
                 }
@@ -1922,7 +1922,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_vararg_logging = noClasses().should()
                             .callMethod(org.slf4j.Logger.class, "error", java.lang.String.class, java.lang.Object[].class);
                 }
@@ -2021,7 +2021,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule mixed_accesses = noClasses().should()
                             .callMethod(org.slf4j.Logger.class, "error", java.lang.String.class, java.lang.Throwable.class)
                             .andShould().callConstructor(org.springframework.data.domain.PageImpl.class, java.util.List.class)
@@ -2084,7 +2084,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule exact_owners = noClasses().should()
                             .callMethod(java.lang.Throwable.class, "printStackTrace")
                             .orShould().callMethod(com.example.TraceSupport.class, "staticTrace")
@@ -2173,7 +2173,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule exact_constructor_delegation = noClasses().should()
                             .callConstructor(org.example.ChildRecord.class, java.lang.String.class)
                             .orShould().callConstructor(java.lang.Exception.class, java.lang.String.class);
@@ -2211,7 +2211,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule implicit_default_constructor = noClasses().should()
                             .callConstructor(org.example.ImplicitParent.class);
                 }
@@ -2334,7 +2334,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule implicit_default_constructors = noClasses().should()
                             .callConstructor(org.example.ImplicitTarget.class)
                             .orShould().callConstructor(org.example.AbstractImplicit.class)
@@ -2394,7 +2394,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule implicit_default_constructors = noClasses().should()
                             .callConstructor(org.example.ImplicitTarget.class)
                             .orShould().callConstructor(org.example.AbstractImplicit.class)
@@ -2471,7 +2471,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class MoreArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MoreArchitectureRules {
                     @ArchTest static final ArchRule services_should_end_with_service = classes().that()
                             .resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
                 }
@@ -2554,7 +2554,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule custom_sibling = noClasses().should()
                             .callMethod(org.slf4j.Logger.class, "error", java.lang.String.class, java.lang.Throwable.class)
                             .orShould().callMethodWhere(customPredicate());
@@ -2660,7 +2660,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule implicit_default_constructor = noClasses().should()
                             .callConstructor(org.example.ImplicitTarget.class);
                 }
@@ -2802,7 +2802,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     private static final String[] RECORD_PACKAGES = {"..util.."};
                     private static final String[] META_PACKAGES = {"..util.."};
                     @ArchTest static final ArchRule record_types = classes().that()
@@ -2857,7 +2857,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     private static final String[] MUTABLE = {"..util.."};
                     private static final String[] PACKAGES = {"..util.."};
                     static { MUTABLE[0] = "..changed.."; }
@@ -2972,7 +2972,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule unresolved_target = methods().that()
                             .areMetaAnnotatedWith(com.example.RequestMapping.class)
                             .should().haveRawReturnType(com.example.MissingResponse.class);
@@ -3005,7 +3005,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.ResponseEntity;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule unresolved_candidate = methods().that()
                             .areMetaAnnotatedWith(RequestMapping.class)
                             .or().areDeclaredInClassesThat().areAnnotatedWith(RestController.class)
@@ -3036,7 +3036,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     static String dynamicPackage = "..util..";
                     @ArchTest static final ArchRule dynamic = methods().that()
                             .areDeclaredInClassesThat().resideInAPackage(dynamicPackage)
@@ -3060,7 +3060,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_value_fields = noFields().should()
                             .beAnnotatedWith(com.example.Value.class);
                     @ArchTest static final ArchRule no_setters = noMethods().that()
@@ -3108,7 +3108,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_unannotated = noFields().should()
                             .notBeAnnotatedWith(com.example.Value.class);
                     @ArchTest static final ArchRule no_public_or_static = noMethods().should()
@@ -3143,7 +3143,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_package_private_methods = noMethods().should().bePackagePrivate();
                     @ArchTest static final ArchRule no_non_final_fields = noFields().should().notBeFinal();
                 }
@@ -3184,7 +3184,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     static String dynamicPackage = "..util..";
                     static String dynamicPackage() { return dynamicPackage; }
 
@@ -3217,7 +3217,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule unresolved = noFields().should()
                             .beAnnotatedWith(com.example.Missing.class);
                 }
@@ -3241,7 +3241,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule helper_backed = noFields().should(customCondition());
                 }
             """.trimIndent(),
@@ -3267,7 +3267,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_setters = noMethods().that()
                             .areDeclaredInClassesThat().implement(com.example.QueryModel.class)
                             .should().haveNameMatching("^set[A-Z].*");
@@ -3290,7 +3290,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_field_injection = noFields().that()
                             .areDeclaredInClassesThat().areMetaAnnotatedWith(com.example.Component.class)
                             .should().beMetaAnnotatedWith(com.example.Autowired.class);
@@ -3320,7 +3320,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule controller_classes_should_end_with_controller =
                             classes().that().resideInAPackage("..controller..")
@@ -3339,7 +3339,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import org.springframework.stereotype.Service;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule domain_should_not_be_service =
                             noClasses().that().resideInAPackage("..domain..")

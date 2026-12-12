@@ -63,6 +63,7 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
         assertTrue(state.memberDeclarationRulesEnabled)
         assertTrue(state.showSupportedRulesInOverview)
         assertTrue(state.showUnsupportedRulesInOverview)
+        assertTrue(state.showUnconfirmedRulesInOverview)
         assertTrue(state.showDiagnosticsInOverview)
         assertTrue(state.showRuleStatusInRuleFiles)
         assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, state.excludedPathFragments)
@@ -98,6 +99,7 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
             "memberDeclarationRulesEnabled" to "false",
             "showSupportedRulesInOverview" to "false",
             "showUnsupportedRulesInOverview" to "false",
+            "showUnconfirmedRulesInOverview" to "false",
             "showDiagnosticsInOverview" to "false",
             "excludedPathFragments" to "gen,build/out",
             "showRuleStatusInRuleFiles" to "false",

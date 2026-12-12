@@ -1,8 +1,10 @@
 package io.github.archunitlens.ui
 
+import com.intellij.codeHighlighting.Pass
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.codeInsight.daemon.LineMarkerInfo
 import com.intellij.codeInsight.daemon.impl.DaemonCodeAnalyzerImpl
+import com.intellij.codeInsight.daemon.impl.FileStatusMap
 import com.intellij.codeInsight.daemon.impl.HighlightInfo
 import com.intellij.icons.AllIcons
 import com.intellij.lang.annotation.HighlightSeverity
@@ -12,11 +14,13 @@ import com.intellij.openapi.editor.impl.DocumentMarkupModel
 import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleParser
+import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.RuleId
@@ -290,7 +294,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ShapeRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ShapeRules {
                     @ArchTest
                     static final ArchRule live_rule = classes().that().resideInAPackage("..service..")
                             .should().haveSimpleNameEndingWith("Service");
@@ -435,6 +439,139 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         }
     }
 
+    fun testFirstHighlightingShowsTheStatusOfTheCurrentScanWithoutTheInspection() {
+        // No scan has run and no inspection is enabled: the marker pass runs the scan the inspection would share.
+        configureRuleFile()
+
+        val markers = statusMarkers()
+
+        assertEquals(RULE_FIELDS, markers.size)
+        assertEquals(RULE_FIELDS, project.service<ArchRuleProjectService>().scanMetrics().archRuleSources)
+        assertSame(AllIcons.General.InspectionsOK, markers.getValue("live_rule").icon)
+        assertSame(AllIcons.General.InspectionsPause, markers.getValue("unsupported_argument_first_call").icon)
+    }
+
+    fun testWithTheSettingOffTheMarkerPassStartsNoScan() {
+        service<ArchUnitLensSettings>().update { it.showRuleStatusInRuleFiles = false }
+        configureRuleFile()
+        val metricsBefore = project.service<ArchRuleProjectService>().scanMetrics()
+
+        assertTrue(statusMarkers().isEmpty())
+
+        assertSame(metricsBefore, project.service<ArchRuleProjectService>().scanMetrics())
+        // Positive control: with the setting on, the same highlighting runs the scan.
+        service<ArchUnitLensSettings>().update { it.showRuleStatusInRuleFiles = true }
+        assertEquals(RULE_FIELDS, statusMarkers().size)
+        assertNotSame(metricsBefore, project.service<ArchRuleProjectService>().scanMetrics())
+    }
+
+    fun testScopeChangedInTheTestClassFileShowsInTheNextHighlightingOfTheRuleFile() {
+        myFixture.addFileToProject(
+            "com/tngtech/archunit/junit/AnalyzeClasses.java",
+            "package com.tngtech.archunit.junit; public @interface AnalyzeClasses { String[] packages() default {}; }",
+        )
+        val subTest = myFixture.addFileToProject("com/example/SubTest.java", subTestSource("com.example.sub"))
+        val file = myFixture.addFileToProject(
+            "com/example/ArchitectureRules.java",
+            "package com.example;\n" + ruleFileRunOnlyBySubTest(),
+        )
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        assertTooltipScope(statusMarkers().getValue("live_rule"), "com.example.sub")
+
+        val document = PsiDocumentManager.getInstance(project).getDocument(subTest) ?: error("Expected SubTest document")
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.setText(subTestSource("com.example.other"))
+            PsiDocumentManager.getInstance(project).commitDocument(document)
+        }
+
+        assertTooltipScope(statusMarkers().getValue("live_rule"), "com.example.other")
+    }
+
+    /**
+     * An edit in another file that gives the rule its only test class makes the marker live in the next highlighting of
+     * the rule file, and removing that annotation makes it execution path unconfirmed again.
+     */
+    /**
+     * The marker reads the project scan without a restart of its own, so it relies on the daemon marking the open rule
+     * file dirty when another file changes the status of its rules. This pins that platform behavior: after each
+     * status-changing edit in another file (a subclass with `@AnalyzeClasses` added, its annotation removed, the file
+     * deleted) the daemon's file status map reports a dirty line-marker scope for the rule file before the rule file is
+     * highlighted again; before each such edit the rule file is highlighted and asserted clean, so a dirty scope left
+     * by an earlier step cannot satisfy the assertion. The control is an edit inside a method body of an unrelated
+     * class, which cannot change a status: only that is asserted. Whether the daemon leaves the rule file clean after
+     * it is not asserted, because it was clean when the test ran alone and dirty when it ran in the whole suite.
+     */
+    fun testDaemonMarksTheOpenRuleFileDirtyWhenAnotherFileChangesTheStatusOfItsRules() {
+        myFixture.addFileToProject(
+            "com/tngtech/archunit/junit/AnalyzeClasses.java",
+            "package com.tngtech.archunit.junit; public @interface AnalyzeClasses { String[] packages() default {}; }",
+        )
+        val unrelated = myFixture.addFileToProject("com/example/Unrelated.java", "package com.example; class Unrelated { void run() { int x = 1; } }")
+        val file = myFixture.addFileToProject("com/example/ArchitectureRules.java", "package com.example;\n" + ruleFileRunOnlyBySubTest())
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+        assertNull("highlighted rule file is clean", ruleFileDirtyScope())
+
+        unrelated.replaceText("package com.example; class Unrelated { void run() { int x = 2; } }")
+        assertTrue(project.service<ArchRuleProjectService>().discoveries().single { it.ruleName == "live_rule" }.executionPathUnconfirmed)
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+        assertNull(ruleFileDirtyScope())
+
+        val subTest = myFixture.addFileToProject("com/example/SubTest.java", subTestSource("com.example.sub"))
+        assertNotNull("a new test class marks the rule file dirty", ruleFileDirtyScope())
+        assertSame(AllIcons.General.InspectionsOK, statusMarkers().getValue("live_rule").icon)
+        assertNull(ruleFileDirtyScope())
+
+        subTest.replaceText("package com.example; public class SubTest extends ArchitectureRules {}")
+        assertNotNull("removing the annotation marks the rule file dirty", ruleFileDirtyScope())
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+
+        subTest.replaceText(subTestSource("com.example.sub"))
+        assertSame(AllIcons.General.InspectionsOK, statusMarkers().getValue("live_rule").icon)
+        assertNull(ruleFileDirtyScope())
+        WriteCommandAction.runWriteCommandAction(project) { subTest.delete() }
+        assertNotNull("deleting the test class marks the rule file dirty", ruleFileDirtyScope())
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+    }
+
+    /** The scope of the open rule file that the line marker pass still has to highlight, `null` when it is clean. */
+    private fun ruleFileDirtyScope() = FileStatusMap.getDirtyTextRange(myFixture.editor.document, myFixture.file, Pass.LINE_MARKERS)
+
+    fun testTestClassAnnotationAddedAndRemovedInAnotherFileTogglesTheMarkerBetweenUnconfirmedAndLive() {
+        myFixture.addFileToProject(
+            "com/tngtech/archunit/junit/AnalyzeClasses.java",
+            "package com.tngtech.archunit.junit; public @interface AnalyzeClasses { String[] packages() default {}; }",
+        )
+        val withoutAnnotation = "package com.example; public class SubTest extends ArchitectureRules {}"
+        val subTest = myFixture.addFileToProject("com/example/SubTest.java", withoutAnnotation)
+        val file = myFixture.addFileToProject("com/example/ArchitectureRules.java", "package com.example;\n" + ruleFileRunOnlyBySubTest())
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+
+        subTest.replaceText(subTestSource("com.example.sub"))
+        val live = statusMarkers().getValue("live_rule")
+        assertSame(AllIcons.General.InspectionsOK, live.icon)
+        assertTooltipScope(live, "com.example.sub")
+
+        subTest.replaceText(withoutAnnotation)
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+    }
+
+    fun testMarkerStatusAndScopeComeFromTheTestClassesThatRunTheRule() {
+        myFixture.addFileToProject(
+            "com/tngtech/archunit/junit/AnalyzeClasses.java",
+            "package com.tngtech.archunit.junit; public @interface AnalyzeClasses { String[] packages() default {}; }",
+        )
+        myFixture.addFileToProject("com/example/SubTest.java", subTestSource("com.example.sub"))
+        val file = myFixture.addFileToProject(
+            "com/example/ArchitectureRules.java",
+            "package com.example;\n" + ruleFileRunOnlyBySubTest(),
+        )
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+
+        assertTooltipScope(statusMarkers().getValue("live_rule"), "com.example.sub")
+    }
+
     private fun configureRuleFile(): VirtualFile {
         val file = myFixture.addFileToProject("src/test/java/ArchitectureRules.java", testData("ruleFileStatus/ArchitectureRules.java"))
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
@@ -454,6 +591,35 @@ class RuleFileStatusTest : BasePlatformTestCase() {
             .mapNotNull { (it.gutterIconRenderer as? LineMarkerInfo.LineMarkerGutterIconRenderer<*>)?.lineMarkerInfo }
             .filter { it.navigationHandler is ShowRuleInOverviewNavigationHandler }
             .associateBy { it.element!!.text }
+    }
+
+    /** The shared rule file without the `@AnalyzeClasses` of its own class, so only `SubTest` runs its rules. */
+    private fun ruleFileRunOnlyBySubTest(): String = testData("ruleFileStatus/ArchitectureRules.java")
+        .replace("@com.tngtech.archunit.junit.AnalyzeClasses(packages = \"\") ", "")
+
+    private fun subTestSource(scope: String): String = "package com.example; @com.tngtech.archunit.junit.AnalyzeClasses(packages = \"$scope\") public class SubTest extends ArchitectureRules {}"
+
+    private fun assertUnconfirmedMarker(marker: LineMarkerInfo<*>) {
+        assertSame(AllIcons.General.InspectionsPause, marker.icon)
+        val tooltip = marker.lineMarkerTooltip.orEmpty()
+        assertTrue(tooltip, tooltip.contains(HtmlChunk.text(ArchUnitLensBundle.message("ruleFile.marker.unconfirmed")).toString()))
+        assertFalse(tooltip, tooltip.contains(HtmlChunk.text(ArchUnitLensBundle.message("ruleFile.marker.live")).toString()))
+    }
+
+    private fun PsiFile.replaceText(text: String) {
+        val document = PsiDocumentManager.getInstance(project).getDocument(this) ?: error("Expected document for $name")
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.setText(text)
+            PsiDocumentManager.getInstance(project).commitDocument(document)
+        }
+    }
+
+    private fun assertTooltipScope(
+        marker: LineMarkerInfo<*>,
+        packageName: String,
+    ) {
+        val scope = ArchUnitLensBundle.message("overview.scope", ArchUnitLensBundle.message("overview.scope.packages", packageName))
+        assertTrue(marker.lineMarkerTooltip, marker.lineMarkerTooltip.orEmpty().contains(HtmlChunk.text(scope).toString()))
     }
 
     private fun callHighlights(): List<HighlightInfo> {
