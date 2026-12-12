@@ -326,6 +326,13 @@ tasks.named<TestIdePerformanceTask>("testIdePerformance") {
     testDataDirectory.set(layout.projectDirectory.dir("src/test/performance"))
     artifactsDirectory.set(testIdePerformanceArtifacts)
     profilerName.set(ProfilerName.ASYNC)
+    // The IDE runs unattended. The IntelliJ Platform Gradle Plugin turns off the data sharing consent and the privacy
+    // notice; these properties turn off what the IntelliJ IDE Starter also turns off for every run it starts: the
+    // trust dialog of the opened project, the AI Assistant privacy notice, the Marketplace EULA, and the onboarding.
+    systemProperty("idea.trust.all.projects", "true")
+    systemProperty("jb.privacy.policy.ai.assistant.text", "<!--999.999-->")
+    systemProperty("marketplace.eula.reviewed.and.accepted", "true")
+    systemProperty("ide.newUsersOnboarding", "false")
 }
 
 /**
