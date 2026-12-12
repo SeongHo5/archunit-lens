@@ -78,17 +78,20 @@ internal data class ArchRuleFileEnvironment(
  * or root change. The [DumbService] modification count, which advances with every indexing run and every scan
  * for unindexed files, therefore invalidates the results.
  *
- * A name resolved through an on-demand or implicit `java.lang` import is shadowed by a class with the same
- * simple name that appears in the referencing file's package or in another on-demand imported package, so
- * those qualified names are recorded as [absentClassNames] and looked up again only after a Java change or a
- * VFS file creation, deletion, move, or rename. A name that did not resolve ties the result to those changes,
- * and a declaration outside Java sources and class files, such as a Kotlin light class, ties it to every PSI change.
+ * A declaration outside Java sources and class files, such as a Kotlin light class, ties the result to every PSI change.
  *
- * A name that did not resolve can also start to resolve through a declaration in another language that appears by an
- * edit of an existing file, which moves neither of those counts. The qualified names it can denote are therefore
- * recorded as [unresolvedClassNames], per file that holds the reference, and looked up in that file's resolve scope
- * when the global PSI count moved. When those names cannot be listed, as with a module import, the result is tied to
- * every PSI change instead.
+ * Two sets of class names that do not exist yet can change the result when a class with that name appears:
+ * - [absentClassNames]: a name resolved through an on-demand or implicit `java.lang` import is shadowed by a class
+ *   with the same simple name in the referencing file's package or in another on-demand imported package. They are
+ *   looked up in the project and library scope.
+ * - [unresolvedClassNames]: the qualified names a name that did not resolve can denote, per file that holds the
+ *   reference. They are looked up in that file's resolve scope. A name that did not resolve also ties the result to
+ *   every Java change and VFS file creation, deletion, move, or rename, as before.
+ *
+ * Both sets are looked up again when a Java or VFS structure change happened, and also when only the global PSI count
+ * moved, because a declaration in another language can appear by an edit of an existing file without moving the Java
+ * count. A lookup that finds none of them is not repeated until a count moves again. When the names cannot be listed,
+ * as with a module import, the result is tied to every PSI change instead.
  *
  * A dependency file is recorded with its URL as well as its content stamp: a VFS move keeps the stamp but can
  * take the file out of the rule file's resolve scope.
@@ -123,7 +126,7 @@ internal class ArchRuleFileDependencies private constructor(
         return when {
             !unchanged -> null
             parsedIn.javaDeclarationsMayDifferFrom(environment) -> when {
-                dependsOnJavaChanges || !absentClassesAreStillAbsent(psiManager.project) -> null
+                dependsOnJavaChanges || !absentClassesAreStillAbsent(psiManager.project, lookups) -> null
                 else -> restamped(
                     parsedIn.copy(
                         javaModificationCount = environment.javaModificationCount,
@@ -131,8 +134,9 @@ internal class ArchRuleFileDependencies private constructor(
                     ),
                 )
             }
-            unresolvedClassNames.isEmpty() || parsedIn.psiModificationCount == environment.psiModificationCount -> this
-            !unresolvedClassesAreStillAbsent(psiManager, lookups) -> null
+            parsedIn.psiModificationCount == environment.psiModificationCount -> this
+            unresolvedClassNames.isEmpty() && absentClassNames.isEmpty() -> this
+            !unresolvedClassesAreStillAbsent(psiManager, lookups) || !absentClassesAreStillAbsent(psiManager.project, lookups) -> null
             else -> restamped(parsedIn.copy(psiModificationCount = environment.psiModificationCount))
         }
     }
@@ -156,11 +160,13 @@ internal class ArchRuleFileDependencies private constructor(
     }
 
     /** A name found through an on-demand or implicit `java.lang` import changes once a class that shadows it exists. */
-    private fun absentClassesAreStillAbsent(project: Project): Boolean {
+    private fun absentClassesAreStillAbsent(
+        project: Project,
+        lookups: ClassPresenceLookups,
+    ): Boolean {
         if (absentClassNames.isEmpty()) return true
-        val javaPsiFacade = JavaPsiFacade.getInstance(project)
         val scope = GlobalSearchScope.allScope(project)
-        return absentClassNames.none { javaPsiFacade.findClass(it, scope) != null }
+        return absentClassNames.none { lookups.exists(it, scope) }
     }
 
     companion object {
@@ -593,6 +599,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
             .any { it !is PsiImportStatement && it !is PsiImportStaticStatement }
         if (file == null || name == null || importsModules) {
             dependsOnJavaChanges = true
+            dependsOnAllPsiChanges = true
             return
         }
         val onDemandContainers = file.importList?.importStatements.orEmpty()

@@ -18,6 +18,7 @@ import com.intellij.psi.PsiDirectory
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElementFinder
 import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiPackage
 import com.intellij.psi.impl.PsiModificationTrackerImpl
 import com.intellij.psi.impl.light.LightPsiClassBuilder
 import com.intellij.psi.search.GlobalSearchScope
@@ -220,8 +221,9 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
 
     /**
      * The names the unresolved `ForeignMarker` reference can denote (its single-type import, its own package, and
-     * `java.lang`) are looked up only when the global PSI count moved since they were last looked up, once per name
-     * and resolve scope however many rule files wait for them, and an edit that declares none of them reparses nothing.
+     * `java.lang`) and the names that can shadow `Entity`, found through an on-demand import (its own package and
+     * `java.lang`), are looked up only when the global PSI count moved since they were last looked up, once per name
+     * and scope however many rule files wait for them, and an edit that declares none of them reparses nothing.
      * A settings change collects again without moving the count.
      */
     fun testForeignEditLooksUpEachRecordedNameOncePerMoveOfTheGlobalCount() {
@@ -230,10 +232,11 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
         myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
         myFixture.addFileToProject("com/example/rules/SecondForeignTargetRules.java", testData("SecondForeignTargetRules.java"))
+        addShadowRules()
         val service = project.service<ArchRuleProjectService>().settled()
-        assertTrue(service.discoveries().all { it.liveRule == null })
+        assertEquals(1, service.discoveries().count { it.liveRule != null })
         // The graph searches the index for @AnalyzeClasses again after a settings change; only the recorded names count.
-        fun recordedNameLookups() = foreignFinder.lookups.filter { it.endsWith(".ForeignMarker") }.sorted()
+        fun recordedNameLookups() = foreignFinder.lookups.filter { it.endsWith(".ForeignMarker") || it.endsWith(".Entity") }.sorted()
 
         foreignFinder.lookups.clear()
         assertEquals(0, service.recollectWithChangedSettings().parsedRuleCandidateFiles)
@@ -242,10 +245,10 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         declarations.edit { "$it\ncom.example.foreign.UnrelatedMarker" }
         foreignFinder.lookups.clear()
         assertEquals(0, service.recollect().parsedRuleCandidateFiles)
-        assertTrue(service.discoveries().all { it.liveRule == null })
+        assertEquals(1, service.discoveries().count { it.liveRule != null })
         assertEquals(
             "only the global count moved",
-            listOf(FOREIGN_MARKER, "com.example.rules.ForeignMarker", "java.lang.ForeignMarker").sorted(),
+            listOf(FOREIGN_MARKER, "com.example.rules.ForeignMarker", "java.lang.ForeignMarker", "com.example.rules.Entity", "java.lang.Entity").sorted(),
             recordedNameLookups(),
         )
 
@@ -302,6 +305,61 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         } finally {
             setModuleLanguageLevel(original)
         }
+    }
+
+    /**
+     * A class found through an on-demand import is shadowed by a class with the same simple name that appears in the
+     * rule file's own package, here through an edit of an existing foreign file.
+     */
+    fun testForeignLanguageDeclarationThatShadowsOnDemandImportReparsesRuleFile() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker", directory = "com/example/rules")
+        addShadowRules()
+        val service = project.service<ArchRuleProjectService>().settled()
+        assertEquals("com.example.model.Entity", service.assignableTarget())
+
+        declarations.edit { "$it\ncom.example.foreign.UnrelatedMarker" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        declarations.edit { "$it\ncom.example.rules.Entity" }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals("com.example.rules.Entity", service.assignableTarget())
+    }
+
+    /** With a module import the shadowing names are not listed, so the rule file follows every PSI change. */
+    fun testRuleFileWithModuleImportAndOnDemandImportFollowsEveryPsiChange() {
+        val original = ModuleRootManager.getInstance(module).getModuleExtension(LanguageLevelModuleExtension::class.java).languageLevel
+        setModuleLanguageLevel(LanguageLevel.JDK_25)
+        try {
+            myFixture.addArchUnitEntryPointDeclarations()
+            val declarations = addForeignDeclarations("com.example.foreign.OtherMarker", directory = "com/example/rules")
+            addShadowRules(moduleImport = true)
+            val service = project.service<ArchRuleProjectService>().settled()
+            assertEquals("com.example.model.Entity", service.assignableTarget())
+
+            declarations.edit { "$it\ncom.example.foreign.UnrelatedMarker" }
+            assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+
+            declarations.edit { "$it\ncom.example.rules.Entity" }
+            assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+            assertEquals("com.example.rules.Entity", service.assignableTarget())
+        } finally {
+            setModuleLanguageLevel(original)
+        }
+    }
+
+    private fun addShadowRules(moduleImport: Boolean = false) {
+        myFixture.addFileToProject("com/example/model/Entity.java", "package com.example.model;\npublic class Entity {}")
+        val source = testData("ForeignShadowRules.java")
+        myFixture.addFileToProject(
+            "com/example/rules/ForeignShadowRules.java",
+            if (moduleImport) source.replace("import com.example.model.*;", "import module java.base;\nimport com.example.model.*;") else source,
+        )
+    }
+
+    private fun ArchRuleProjectService.assignableTarget(): String {
+        val rule = discoveries().single { it.ruleName == "assignable_to_entity" }.liveRule as ClassConventionRule
+        return (rule.condition as ConditionExpr.BeAssignableTo).qualifiedName
     }
 
     /** The execution graph reads a class again when the supertype that did not resolve appears in a foreign file. */
@@ -477,6 +535,24 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         ): Array<PsiClass> {
             lookups += qualifiedName
             return declared(qualifiedName, scope)
+        }
+
+        override fun getClasses(
+            psiPackage: PsiPackage,
+            scope: GlobalSearchScope,
+        ): Array<PsiClass> {
+            if (!directory.isValid) return PsiClass.EMPTY_ARRAY
+            val prefix = "${psiPackage.qualifiedName}."
+            return directory.children
+                .filter { it.extension == "txt" }
+                .mapNotNull(psiManager::findFile)
+                .filter { scope.contains(it.virtualFile) }
+                .flatMap { file ->
+                    file.text.lineSequence().map(String::trim)
+                        .filter { it.startsWith(prefix) && '.' !in it.removePrefix(prefix) }
+                        .map { ForeignLightClass(file, it) }
+                        .toList()
+                }.toTypedArray()
         }
 
         private fun declared(
