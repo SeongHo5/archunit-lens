@@ -28,8 +28,10 @@ import java.util.concurrent.atomic.AtomicReference
  * files are inspected further, and a rule file is parsed again only when its
  * content or an input recorded in [ArchRuleFileDependencies] changed.
  *
- * Discovery needs the indexes, so it must run in smart mode. The inspection and the Rule Overview refresh are not
- * dumb-aware and are not run while the IDE indexes; a call during indexing throws `IndexNotReadyException`.
+ * Discovery needs the indexes, so it must run in smart mode. Its callers, the inspection and the Rule Overview
+ * refresh, are not dumb-aware, so the platform does not run them while the IDE indexes, and the inspection returns
+ * an empty visitor at its entry when it is called during indexing anyway. A call during indexing returns the cached
+ * snapshot while it is current and can throw `IndexNotReadyException` when it is stale.
  */
 @Service(Service.Level.PROJECT)
 class ArchRuleProjectService(private val project: Project) {
