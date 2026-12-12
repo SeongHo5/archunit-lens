@@ -208,6 +208,9 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     }
 
     private fun PsiClass.oracleName(): String {
+        // ClassUtil numbers a member of a local or anonymous class like a local class (Outer$1Local$1Member).
+        val outer = containingClass
+        if (outer != null && this !is PsiTypeParameter) return "${outer.oracleName()}$$name"
         if (this !is PsiTypeParameter) return checkNotNull(ClassUtil.getBinaryClassName(this)) { "No binary name for $this" }
         val owner = owner
         val ownerName = if (owner is PsiMethod) "${owner.containingClass?.oracleName()}.${owner.name}" else (owner as PsiClass).oracleName()

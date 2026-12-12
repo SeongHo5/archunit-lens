@@ -10,10 +10,13 @@ import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
+import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleDescriptor
+import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
@@ -71,6 +74,31 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
         assertTrue("No member condition display agreed with the DSL notation", agreements > 0)
         assertEquals("Every known difference must be exercised", KNOWN_DIFFERENCES.size, tracked)
+    }
+
+    /**
+     * No DSL method builds `HaveNameMatching(required = false)` yet; ArchUnit names that condition
+     * `haveNameNotMatching`, so the evaluator display already uses that name.
+     */
+    fun testNegatedNameMatchingConditionDisplaysTheArchUnitMethodName() {
+        val member = memberOf(0, "void m() {}")
+
+        fun forbiddenConditions(pattern: String): List<String> {
+            val rule = MemberConventionRule(
+                ruleName = "rule",
+                subject = MemberSubjectKind.Methods,
+                predicate = MemberPredicateExpr.All,
+                condition = MemberConditionExpr.HaveNameMatching(pattern, required = false),
+                polarity = RulePolarity.NEGATIVE,
+                sourcePointer = unresolvedSourcePointer(),
+            )
+            return MemberSubjectEvaluator.violations(rule, member)
+                .filterIsInstance<MemberConditionViolation.ForbiddenCondition>()
+                .map { it.description }
+        }
+
+        assertEquals(listOf("haveNameNotMatching(x.*)"), forbiddenConditions("x.*"))
+        assertEquals(emptyList<String>(), forbiddenConditions("m.*"))
     }
 
     fun testDeclaringClassPredicateDisplayMatchesBetweenParserAndOverviewFormatter() {
@@ -174,7 +202,6 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
             method("haveName(\"m\")", "void m() {}", "haveName(m)"),
             method("notHaveName(\"x\")", "void m() {}", "notHaveName(x)"),
             method("haveNameMatching(\"m.*\")", "void m() {}", "haveNameMatching(m.*)"),
-            method("notHaveNameMatching(\"x.*\")", "void m() {}", "notHaveNameMatching(x.*)"),
             method("beAnnotatedWith(Marker.class)", "@com.example.Marker void m() {}", "beAnnotatedWith(com.example.Marker)"),
             method("notBeAnnotatedWith(Marker.class)", "void m() {}", "notBeAnnotatedWith(com.example.Marker)"),
             method("beMetaAnnotatedWith(Marker.class)", "@com.example.Annot void m() {}", "beMetaAnnotatedWith(com.example.Marker)"),
@@ -206,27 +233,6 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
             "resideInAnyPackage(\"..x..\", \"..y..\")" to "resideInPackages(..x.., ..y..)",
         )
 
-        const val MODIFIER_DISPLAY_ISSUE = "#179 (unified generator: #180)"
-
-        fun String.withMethodsEntryPoint(): String = if (contains('.')) this else "noMethods.$this"
-
-        val KNOWN_DIFFERENCES: Map<Pair<Source, String>, KnownDifference> = buildMap {
-            put(Source.PARSER to "noMethods.bePackagePrivate()", KnownDifference("bePackage-private", MODIFIER_DISPLAY_ISSUE))
-            put(Source.PARSER to "noMethods.notBePackagePrivate()", KnownDifference("notBePackage-private", MODIFIER_DISPLAY_ISSUE))
-            mapOf(
-                "bePrivate()" to "be private",
-                "notBePrivate()" to "notBe private",
-                "bePublic()" to "be public",
-                "notBePublic()" to "notBe public",
-                "beProtected()" to "be protected",
-                "notBeProtected()" to "notBe protected",
-                "bePackagePrivate()" to "be package-private",
-                "notBePackagePrivate()" to "notBe package-private",
-                "notBeStatic()" to "notBe static",
-                "beFinal()" to "be final",
-                "notBeFinal()" to "notBe final",
-                "noFields.beStatic()" to "be static",
-            ).forEach { (key, actual) -> put(Source.EVALUATOR to key.withMethodsEntryPoint(), KnownDifference(actual, MODIFIER_DISPLAY_ISSUE)) }
-        }
+        val KNOWN_DIFFERENCES: Map<Pair<Source, String>, KnownDifference> = emptyMap()
     }
 }

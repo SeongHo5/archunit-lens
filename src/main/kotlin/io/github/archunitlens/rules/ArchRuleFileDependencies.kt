@@ -246,7 +246,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
             .forEach(::trackValueReference)
         trackCastTypes(initializer)
         initializer.selfAndDescendants<PsiMethodCallExpression>()
-            .filter { it.methodExpression.referenceName in TYPE_NAME_ARGUMENT_METHODS }
+            .filter { it.methodExpression.referenceName in ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES }
             .forEach { call ->
                 call.argumentList.expressions.forEach { argument ->
                     val literal = argument.unwrapped() as? PsiLiteralExpression ?: return@forEach
@@ -479,21 +479,3 @@ private const val ARCH_TEST_NAME = "ArchTest"
 private const val JAVA_LANG_PACKAGE = "java.lang"
 private const val ANALYZE_CLASSES_NAME = "AnalyzeClasses"
 private val DISCOVERY_ANNOTATION_NAMES = setOf(ARCH_TEST_NAME, "ArchIgnore", ANALYZE_CLASSES_NAME)
-
-/** DSL methods whose dotted String arguments [ArchRuleParser] may look up as qualified class names. */
-private val TYPE_NAME_ARGUMENT_METHODS = setOf(
-    "areAnnotatedWith",
-    "areNotAnnotatedWith",
-    "beAnnotatedWith",
-    "notBeAnnotatedWith",
-    "areMetaAnnotatedWith",
-    "areNotMetaAnnotatedWith",
-    "beMetaAnnotatedWith",
-    "notBeMetaAnnotatedWith",
-    "beAssignableTo",
-    "areAssignableTo",
-    "areNotAssignableTo",
-    "implement",
-    "doNotImplement",
-    "haveRawReturnType",
-)
