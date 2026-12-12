@@ -10,7 +10,7 @@ import com.tngtech.archunit.library.GeneralCodingRules;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class SeveralShapesRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class SeveralShapesRules {
     @ArchTest
     ArchTests instance_library = ArchTests.in(LibraryRules.class);
 

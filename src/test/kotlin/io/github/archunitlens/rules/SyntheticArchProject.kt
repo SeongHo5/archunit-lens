@@ -49,9 +49,10 @@ internal enum class SyntheticRuleKind(val liveRuleType: Class<out LiveArchRule>)
  * A generated project whose rules are live, so a workload test cannot pass by measuring metadata-only rules.
  *
  * Rule files are `com/example/rules/Rules<N>.java`; rule `r` of file `f` is named `rule_<f>_<r>` and has kind
- * `SyntheticRuleKind.entries[r % entries.size]`. The files declare only single-type imports, resolved against stubs of
- * `@ArchTest`, `ArchRule`, the entry points, a marker annotation, a base type, and `java.lang.Throwable`, all at
- * package-matching paths.
+ * `SyntheticRuleKind.entries[r % entries.size]`. Each rule class carries `@AnalyzeClasses(packages = "")`, so a test
+ * class runs its rules without narrowing them. The files declare only single-type imports, resolved against stubs of
+ * `@AnalyzeClasses`, `@ArchTest`, `ArchRule`, the entry points, a marker annotation, a base type, and
+ * `java.lang.Throwable`, all at package-matching paths.
  */
 internal class SyntheticArchProject(
     val spec: SyntheticArchProjectSpec,
@@ -215,6 +216,10 @@ private fun DiscoveredArchRule.stableProjection() = StableDiscovery(
 private fun CodeInsightTestFixture.addArchUnitStubs(): PsiFile {
     addArchUnitEntryPointDeclarations()
     addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+    addFileToProject(
+        "com/tngtech/archunit/junit/AnalyzeClasses.java",
+        "package com.tngtech.archunit.junit; public @interface AnalyzeClasses { String[] packages() default {}; }",
+    )
     addFileToProject("com/example/targets/Marker.java", "package com.example.targets; public @interface Marker {}")
     addFileToProject(
         "java/lang/Throwable.java",
@@ -231,11 +236,13 @@ private fun syntheticRuleFileSource(
     appendLine()
     appendLine("import com.example.targets.BaseType;")
     appendLine("import com.example.targets.Marker;")
+    appendLine("import com.tngtech.archunit.junit.AnalyzeClasses;")
     appendLine("import com.tngtech.archunit.junit.ArchTest;")
     appendLine("import com.tngtech.archunit.lang.ArchRule;")
     appendLine("import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;")
     appendLine("import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;")
     appendLine()
+    appendLine("@AnalyzeClasses(packages = \"\")")
     appendLine("class Rules$file {")
     repeat(rulesPerFile) { rule ->
         val name = SyntheticArchProject.ruleName(file, rule)

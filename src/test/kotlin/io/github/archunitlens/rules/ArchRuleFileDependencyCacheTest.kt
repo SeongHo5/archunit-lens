@@ -31,6 +31,8 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("ArchTest.java"))
+        // The rule classes of the fixtures carry @AnalyzeClasses(packages = ""), so a test class runs their rules.
+        addAnalyzeClassesDeclaration()
     }
 
     fun testUnrelatedJavaAndNonJavaEditsReuseAllThirtyRuleFiles() {
@@ -286,7 +288,6 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     }
 
     fun testExternalConstantEditsReparseAnalyzeClassesScope() {
-        addAnalyzeClassesDeclaration()
         myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
         // ScopeConstants.ROOT = Prefixes.ROOT + ".allowed"; Prefixes.ROOT = Roots.BASE; Roots.BASE = "com".
         val roots = myFixture.addFileToProject("com/rules/Roots.java", testData("Roots.java"))
@@ -486,7 +487,6 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     }
 
     fun testPackagesOfTargetEditReparsesAnalyzeClassesScope() {
-        addAnalyzeClassesDeclaration()
         val anchor = myFixture.addFileToProject("com/allowed/domain/ScopeAnchor.java", archRulesData("analyzeScopeAnchor.java"))
         myFixture.addFileToProject("com/rules/PackagesOfScopeRules.java", testData("PackagesOfScopeRules.java"))
         val unrelated = addUnrelatedJavaFile()

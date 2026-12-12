@@ -4,7 +4,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class InheritanceStringTargetRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class InheritanceStringTargetRules {
     @ArchTest
     static final ArchRule not_assignable_to = classes().that().areNotEnums()
             .should().notBeAssignableTo("com.example.targets.StringTarget");

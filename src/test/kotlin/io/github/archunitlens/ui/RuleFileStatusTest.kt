@@ -468,7 +468,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         val subTest = myFixture.addFileToProject("com/example/SubTest.java", subTestSource("com.example.sub"))
         val file = myFixture.addFileToProject(
             "com/example/ArchitectureRules.java",
-            "package com.example;\n" + testData("ruleFileStatus/ArchitectureRules.java"),
+            "package com.example;\n" + ruleFileRunOnlyBySubTest(),
         )
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
         assertTooltipScope(statusMarkers().getValue("live_rule"), "com.example.sub")
@@ -490,7 +490,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         myFixture.addFileToProject("com/example/SubTest.java", subTestSource("com.example.sub"))
         val file = myFixture.addFileToProject(
             "com/example/ArchitectureRules.java",
-            "package com.example;\n" + testData("ruleFileStatus/ArchitectureRules.java"),
+            "package com.example;\n" + ruleFileRunOnlyBySubTest(),
         )
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
 
@@ -517,6 +517,10 @@ class RuleFileStatusTest : BasePlatformTestCase() {
             .filter { it.navigationHandler is ShowRuleInOverviewNavigationHandler }
             .associateBy { it.element!!.text }
     }
+
+    /** The shared rule file without the `@AnalyzeClasses` of its own class, so only `SubTest` runs its rules. */
+    private fun ruleFileRunOnlyBySubTest(): String = testData("ruleFileStatus/ArchitectureRules.java")
+        .replace("@com.tngtech.archunit.junit.AnalyzeClasses(packages = \"\") ", "")
 
     private fun subTestSource(scope: String): String = "package com.example; @com.tngtech.archunit.junit.AnalyzeClasses(packages = \"$scope\") public class SubTest extends ArchitectureRules {}"
 

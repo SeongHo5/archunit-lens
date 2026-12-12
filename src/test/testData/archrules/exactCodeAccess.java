@@ -3,7 +3,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest
     static final ArchRule no_print_stack_trace = noClasses()
             .should().callMethod(java.lang.Throwable.class, "printStackTrace");

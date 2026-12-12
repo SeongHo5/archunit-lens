@@ -3,7 +3,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest
     static final ArchRule only_internal_classes_are_helpers = classes()
             .that().resideOutsideOfPackage("..internal..").and().resideInAPackage("com.example.outside..")

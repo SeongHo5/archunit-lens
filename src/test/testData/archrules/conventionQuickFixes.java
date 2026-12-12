@@ -7,7 +7,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest static final ArchRule unmarked = classes().that().resideInAPackage("..fixes.unmarked..")
             .should().notBeAnnotatedWith(Marker.class);
     @ArchTest static final ArchRule unmarked_but_audited = classes().that().resideInAPackage("..fixes.audited..")
