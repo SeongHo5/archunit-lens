@@ -8,11 +8,14 @@ import com.intellij.openapi.components.RoamingType
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
+import com.intellij.openapi.components.service
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.util.messages.Topic
 
 /**
- * Persistent user preferences for ArchUnit Lens inspections and rule overview.
+ * Persistent user preferences for ArchUnit Lens inspections and rule overview. A project can replace the rule family
+ * values and the scan exclusions with its own ([ArchUnitLensProjectSettings]); read the values that hold for a project
+ * with [archUnitLensSettingsFor].
  */
 @Service(Service.Level.APP)
 @State(
@@ -84,9 +87,9 @@ class ArchUnitLensSettings : PersistentStateComponent<ArchUnitLensSettingsState>
         val ruleFileStatusChanged = previous.showRuleStatusInRuleFiles != updated.showRuleStatusInRuleFiles
         val overviewChanged = previous.overviewPreferences() != updated.overviewPreferences()
         if (inspectionsChanged || discoveryChanged || ruleFileStatusChanged) {
-            ProjectManager.getInstance().openProjects.filterNot { it.isDisposed }.forEach {
-                DaemonCodeAnalyzer.getInstance(it).restart("ArchUnit Lens settings changed")
-            }
+            ProjectManager.getInstance().openProjects.filterNot { it.isDisposed }
+                .filter { ruleFileStatusChanged || it.service<ArchUnitLensProjectSettings>().followedApplicationValues() }
+                .forEach { DaemonCodeAnalyzer.getInstance(it).restart("ArchUnit Lens settings changed") }
         }
         if (inspectionsChanged || discoveryChanged || overviewChanged) {
             ApplicationManager.getApplication().messageBus.syncPublisher(ARCH_UNIT_LENS_SETTINGS_CHANGED).settingsChanged()
@@ -125,6 +128,9 @@ internal val ARCH_UNIT_LENS_SETTINGS_CHANGED = Topic.create(
     ArchUnitLensSettingsListener::class.java,
 )
 
+/** The rule family values and the exclusions, the values that a project can replace with its own. */
+internal fun ArchUnitLensSettingsState.ruleValues(): List<Any> = inspectionPreferences() + excludedPathFragments
+
 private fun ArchUnitLensSettingsState.inspectionPreferences(): List<Boolean> = listOf(
     classNamingRulesEnabled,
     dependencyRulesEnabled,
@@ -139,7 +145,7 @@ private fun ArchUnitLensSettingsState.overviewPreferences(): List<Boolean> = lis
     showDiagnosticsInOverview,
 )
 
-private fun ArchUnitLensSettingsState.copy(): ArchUnitLensSettingsState = ArchUnitLensSettingsState().also {
+internal fun ArchUnitLensSettingsState.copy(): ArchUnitLensSettingsState = ArchUnitLensSettingsState().also {
     it.classNamingRulesEnabled = classNamingRulesEnabled
     it.dependencyRulesEnabled = dependencyRulesEnabled
     it.annotationRulesEnabled = annotationRulesEnabled

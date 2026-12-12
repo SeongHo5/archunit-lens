@@ -1,6 +1,5 @@
 package io.github.archunitlens.ui
 
-import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.roots.ProjectRootModificationTracker
@@ -26,7 +25,7 @@ import io.github.archunitlens.rules.RawCallExtractor
 import io.github.archunitlens.rules.ScanExclusions
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.isInJavaSourceRoot
-import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.settings.archUnitLensSettingsFor
 
 /**
  * Evaluation status of the `@ArchTest` fields and methods in one Java rule file, shared by the rule-file gutter icons
@@ -42,7 +41,7 @@ internal object RuleFileStatus {
     /** Returns the discovered rule declared by [member], or null when the member shows no rule-file status. */
     @RequiresReadLock
     fun discoveryFor(member: PsiMember): DiscoveredArchRule? {
-        val state = service<ArchUnitLensSettings>().state
+        val state = archUnitLensSettingsFor(member.project)
         if (!state.showRuleStatusInRuleFiles || !member.mayDeclareRule()) return null
         val file = member.containingFile as? PsiJavaFile ?: return null
         val virtualFile = file.virtualFile ?: return null

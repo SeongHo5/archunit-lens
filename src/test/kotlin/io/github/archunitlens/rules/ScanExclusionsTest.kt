@@ -7,9 +7,11 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.settings.ArchUnitLensProjectSettings
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.DEFAULT_EXCLUDED_PATH_FRAGMENTS
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import org.jetbrains.jps.model.java.JavaSourceRootType
 import org.jetbrains.jps.model.java.JpsJavaExtensionService
@@ -191,6 +193,31 @@ class ScanExclusionsTest : BasePlatformTestCase() {
             state.excludedPathFragments = "generated"
             assertEquals(1, service.discoveries().size)
             assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 0)
+        }
+    }
+
+    fun testChangingProjectSettingInvalidatesCachedDiscovery() {
+        useDefaultProjectSettingsUntilDisposed(project, testRootDisposable)
+        addRules("src/test/java/com/example/regenerated/Rules.java", "Rules", "regenerated_rule")
+        val service = project.service<ArchRuleProjectService>()
+        val projectSettings = project.service<ArchUnitLensProjectSettings>()
+        assertEquals(1, service.discoveries().size)
+
+        projectSettings.update { it.excludedPathFragments = "regenerated" }
+        assertEquals("Project exclusions are not used yet", 1, service.discoveries().size)
+        assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 0)
+
+        projectSettings.update { it.useProjectSettings = true }
+        assertTrue(service.discoveries().isEmpty())
+        assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 1)
+
+        projectSettings.update { it.excludedPathFragments = "generated" }
+        assertEquals(1, service.discoveries().size)
+        assertExcludedCandidates(generatedSourceRoots = 0, excludedDirectories = 0)
+
+        // The application exclusions no longer reach a project that uses its own.
+        withExcludedDirectories("regenerated") {
+            assertEquals(1, service.discoveries().size)
         }
     }
 

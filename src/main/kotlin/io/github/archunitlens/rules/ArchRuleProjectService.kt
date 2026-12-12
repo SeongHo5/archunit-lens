@@ -3,7 +3,6 @@ package io.github.archunitlens.rules
 import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
-import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
@@ -16,7 +15,7 @@ import com.intellij.psi.search.PsiSearchHelper
 import com.intellij.psi.search.UsageSearchContext
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.util.concurrency.annotations.RequiresReadLock
-import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.settings.archUnitLensSettingsFor
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -299,9 +298,7 @@ class ArchRuleProjectService(private val project: Project) {
         )
     }
 
-    private fun discoverySettingsFingerprint(): String = service<ArchUnitLensSettings>()
-        .state
-        .excludedPathFragments
+    private fun discoverySettingsFingerprint(): String = archUnitLensSettingsFor(project).excludedPathFragments
 
     // Re-collection runs after PSI changes, so the line goes to idea.log only when debug is enabled for the
     // `#io.github.archunitlens.rules.ArchRuleProjectService` category.

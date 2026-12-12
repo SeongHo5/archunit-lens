@@ -2,7 +2,6 @@ package io.github.archunitlens.inspections
 
 import com.intellij.codeInspection.LocalInspectionTool
 import com.intellij.codeInspection.ProblemsHolder
-import com.intellij.openapi.components.service
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.psi.JavaElementVisitor
@@ -16,7 +15,7 @@ import io.github.archunitlens.rules.ScanExclusions
 import io.github.archunitlens.rules.UnsupportedArchTestSource
 import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.isInJavaSourceRoot
-import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.settings.archUnitLensSettingsFor
 
 /**
  * Reports defects of the ArchUnit rules themselves in Java rule files: package identifiers that ArchUnit rejects,
@@ -43,7 +42,7 @@ class ArchUnitLensRuleLintInspection : LocalInspectionTool() {
         val virtualFile = javaFile.virtualFile ?: return PsiElementVisitor.EMPTY_VISITOR
         val fileIndex = ProjectFileIndex.getInstance(holder.project)
         if (!fileIndex.isInJavaSourceRoot(virtualFile) || fileIndex.isInLibrary(virtualFile)) return PsiElementVisitor.EMPTY_VISITOR
-        val exclusions = ScanExclusions.parse(service<ArchUnitLensSettings>().state.excludedPathFragments)
+        val exclusions = ScanExclusions.parse(archUnitLensSettingsFor(holder.project).excludedPathFragments)
         if (exclusions.exclusionReason(virtualFile, fileIndex) != null) return PsiElementVisitor.EMPTY_VISITOR
         if (!ArchRuleSourceFinder.mayContainArchRuleSources(javaFile)) return PsiElementVisitor.EMPTY_VISITOR
 

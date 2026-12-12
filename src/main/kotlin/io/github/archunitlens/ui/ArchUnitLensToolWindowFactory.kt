@@ -32,6 +32,7 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.settings.ARCH_UNIT_LENS_PROJECT_SETTINGS_CHANGED
 import io.github.archunitlens.settings.ARCH_UNIT_LENS_SETTINGS_CHANGED
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsListener
@@ -185,6 +186,7 @@ internal class ArchUnitLensRuleOverviewPanel(
                 if (!persistingDisplayFilter) refresh()
             },
         )
+        connection.subscribe(ARCH_UNIT_LENS_PROJECT_SETTINGS_CHANGED, ArchUnitLensSettingsListener { refresh() })
         PsiManager.getInstance(project).addPsiTreeChangeListener(
             object : PsiTreeAnyChangeAbstractAdapter() {
                 override fun onChange(file: PsiFile?) {
