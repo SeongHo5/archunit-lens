@@ -297,9 +297,11 @@ class ArchRuleProjectService(private val project: Project) {
         .state
         .excludedPathFragments
 
+    // Re-collection runs after PSI changes, so the line goes to idea.log only when debug is enabled for the
+    // `#io.github.archunitlens.rules.ArchRuleProjectService` category.
     private fun logMetrics(message: () -> String) {
-        if (service<ArchUnitLensSettings>().state.metricsLoggingEnabled) {
-            LOG.info(message())
+        if (LOG.isDebugEnabled) {
+            LOG.debug(message())
         }
     }
 }
