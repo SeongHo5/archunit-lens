@@ -103,6 +103,10 @@ An `@ArchTest` field that is not `static final` is valid ArchUnit and is not a r
 
 The checks, their leaves, and their limits are listed in the [support matrix](docs/rule-support-matrix.md#rule-lint).
 
+### Suppressing warnings
+
+IDE suppression does not affect the ArchUnit test result. Suppressing `ArchUnitLens` or `ArchUnitLensRuleLint`, for example with `@SuppressWarnings("ArchUnitLens")` or a `//noinspection ArchUnitLens` comment before a statement, hides only the editor warning; the ArchUnit test still reports the violation, and a defective rule stays as written. The platform's suppression actions stay available for both inspections, because ArchUnit Lens does not read freeze stores, `archunit_ignore_patterns.txt`, or every placement of `@ArchIgnore`, so a warning can stand on a violation that the ArchUnit test accepts, and suppression is the way to silence that one place. To keep the difference visible, a third inspection, **Suppressed ArchUnit Lens warning** (`ArchUnitLensSuppression`, weak warning), marks each place where one of the two ids is suppressed in a form that takes effect. Suppressing `ArchUnitLens` does not hide it; suppress `ArchUnitLensSuppression` or turn the inspection off. The forms are listed in the [support matrix](docs/rule-support-matrix.md#suppression).
+
 ## Quick fixes
 
 Every warning includes **Go to ArchUnit rule**. Some violations also include a direct fix:
