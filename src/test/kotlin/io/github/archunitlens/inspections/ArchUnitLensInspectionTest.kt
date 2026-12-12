@@ -39,6 +39,8 @@ import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
@@ -617,14 +619,14 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
         val sourcePointer = SmartPointerManager.createPointer<PsiElement>(file)
         val suffixRule = ClassNameSuffixRule(
-            ruleName = "sample_rule",
+            id = RuleId("com.example.ArchitectureRules", RuleMemberKind.FIELD, "sample_rule"),
             sourcePackagePattern = "..controller..",
             requiredSuffix = "Controller",
             sourcePointer = sourcePointer,
             analyzeScope = AnalyzeScope.All,
         )
         val annotationRule = ForbiddenAnnotationRule(
-            ruleName = "sample_rule",
+            id = RuleId("com.example.ArchitectureRules", RuleMemberKind.FIELD, "sample_rule"),
             sourcePackagePattern = "..domain..",
             forbiddenAnnotationQualifiedName = "org.springframework.stereotype.Service",
             sourcePointer = sourcePointer,

@@ -457,18 +457,18 @@ private class PendingRuleFile(
     val cached: CachedRuleFile?,
     val sources: List<ArchTestSource>?,
 ) {
-    fun declaringClassNames(): List<String> = sources?.mapNotNull { it.declaringClassName }
-        ?: cached?.members?.mapNotNull { it.key?.declaringClass }.orEmpty()
+    fun declaringClassNames(): List<String> = sources?.mapNotNull { it.id.declaringClass }
+        ?: cached?.members?.mapNotNull { it.id.declaringClass }.orEmpty()
 }
 
 /** What the execution graph needs of one found `@ArchTest` member, without PSI. */
 private data class RuleMemberIdentity(
-    val key: RuleMemberKey?,
+    val id: RuleId,
     val declaringClassIgnored: Boolean,
     val declaredScope: AnalyzeScope,
 ) {
     constructor(source: ArchTestSource) : this(
-        key = source.declaringClassName?.let { RuleMemberKey(it, source.memberKind, source.ruleName) },
+        id = source.id,
         declaringClassIgnored = source.declaringClassIgnored,
         declaredScope = source.analyzeScope,
     )
@@ -482,11 +482,11 @@ private data class RuleMemberIdentity(
 private fun ExecutionGraphResult.effectiveScopeOf(member: RuleMemberIdentity): AnalyzeScope? {
     val paths = pathsOf(member)
     if (paths.isNotEmpty()) return AnalyzeScope.union(paths.map(ExecutionPath::scope))
-    val ignored = member.declaringClassIgnored || (member.key != null && member.key in ignoredKeys)
+    val ignored = member.declaringClassIgnored || member.id in ignoredKeys
     return if (ignored) null else member.declaredScope
 }
 
-private fun ExecutionGraphResult.pathsOf(member: RuleMemberIdentity): List<ExecutionPath> = member.key?.let { paths[it] }.orEmpty()
+private fun ExecutionGraphResult.pathsOf(member: RuleMemberIdentity): List<ExecutionPath> = paths[member.id].orEmpty()
 
 private val LOG = Logger.getInstance(ArchRuleProjectService::class.java)
 

@@ -7,6 +7,8 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.components.JBList
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.awt.Component
 import java.awt.Container
@@ -34,7 +36,7 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
         val untouched = ArchUnitLensRuleOverviewPanel(project)
         val panel = ArchUnitLensRuleOverviewPanel(project)
         try {
-            panel.selectRule(RuleOverviewSelectionKey(ruleFile.url, "package_b_rule"))
+            panel.selectRule(key("package_b_rule"))
             awaitRefresh()
 
             assertEquals("package_a_rule", selectedRule(untouched))
@@ -49,11 +51,11 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
         val panel = ArchUnitLensRuleOverviewPanel(project)
         try {
             awaitRefresh()
-            panel.selectRule(RuleOverviewSelectionKey(ruleFile.url, "package_b_rule"))
+            panel.selectRule(key("package_b_rule"))
             assertEquals("package_b_rule", selectedRule(panel))
             assertNull(pendingRuleSelection(panel))
 
-            panel.selectRule(RuleOverviewSelectionKey("temp:///src/Other.java", "package_a_rule"))
+            panel.selectRule(RuleOverviewSelectionKey("temp:///src/Other.java", ruleId("package_a_rule")))
             assertNotNull(pendingRuleSelection(panel))
             awaitRefresh()
 
@@ -62,7 +64,7 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
             assertTrue(detailsText(panel).startsWith(ArchUnitLensBundle.message("toolwindow.selectRule.notListed", "package_a_rule")))
             assertEquals(listOf("package_a_rule", "package_b_rule"), ruleNames(panel))
 
-            panel.selectRule(RuleOverviewSelectionKey(ruleFile.url, "package_a_rule"))
+            panel.selectRule(key("package_a_rule"))
             assertEquals("package_a_rule", selectedRule(panel))
         } finally {
             Disposer.dispose(panel)
@@ -77,7 +79,7 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
             awaitRefresh()
             assertEquals(emptyList<String>(), ruleNames(panel))
 
-            panel.selectRule(RuleOverviewSelectionKey(ruleFile.url, "package_b_rule"))
+            panel.selectRule(key("package_b_rule"))
             awaitRefresh()
             assertTrue(detailsText(panel).startsWith(ArchUnitLensBundle.message("toolwindow.selectRule.notListed", "package_b_rule")))
             assertNull(pendingRuleSelection(panel))
@@ -112,6 +114,10 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
         return (0 until model.size).map { model.getElementAt(it).toString() }
     }
 
+    private fun ruleId(name: String) = RuleId(RULE_CLASS, RuleMemberKind.FIELD, name)
+
+    private fun key(name: String) = RuleOverviewSelectionKey(ruleFile.url, ruleId(name))
+
     private fun pendingRuleSelection(panel: ArchUnitLensRuleOverviewPanel): Any? = panel.javaClass
         .getDeclaredField("pendingRuleSelection")
         .let {
@@ -129,3 +135,5 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }
+
+private const val RULE_CLASS = "ArchitectureRules"

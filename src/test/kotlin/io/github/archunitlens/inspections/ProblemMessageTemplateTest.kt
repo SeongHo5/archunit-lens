@@ -13,6 +13,8 @@ import com.intellij.psi.PsiRecursiveElementVisitor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.unresolvedSourcePointer
@@ -84,7 +86,7 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
     fun testViolationMessageKeepsMarkersInRuleNameReasonAndPattern() {
         val element = highlightedElement()
         val rule = ClassNameSuffixRule(
-            ruleName = "rule#ref",
+            id = RuleId(null, RuleMemberKind.FIELD, "rule#ref"),
             sourcePackagePattern = "..p..",
             requiredSuffix = "Suffix#loc",
             sourcePointer = unresolvedSourcePointer(),

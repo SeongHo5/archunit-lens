@@ -9,6 +9,8 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.unresolvedSourcePointer
@@ -120,7 +122,7 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
      */
     fun testFixesOfAConventionViolationFollowTheFailedCondition() {
         val rule = ClassConventionRule(
-            ruleName = "services",
+            id = RuleId(null, RuleMemberKind.FIELD, "services"),
             predicate = PredicateExpr.All,
             condition = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true),
             sourcePointer = unresolvedSourcePointer(),

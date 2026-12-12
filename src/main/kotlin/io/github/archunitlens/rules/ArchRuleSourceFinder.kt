@@ -55,27 +55,24 @@ object ArchRuleSourceFinder {
         val shape = field?.unsupportedShape() ?: UnsupportedDeclarationShape.ARCH_TEST_METHOD.takeIf { member is PsiMethod }
         val declaringClass = member.containingClass
         val analyzeScope = declaringClass?.analyzeScope() ?: AnalyzeScope.All
-        val declaringClassName = declaringClass?.jvmBinaryName
+        val id = RuleId(declaringClass?.jvmBinaryName, if (member is PsiMethod) RuleMemberKind.METHOD else RuleMemberKind.FIELD, name)
         val declaringClassIgnored = declaringClass?.let(ignoreReader::isArchIgnored) == true
         if (field != null && shape == null) {
             return ArchRuleSource(
-                ruleName = name,
+                id = id,
                 fieldPointer = SmartPointerManager.createPointer(field),
                 initializer = field.initializer ?: return null,
                 analyzeScope = analyzeScope,
-                declaringClassName = declaringClassName,
                 declaringClassIgnored = declaringClassIgnored,
             )
         }
         if (shape == null || !annotation.resolvesTo(ARCH_TEST_FQN)) return null
         return UnsupportedArchTestSource(
-            ruleName = name,
+            id = id,
             memberPointer = SmartPointerManager.createPointer(member),
             shape = shape,
             initializer = field?.initializer,
             analyzeScope = analyzeScope,
-            declaringClassName = declaringClassName,
-            memberKind = if (member is PsiMethod) RuleMemberKind.METHOD else RuleMemberKind.FIELD,
             declaringClassIgnored = declaringClassIgnored,
         )
     }
