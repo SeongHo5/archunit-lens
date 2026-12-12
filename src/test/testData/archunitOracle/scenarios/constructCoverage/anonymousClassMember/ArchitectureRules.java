@@ -4,7 +4,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest
     static final ArchRule model_constructors_are_private = constructors()
             .that().areDeclaredInClassesThat().resideInAPackage("..model..")

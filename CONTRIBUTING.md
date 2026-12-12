@@ -78,6 +78,7 @@ A leaf is one supported ArchUnit DSL method, such as `haveSimpleNameEndingWith` 
 ## Test and fixture conventions
 
 - Production Kotlin code lives under `src/main/kotlin/io/github/archunitlens`.
+- Classes that only the performance smoke runs inside the IDE live in the `performanceSmoke` source set (`src/performanceSmoke/kotlin`, see `src/test/performance/README.md`). They are compiled against the plugin and never packaged; `verifyPluginJarExcludesTestOnlyCode`, part of `check`, fails when the plugin JAR contains a class or other file of `io.github.archunitlens.performance`.
 - Tests mirror that package structure under `src/test/kotlin` and use JUnit 4 plus IntelliJ Platform fixtures.
 - Java fixture inputs belong in `src/test/testData`; move high-value inline snippets there when changing a scenario.
 - Name tests after the rule or quick fix behavior they protect.

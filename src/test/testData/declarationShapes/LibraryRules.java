@@ -5,7 +5,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class LibraryRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class LibraryRules {
     @ArchTest
     static final ArchRule library_rule = classes().that().resideInAPackage("..library..")
             .should().haveSimpleNameEndingWith("Library");

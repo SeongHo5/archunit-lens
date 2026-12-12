@@ -31,6 +31,8 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("ArchTest.java"))
+        // The rule classes of the fixtures carry @AnalyzeClasses(packages = ""), so a test class runs their rules.
+        addAnalyzeClassesDeclaration()
     }
 
     fun testUnrelatedJavaAndNonJavaEditsReuseAllThirtyRuleFiles() {
@@ -123,7 +125,7 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class CustomTypeRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class CustomTypeRules {
                     @ArchTest
                     static final CustomRule custom = classes().should().haveSimpleNameEndingWith("Service");
 
@@ -286,7 +288,6 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     }
 
     fun testExternalConstantEditsReparseAnalyzeClassesScope() {
-        addAnalyzeClassesDeclaration()
         myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
         // ScopeConstants.ROOT = Prefixes.ROOT + ".allowed"; Prefixes.ROOT = Roots.BASE; Roots.BASE = "com".
         val roots = myFixture.addFileToProject("com/rules/Roots.java", testData("Roots.java"))
@@ -486,7 +487,6 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     }
 
     fun testPackagesOfTargetEditReparsesAnalyzeClassesScope() {
-        addAnalyzeClassesDeclaration()
         val anchor = myFixture.addFileToProject("com/allowed/domain/ScopeAnchor.java", archRulesData("analyzeScopeAnchor.java"))
         myFixture.addFileToProject("com/rules/PackagesOfScopeRules.java", testData("PackagesOfScopeRules.java"))
         val unrelated = addUnrelatedJavaFile()
@@ -662,6 +662,7 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         }
         appendLine()
         val superclass = if (index == INHERITED_ROOTS_RULE_FILE) " extends OwnershipBase" else ""
+        appendLine("@com.tngtech.archunit.junit.AnalyzeClasses(packages = \"\")")
         appendLine("class Rules$index$superclass {")
         repeat(RULES_PER_FILE) { rule ->
             val target = if (index == UNIQUE_TARGET_RULE_FILE && rule == 2) "OnlyInRules3" else "Target${rule % SHARED_TARGETS}"
@@ -693,7 +694,7 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class DumbRules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class DumbRules {
                 @ArchTest
                 static final ArchRule assignable_to_dumb_target = classes().that().areNotEnums()
                         .should().beAssignableTo(DumbTarget.class);
@@ -708,7 +709,7 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class SuffixRules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class SuffixRules {
                 @ArchTest
                 static final ArchRule controllers = classes().that().resideInAPackage("..controller..")
                         .should().haveSimpleNameEndingWith("$suffix");

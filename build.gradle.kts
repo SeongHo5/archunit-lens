@@ -3,12 +3,14 @@
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.intellij.platform.gradle.performanceTest.ProfilerName
+import org.jetbrains.intellij.platform.gradle.tasks.ComposedJarTask
 import org.jetbrains.intellij.platform.gradle.tasks.PublishPluginTask
 import org.jetbrains.intellij.platform.gradle.tasks.SignPluginTask
 import org.jetbrains.intellij.platform.gradle.tasks.TestIdePerformanceTask
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import java.util.zip.ZipFile
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -78,7 +80,33 @@ val oracle: SourceSet = sourceSets.create("oracle")
 /** Unit tests of the oracle programs that run without ArchUnit, the IntelliJ Platform, and the network. */
 val oracleTest: SourceSet = sourceSets.create("oracleTest")
 
-listOf(oracle, oracleTest).forEach { sourceSet ->
+/**
+ * Classes that only the testIdePerformance smoke runs in the IDE, through %runClassInPlugin. They are compiled against
+ * the plugin, including its internal declarations, and never packaged into it.
+ */
+val performanceSmoke: SourceSet = sourceSets.create("performanceSmoke")
+
+kotlin.target.compilations.named(performanceSmoke.name) {
+    associateWith(kotlin.target.compilations.getByName(SourceSet.MAIN_SOURCE_SET_NAME))
+}
+
+// The association copies the dependencies declared in the main configurations, not the IntelliJ Platform that
+// compileOnly extends from. The IDE provides the platform and the Kotlin stdlib at run time.
+configurations.named(performanceSmoke.compileOnlyConfigurationName) {
+    extendsFrom(configurations.compileOnly.get())
+}
+
+// The IntelliJ Platform Gradle Plugin resolves the IDE into class path JARs through artifact transforms that the
+// intellijPlatform* attributes select, and it sets them on the main and test classpaths only.
+configurations.named(performanceSmoke.compileClasspathConfigurationName) {
+    val mainAttributes = configurations.compileClasspath.get().attributes
+    mainAttributes.keySet().filter { it.name.startsWith("intellijPlatform") }.forEach { key ->
+        @Suppress("UNCHECKED_CAST")
+        attributes.attribute(key as Attribute<Any>, mainAttributes.getAttribute(key)!!)
+    }
+}
+
+listOf(oracle, oracleTest, performanceSmoke).forEach { sourceSet ->
     tasks.named<ProcessResources>(sourceSet.processResourcesTaskName) {
         // The IntelliJ Platform Gradle Plugin copies the patched plugin.xml into META-INF of every ProcessResources
         // task. Exclude patterns match source paths, and that copy has the source path plugin.xml.
@@ -316,14 +344,60 @@ val verifyArchUnitOracleIsolation = tasks.register("verifyArchUnitOracleIsolatio
     }
 }
 
+/**
+ * Keeps the test-only classes of the performance smoke out of the plugin JAR, which prepareSandbox copies unchanged into
+ * the lib directory of the distribution that buildPlugin archives.
+ */
+val verifyPluginJarExcludesTestOnlyCode = tasks.register("verifyPluginJarExcludesTestOnlyCode") {
+    group = "verification"
+    description = "Fail when the plugin JAR contains classes of the performance smoke."
+
+    val pluginJar = tasks.named<ComposedJarTask>("composedJar").flatMap { it.archiveFile }
+    inputs.file(pluginJar).withPropertyName("pluginJar").withPathSensitivity(PathSensitivity.NONE)
+    doLast {
+        val testOnlyEntries = ZipFile(pluginJar.get().asFile).use { jar ->
+            // Directory entries are skipped: an incremental build can keep the empty package directory in the output.
+            jar.entries().asSequence()
+                .filter { !it.isDirectory && it.name.startsWith("io/github/archunitlens/performance/") }
+                .map { it.name }
+                .toList()
+        }
+        check(testOnlyEntries.isEmpty()) {
+            "The plugin JAR must not contain the classes of the performance smoke (src/performanceSmoke): $testOnlyEntries"
+        }
+    }
+}
+
 tasks.check {
-    dependsOn(oracleTestTask, verifyArchUnitOracleIsolation)
+    dependsOn(oracleTestTask, verifyArchUnitOracleIsolation, verifyPluginJarExcludesTestOnlyCode)
+}
+
+/**
+ * The test data directory of testIdePerformance: the scripts and projects of src/test/performance, with
+ * @PERFORMANCE_SMOKE_CLASSES@ in the scripts replaced by the classes directory of the performanceSmoke source set. The
+ * IDE opens each project from this directory, and %runClassInPlugin loads the classes from that directory on top of the
+ * class loader of the installed plugin.
+ */
+val preparePerformanceSmokeTestData = tasks.register<Sync>("preparePerformanceSmokeTestData") {
+    description = "Copy the performance smoke scripts and projects with the classes directory of the smoke filled in."
+
+    val smokeClasses = tasks.named<KotlinCompile>(performanceSmoke.getCompileTaskName("kotlin")).flatMap { it.destinationDirectory }
+    val smokeClassesArgument = smokeClasses.map { "\"${it.asFile.absolutePath}\"" }
+    inputs.files(smokeClasses).withPropertyName("performanceSmokeClasses").withNormalizer(ClasspathNormalizer::class)
+    inputs.property("performanceSmokeClassesArgument", smokeClassesArgument)
+    from(layout.projectDirectory.dir("src/test/performance")) {
+        exclude("README.md")
+    }
+    into(layout.buildDirectory.dir("performance-smoke"))
+    filesMatching("*.ijperf") {
+        filter { line -> line.replace("@PERFORMANCE_SMOKE_CLASSES@", smokeClassesArgument.get()) }
+    }
 }
 
 val testIdePerformanceArtifacts = layout.buildDirectory.dir("reports/testIdePerformance")
 
 tasks.named<TestIdePerformanceTask>("testIdePerformance") {
-    testDataDirectory.set(layout.projectDirectory.dir("src/test/performance"))
+    testDataDirectory.set(layout.dir(preparePerformanceSmokeTestData.map { it.destinationDir }))
     artifactsDirectory.set(testIdePerformanceArtifacts)
     profilerName.set(ProfilerName.ASYNC)
     // The IDE runs unattended. The IntelliJ Platform Gradle Plugin turns off the data sharing consent and the privacy
