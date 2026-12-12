@@ -508,7 +508,7 @@ private sealed interface MemberStatus {
     /** Test classes run the rule; [scope] is the [AnalyzeScope.union] of their scopes. */
     data class Runs(val scope: AnalyzeScope) : MemberStatus
 
-    /** No test class that the plugin can see runs the rule, so ArchUnit does not run it either; it is not evaluated. */
+    /** The plugin finds no test class that runs the rule; ArchUnit runs a rule only from such a class. It is not evaluated. */
     data object Unconfirmed : MemberStatus
 
     /** Every path ignores the rule, or it has none and its class is `@ArchIgnore`d; it is left out. */

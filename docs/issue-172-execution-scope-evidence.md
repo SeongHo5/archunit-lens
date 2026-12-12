@@ -2,7 +2,7 @@
 
 ## Decision
 
-A rule's scope is the union of the `@AnalyzeClasses` scopes of the test classes that run it, as ArchUnit 1.4.1's JUnit 5 engine runs them: a test class finds `@AnalyzeClasses` directly or as a runtime-retained meta-annotation, and runs its own `@ArchTest` members, the ones it inherits, and the ones it includes through `@ArchTest ArchTests` fields. ArchUnit Lens computes these execution paths without running ArchUnit or user code; a path it cannot prove adds nothing (`Unknown ∪ P = P`), and a rule without any path is not evaluated, because ArchUnit does not run it either: the Rule Overview lists it as execution path unconfirmed.
+A rule's scope is the union of the `@AnalyzeClasses` scopes of the test classes that run it, as ArchUnit 1.4.1's JUnit 5 engine runs them: a test class finds `@AnalyzeClasses` directly or as a runtime-retained meta-annotation, and runs its own `@ArchTest` members, the ones it inherits, and the ones it includes through `@ArchTest ArchTests` fields. ArchUnit Lens computes these execution paths without running ArchUnit or user code; a path it cannot prove adds nothing (`Unknown ∪ P = P`), and a rule without any path that ArchUnit Lens can find is not evaluated, because ArchUnit runs an `@ArchTest` member only from a class with `@AnalyzeClasses`: the Rule Overview lists it as execution path unconfirmed. Test classes are read only from the project's Java sources, so a rule run only by a Kotlin or compiled test class is unconfirmed too.
 
 The cases below were run against real ArchUnit 1.4.1 JARs. The inspection tests in `ExecutionScopeInspectionTest` mirror them; their fixtures under `src/test/testData/executionScope/cases` keep the class and rule names of the rows they come from.
 
