@@ -31,7 +31,7 @@ class ArchUnitLensConfigurableTest : BasePlatformTestCase() {
         val ep = Configurable.PROJECT_CONFIGURABLE.getExtensions(project).single { it.id == "io.github.archunitlens.settings" }
         val configurable = ep.createConfigurable() as ArchUnitLensConfigurable
         try {
-            val page = configurable.createComponent()!!
+            val page = configurable.createComponent()
 
             assertNotNull(page.checkBoxOrNull(ArchUnitLensBundle.message("settings.project.useProjectSettings")))
         } finally {
@@ -42,7 +42,7 @@ class ArchUnitLensConfigurableTest : BasePlatformTestCase() {
     fun testPageWithoutProjectEditsTheApplicationValues() {
         listOf(ArchUnitLensConfigurable(), ArchUnitLensConfigurable(ProjectManager.getInstance().defaultProject)).forEach { configurable ->
             try {
-                val page = configurable.createComponent()!!
+                val page = configurable.createComponent()
                 assertNull(page.checkBoxOrNull(ArchUnitLensBundle.message("settings.project.useProjectSettings")))
                 assertEquals(1, page.all<JTextField>().size)
                 assertFalse(configurable.isModified)
@@ -75,7 +75,7 @@ class ArchUnitLensConfigurableTest : BasePlatformTestCase() {
     fun testProjectSwitchDecidesWhichValuesTheFieldsEdit() {
         val configurable = ArchUnitLensConfigurable(project)
         try {
-            val page = configurable.createComponent()!!
+            val page = configurable.createComponent()
             val switch = page.checkBoxOrNull(ArchUnitLensBundle.message("settings.project.useProjectSettings"))!!
             assertFalse(switch.isSelected)
             assertFalse(configurable.isModified)
@@ -117,7 +117,7 @@ class ArchUnitLensConfigurableTest : BasePlatformTestCase() {
     fun testDisplayValuesApplyToAllProjectsAndKeepTheirPlaceWithEitherSwitchPosition() {
         val configurable = ArchUnitLensConfigurable(project)
         try {
-            val page = configurable.createComponent()!!
+            val page = configurable.createComponent()
             page.checkBoxOrNull(ArchUnitLensBundle.message("settings.project.useProjectSettings"))!!.doClick()
             page.checkBoxOrNull(ArchUnitLensBundle.message("settings.overview.showUnsupported"))!!.isSelected = false
             page.checkBoxOrNull(ArchUnitLensBundle.message("settings.overview.showUnconfirmed"))!!.isSelected = false
@@ -136,7 +136,7 @@ class ArchUnitLensConfigurableTest : BasePlatformTestCase() {
     fun testContentStaysAtTheTopOfATallerPageWithoutFiller() {
         listOf(ArchUnitLensConfigurable(), ArchUnitLensConfigurable(project)).forEach { configurable ->
             try {
-                val page = configurable.createComponent()!!
+                val page = configurable.createComponent()
                 val width = page.preferredSize.width
                 // Comments wrap to the laid-out width, so the preferred height is read again after the first layout.
                 page.size = Dimension(width, page.preferredSize.height)
@@ -160,7 +160,7 @@ class ArchUnitLensConfigurableTest : BasePlatformTestCase() {
         service<ArchUnitLensSettings>().update { it.excludedPathFragments = "gen,build/generated" }
         val configurable = ArchUnitLensConfigurable()
         try {
-            val field = configurable.createComponent()!!.exclusionField()
+            val field = configurable.createComponent().exclusionField()
 
             assertTrue(field is ExpandableTextField)
             assertEquals("gen,build/generated", field.text)
