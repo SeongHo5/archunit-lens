@@ -72,7 +72,7 @@ rule은 ArchUnit JUnit 5 engine처럼 그 rule을 실행하는 test class 범위
 <code>@AnalyzeClasses</code>를 직접 또는 runtime에 유지되는 meta-annotation으로 붙인 class는 자기 rule, superclass와 interface에서 상속한 rule,
 <code>@ArchTest ArchTests</code> field로 포함한 class의 rule을 실행합니다. 범위를 증명할 수 없는 test class는 아무것도 더하지 않으며,
 ArchUnit Lens가 실행하는 test class를 찾지 못한 rule은 평가하지 않고, Rule Overview에 실행 경로 미확인으로 표시합니다.
-ArchUnit은 <code>@AnalyzeClasses</code>가 있는 class에서만 <code>@ArchTest</code> member를 실행합니다. test class는 project의 Java 소스에서만 읽으며 Kotlin이나 compiled class는 읽지 않습니다.
+ArchUnit은 <code>@AnalyzeClasses</code>가 있는 class에서만 <code>@ArchTest</code> member를 실행합니다. test class는 project의 Java 소스에서만 읽으며 Kotlin이나 compiled class는 읽지 않고, 해석할 수 없는 annotation을 거쳐야만 <code>@AnalyzeClasses</code>에 닿는 class는 아무 rule도 실행하지 않는 것으로 봅니다.
 평가하려면 <code>@AnalyzeClasses</code>가 있는 Java test class에서 rule class를 상속하거나 <code>@ArchTest ArchTests.in(...)</code> field로 포함하세요.
 rule class에 <code>@AnalyzeClasses</code>를 직접 붙이면 그 class가 독립된 test class가 되어 ArchUnit도 그 범위로 실행합니다. Rule Overview는 rule을 실행하는 test class를 모두 보여 줍니다.
 </p>

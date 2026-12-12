@@ -89,7 +89,7 @@ the rules they inherit from superclasses and interfaces, and the rules of classe
 <code>@ArchTest ArchTests</code> fields. A test class whose scope cannot be proven adds nothing; a rule for which ArchUnit Lens finds no
 test class that runs it is not evaluated, because ArchUnit runs an <code>@ArchTest</code> member only from a class with
 <code>@AnalyzeClasses</code>, and the Rule Overview lists it as execution path unconfirmed. Test classes are read from the project's Java
-sources only, not from Kotlin or compiled classes. To have such a rule evaluated, extend its class or include it through an
+sources only, not from Kotlin or compiled classes, and a class that could reach <code>@AnalyzeClasses</code> only through an annotation that does not resolve runs nothing. To have such a rule evaluated, extend its class or include it through an
 <code>@ArchTest ArchTests.in(...)</code> field from a Java test class with <code>@AnalyzeClasses</code>, or annotate its class with
 <code>@AnalyzeClasses</code>, which makes it a test class of its own that ArchUnit also runs with that scope. The Rule Overview lists each test class that runs a rule.
 </p>
