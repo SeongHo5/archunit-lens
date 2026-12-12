@@ -386,8 +386,8 @@ private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyz
         is PackageDependencyBanRule -> compiledSourcePackagePatterns.any { it.matches(packageName) }
         is ClassNameSuffixRule -> compiledSourcePackagePattern.matches(packageName)
         is ForbiddenAnnotationRule -> compiledSourcePackagePattern.matches(packageName)
+        is ClassConventionRule -> predicate.mayMatchPackage(packageName)
         is AnnotationExclusivityRule,
-        is ClassConventionRule,
         is InterfaceNamingRule,
         is ClassMetaAnnotationRule,
         is MethodMetaAnnotationRule,
@@ -395,3 +395,15 @@ private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyz
         is MemberConventionRule,
         -> true
     }
+
+/**
+ * Whether the selector can select a class of [packageName], judged only by what its package leaves prove: a
+ * conjunction restricts by each conjunct, a disjunction only when both sides restrict, and every other leaf, including
+ * `resideOutsideOfPackage(s)`, selects any package.
+ */
+private fun PredicateExpr.mayMatchPackage(packageName: String): Boolean = when (this) {
+    is PredicateExpr.ResideInPackages -> compiledPatterns.any { it.matches(packageName) }
+    is PredicateExpr.And -> left.mayMatchPackage(packageName) && right.mayMatchPackage(packageName)
+    is PredicateExpr.Or -> left.mayMatchPackage(packageName) || right.mayMatchPackage(packageName)
+    else -> true
+}
