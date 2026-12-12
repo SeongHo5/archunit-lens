@@ -1,0 +1,248 @@
+package io.github.archunitlens.inspections
+
+import com.intellij.testFramework.VfsTestUtil
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import io.github.archunitlens.testing.withContentRoot
+import java.nio.file.Path
+
+/**
+ * Warnings follow the test classes that run a rule, as ArchUnit 1.4.1's JUnit 5 engine does. Each fixture mirrors
+ * a case of `docs/issue-172-execution-scope-evidence.md`, and each expected package set is the set of packages the
+ * engine imported for that rule there: `ev.target.a`, `ev.target.b`, both, or none. `ev.target.c` is imported by
+ * no case, so a warning there means a scope was widened.
+ */
+class ExecutionScopeInspectionTest : BasePlatformTestCase() {
+    override fun setUp() {
+        super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+        myFixture.addArchUnitEntryPointDeclarations()
+        STUBS.forEach { (path, file) -> myFixture.addFileToProject(path, testData("stubs/$file")) }
+        TARGET_PACKAGES.forEach { packageName ->
+            val simpleName = packageName.substringAfterLast('.').uppercase() + "1"
+            myFixture.addFileToProject("${packageName.replace('.', '/')}/$simpleName.java", "package $packageName; public class $simpleName {}")
+        }
+        myFixture.enableInspections(ArchUnitLensInspection())
+    }
+
+    fun testMetaAnnotatedTestClassRunsItsRulesWithTheMetaAnnotationScope() {
+        addCase("C02MetaTests")
+
+        assertWarnedPackages("c02a_meta_rule", "ev.target.a")
+        assertWarnedPackages("c02b_meta_meta_rule", "ev.target.a")
+        // A meta-annotation that is not retained at runtime is not seen: the class does not run, so the rule keeps
+        // the all-package scope of a rule without an execution path.
+        assertWarnedPackages("c02c_class_retention_rule", "ev.target.a", "ev.target.b", "ev.target.c")
+        // The first @AnalyzeClasses in depth-first declaration order wins.
+        assertWarnedPackages("c02f_rule", "ev.target.b")
+        assertWarnedPackages("c02g_rule", "ev.target.b")
+    }
+
+    fun testRuleInSuperclassRunsWithTheScopesOfEveryTestClassThatInheritsIt() {
+        addCase("C03InheritanceTests")
+
+        assertWarnedPackages("c03_base_static", "ev.target.a", "ev.target.b")
+        assertWarnedPackages("c06a_own_rule", "ev.target.a")
+    }
+
+    fun testShadowedRuleRunsOnlyWhereItIsNotHidden() {
+        addCase("C03InheritanceTests")
+
+        // The base field runs only through C03bSubViaMidTest; C03aSubTest runs its own field of the same name.
+        assertEquals(setOf("ev.target.a"), warnedPackages("c03_shadowed", MUST_BE_INTERFACE))
+        assertEquals(setOf("ev.target.b"), warnedPackages("c03_shadowed", MUST_BE_ENUM))
+    }
+
+    fun testIncludedRuleClassRunsWithTheScopeOfEveryIncludingTestClass() {
+        addCase("C04InclusionTests")
+
+        assertWarnedPackages("c04_outer_lib_rule", "ev.target.b")
+        assertWarnedPackages("c04_lib_static", "ev.target.a", "ev.target.b")
+    }
+
+    fun testRuleDeclaredByOneTestClassAndIncludedByAnotherRunsWithBothScopes() {
+        addCase("C04InclusionTests")
+
+        assertWarnedPackages("c04a_annotated_lib_rule", "ev.target.a", "ev.target.b")
+    }
+
+    fun testArchIgnoreOnASuperclassDoesNotSkipTheRulesASubclassRuns() {
+        addCase("C05IgnoreTests")
+
+        assertWarnedPackages("c05_rule_in_ignored_base", "ev.target.a")
+    }
+
+    fun testRuleReachedOnlyThroughAnIgnoredInclusionIsLeftOut() {
+        addCase("C05IgnoreTests")
+
+        assertWarnedPackages("c05_control_rule", "ev.target.a")
+        assertWarnedPackages("c05_nested_lib_rule")
+    }
+
+    fun testIgnoredMemberIsLeftOut() {
+        addCase("C05IgnoreTests")
+
+        assertWarnedPackages("c05_ignored_rule_in_lib")
+        assertWarnedPackages("c05_ignored_rule_in_base")
+        assertWarnedPackages("c05_meta_ignored_rule")
+        // Positive controls: the members next to them run.
+        assertWarnedPackages("c05_plain_lib_rule", "ev.target.a")
+        assertWarnedPackages("c05_control_rule", "ev.target.a")
+    }
+
+    fun testIncludedClassWithArchIgnoreDirectlyOrAsAMetaAnnotationIsSkipped() {
+        addCase("C05IgnoreTests")
+
+        assertWarnedPackages("c05_rule_in_ignored_lib")
+        assertWarnedPackages("c05_rule_in_meta_ignored_lib")
+        assertWarnedPackages("c05_plain_lib_rule", "ev.target.a")
+    }
+
+    fun testIgnoredTestClassRunsNoRule() {
+        addCase("C05IgnoreTests")
+
+        assertWarnedPackages("c05b_rule_in_ignored_runnable")
+        assertWarnedPackages("c05_control_rule", "ev.target.a")
+    }
+
+    fun testRuleSkippedOnOnePathKeepsTheScopeOfThePathThatRunsIt() {
+        addCase("C05IgnoreTests")
+
+        assertWarnedPackages("c05_partly_ignored_rule", "ev.target.a")
+        assertWarnedPackages("c05d_control_rule", "ev.target.b")
+    }
+
+    fun testEmptyPackagesResolveToThePackageOfEachTestClassThatRunsTheRule() {
+        addCase("C09EmptyPackagesRules")
+        addCase("C09aEmptyPackagesTest", "ev/target/a")
+        addCase("C09bEmptyPackagesTest", "ev/target/b")
+
+        assertWarnedPackages("c09_inherited_rule", "ev.target.a", "ev.target.b")
+        assertWarnedPackages("c09_included_rule", "ev.target.a", "ev.target.b")
+    }
+
+    fun testArchIgnoreOnAnInterfaceSkipsTheTestClassThatImplementsIt() {
+        addCase("C08ClassIgnoreTests")
+
+        assertWarnedPackages("c08a_own_rule")
+        assertWarnedPackages("c08b_own_rule")
+        assertWarnedPackages("c08e_own_rule")
+        // Positive control: the interface of a superclass is not searched, so this class runs.
+        assertWarnedPackages("c08c_own_rule", "ev.target.a")
+        // Skipped through C08a and C08b, still run through C08c.
+        assertWarnedPackages("c08_rule_in_ignored_interface", "ev.target.a")
+    }
+
+    fun testInheritedAnnotationThatCarriesArchIgnoreSkipsTheSubclass() {
+        addCase("C08ClassIgnoreTests")
+
+        assertWarnedPackages("c08d_own_rule")
+        assertWarnedPackages("c08d_rule_in_inherited_skip_base")
+        assertWarnedPackages("c08c_own_rule", "ev.target.a")
+    }
+
+    fun testIncludedClassIsSkippedThroughItsInterfaceOrAnInheritedAnnotation() {
+        addCase("C08ClassIgnoreTests")
+
+        assertWarnedPackages("c08f_lib_rule")
+        assertWarnedPackages("c08g_lib_rule")
+        assertWarnedPackages("c08f_control_rule", "ev.target.b")
+    }
+
+    fun testUnknownScopeAddsNoPackageToTheUnion() {
+        addCase("C06UnionTests")
+
+        assertWarnedPackages("c06_union_with_unknown", "ev.target.a")
+    }
+
+    fun testJunit4RunnerDoesNotRunInterfaceRules() {
+        addCase("C06UnionTests")
+
+        assertWarnedPackages("d_interface_rule", "ev.target.a")
+    }
+
+    fun testInclusionCycleProvesNoScopeForTheRulesInsideIt() {
+        addCase("C07InclusionCycleTest")
+
+        assertWarnedPackages("c07_control", "ev.target.a")
+        assertWarnedPackages("c07_rule_in_cycle_a")
+    }
+
+    fun testTestClassesWithTheSameBinaryNameKeepTheScopeTheyDeclare() {
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
+        myFixture.addFileToProject("ev/dup/ArchitectureTest.java", duplicatedTestClass("ev.target.a"))
+        // Positive control: alone, the class runs its rule with its own scope.
+        assertWarnedPackages("dup_rule", "ev.target.a")
+
+        myFixture.withContentRoot(module, "second-module-src", ContentRootKind.PRODUCTION_SOURCE) { root ->
+            VfsTestUtil.createFile(root, "ev/dup/ArchitectureTest.java", duplicatedTestClass("ev.target.b"))
+            // Each declaration keeps its own scope; neither takes the execution path of the other.
+            assertWarnedPackages("dup_rule", "ev.target.a", "ev.target.b")
+        }
+    }
+
+    private fun duplicatedTestClass(packageName: String): String = """
+        package ev.dup;
+
+        import com.tngtech.archunit.junit.AnalyzeClasses;
+        import com.tngtech.archunit.junit.ArchTest;
+        import com.tngtech.archunit.lang.ArchRule;
+
+        import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+        @AnalyzeClasses(packages = "$packageName")
+        public class ArchitectureTest {
+            @ArchTest
+            static final ArchRule dup_rule = classes().should().beInterfaces();
+        }
+    """.trimIndent()
+
+    private fun addCase(
+        name: String,
+        directory: String = "ev/tests",
+    ) {
+        myFixture.addFileToProject("$directory/$name.java", testData("cases/$name.java"))
+    }
+
+    private fun assertWarnedPackages(
+        ruleName: String,
+        vararg expected: String,
+    ) {
+        assertEquals(ruleName, expected.toSet(), warnedPackages(ruleName))
+    }
+
+    /** The target packages whose class gets a warning from [ruleName], optionally only warnings that mention [detail]. */
+    private fun warnedPackages(
+        ruleName: String,
+        detail: String? = null,
+    ): Set<String> = TARGET_PACKAGES.filter { packageName ->
+        val simpleName = packageName.substringAfterLast('.').uppercase() + "1"
+        myFixture.configureFromTempProjectFile("${packageName.replace('.', '/')}/$simpleName.java")
+        myFixture.doHighlighting().archUnitLensWarningsByRule().any { (rule, warning) ->
+            rule == ruleName && (detail == null || warning.description.orEmpty().contains(detail))
+        }
+    }.toSet()
+
+    private fun testData(path: String): String = Path.of("src/test/testData/executionScope/$path").toFile().readText()
+
+    private companion object {
+        val TARGET_PACKAGES = listOf("ev.target.a", "ev.target.b", "ev.target.c")
+        val MUST_BE_INTERFACE: String = ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")
+        val MUST_BE_ENUM: String = ArchUnitLensBundle.message("inspection.problem.class.mustBeEnum")
+        val STUBS = listOf(
+            "com/tngtech/archunit/junit/AnalyzeClasses.java" to "AnalyzeClasses.java",
+            "com/tngtech/archunit/junit/ArchTest.java" to "ArchTest.java",
+            "com/tngtech/archunit/junit/ArchTests.java" to "ArchTests.java",
+            "com/tngtech/archunit/junit/ArchIgnore.java" to "ArchIgnore.java",
+            "com/tngtech/archunit/junit/ArchUnitRunner.java" to "ArchUnitRunner.java",
+            "org/junit/runner/RunWith.java" to "RunWith.java",
+            "java/lang/annotation/Retention.java" to "Retention.java",
+            "java/lang/annotation/RetentionPolicy.java" to "RetentionPolicy.java",
+            "java/lang/annotation/Inherited.java" to "Inherited.java",
+        )
+    }
+}

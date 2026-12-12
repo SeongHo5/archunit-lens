@@ -1527,7 +1527,10 @@ object ArchRuleParser {
     private fun discoverUnsupportedDeclaration(source: UnsupportedArchTestSource): DiscoveredArchRule {
         val reason = UnsupportedReason.UnsupportedDeclaration(source.shape)
         val initializer = source.initializer
-            ?.takeIf { source.shape != UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION }
+            ?.takeIf {
+                source.shape != UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION &&
+                    source.shape != UnsupportedDeclarationShape.UNRESOLVED_RULE_LIBRARY_INCLUSION
+            }
         val callsWithSource = initializer?.let(RawCallExtractor::callsWithSource).orEmpty()
         val descriptor = if (initializer != null && callsWithSource.isNotEmpty()) {
             unsupportedDescriptor(source, initializer, callsWithSource.splitTrailingRuleModifiers(), reason)
