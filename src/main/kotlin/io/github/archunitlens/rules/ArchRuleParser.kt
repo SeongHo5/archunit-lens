@@ -51,7 +51,6 @@ private val PRIMITIVE_TYPE_NAMES = setOf(
 internal enum class ExactHandlerFamily {
     PACKAGE_DEPENDENCY_BAN,
     FORBIDDEN_ANNOTATION,
-    INTERFACE_NAMING,
     CLASS_META_ANNOTATION,
     METHOD_META_ANNOTATION,
     CODE_ACCESS,
@@ -241,7 +240,6 @@ object ArchRuleParser {
         is ClassConventionRule -> copy(reason = reason)
         is PackageDependencyBanRule -> copy(reason = reason)
         is ForbiddenAnnotationRule -> copy(reason = reason)
-        is InterfaceNamingRule -> copy(reason = reason)
         is ClassMetaAnnotationRule -> copy(reason = reason)
         is MethodMetaAnnotationRule -> copy(reason = reason)
         is NoClassesCodeAccessRule -> copy(reason = reason)
@@ -300,7 +298,6 @@ object ArchRuleParser {
         val rule = when (family) {
             ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN -> parsePackageDependencyBan(source, calls)
             ExactHandlerFamily.FORBIDDEN_ANNOTATION -> parseForbiddenAnnotation(source, calls)
-            ExactHandlerFamily.INTERFACE_NAMING -> parseInterfaceNaming(source, calls)
             ExactHandlerFamily.CLASS_META_ANNOTATION -> parseClassMetaAnnotation(source, calls)
             ExactHandlerFamily.METHOD_META_ANNOTATION -> parseMethodMetaAnnotation(source, calls)
             ExactHandlerFamily.CODE_ACCESS -> parseNoClassesCodeAccess(source, calls)
@@ -476,41 +473,6 @@ object ArchRuleParser {
         )
     }
 
-    private fun parseInterfaceNaming(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): InterfaceNamingRule? {
-        if (calls.firstOrNull()?.name != "classes") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return null
-        if (!calls.matchesExactShape(
-                predicateNames = listOf("classes", "that", "haveSimpleNameEndingWith"),
-                conditionNames = listOf("beInterfaces", "andShould", "beAssignableTo"),
-            )
-        ) {
-            return null
-        }
-
-        val requiredSuffix = calls
-            .take(shouldIndex)
-            .firstStringArg("haveSimpleNameEndingWith")
-            ?: return null
-        val conditionCalls = calls.drop(shouldIndex + 1)
-        if (conditionCalls.none { it.name == "beInterfaces" }) return null
-        val assignableTo = conditionCalls
-            .firstAnnotationArg("beAssignableTo", source.initializer)
-            ?.let { findClassByBinaryName(source.initializer.project, it, source.initializer.resolveScope)?.jvmBinaryName }
-            ?: return null
-
-        return InterfaceNamingRule(
-            ruleName = source.ruleName,
-            requiredSuffix = requiredSuffix,
-            assignableToQualifiedName = assignableTo,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
-    }
-
     private fun parseClassMetaAnnotation(
         source: ArchRuleSource,
         calls: List<RawCall>,
@@ -656,8 +618,6 @@ object ArchRuleParser {
                     )
             ExactHandlerFamily.FORBIDDEN_ANNOTATION -> predicateNames == listOf("noClasses", "that", "resideInAPackage") &&
                 conditionNames == listOf("beAnnotatedWith")
-            ExactHandlerFamily.INTERFACE_NAMING -> predicateNames == listOf("classes", "that", "haveSimpleNameEndingWith") &&
-                conditionNames == listOf("beInterfaces", "andShould", "beAssignableTo")
             ExactHandlerFamily.CLASS_META_ANNOTATION -> predicateNames == listOf("classes", "that", "areInterfaces") &&
                 conditionNames == listOf("notBeMetaAnnotatedWith")
             ExactHandlerFamily.METHOD_META_ANNOTATION ->
@@ -1537,18 +1497,6 @@ object ArchRuleParser {
             reason = reason,
             supportStatus = SupportStatus.Supported,
             polarity = calls.rootPolarity(),
-        )
-        is InterfaceNamingRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = calls.predicateExpr(source.initializer) ?: PredicateExpr.Leaf("haveSimpleNameEndingWith($requiredSuffix)"),
-            condition = ConditionExpr.And(
-                ConditionExpr.Leaf("beInterfaces"),
-                ConditionExpr.Leaf("beAssignableTo($assignableToQualifiedName)"),
-            ),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
         )
         is ClassMetaAnnotationRule -> RuleDescriptor(
             subject = SubjectKind.Classes,

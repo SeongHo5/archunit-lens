@@ -42,15 +42,6 @@ internal sealed interface ArchUnitViolation {
         val forbiddenQualifiedName: String,
     ) : ArchUnitViolation
 
-    data class MissingInterface(
-        override val rule: LiveArchRule,
-    ) : ArchUnitViolation
-
-    data class MissingAssignableType(
-        override val rule: LiveArchRule,
-        val assignableToQualifiedName: String,
-    ) : ArchUnitViolation
-
     /**
      * [removableAnnotation] is the annotation the warning is reported on when removing it alone resolves [detail];
      * the removal quick fix is offered for it unless another condition of the rule requires an annotation.
@@ -158,8 +149,6 @@ private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (thi
     is ArchUnitViolation.ClassConvention -> classConventionFixes()
     is ArchUnitViolation.MemberConvention -> listOfNotNull(removableAnnotation?.let(::RemoveAnnotationQuickFix))
     is ArchUnitViolation.ForbiddenDependency,
-    is ArchUnitViolation.MissingInterface,
-    is ArchUnitViolation.MissingAssignableType,
     is ArchUnitViolation.ForbiddenFieldAccess,
     is ArchUnitViolation.ForbiddenMethodCall,
     is ArchUnitViolation.ForbiddenConstructorCall,
@@ -319,11 +308,6 @@ internal fun ArchUnitViolation.detailMessage(): String = when (this) {
             forbiddenQualifiedName,
         )
     }
-    is ArchUnitViolation.MissingInterface -> ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")
-    is ArchUnitViolation.MissingAssignableType -> ArchUnitLensBundle.message(
-        "inspection.problem.class.assignableTo",
-        assignableToQualifiedName,
-    )
     is ArchUnitViolation.ClassConvention -> detail.message()
     is ArchUnitViolation.ForbiddenFieldAccess -> ArchUnitLensBundle.message(
         "inspection.problem.fieldAccess",

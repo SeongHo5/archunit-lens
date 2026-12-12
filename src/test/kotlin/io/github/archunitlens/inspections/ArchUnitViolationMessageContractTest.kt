@@ -116,8 +116,6 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_ANNOTATION, "com.example.A"),
             ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_META_ANNOTATION, "com.example.Meta"),
             ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.METHOD_META_ANNOTATION, "com.example.Meta"),
-            ArchUnitViolation.MissingInterface(rule),
-            ArchUnitViolation.MissingAssignableType(rule, "com.example.A"),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeEnum),
             ArchUnitViolation.ForbiddenFieldAccess(rule, ConditionExpr.AccessField("com.example.A", "field")),
             ArchUnitViolation.ForbiddenMethodCall(
@@ -154,8 +152,9 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         val expectedDetails = listOf(
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Controller")) to
                 ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Controller"),
-            ArchUnitViolation.MissingInterface(rule) to ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface"),
-            ArchUnitViolation.MissingAssignableType(rule, "com.example.QueryMapper") to
+            ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeInterface) to
+                ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface"),
+            ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingAssignableType("com.example.QueryMapper")) to
                 ArchUnitLensBundle.message("inspection.problem.class.assignableTo", "com.example.QueryMapper"),
             ArchUnitViolation.ForbiddenAnnotation(
                 rule,

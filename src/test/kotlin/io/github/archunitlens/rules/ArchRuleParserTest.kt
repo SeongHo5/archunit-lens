@@ -326,6 +326,23 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "Secondary"), undotted.unsupportedReason())
     }
 
+    fun testUndottedAssignableStringLeavesTheInterfaceNamingShapeUnresolved() {
+        myFixture.addFileToProject("Target.java", "public interface Target {}")
+        val literal = parseSingleRule(
+            classConventionRule("haveSimpleNameEndingWith(\"Port\")", "beInterfaces().andShould().beAssignableTo(Target.class)"),
+        ) as ClassConventionRule
+        assertEquals(
+            ConditionExpr.And(ConditionExpr.BeInterfaces(required = true), ConditionExpr.BeAssignableTo("Target", required = true)),
+            literal.condition,
+        )
+
+        val undotted = discoverSingleRule(
+            classConventionRule("haveSimpleNameEndingWith(\"Port\")", "beInterfaces().andShould().beAssignableTo(\"Target\")"),
+        )
+        assertNull(undotted.liveRule)
+        assertEquals(UnsupportedReason.UnresolvedSymbol("beAssignableTo", "Target"), undotted.unsupportedReason())
+    }
+
     fun testDiscoversSupportedRuleDescriptorWithoutChangingLiveRuleParse() {
         val source = findSingleSource(
             """
@@ -667,12 +684,12 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(discovered.liveRule is InterfaceNamingRule)
-        assertEquals(PredicateExpr.Leaf("haveSimpleNameEndingWith(QueryMapper)"), discovered.descriptor.predicate)
+        assertTrue(discovered.liveRule is ClassConventionRule)
+        assertEquals(PredicateExpr.HaveSimpleNameEndingWith("QueryMapper"), discovered.descriptor.predicate)
         assertEquals(
             ConditionExpr.And(
-                ConditionExpr.Leaf("beInterfaces"),
-                ConditionExpr.Leaf("beAssignableTo(com.example.QueryMapper)"),
+                ConditionExpr.BeInterfaces(required = true),
+                ConditionExpr.BeAssignableTo("com.example.QueryMapper", required = true),
             ),
             discovered.descriptor.condition,
         )
@@ -1324,7 +1341,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 UnsupportedReason.UnresolvedSymbol("areAnnotatedWith", "com.example.missing.Required"),
             ),
             "unresolved_interface_assignability" to Pair(
-                ExactHandlerFamily.INTERFACE_NAMING,
+                null,
                 UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.missing.Base"),
             ),
             "unresolved_class_meta_annotation" to Pair(
@@ -2040,10 +2057,6 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         ExactHandlerFamily.FORBIDDEN_ANNOTATION to exactRule(
             "noClasses().that().resideInAPackage(\"..domain..\").should().beAnnotatedWith(com.example.Service.class)",
             "noClasses",
-        ),
-        ExactHandlerFamily.INTERFACE_NAMING to exactRule(
-            "classes().that().haveSimpleNameEndingWith(\"Mapper\").should().beInterfaces().andShould().beAssignableTo(\"com.example.Mapper\")",
-            "classes",
         ),
         ExactHandlerFamily.CLASS_META_ANNOTATION to exactRule(
             "classes().that().areInterfaces().should().notBeMetaAnnotatedWith(\"com.example.Proxy\")",

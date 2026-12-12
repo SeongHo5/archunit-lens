@@ -5,5 +5,5 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 class InterfaceTargetRules {
     @ArchTest
     static final ArchRule named_interfaces = classes().that().haveSimpleNameEndingWith("Port")
-            .should().beInterfaces().andShould().beAssignableTo("Target");
+            .should().beInterfaces().andShould().beAssignableTo(Target.class);
 }

@@ -32,7 +32,6 @@ import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ForbiddenAnnotationRule
-import io.github.archunitlens.rules.InterfaceNamingRule
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
@@ -113,7 +112,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         }
         val forbiddenExplicitImports = forbiddenImportMatches.values.mapTo(mutableSetOf()) { it.targetQualifiedName }
         val annotationRules = rules.filterIsInstance<ForbiddenAnnotationRule>()
-        val interfaceNamingRules = rules.filterIsInstance<InterfaceNamingRule>()
         val classMetaAnnotationRules = rules.filterIsInstance<ClassMetaAnnotationRule>()
         val methodMetaAnnotationRules = rules.filterIsInstance<MethodMetaAnnotationRule>()
         val memberConventionRules = rules.filterIsInstance<MemberConventionRule>()
@@ -285,7 +283,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 }
                 aClass.modifierList?.annotations?.forEach { annotation -> reportClassAnnotation(aClass, annotation) }
                 val nameIdentifier = aClass.nameIdentifier ?: return
-                val className = aClass.name ?: return
                 classConventionRules
                     .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession) }
                     .forEach { rule ->
@@ -293,20 +290,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             reportClassConvention(aClass, nameIdentifier, rule, detail)
                         }
                     }
-                interfaceNamingRules
-                    .filter { className.endsWith(it.requiredSuffix) }
-                    .firstOrNull { ClassSubjectEvaluator.isMissingInterface(aClass) }
-                    ?.let { rule -> reporter.report(nameIdentifier, ArchUnitViolation.MissingInterface(rule)) }
                 reportImplicitMembers(aClass)
-                interfaceNamingRules
-                    .filter {
-                        aClass.isInterface &&
-                            className.endsWith(it.requiredSuffix)
-                    }
-                    .firstOrNull { rule -> ClassSubjectEvaluator.isMissingAssignableType(aClass, rule, hierarchySession) }
-                    ?.let { rule ->
-                        reporter.report(nameIdentifier, ArchUnitViolation.MissingAssignableType(rule, rule.assignableToQualifiedName))
-                    }
             }
 
             private fun reportPackageInfo(statement: PsiPackageStatement) {
@@ -621,7 +605,6 @@ private fun LiveArchRule.isEnabledBy(
     is MethodMetaAnnotationRule,
     -> settings.annotationRulesEnabled
     is MemberConventionRule -> settings.memberDeclarationRulesEnabled
-    is InterfaceNamingRule -> settings.interfaceRulesEnabled
     is NoClassesCodeAccessRule -> settings.dependencyRulesEnabled
 }
 

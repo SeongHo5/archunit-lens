@@ -11,8 +11,8 @@ import java.nio.file.Path
 
 /**
  * Pins the interface naming rule on a class that is not an interface and whose assignability cannot be decided
- * because its superclass does not resolve, written as the exact shape and, with its conditions swapped, as a
- * convention rule.
+ * because its superclass does not resolve, written once as `beInterfaces().andShould().beAssignableTo(...)` and once
+ * with its conditions swapped.
  */
 class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -33,7 +33,7 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
 
     /**
      * Both forms report the definite "must be an interface" whatever the assignability is, because a conjunct that is
-     * definitely violated fails the rule; `PlainPort` shows that both conjuncts are reported when both are decided.
+     * definitely violated fails the rule; `PlainPort` shows that both forms report both conjuncts when both are decided.
      */
     fun testDefiniteMissingInterfaceNextToUnknownAssignability() {
         myFixture.configureByText("Ports.java", testData("javaSources/interfaceNamingUnknownAssignability/Ports.java"))
@@ -42,6 +42,7 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
             listOf(
                 "ports_are_base_ports: GeneratedPort: $MUST_BE_INTERFACE",
                 "ports_are_base_ports: PlainPort: $MUST_BE_INTERFACE",
+                "ports_are_base_ports: PlainPort: $MUST_BE_ASSIGNABLE",
                 "ports_are_base_ports_twin: GeneratedPort: $MUST_BE_INTERFACE",
                 "ports_are_base_ports_twin: PlainPort: $MUST_BE_INTERFACE",
                 "ports_are_base_ports_twin: PlainPort: $MUST_BE_ASSIGNABLE",
@@ -51,8 +52,8 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
     }
 
     /**
-     * The exact shape and the convention rule report the same detail on the same class name, so they share one warning
-     * that names both rules and navigates to each, while the detail only the convention rule reports stays separate.
+     * Both forms report the same details on the same class name, so each detail is one warning that names both rules
+     * and navigates to each.
      */
     fun testRulesReportingTheSameDetailOnTheSameNameShareOneWarning() {
         myFixture.configureByText("Ports.java", testData("javaSources/interfaceNamingUnknownAssignability/Ports.java"))
@@ -68,18 +69,16 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
                 }
                 info.description.orEmpty().lines() to fixes.sorted()
             }
-            .sortedBy { it.first.first() }
+            .sortedBy { it.first.joinToString("\n") }
 
         assertEquals(
-            listOf(
-                listOf(ArchUnitLensBundle.message("inspection.problem.message", "ports_are_base_ports_twin"), MUST_BE_ASSIGNABLE) to
-                    listOf(ArchUnitLensBundle.message("quickfix.goto.name", "ports_are_base_ports_twin")),
-                listOf(ArchUnitLensBundle.message("inspection.problem.message.multiple", "ports_are_base_ports, ports_are_base_ports_twin"), MUST_BE_INTERFACE) to
+            listOf(MUST_BE_INTERFACE, MUST_BE_ASSIGNABLE).map { detail ->
+                listOf(ArchUnitLensBundle.message("inspection.problem.message.multiple", "ports_are_base_ports, ports_are_base_ports_twin"), detail) to
                     listOf(
                         ArchUnitLensBundle.message("quickfix.goto.name", "ports_are_base_ports"),
                         ArchUnitLensBundle.message("quickfix.goto.name", "ports_are_base_ports_twin"),
-                    ),
-            ),
+                    )
+            }.sortedBy { it.first.joinToString("\n") },
             onPlainPort,
         )
     }

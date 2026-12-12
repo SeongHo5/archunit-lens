@@ -72,19 +72,6 @@ data class ForbiddenAnnotationRule(
 }
 
 /**
- * Rule requiring classes with [requiredSuffix] to be interfaces and, when the
- * target type can be resolved, assignable to [assignableToQualifiedName].
- */
-data class InterfaceNamingRule(
-    override val ruleName: String,
-    val requiredSuffix: String,
-    val assignableToQualifiedName: String,
-    override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
-    override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
-    override val reason: String? = null,
-) : LiveArchRule
-
-/**
  * Rule forbidding annotations that are themselves annotated with
  * [forbiddenMetaAnnotationQualifiedName] on interfaces.
  */

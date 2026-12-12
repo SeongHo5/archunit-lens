@@ -16,7 +16,6 @@ import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ForbiddenAnnotationRule
-import io.github.archunitlens.rules.InterfaceNamingRule
 import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
@@ -121,18 +120,6 @@ object ClassSubjectEvaluator {
         rule: PackageDependencyBanRule,
         targetPackageName: String,
     ): String? = rule.compiledForbiddenPackagePatterns.firstOrNull { it.matches(targetPackageName) }?.identifier
-
-    fun isMissingInterface(aClass: PsiClass): Boolean = !aClass.isInterface
-
-    internal fun isMissingAssignableType(
-        aClass: PsiClass,
-        rule: InterfaceNamingRule,
-        session: ClassHierarchySession = ClassHierarchySession(),
-    ): Boolean {
-        if (aClass.jvmBinaryName == rule.assignableToQualifiedName) return false
-        val targetClass = session.target(aClass, rule.assignableToQualifiedName) ?: return false
-        return isAssignableTo(aClass, targetClass, session) == false
-    }
 
     /** Whether [aClass] implements the interface [qualifiedName]; `null` when that name is no resolvable interface. */
     private fun implementsInterface(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {

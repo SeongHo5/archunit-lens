@@ -12,7 +12,6 @@ import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.InterfaceNamingRule
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
@@ -76,7 +75,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        val interfaceRule = parseRule<InterfaceNamingRule>(
+        val interfaceRule = parseRule<ClassConventionRule>(
             """
                 import com.example.QueryMapper;
                 import com.tngtech.archunit.junit.ArchTest;
@@ -110,9 +109,11 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             listOf(ClassConditionViolation.MissingSuffix("Service")),
             ClassSubjectEvaluator.violations(suffixRule, badService, "com.example.service"),
         )
-        assertFalse(ClassSubjectEvaluator.isMissingInterface(goodMapper))
-        assertFalse(ClassSubjectEvaluator.isMissingAssignableType(goodMapper, interfaceRule))
-        assertTrue(ClassSubjectEvaluator.isMissingAssignableType(badMapper, interfaceRule))
+        assertEquals(emptyList<ClassConditionViolation>(), ClassSubjectEvaluator.violations(interfaceRule, goodMapper, "com.example"))
+        assertEquals(
+            listOf(ClassConditionViolation.MissingAssignableType("com.example.QueryMapper")),
+            ClassSubjectEvaluator.violations(interfaceRule, badMapper, "com.example"),
+        )
     }
 
     fun testEvaluatesClassMetaAnnotationConditionRecursively() {

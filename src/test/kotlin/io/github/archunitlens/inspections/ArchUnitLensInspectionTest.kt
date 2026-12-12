@@ -963,6 +963,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                     "query_mappers_should_be_interfaces",
                     ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface"),
                 ),
+                problemMessage(
+                    "query_mappers_should_be_interfaces",
+                    ArchUnitLensBundle.message("inspection.problem.class.assignableTo", "com.example.QueryMapper"),
+                ),
             ),
             warningDescriptions(),
         )
