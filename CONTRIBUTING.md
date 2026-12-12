@@ -48,7 +48,7 @@ A leaf is one supported ArchUnit DSL method, such as `haveSimpleNameEndingWith` 
 11. ArchUnit oracle: add a scenario under `src/test/testData/archunitOracle/scenarios` (see the oracle section) and remove or add `known-differences.txt` entries as the verdicts change.
 12. Documentation: the files in "Documentation and release contract".
 
-`ArchUnitLensDisplayStringAgreementTest` checks the display strings of item 6, and `ArchRuleParserLeafNameTableTest` checks items 2 and 3. Tick the "Adding a DSL leaf" line of the pull request template once every item was checked.
+`ArchUnitLensDisplayStringAgreementTest` checks the display strings of item 6, and `ArchRuleParserLeafNameTableTest` checks items 2 and 3. `DslReferenceNameTest` checks that every name in the entry-point and leaf sets of item 3 exists in the ArchUnit reference version at that position (member positions against the union of the member subject types), so a misspelled or invented name fails. Tick the "Adding a DSL leaf" line of the pull request template once every item was checked.
 
 ## Test and fixture conventions
 
