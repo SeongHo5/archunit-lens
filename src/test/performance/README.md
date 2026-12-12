@@ -63,3 +63,8 @@ entry `@PERFORMANCE_SMOKE_CLASSES@`. `preparePerformanceSmokeTestData` copies th
 `build/performance-smoke` and replaces the placeholder with the classes directory of the source set,
 `build/classes/kotlin/performanceSmoke`; `testIdePerformance` runs the scripts and opens the projects of that copy.
 
+After the metric, `PerformanceSmokeDisplayNames.check` writes the names that `plugin.xml` registers, as the running IDE
+resolves them, in one `ArchUnit Lens display names:` line of `idea.log`: the display name and parent of the settings
+page (`io.github.archunitlens.settings`, looked up among the application and the project configurables) and the
+display name and group of the `ArchUnitLens`, `ArchUnitLensRuleLint`, and `ArchUnitLensSuppression` inspections. It
+fails the script when one of them is missing or still a `%key`.
