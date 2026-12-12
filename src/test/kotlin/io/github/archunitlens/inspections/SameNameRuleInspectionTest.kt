@@ -2,6 +2,7 @@ package io.github.archunitlens.inspections
 
 import com.intellij.codeInsight.intention.IntentionAction
 import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
@@ -63,6 +64,32 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /** Rule classes of one simple name in two packages are named with their package, in the text and in the fixes. */
+    fun testRuleClassesOfOneSimpleNameInTwoPackagesAreNamedWithThePackage() {
+        myFixture.addFileToProject("com/b/ArchitectureTest.java", ruleClass("ArchitectureTest", "..invoicing..", "invoices_are_enums", packageName = "com.b"))
+        myFixture.addFileToProject("com/a/ArchitectureTest.java", ruleClass("ArchitectureTest", "..invoicing..", "invoices_are_enums", packageName = "com.a"))
+        val target = myFixture.addFileToProject("com/example/invoicing/Ledger.java", "package com.example.invoicing;\n\npublic class Ledger {}\n")
+        myFixture.configureFromExistingVirtualFile(target.virtualFile)
+
+        val highlights = myFixture.doHighlighting()
+        val warning = highlights.archUnitLensWarnings().single()
+        val names = listOf("com.a.ArchitectureTest.invoices_are_enums", "com.b.ArchitectureTest.invoices_are_enums")
+        assertEquals(
+            ArchUnitLensBundle.message("inspection.problem.message.multiple", names.joinToString()),
+            warning.description.orEmpty().lines().first(),
+        )
+        assertOneWarningPerElementAndRequirement(highlights)
+        assertEquals(names.map { ArchUnitLensBundle.message("quickfix.goto.name", it) }, goToRuleFixes().map { it.text })
+
+        assertEquals(
+            listOf("a" to "invoices_are_enums", "b" to "invoices_are_enums"),
+            names.map { name ->
+                val (file, identifier) = navigateTo(goToRuleFixes().single { it.text == ArchUnitLensBundle.message("quickfix.goto.name", name) })
+                file?.parent?.name to identifier
+            },
+        )
+    }
+
     fun testClassOutsideTheSelectedPackageGetsNoWarning() {
         val control = myFixture.addFileToProject("com/example/web/OrderHandler.java", "package com.example.web;\n\npublic class OrderHandler {}\n")
         myFixture.configureFromExistingVirtualFile(control.virtualFile)
@@ -75,14 +102,16 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
 
     private fun goToRuleFixes() = myFixture.getAllQuickFixes().filter { it.familyName == ArchUnitLensBundle.message("quickfix.goto.family") }
 
+    private fun navigate(fix: IntentionAction): Pair<String?, String> = navigateTo(fix).let { (file, identifier) -> file?.name to identifier }
+
     /** Applies [fix] from the target file and returns the file and the identifier at the caret that it navigated to. */
-    private fun navigate(fix: IntentionAction): Pair<String?, String> {
+    private fun navigateTo(fix: IntentionAction): Pair<VirtualFile?, String> {
         val targetFile = myFixture.file.virtualFile
         myFixture.launchAction(fix)
         UIUtil.dispatchAllInvocationEvents()
         val editorManager = FileEditorManager.getInstance(project)
         val editor = editorManager.selectedTextEditor ?: error("No editor after navigation")
-        val opened = editorManager.selectedEditor?.file?.name
+        val opened = editorManager.selectedEditor?.file
         val identifier = editor.document.text.substring(editor.caretModel.offset).takeWhile { it.isJavaIdentifierPart() }
         myFixture.openFileInEditor(targetFile)
         return opened to identifier
@@ -92,8 +121,9 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
         className: String,
         selectedPackage: String,
         vararg ruleNames: String,
+        packageName: String = "com.example.rules",
     ): String = buildString {
-        appendLine("package com.example.rules;")
+        appendLine("package $packageName;")
         appendLine()
         appendLine("import com.tngtech.archunit.junit.AnalyzeClasses;")
         appendLine("import com.tngtech.archunit.junit.ArchTest;")

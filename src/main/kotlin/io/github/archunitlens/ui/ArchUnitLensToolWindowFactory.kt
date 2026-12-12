@@ -343,7 +343,7 @@ internal class ArchUnitLensRuleOverviewPanel(
         return RuleOverviewSnapshot(
             currentPackage = currentPackage,
             currentFileOnly = request.currentFileOnly,
-            discoveries = discoverySnapshot.discoveries.map { it.toOverviewItem() },
+            discoveries = discoverySnapshot.discoveries.map { it.toOverviewItem() }.withShownNames(),
             metrics = discoverySnapshot.scanMetrics,
             emptyStateDiagnosis = diagnoseEmptyState(discoverySnapshot.scanMetrics),
         )
@@ -409,7 +409,8 @@ internal class ArchUnitLensRuleOverviewPanel(
         pendingRuleSelection = null
         if (selectListedRule(pending.key)) return
         ruleList.clearSelection()
-        details.text = ArchUnitLensBundle.message("toolwindow.selectRule.notListed", pending.key.id.label) +
+        val name = latestSnapshot?.discoveries?.firstOrNull { it.selectionKey() == pending.key }?.shownName ?: pending.key.id.label
+        details.text = ArchUnitLensBundle.message("toolwindow.selectRule.notListed", name) +
             "\n\n" + latestOverviewText
         details.caretPosition = 0
     }
@@ -468,7 +469,7 @@ private class RuleOverviewRow(
 ) {
     val selectionKey: RuleOverviewSelectionKey = item.selectionKey()
 
-    override fun toString(): String = item.discovery.id.label
+    override fun toString(): String = item.shownName
 }
 
 /**

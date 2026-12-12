@@ -28,9 +28,34 @@ data class RuleId(
      * because the binary name does not tell it apart from a nesting separator; [declaringClass] keeps the exact name.
      */
     val label: String
-        get() {
-            val className = declaringClass ?: return name
-            val member = if (kind == RuleMemberKind.METHOD) "$name()" else name
-            return "${className.substringAfterLast('.').replace('$', '.')}.$member"
-        }
+        get() = declaringClass?.let { labelWith(it.substringAfterLast('.')) } ?: name
+
+    /**
+     * [label] with the package of the declaring class in front (`com.example.Outer.Inner.rule`). For a class in the
+     * default package it equals [label], and a member whose class has no binary name is shown by its name alone.
+     */
+    val qualifiedLabel: String
+        get() = declaringClass?.let(::labelWith) ?: name
+
+    private fun labelWith(className: String): String {
+        val member = if (kind == RuleMemberKind.METHOD) "$name()" else name
+        return "${className.replace('$', '.')}.$member"
+    }
+}
+
+/**
+ * The names under which [ids] are shown together, by id: the [RuleId.label] of an id whose label no other of the
+ * distinct [ids] has, otherwise its [RuleId.qualifiedLabel]. So rule classes of the same simple name in different
+ * packages are told apart, and every other rule keeps its short name.
+ *
+ * Equal ids get the same name: a class of the same binary name declared in two files (in two modules), or members of
+ * the same name in local or anonymous classes. The user then sees two entries of the same text: two Rule Overview rows
+ * that select and open their own files, or a warning that names both rules but whose Alt+Enter popup shows only one
+ * "Go to ArchUnit rule" fix, because the platform merges fixes of the same class and text into one entry. Two qualified
+ * labels can also be equal when a `$` is part of a class's own name, see [RuleId.label].
+ */
+fun shownRuleNames(ids: Collection<RuleId>): Map<RuleId, String> {
+    val distinctIds = ids.toSet()
+    val idsPerLabel = distinctIds.groupingBy { it.label }.eachCount()
+    return distinctIds.associateWith { if (idsPerLabel.getValue(it.label) > 1) it.qualifiedLabel else it.label }
 }

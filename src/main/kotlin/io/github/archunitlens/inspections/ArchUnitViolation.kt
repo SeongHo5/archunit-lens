@@ -14,6 +14,7 @@ import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.effectiveCondition
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
+import io.github.archunitlens.rules.shownRuleNames
 
 /**
  * Semantic reason why a supported ArchUnit rule was violated.
@@ -147,7 +148,7 @@ internal fun List<ArchUnitViolation>.quickFixes(): Array<LocalQuickFix> {
     if (rules.size == 1) return first().quickFixes()
     val fixesPerViolation = map { it.correctiveFixes().map(::FixIdentity) }
     val sharedFixes = fixesPerViolation.first().distinct().filter { fix -> fixesPerViolation.all { fix in it } }
-    return (sharedFixes.map { it.fix } + rules.map { GoToArchRuleQuickFix(it.label, it.sourcePointer) }).toTypedArray()
+    return (sharedFixes.map { it.fix } + rules.map { (rule, name) -> GoToArchRuleQuickFix(name, rule.sourcePointer) }).toTypedArray()
 }
 
 /** Quick fixes of the same type and text change the code in the same way. */
@@ -249,16 +250,30 @@ internal fun List<ArchUnitViolation>.problemMessage(): String {
     val rules = reportedRules()
     if (rules.size == 1) return first().problemMessage()
     val lines = listOf(
-        ArchUnitLensBundle.message("inspection.problem.message.multiple", rules.joinToString { it.label }),
+        ArchUnitLensBundle.message("inspection.problem.message.multiple", rules.joinToString { it.name }),
         first().detailMessage(),
-    ) + rules.mapNotNull { rule -> rule.reason?.let { ArchUnitLensBundle.message("inspection.problem.reason.named", rule.label, it) } }
+    ) + rules.mapNotNull { (rule, name) -> rule.reason?.let { ArchUnitLensBundle.message("inspection.problem.reason.named", name, it) } }
     return literalProblemDescriptionTemplate(lines.joinToString(separator = "\n"))
 }
 
-/** The distinct rules of [this], ordered by label and then by where they are declared, so the order is stable. */
-private fun List<ArchUnitViolation>.reportedRules(): List<LiveArchRule> = map { it.rule }.distinct().sortedWith(
-    compareBy<LiveArchRule>({ it.label }, { it.sourcePointer.virtualFile?.path.orEmpty() }, { it.sourcePointer.range?.startOffset ?: -1 }),
-)
+/** One rule of a warning that names several rules, with the name the warning shows it under. */
+private data class ReportedRule(val rule: LiveArchRule, val name: String)
+
+/**
+ * The distinct rules of [this], each named by [shownRuleNames] among them, ordered by that name and then by where they
+ * are declared, so the order is stable.
+ */
+private fun List<ArchUnitViolation>.reportedRules(): List<ReportedRule> {
+    val rules = map { it.rule }.distinct()
+    val names = shownRuleNames(rules.map { it.id })
+    return rules.map { ReportedRule(it, names.getValue(it.id)) }.sortedWith(
+        compareBy<ReportedRule>(
+            { it.name },
+            { it.rule.sourcePointer.virtualFile?.path.orEmpty() },
+            { it.rule.sourcePointer.range?.startOffset ?: -1 },
+        ),
+    )
+}
 
 /**
  * Escapes the renderer markers in [text] so that `ProblemDescriptorUtil.renderDescriptionMessage` renders it

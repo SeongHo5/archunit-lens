@@ -17,8 +17,10 @@ import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.awt.Component
 import java.awt.Container
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import javax.swing.JButton
 import javax.swing.JTextArea
+import javax.swing.JTextField
 
 /**
  * The Rule Overview shows each rule as `Class.member` and selects a rule by the file that declares it and its
@@ -46,6 +48,28 @@ class ArchUnitLensRuleOverviewIdentityTest : BasePlatformTestCase() {
 
             panel.selectRule(RuleOverviewSelectionKey(alpha.url, ruleId("AlphaRules", RuleMemberKind.FIELD, "services_are_enums")))
             assertEquals("AlphaRules.services_are_enums", selectedRow(panel))
+        }
+    }
+
+    /** Rule classes of one simple name in two packages show the package; the names do not change with the search. */
+    fun testRuleClassesOfOneSimpleNameInTwoPackagesShowThePackage() {
+        addRules("ArchitectureTest.java", ruleClass("ArchitectureTest", "services_x", packageName = "com.a"), directory = "com/a")
+        val second = addRules("ArchitectureTest.java", ruleClass("ArchitectureTest", "services_x", packageName = "com.b"), directory = "com/b")
+        addRules("ZetaRules.java", ruleClass("ZetaRules", "services_x"))
+
+        withPanel { panel ->
+            assertSameElements(rows(panel), "com.a.ArchitectureTest.services_x", "com.b.ArchitectureTest.services_x", "ZetaRules.services_x")
+
+            panel.selectRule(RuleOverviewSelectionKey(second.url, RuleId("com.b.ArchitectureTest", RuleMemberKind.FIELD, "services_x")))
+            assertEquals("com.b.ArchitectureTest.services_x", selectedRow(panel))
+            val index = ArchUnitLensBundle.message("overview.rule.index", 1, "com.b.ArchitectureTest.services_x")
+            assertTrue(detailsText(panel).startsWith(index))
+
+            // Positive control for the search below: it hides the rule of package com.a.
+            searchField(panel).text = "com.b.ArchitectureTest"
+            awaitCondition { rows(panel).size == 1 }
+            assertEquals(listOf("com.b.ArchitectureTest.services_x"), rows(panel))
+            assertTrue(detailsText(panel).startsWith(index))
         }
     }
 
@@ -149,13 +173,15 @@ class ArchUnitLensRuleOverviewIdentityTest : BasePlatformTestCase() {
     private fun addRules(
         fileName: String,
         source: String,
-    ): VirtualFile = myFixture.addFileToProject("src/test/java/com/example/rules/$fileName", source).virtualFile
+        directory: String = "com/example/rules",
+    ): VirtualFile = myFixture.addFileToProject("src/test/java/$directory/$fileName", source).virtualFile
 
     private fun ruleClass(
         className: String,
         vararg ruleNames: String,
+        packageName: String = "com.example.rules",
     ): String = buildString {
-        appendLine("package com.example.rules;")
+        appendLine("package $packageName;")
         appendLine()
         appendLine("import com.tngtech.archunit.junit.AnalyzeClasses;")
         appendLine("import com.tngtech.archunit.junit.ArchTest;")
@@ -187,9 +213,22 @@ class ArchUnitLensRuleOverviewIdentityTest : BasePlatformTestCase() {
 
     private fun detailsText(panel: ArchUnitLensRuleOverviewPanel): String = descendants(panel).filterIsInstance<JTextArea>().single().text
 
+    private fun searchField(panel: ArchUnitLensRuleOverviewPanel): JTextField = descendants(panel).filterIsInstance<JTextField>().single()
+
     private fun awaitRefresh() {
         NonBlockingReadActionImpl.waitForAsyncTaskCompletion()
         UIUtil.dispatchAllInvocationEvents()
+    }
+
+    /** Waits for the debounced search to apply. */
+    private fun awaitCondition(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (true) {
+            awaitRefresh()
+            if (condition()) return
+            assertTrue("Condition was not met within 10 seconds", System.nanoTime() < deadline)
+            Thread.sleep(20)
+        }
     }
 
     private fun descendants(component: Component): List<Component> = listOf(component) +
