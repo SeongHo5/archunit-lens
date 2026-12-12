@@ -41,7 +41,8 @@ local 클래스와 익명 클래스는 package-private입니다. constant body�
 <code>ABSTRACT</code>에 의존하는 warning을 표시하지 않습니다.
 <code>areAnnotations</code>, <code>areAssignableTo</code>, <code>areAssignableFrom</code>, <code>implement</code>, <code>beAssignableTo</code>,
 <code>beAssignableFrom</code>과 각각의 부정형은 resolve되는 타입을 가리키는 class literal이나 String 하나를 인자로 받습니다. <code>implement</code>는
-interface에 할당 가능한 클래스에만 성립하고 interface에는 성립하지 않습니다. 상위 타입 계층이 resolve되지 않는 클래스에는 부정형이나 condition으로
+interface에 할당 가능한 클래스에만 성립하고 interface에는 성립하지 않습니다. ArchUnit은 interface가 아닌 class literal을 받은 <code>implement</code>를
+거부하므로 이런 rule은 metadata로만 보존합니다. 상위 타입 계층이 resolve되지 않는 클래스에는 부정형이나 condition으로
 warning을 표시하지 않습니다. ArchUnit은 import한 클래스 중에서만 X를 찾으므로, X가 라이브러리 코드이거나 <code>@AnalyzeClasses</code> package 밖에 있으면
 <code>areAssignableFrom(X)</code>는 X의 상위 타입에 대해 판정하지 않습니다.
 </p>

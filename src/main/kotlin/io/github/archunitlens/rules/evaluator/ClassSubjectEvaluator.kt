@@ -137,10 +137,13 @@ object ClassSubjectEvaluator {
     }
 
     /**
-     * ArchUnit's `implement`: a class or enum that is assignable to the interface [qualifiedName]. `null` when the name
-     * is no resolvable interface, or when [aClass] does not inherit it and its hierarchy is unprovable.
+     * ArchUnit's `implement`: a class or enum that is assignable to the interface [qualifiedName]; never true when
+     * [qualifiedName] names a class that is not an interface. `null` when the name does not resolve, or when [aClass] does
+     * not inherit it and its hierarchy is unprovable.
      */
     private fun implement(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
+        val declared = aClass.implementsListTypes.any { it.resolve()?.jvmBinaryName == qualifiedName }
+        if (!declared && session.target(aClass, qualifiedName)?.isInterface == false) return false
         val implements = implementsInterface(aClass, qualifiedName, session) ?: return null
         return if (!implements && !aClass.isInterface && session.hasUnprovableSupertype(aClass)) null else implements
     }

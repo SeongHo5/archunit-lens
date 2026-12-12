@@ -49,6 +49,16 @@ class ArchitectureRules {
             .should().notBeAssignableFrom(ExtendedImpl.class);
 
     @ArchTest
+    static final ArchRule classes_implement_the_class_BasePort = classes()
+            .that().areNotInterfaces().and().resideInAPackage("..kinds..")
+            .should().implement("com.example.kinds.BasePort");
+
+    @ArchTest
+    static final ArchRule non_implementations_of_the_class_BasePort_are_not_interfaces = classes()
+            .that().doNotImplement("com.example.kinds.BasePort").and().resideInAPackage("..kinds..")
+            .should().notBeInterfaces();
+
+    @ArchTest
     static final ArchRule interfaces_are_assignable_from_ExtendedImpl = classes()
             .that().areInterfaces().and().resideInAPackage("..kinds..")
             .should().beAssignableFrom(ExtendedImpl.class);

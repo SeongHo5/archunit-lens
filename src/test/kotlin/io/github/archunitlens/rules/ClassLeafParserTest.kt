@@ -231,6 +231,7 @@ class ClassLeafParserTest : BasePlatformTestCase() {
 
     fun testTypeKindAndInheritanceLeavesParseAsPredicatesAndConditions() {
         myFixture.addFileToProject("src/main/java/com/example/Api.java", "package com.example; public interface Api { interface Inner {} }")
+        myFixture.addFileToProject("src/main/java/com/example/Base.java", "package com.example; public class Base {}")
         assertParsed(
             "areAnnotations()" to PredicateExpr.AreAnnotations(expected = true),
             "areNotAnnotations()" to PredicateExpr.AreAnnotations(expected = false),
@@ -239,6 +240,7 @@ class ClassLeafParserTest : BasePlatformTestCase() {
             "areAssignableFrom(com.example.Api.Inner.class)" to PredicateExpr.AreAssignableFrom("com.example.Api\$Inner", expected = true),
             "areNotAssignableFrom(\"com.example.Api\$Inner\")" to PredicateExpr.AreAssignableFrom("com.example.Api\$Inner", expected = false),
             "implement(com.example.Api.class)" to PredicateExpr.Implement("com.example.Api", expected = true),
+            "implement(\"com.example.Base\")" to PredicateExpr.Implement("com.example.Base", expected = true),
             "doNotImplement(\"com.example.Api\")" to PredicateExpr.Implement("com.example.Api", expected = false),
         )
         assertParsedConditions(
@@ -251,8 +253,12 @@ class ClassLeafParserTest : BasePlatformTestCase() {
         )
     }
 
-    /** ArchUnit has no `beAnnotations()` condition. A type argument must resolve, as for `beAssignableTo`. */
+    /**
+     * ArchUnit has no `beAnnotations()` condition. A type argument must resolve, as for `beAssignableTo`, and ArchUnit
+     * rejects `implement` with a class literal that is not an interface when the rule is created.
+     */
     fun testTypeKindAndInheritanceLeavesRejectUnresolvedTypesAndConditionNamesArchUnitDoesNotDeclare() {
+        myFixture.addFileToProject("src/main/java/com/example/Base.java", "package com.example; public class Base {}")
         assertRejected(
             "unresolvedString" to Rejected(
                 "that().areAssignableFrom(\"com.example.Missing\").should().beInterfaces()",
@@ -265,6 +271,22 @@ class ClassLeafParserTest : BasePlatformTestCase() {
             "describedPredicate" to Rejected(
                 "should().notBeAssignableFrom(prefix())",
                 UnsupportedReason.UnsupportedArgument("notBeAssignableFrom", 0, "helper call"),
+            ),
+            "implementClass" to Rejected(
+                "that().implement(com.example.Base.class).should().beInterfaces()",
+                UnsupportedReason.UnsupportedArgument("implement", 0, "com.example.Base is not an interface"),
+            ),
+            "doNotImplementClass" to Rejected(
+                "that().doNotImplement(com.example.Base.class).should().beInterfaces()",
+                UnsupportedReason.UnsupportedArgument("doNotImplement", 0, "com.example.Base is not an interface"),
+            ),
+            "implementClassCondition" to Rejected(
+                "should().implement(com.example.Base.class)",
+                UnsupportedReason.UnsupportedArgument("implement", 0, "com.example.Base is not an interface"),
+            ),
+            "notImplementClassCondition" to Rejected(
+                "should().notImplement(com.example.Base.class)",
+                UnsupportedReason.UnsupportedArgument("notImplement", 0, "com.example.Base is not an interface"),
             ),
             "beAnnotations" to Rejected(
                 "should().beAnnotations()",

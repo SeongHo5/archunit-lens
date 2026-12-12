@@ -773,6 +773,8 @@ object ArchRuleParser {
     /** Names the parser accepts as leaves of each position. Every leaf name needs an entry in [ARGUMENT_EXPECTATIONS]. */
     private val PACKAGE_IDENTIFIER_METHOD_NAMES = setOf("resideInAPackage", "resideInAnyPackage", "resideOutsideOfPackage", "resideOutsideOfPackages")
 
+    private val IMPLEMENT_LEAF_NAMES = setOf("implement", "doNotImplement", "notImplement")
+
     /** Class predicates and conditions whose argument names a type that must resolve, apart from the annotation leaves. */
     private val CLASS_TYPE_ARGUMENT_LEAF_NAMES = setOf(
         "areAssignableTo", "areNotAssignableTo", "areAssignableFrom", "areNotAssignableFrom", "implement", "doNotImplement",
@@ -1165,8 +1167,8 @@ object ArchRuleParser {
         "areNotAssignableTo" -> call.staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableTo(it, expected = false) }
         "areAssignableFrom" -> call.staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableFrom(it, expected = true) }
         "areNotAssignableFrom" -> call.staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableFrom(it, expected = false) }
-        "implement" -> call.staticallyResolvableType(context)?.let { PredicateExpr.Implement(it, expected = true) }
-        "doNotImplement" -> call.staticallyResolvableType(context)?.let { PredicateExpr.Implement(it, expected = false) }
+        "implement" -> call.implementTarget(context)?.let { PredicateExpr.Implement(it, expected = true) }
+        "doNotImplement" -> call.implementTarget(context)?.let { PredicateExpr.Implement(it, expected = false) }
         "areInterfaces" -> PredicateExpr.AreInterfaces(expected = true)
         "areNotInterfaces" -> PredicateExpr.AreInterfaces(expected = false)
         "areEnums" -> PredicateExpr.AreEnums(expected = true)
@@ -1254,8 +1256,8 @@ object ArchRuleParser {
         "notBeAssignableTo" -> call.staticallyResolvableType(context)?.let { ConditionExpr.BeAssignableTo(it, required = false) }
         "beAssignableFrom" -> call.staticallyResolvableType(context)?.let { ConditionExpr.BeAssignableFrom(it, required = true) }
         "notBeAssignableFrom" -> call.staticallyResolvableType(context)?.let { ConditionExpr.BeAssignableFrom(it, required = false) }
-        "implement" -> call.staticallyResolvableType(context)?.let { ConditionExpr.Implement(it, required = true) }
-        "notImplement" -> call.staticallyResolvableType(context)?.let { ConditionExpr.Implement(it, required = false) }
+        "implement" -> call.implementTarget(context)?.let { ConditionExpr.Implement(it, required = true) }
+        "notImplement" -> call.implementTarget(context)?.let { ConditionExpr.Implement(it, required = false) }
         else -> null
     }
 
@@ -1427,6 +1429,20 @@ object ArchRuleParser {
             ?.takeIf { patterns -> patterns.all { PackagePattern.isSupported(it) } }
     }
 
+    /** The type argument of a class `implement` leaf, or `null` when it does not resolve or ArchUnit rejects it. */
+    private fun RawCall.implementTarget(context: PsiExpression): String? = staticallyResolvableType(context)?.takeIf { nonInterfaceImplementTargetReason(context) == null }
+
+    /**
+     * ArchUnit's `implement(Class)` throws when the rule is created if the class is not an interface. A String names a
+     * type that is never implemented instead, so only a class literal is rejected.
+     */
+    private fun RawCall.nonInterfaceImplementTargetReason(context: PsiExpression): UnsupportedReason? {
+        if (name !in IMPLEMENT_LEAF_NAMES || arguments.singleOrNull() !is RawArgument.ClassLiteral) return null
+        val binaryName = staticallyResolvableType(context) ?: return null
+        val target = findClassByBinaryName(context.project, binaryName, context.resolveScope) ?: return null
+        return if (target.isInterface) null else UnsupportedReason.UnsupportedArgument(name, 0, "$binaryName is not an interface")
+    }
+
     private fun RawCall.staticallyResolvableType(context: PsiExpression): String? {
         val binaryName = staticQualifiedType(context) ?: return null
         return findClassByBinaryName(context.project, binaryName, context.resolveScope)?.jvmBinaryName
@@ -1435,6 +1451,7 @@ object ArchRuleParser {
     private fun List<RawCall>.classFallbackReason(context: PsiExpression): UnsupportedReason {
         invalidPackageIdentifierReason()?.let { return it }
         firstNotNullOfOrNull { call -> call.invalidClassNameRegexReason() }?.let { return it }
+        firstNotNullOfOrNull { call -> call.nonInterfaceImplementTargetReason(context) }?.let { return it }
         val typeCall = firstOrNull {
             it.name in setOf(
                 "areAnnotatedWith",
