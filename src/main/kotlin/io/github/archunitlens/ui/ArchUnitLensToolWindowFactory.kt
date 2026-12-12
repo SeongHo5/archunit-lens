@@ -96,6 +96,7 @@ internal class ArchUnitLensRuleOverviewPanel(
     }
     private val showSupported = JCheckBox(ArchUnitLensBundle.message("toolwindow.filter.supported"))
     private val showUnsupported = JCheckBox(ArchUnitLensBundle.message("toolwindow.filter.unsupported"))
+    private val showUnconfirmed = JCheckBox(ArchUnitLensBundle.message("toolwindow.filter.unconfirmed"))
     private val currentFileOnly = JCheckBox(ArchUnitLensBundle.message("toolwindow.filter.currentFile"))
     private val showDiagnostics = JCheckBox(ArchUnitLensBundle.message("toolwindow.filter.diagnostics"))
     private val refreshButton = JButton(ArchUnitLensBundle.message("toolwindow.refresh"))
@@ -145,7 +146,7 @@ internal class ArchUnitLensRuleOverviewPanel(
         refreshButton.addActionListener { refresh() }
         openSourceButton.addActionListener { openSelectedRuleSource() }
         copyDiagnosticsButton.addActionListener { copyOverviewDiagnostics() }
-        listOf(showSupported, showUnsupported, showDiagnostics).forEach { checkbox ->
+        listOf(showSupported, showUnsupported, showUnconfirmed, showDiagnostics).forEach { checkbox ->
             checkbox.addActionListener {
                 persistingDisplayFilter = true
                 try {
@@ -218,6 +219,7 @@ internal class ArchUnitLensRuleOverviewPanel(
         add(searchField)
         add(showSupported)
         add(showUnsupported)
+        add(showUnconfirmed)
         add(currentFileOnly)
         add(showDiagnostics)
         add(openSourceButton)
@@ -286,6 +288,7 @@ internal class ArchUnitLensRuleOverviewPanel(
         val filter = RuleOverviewFilter(
             showSupported = showSupported.isSelected,
             showUnsupported = showUnsupported.isSelected,
+            showUnconfirmed = showUnconfirmed.isSelected,
             searchQuery = searchField.text,
             currentPackage = snapshot.currentPackage,
             currentPackageOnly = snapshot.currentFileOnly,
@@ -364,6 +367,7 @@ internal class ArchUnitLensRuleOverviewPanel(
         val state = service<ArchUnitLensSettings>().state
         showSupported.isSelected = state.showSupportedRulesInOverview
         showUnsupported.isSelected = state.showUnsupportedRulesInOverview
+        showUnconfirmed.isSelected = state.showUnconfirmedRulesInOverview
         showDiagnostics.isSelected = state.showDiagnosticsInOverview
     }
 
@@ -372,6 +376,7 @@ internal class ArchUnitLensRuleOverviewPanel(
             when (checkbox) {
                 showSupported -> state.showSupportedRulesInOverview = checkbox.isSelected
                 showUnsupported -> state.showUnsupportedRulesInOverview = checkbox.isSelected
+                showUnconfirmed -> state.showUnconfirmedRulesInOverview = checkbox.isSelected
                 showDiagnostics -> state.showDiagnosticsInOverview = checkbox.isSelected
             }
         }
@@ -422,10 +427,6 @@ internal class ArchUnitLensRuleOverviewPanel(
         ruleList.ensureIndexIsVisible(index)
         return true
     }
-}
-
-internal fun currentJavaPackage(project: Project): String? = readAction {
-    packageNameForJavaFile(project, FileEditorManager.getInstance(project).selectedFiles.firstOrNull())
 }
 
 private fun packageNameForJavaFile(

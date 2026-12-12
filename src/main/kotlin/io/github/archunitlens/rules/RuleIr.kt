@@ -408,18 +408,21 @@ data class RuleDescriptor(
 /**
  * One discovered ArchUnit rule source with retained normalized metadata.
  *
- * [liveRule] stays null for unsupported shapes so current inspections keep
- * reporting only the rules they can evaluate safely.
+ * [liveRule] is the rule the inspection evaluates. It stays null for unsupported shapes and for rules with an
+ * unconfirmed execution path, so current inspections keep reporting only the rules they can evaluate safely.
  *
  * [id] identifies the rule by its declaration. [executionPaths] lists the test classes that run it, in discovery order;
- * the scope in [descriptor] and [liveRule] is the [AnalyzeScope.union] of their scopes. Without any path the rule keeps
- * the scope of the `@AnalyzeClasses` placed directly on its class, or all packages.
+ * the scope in [descriptor] and [liveRule] is the [AnalyzeScope.union] of their scopes. [executionPathUnconfirmed] is
+ * set when no test class that the plugin can see runs the rule: ArchUnit runs an `@ArchTest` member only from a class
+ * that has `@AnalyzeClasses` and declares, inherits, or includes it. Such a rule is not evaluated, and its
+ * [descriptor] keeps the scope its own class declares for display only.
  */
 data class DiscoveredArchRule(
     val id: RuleId,
     val descriptor: RuleDescriptor,
     val liveRule: LiveArchRule?,
     val executionPaths: List<ExecutionPath> = emptyList(),
+    val executionPathUnconfirmed: Boolean = false,
 ) {
     /** Name of the field or method the rule is declared in. */
     val ruleName: String

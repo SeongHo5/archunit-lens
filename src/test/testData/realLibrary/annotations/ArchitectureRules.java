@@ -9,7 +9,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest static final ArchRule require_suppress_warnings = classes().that().resideInAPackage("com.example.source")
             .should().beAnnotatedWith("java.lang.SuppressWarnings");
     @ArchTest static final ArchRule require_deprecated = classes().that().resideInAPackage("com.example.source")

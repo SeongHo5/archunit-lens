@@ -16,7 +16,7 @@ import static com.tngtech.archunit.library.Architectures.onionArchitecture;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 // Every defective rule has a similar correct rule next to it that the rule lint must not report.
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     static final String VALID_PACKAGE = "..domain..";
     static final String INVALID_PACKAGE = "com...domain";
 

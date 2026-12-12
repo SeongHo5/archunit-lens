@@ -1,5 +1,6 @@
 %%project smoke-java-project
 %%assertTimeout 180s
 %waitForSmart
-%runClassInPlugin io.github.archunitlens io.github.archunitlens.performance.PerformanceSmokeMetrics report
+%runClassInPlugin io.github.archunitlens io.github.archunitlens.performance.PerformanceSmokeMetrics report @PERFORMANCE_SMOKE_CLASSES@
+%runClassInPlugin io.github.archunitlens io.github.archunitlens.performance.PerformanceSmokeDisplayNames check @PERFORMANCE_SMOKE_CLASSES@
 %exitApp

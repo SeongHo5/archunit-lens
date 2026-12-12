@@ -7,7 +7,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class ArchitectureRules {
+@AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest
     static final ArchRule supertypes_of_Child_are_interfaces = classes()
             .that().areAssignableFrom("com.example.inherit.Child")

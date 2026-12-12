@@ -7,7 +7,7 @@ import com.example.ResponseEntity;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest
     static final ArchRule utility_constructors_are_private = constructors().that()
             .areDeclaredInClassesThat().resideInAPackage("..util..")

@@ -4,7 +4,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 
-class LayerRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class LayerRules {
     @ArchTest
     static final ArchRule layers_are_respected = layeredArchitecture().consideringAllDependencies()
             .layer("Service").definedBy("..service..")

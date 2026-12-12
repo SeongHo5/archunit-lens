@@ -14,9 +14,10 @@ private val performanceSmokeMetricsLog = Logger.getInstance(PerformanceSmokeMetr
 /**
  * Emits the metric consumed by the IntelliJ Platform `testIdePerformance` Gradle task.
  *
- * The bundled smoke script invokes this class through `%runClassInPlugin`, keeping the metric
- * local to performance-test runs while still writing the TeamCity statistic line that the Gradle
- * task parses from `idea.log`.
+ * The smoke script invokes this class through `%runClassInPlugin`, which loads it from the classes directory of the
+ * `performanceSmoke` source set on top of the class loader of the installed plugin. The class is not part of the
+ * plugin, so the metric stays local to performance-test runs while it still writes the TeamCity statistic line that
+ * the Gradle task parses from `idea.log`.
  */
 class PerformanceSmokeMetrics {
     /**

@@ -38,7 +38,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule application_should_not_depend_on_adapters =
                             noClasses().that().resideInAnyPackage("..application..", "..domain..")
@@ -72,7 +72,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule services_should_end_with_service =
                             classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
@@ -86,7 +86,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule query_mappers_should_be_interfaces =
                             classes().that().haveSimpleNameEndingWith("QueryMapper")
@@ -122,7 +122,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule interface_proxy_annotations_are_forbidden =
                             classes().that().areInterfaces().should().notBeMetaAnnotatedWith("com.example.Proxy");
@@ -160,7 +160,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule interface_method_proxy_annotations_are_forbidden =
                             methods().that().areDeclaredInClassesThat().areInterfaces()
@@ -277,7 +277,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_query_methods = noMethods().that()
                             .areDeclaredInClassesThat().implement(com.example.QueryModel.class)
                             .should().bePublic();
@@ -628,7 +628,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         import com.tngtech.archunit.junit.ArchTest;
         import com.tngtech.archunit.lang.ArchRule;
         import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-        class ArchitectureRules {
+        @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
             @ArchTest static final ArchRule rule = classes().that().$predicate.should().$condition;
         }
     """.trimIndent()
