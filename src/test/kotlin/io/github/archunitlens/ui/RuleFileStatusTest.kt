@@ -1,8 +1,10 @@
 package io.github.archunitlens.ui
 
+import com.intellij.codeHighlighting.Pass
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.codeInsight.daemon.LineMarkerInfo
 import com.intellij.codeInsight.daemon.impl.DaemonCodeAnalyzerImpl
+import com.intellij.codeInsight.daemon.impl.FileStatusMap
 import com.intellij.codeInsight.daemon.impl.HighlightInfo
 import com.intellij.icons.AllIcons
 import com.intellij.lang.annotation.HighlightSeverity
@@ -489,6 +491,48 @@ class RuleFileStatusTest : BasePlatformTestCase() {
      * An edit in another file that gives the rule its only test class makes the marker live in the next highlighting of
      * the rule file, and removing that annotation makes it execution path unconfirmed again.
      */
+    /**
+     * The marker reads the project scan without a restart of its own, so it relies on the daemon marking the open rule
+     * file dirty when another file changes the status of its rules. This pins that platform behavior: after each
+     * status-changing edit in another file (a subclass with `@AnalyzeClasses` added, its annotation removed, the file
+     * deleted) the daemon's file status map reports a dirty line-marker scope for the rule file before the rule file is
+     * highlighted again. The control is an edit inside a method body of an unrelated class, which cannot change a
+     * status and which the platform treats as local to that method, so the rule file stays clean.
+     */
+    fun testDaemonMarksTheOpenRuleFileDirtyWhenAnotherFileChangesTheStatusOfItsRules() {
+        myFixture.addFileToProject(
+            "com/tngtech/archunit/junit/AnalyzeClasses.java",
+            "package com.tngtech.archunit.junit; public @interface AnalyzeClasses { String[] packages() default {}; }",
+        )
+        val unrelated = myFixture.addFileToProject("com/example/Unrelated.java", "package com.example; class Unrelated { void run() { int x = 1; } }")
+        val file = myFixture.addFileToProject("com/example/ArchitectureRules.java", "package com.example;\n" + ruleFileRunOnlyBySubTest())
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+        assertNull("highlighted rule file is clean", ruleFileDirtyScope())
+
+        unrelated.replaceText("package com.example; class Unrelated { void run() { int x = 2; } }")
+        assertNull("a local edit elsewhere leaves the rule file clean", ruleFileDirtyScope())
+        assertTrue(project.service<ArchRuleProjectService>().discoveries().single { it.ruleName == "live_rule" }.executionPathUnconfirmed)
+
+        val subTest = myFixture.addFileToProject("com/example/SubTest.java", subTestSource("com.example.sub"))
+        assertNotNull("a new test class marks the rule file dirty", ruleFileDirtyScope())
+        assertSame(AllIcons.General.InspectionsOK, statusMarkers().getValue("live_rule").icon)
+        assertNull(ruleFileDirtyScope())
+
+        subTest.replaceText("package com.example; public class SubTest extends ArchitectureRules {}")
+        assertNotNull("removing the annotation marks the rule file dirty", ruleFileDirtyScope())
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+
+        subTest.replaceText(subTestSource("com.example.sub"))
+        assertSame(AllIcons.General.InspectionsOK, statusMarkers().getValue("live_rule").icon)
+        WriteCommandAction.runWriteCommandAction(project) { subTest.delete() }
+        assertNotNull("deleting the test class marks the rule file dirty", ruleFileDirtyScope())
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+    }
+
+    /** The scope of the open rule file that the line marker pass still has to highlight, `null` when it is clean. */
+    private fun ruleFileDirtyScope() = FileStatusMap.getDirtyTextRange(myFixture.editor.document, myFixture.file, Pass.LINE_MARKERS)
+
     fun testTestClassAnnotationAddedAndRemovedInAnotherFileTogglesTheMarkerBetweenUnconfirmedAndLive() {
         myFixture.addFileToProject(
             "com/tngtech/archunit/junit/AnalyzeClasses.java",
