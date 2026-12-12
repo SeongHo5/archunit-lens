@@ -12,6 +12,15 @@ class MergedCases {
         };
     }
 
+    // javac 21.0.2 merges these cases and drops the check of Infra; javac 21.0.13 and 25 keep it.
+    int unconditionalNeighbor(Object value) {
+        return switch (value) {
+            case Wrapper(Infra first) -> 1;
+            case Wrapper(Object other) -> 2;
+            default -> 0;
+        };
+    }
+
     int single(Object value) {
         return switch (value) {
             case Wrapper(Infra single) -> 1;
