@@ -32,6 +32,7 @@ import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.rules.ArchUnitPackageIdentifiers
 import io.github.archunitlens.rules.PackagePattern
 import io.github.archunitlens.rules.findClassByBinaryName
+import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
@@ -249,19 +250,25 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
             assertSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(psiManager.findFile(generated)!!))
         }
 
-        val fileSystemRoot = myFixture.tempDirFixture.getFile("")!!.parent
-        val librarySources = VfsTestUtil.createDir(fileSystemRoot, "rule-lint-library")
-        try {
-            val inLibrary = VfsTestUtil.createFile(librarySources, "com/example/lint/ArchitectureRules.java", text)
-            ModuleRootModificationUtil.addModuleLibrary(module, "rule-lint-library", emptyList(), listOf(librarySources.url))
-            IndexingTestUtil.waitUntilIndexesAreReady(project)
-            assertTrue(ProjectFileIndex.getInstance(project).isInLibrary(inLibrary))
-            assertSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(psiManager.findFile(inLibrary)!!))
-        } finally {
-            ModuleRootModificationUtil.updateModel(module) { model ->
-                model.moduleLibraryTable.libraries.filter { it.name == "rule-lint-library" }.forEach(model.moduleLibraryTable::removeLibrary)
+        // A library root inside a Java source root passes the source root check; only the library check skips it.
+        for (libraryClasses in listOf(true, false)) {
+            myFixture.withContentRoot(module, "rule-lint-library-$libraryClasses", ContentRootKind.TEST_SOURCE) { root ->
+                val inLibrary = VfsTestUtil.createFile(root, "com/example/lint/ArchitectureRules.java", text)
+                val classRoots = if (libraryClasses) listOf(root.url) else emptyList()
+                val sourceRoots = if (libraryClasses) emptyList() else listOf(root.url)
+                try {
+                    ModuleRootModificationUtil.addModuleLibrary(module, "rule-lint-library", classRoots, sourceRoots)
+                    IndexingTestUtil.waitUntilIndexesAreReady(project)
+                    val fileIndex = ProjectFileIndex.getInstance(project)
+                    assertTrue(fileIndex.isInJavaSourceRoot(inLibrary))
+                    assertTrue(fileIndex.isInLibrary(inLibrary))
+                    assertSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(psiManager.findFile(inLibrary)!!))
+                } finally {
+                    ModuleRootModificationUtil.updateModel(module) { model ->
+                        model.moduleLibraryTable.libraries.filter { it.name == "rule-lint-library" }.forEach(model.moduleLibraryTable::removeLibrary)
+                    }
+                }
             }
-            VfsTestUtil.deleteFile(librarySources)
         }
     }
 
