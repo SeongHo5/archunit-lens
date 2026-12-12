@@ -101,7 +101,7 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
 
     /**
      * A violation built without the reported annotation offers navigation only, and a suffix violation offers the rename
-     * when the class accepts the suffix.
+     * only when it states that the suffix can be appended.
      */
     fun testFixesOfAConventionViolationFollowTheFailedCondition() {
         val rule = ClassConventionRule(
@@ -113,18 +113,18 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
         val missingSuffix = ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Service"))
         assertEquals(
             listOf(AppendClassSuffixQuickFix::class.java, GoToArchRuleQuickFix::class.java),
-            missingSuffix.quickFixes { true }.map { it.javaClass },
+            missingSuffix.copy(canAppendSuffix = true).quickFixes().map { it.javaClass },
         )
-        assertEquals(listOf(GoToArchRuleQuickFix::class.java), missingSuffix.quickFixes { false }.map { it.javaClass })
+        assertEquals(listOf(GoToArchRuleQuickFix::class.java), missingSuffix.quickFixes().map { it.javaClass })
         listOf(
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.ForbiddenAnnotation("com.example.A")),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.ForbiddenMetaAnnotation("com.example.A")),
             ArchUnitViolation.UndeclaredTarget(
-                ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Service")),
+                ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Service"), canAppendSuffix = true),
                 ViolationTarget.PackageInfo("com.example"),
             ),
         ).forEach { violation ->
-            assertEquals(violation.toString(), listOf(GoToArchRuleQuickFix::class.java), violation.quickFixes { true }.map { it.javaClass })
+            assertEquals(violation.toString(), listOf(GoToArchRuleQuickFix::class.java), violation.quickFixes().map { it.javaClass })
         }
     }
 

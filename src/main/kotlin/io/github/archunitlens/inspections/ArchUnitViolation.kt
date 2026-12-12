@@ -31,9 +31,14 @@ internal sealed interface ArchUnitViolation {
         val referenceKind: String,
     ) : ArchUnitViolation
 
+    /**
+     * [canAppendSuffix] states that the reported class's name with [requiredSuffix] appended is a Java identifier at the
+     * class's language level; the rename quick fix is offered only then.
+     */
     data class MissingClassNameSuffix(
         override val rule: LiveArchRule,
         val requiredSuffix: String,
+        val canAppendSuffix: Boolean = false,
     ) : ArchUnitViolation
 
     /**
@@ -59,11 +64,14 @@ internal sealed interface ArchUnitViolation {
     /**
      * [removableAnnotation] is the annotation the warning is reported on when removing it alone resolves [detail];
      * the removal quick fix is offered for it unless another condition of the rule requires an annotation.
+     * [canAppendSuffix] states, for a [ClassConditionViolation.MissingSuffix], that the reported class's name with the
+     * suffix appended is a Java identifier at the class's language level.
      */
     data class ClassConvention(
         override val rule: LiveArchRule,
         val detail: ClassConditionViolation,
         val removableAnnotation: String? = null,
+        val canAppendSuffix: Boolean = false,
     ) : ArchUnitViolation
 
     data class ForbiddenFieldAccess(
@@ -124,20 +132,20 @@ internal val LiveArchRule.label: String
 
 /**
  * Builds quick fixes from condition semantics: the fixes that correct the violation, then the navigation to the rule. A
- * missing suffix offers the rename only when [acceptsAppendedSuffix] accepts the suffix for the reported class, so a
- * caller that cannot tell gets navigation only.
+ * missing suffix offers the rename only when the violation states that the suffix can be appended, so a violation built
+ * without that fact gets navigation only.
  */
-internal fun ArchUnitViolation.quickFixes(acceptsAppendedSuffix: (String) -> Boolean = { false }): Array<LocalQuickFix> = (correctiveFixes(acceptsAppendedSuffix) + navigationFix()).toTypedArray()
+internal fun ArchUnitViolation.quickFixes(): Array<LocalQuickFix> = (correctiveFixes() + navigationFix()).toTypedArray()
 
 /**
  * Quick fixes of one warning that reports the same detail on the same element for every violation in [this]: with a
  * single rule those of [ArchUnitViolation.quickFixes]; with several, each corrective fix that every violation offers,
  * once, then the navigation to every rule in the order of [problemMessage].
  */
-internal fun List<ArchUnitViolation>.quickFixes(acceptsAppendedSuffix: (String) -> Boolean = { false }): Array<LocalQuickFix> {
+internal fun List<ArchUnitViolation>.quickFixes(): Array<LocalQuickFix> {
     val rules = reportedRules()
-    if (rules.size == 1) return first().quickFixes(acceptsAppendedSuffix)
-    val fixesPerViolation = map { it.correctiveFixes(acceptsAppendedSuffix).map(::FixIdentity) }
+    if (rules.size == 1) return first().quickFixes()
+    val fixesPerViolation = map { it.correctiveFixes().map(::FixIdentity) }
     val sharedFixes = fixesPerViolation.first().distinct().filter { fix -> fixesPerViolation.all { fix in it } }
     return (sharedFixes.map { it.fix } + rules.map { GoToArchRuleQuickFix(it.label, it.sourcePointer) }).toTypedArray()
 }
@@ -155,10 +163,10 @@ private class FixIdentity(val fix: LocalQuickFix) {
  * Fixes that change the code so that this violation is gone. A fix of a convention rule is derived from the condition
  * that failed, and only when applying it cannot make another condition of the same rule fail.
  */
-private fun ArchUnitViolation.correctiveFixes(acceptsAppendedSuffix: (String) -> Boolean): List<LocalQuickFix> = when (this) {
-    is ArchUnitViolation.MissingClassNameSuffix -> listOfNotNull(appendSuffixFix(requiredSuffix, acceptsAppendedSuffix))
+private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (this) {
+    is ArchUnitViolation.MissingClassNameSuffix -> listOfNotNull(AppendClassSuffixQuickFix(requiredSuffix).takeIf { canAppendSuffix })
     is ArchUnitViolation.ForbiddenAnnotation -> listOf(RemoveAnnotationQuickFix(annotationName))
-    is ArchUnitViolation.ClassConvention -> classConventionFixes(acceptsAppendedSuffix)
+    is ArchUnitViolation.ClassConvention -> classConventionFixes()
     is ArchUnitViolation.MemberConvention -> listOfNotNull(removableAnnotation?.let(::RemoveAnnotationQuickFix))
     is ArchUnitViolation.ForbiddenDependency,
     is ArchUnitViolation.MissingInterface,
@@ -171,16 +179,11 @@ private fun ArchUnitViolation.correctiveFixes(acceptsAppendedSuffix: (String) ->
     is ArchUnitViolation.UndeclaredTarget -> emptyList()
 }
 
-/** The rename, unless [acceptsAppendedSuffix] rejects [suffix], such as `-Impl`, which would not leave a Java identifier. */
-private fun appendSuffixFix(suffix: String, acceptsAppendedSuffix: (String) -> Boolean): LocalQuickFix? = AppendClassSuffixQuickFix(suffix).takeIf {
-    acceptsAppendedSuffix(suffix)
-}
-
-private fun ArchUnitViolation.ClassConvention.classConventionFixes(acceptsAppendedSuffix: (String) -> Boolean): List<LocalQuickFix> {
+private fun ArchUnitViolation.ClassConvention.classConventionFixes(): List<LocalQuickFix> {
     val leaves = (rule as? ClassConventionRule)?.effectiveCondition?.leaves() ?: return emptyList()
     return when (detail) {
         is ClassConditionViolation.MissingSuffix -> listOfNotNull(
-            appendSuffixFix(detail.suffix, acceptsAppendedSuffix)?.takeIf { leaves.none { it.readsNameOtherThan(detail.suffix) } },
+            AppendClassSuffixQuickFix(detail.suffix).takeIf { canAppendSuffix && leaves.none { it.readsNameOtherThan(detail.suffix) } },
         )
         is ClassConditionViolation.ForbiddenAnnotation,
         is ClassConditionViolation.ForbiddenMetaAnnotation,

@@ -111,11 +111,11 @@ IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. `@S
 
 모든 warning에는 **Go to ArchUnit rule**이 붙습니다. 여러 rule이 같은 요소에서 같은 요구 사항 위반을 보고하면 `여러 ArchUnit rule 위반: a, b` 형태의 warning 하나로 합칩니다. 이 warning은 요구 사항을 한 번만 보여 주고, 각 rule의 `because` reason은 rule 이름과 함께 표시하며, rule마다 **Go to ArchUnit rule**을 붙입니다. 일부 위반에는 직접 수정 action도 붙습니다.
 
-- class suffix 누락 -> 필요한 suffix를 붙이도록 class 이름 변경. annotation이나 `and()` selector, `andShould()` 조건을 쓰는 class convention을 포함해 실패한 조건이 `haveSimpleNameEndingWith(...)`인 모든 rule에 붙습니다. 한 rule에서 여러 조건이 실패하면 suffix warning에만 이름 변경이 붙습니다. `-Impl`처럼 붙이면 Java identifier가 되지 않는 suffix에는 navigation만 붙습니다. 이름을 바꾼 뒤 다른 rule은 확인하지 않으므로, 새 이름이 다른 rule을 어기면 그 rule이 평소처럼 warning을 표시합니다.
+- class suffix 누락 -> 필요한 suffix를 붙이도록 class 이름 변경. annotation이나 `and()` selector, `andShould()` 조건을 쓰는 class convention을 포함해 실패한 조건이 `haveSimpleNameEndingWith(...)`인 모든 rule에 붙습니다. 한 rule에서 여러 조건이 실패하면 suffix warning에만 이름 변경이 붙고, `haveSimpleNameStartingWith(...)`처럼 클래스 이름을 다른 방식으로도 검사하는 rule에는 붙지 않습니다. `-Impl`처럼 붙이면 Java identifier가 되지 않는 suffix에는 navigation만 붙습니다. 이름을 바꾼 뒤 다른 rule은 확인하지 않으므로, 새 이름이 다른 rule을 어기면 그 rule이 평소처럼 warning을 표시합니다.
 - forbidden annotation, `classes()` rule의 `notBeAnnotatedWith(...)`/`notBeMetaAnnotatedWith(...)`, 조건이 `beAnnotatedWith(...)`나 `beMetaAnnotatedWith(...)` 하나뿐인 `noFields()`/`noMethods()` rule 위반 -> 금지된 annotation을 지니는 annotation마다 warning을 표시하고, fix는 그 annotation을 제거
 - rule에 중첩 타입을 점 표기로 쓴 경우(rule 결함 inspection) -> 문자열을 binary name으로 변경
 
-fix를 적용해도 같은 rule의 다른 조건이 실패하지 않을 때만 fix를 제공합니다. 클래스 이름을 다른 방식으로도 검사하는 rule에는 이름 변경을, annotation을 요구하는 조건이 있는 rule에는 제거를 제공하지 않습니다. 조건이 둘 이상이면 금지된 annotation을 지니는 annotation이 하나뿐일 때만 제거할 수 있습니다. 여러 rule이 함께 쓰는 warning은 모든 rule이 제공하는 fix만 제공합니다.
+제거는 적용해도 같은 rule의 다른 조건이 실패하지 않을 때만 제공하므로, annotation을 요구하는 조건이 있는 rule에는 제공하지 않습니다. 조건이 둘 이상이면 금지된 annotation을 지니는 annotation이 하나뿐일 때만 제거할 수 있습니다. 여러 rule이 함께 쓰는 warning은 모든 rule이 제공하는 fix만 제공합니다.
 
 dependency 위반은 navigation/explanation 중심입니다. 플러그인은 import나 아키텍처 의존성을 자동으로 바꾸지 않습니다.
 

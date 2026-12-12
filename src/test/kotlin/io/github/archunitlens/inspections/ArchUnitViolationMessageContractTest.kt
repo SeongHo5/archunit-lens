@@ -227,9 +227,9 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             sourcePointer = unresolvedSourcePointer(),
             reason = reason,
         )
-        val second = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_b", "keep names uniform"), "Suffix")
-        val first = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_a", null), "Suffix")
-        val third = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_c", "ADR #12"), "Suffix")
+        val second = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_b", "keep names uniform"), "Suffix", canAppendSuffix = true)
+        val first = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_a", null), "Suffix", canAppendSuffix = true)
+        val third = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_c", "ADR #12"), "Suffix", canAppendSuffix = true)
         val group = listOf(second, first, third)
 
         assertEquals(
@@ -248,23 +248,26 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
                 ArchUnitLensBundle.message("quickfix.goto.name", "rule_b"),
                 ArchUnitLensBundle.message("quickfix.goto.name", "rule_c"),
             ),
-            group.quickFixes { true }.map { it.name },
+            group.quickFixes().map { it.name },
         )
         // A shared warning keeps the identifier check of the suffix rename.
         assertEquals(
             listOf("rule_a", "rule_b", "rule_c").map { ArchUnitLensBundle.message("quickfix.goto.name", it) },
-            group.quickFixes { false }.map { it.name },
+            group.map { it.copy(canAppendSuffix = false) }.quickFixes().map { it.name },
         )
 
         // A corrective fix that not every rule of the warning offers is left out.
-        val mixed = listOf(first, ArchUnitViolation.ClassConvention(suffixRule("rule_d", null), ClassConditionViolation.MissingSuffix("Suffix")))
+        val mixed = listOf(
+            first,
+            ArchUnitViolation.ClassConvention(suffixRule("rule_d", null), ClassConditionViolation.MissingSuffix("Suffix"), canAppendSuffix = true),
+        )
         assertEquals(
             listOf(ArchUnitLensBundle.message("quickfix.goto.name", "rule_a"), ArchUnitLensBundle.message("quickfix.goto.name", "rule_d")),
-            mixed.quickFixes { true }.map { it.name },
+            mixed.quickFixes().map { it.name },
         )
 
         assertEquals(second.problemMessage(), listOf(second, second).problemMessage())
-        assertEquals(second.quickFixes { true }.map { it.name }, listOf(second, second).quickFixes { true }.map { it.name })
+        assertEquals(second.quickFixes().map { it.name }, listOf(second, second).quickFixes().map { it.name })
     }
 
     private fun assertDistinctResolvedMessages(violations: List<Pair<Any, ArchUnitViolation>>) {

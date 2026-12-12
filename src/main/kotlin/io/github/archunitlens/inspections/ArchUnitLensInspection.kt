@@ -309,8 +309,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     ?.let { rule ->
                         reporter.report(
                             nameIdentifier,
-                            ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix),
-                            aClass::acceptsAppendedSuffix,
+                            ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix, aClass.acceptsAppendedSuffix(rule.requiredSuffix)),
                         )
                     }
                 interfaceNamingRules
@@ -412,7 +411,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     else -> emptyList()
                 }
                 if (offending.isEmpty()) {
-                    reporter.report(nameIdentifier, ArchUnitViolation.ClassConvention(rule, detail), aClass::acceptsAppendedSuffix)
+                    val canAppendSuffix = detail is ClassConditionViolation.MissingSuffix && aClass.acceptsAppendedSuffix(detail.suffix)
+                    reporter.report(nameIdentifier, ArchUnitViolation.ClassConvention(rule, detail, canAppendSuffix = canAppendSuffix))
                     return
                 }
                 // With more conditions, removing one of several such annotations leaves the reported violation in place.
