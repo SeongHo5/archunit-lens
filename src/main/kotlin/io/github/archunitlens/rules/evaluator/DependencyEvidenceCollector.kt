@@ -64,8 +64,8 @@ private const val ITERATOR = "java.util.Iterator"
  * Declarations contribute their inheritance, field, return, parameter, `throws`, and type parameter bound types,
  * raw and with the classes in their type arguments, and the annotations javac keeps in the class file with their
  * member values, defaults included. Code contributes the owner javac records for field accesses, calls, and method
- * and constructor references ([SymbolicAccessOwner]), the class of a constructor call that is proven to compile
- * ([ExactCodeAccessEvaluator.constructedClass]), `instanceof` checks, and class literals, plus the calls javac
+ * and constructor references ([SymbolicAccessOwner]), the class of a constructor call unless the call is known not to
+ * compile ([ExactCodeAccessEvaluator.constructedClass]), `instanceof` checks, and class literals, plus the calls javac
  * generates without a written owner: `close()` of try-with-resources, `iterator()` of an enhanced `for`, `ordinal()`
  * of an enum `switch`, and the accessors of a record pattern. Anything else that names a type, such as an import,
  * Javadoc, a local variable type, a cast, a type argument in code, or an array creation, leaves no dependency.

@@ -126,14 +126,15 @@ internal object ExactCodeAccessEvaluator {
 
     /**
      * The class whose constructor [expression] calls, through the same checks as [resolveNewExpression] but without
-     * its signature, or `null` for an anonymous class or a call that is not proven to compile.
+     * its signature, or `null` for an anonymous class or a call that is known not to compile. Only a call of an
+     * implicit default constructor is fully checked; a call that fits no declared constructor still has a class (#299).
      */
     fun constructedClass(expression: PsiNewExpression): PsiClass? = expression.checkedConstructor()?.first
 
     /**
      * The class whose constructor the `this(...)` or `super(...)` call [call] runs, through the same checks as
-     * [resolveExplicitConstructorCall] but without its signature, or `null` for any other call or a call that is not
-     * proven to compile.
+     * [resolveExplicitConstructorCall] but without its signature, or `null` for any other call or a call that is known
+     * not to compile, with the same limit as for a `new` expression.
      */
     fun constructedClass(call: PsiMethodCallExpression): PsiClass? = call.checkedConstructor()?.first
 
@@ -147,7 +148,12 @@ internal object ExactCodeAccessEvaluator {
     fun matches(condition: ConditionExpr.CallConstructor, call: ResolvedConstructorCall): Boolean = condition.ownerQualifiedName == call.ownerQualifiedName &&
         condition.parameterTypeQualifiedNames == call.parameterTypeQualifiedNames
 
-    /** The created class and the declared constructor that this call proves, which is `null` for an implicit default constructor. */
+    /**
+     * The created class and the declared constructor the call resolves to, which is `null` for an implicit default
+     * constructor, or `null` when the call is known not to compile. A call of an implicit default constructor is checked
+     * for its arguments, an abstract class, and access; a call of a declared constructor only for the enclosing instance
+     * of an inner class.
+     */
     private fun PsiNewExpression.checkedConstructor(): Pair<PsiClass, PsiMethod?>? {
         if (anonymousClass != null) return null
         val constructor = resolveConstructor()?.takeIf { it.ownerDeclaresConstructors() }
@@ -157,7 +163,7 @@ internal object ExactCodeAccessEvaluator {
         return targetClass to constructor
     }
 
-    /** The class whose constructor this `this(...)` or `super(...)` call proves, with the constructor as in [PsiNewExpression.checkedConstructor]. */
+    /** The class whose constructor this `this(...)` or `super(...)` call runs, with the constructor and the checks as in [PsiNewExpression.checkedConstructor]. */
     private fun PsiMethodCallExpression.checkedConstructor(): Pair<PsiClass, PsiMethod?>? {
         val referenceName = methodExpression.referenceName
         if (referenceName != "this" && referenceName != "super") return null
