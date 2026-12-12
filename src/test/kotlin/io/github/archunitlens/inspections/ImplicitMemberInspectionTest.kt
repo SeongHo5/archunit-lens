@@ -120,7 +120,7 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
         val statement = checkNotNull((myFixture.file as PsiJavaFile).packageStatement)
         assertEquals(statement.packageReference.textRange.startOffset, packageInfoWarnings.single().first)
         assertTrue(
-            myFixture.doHighlighting().single { it.description?.startsWith(rulePrefix) == true }.description.orEmpty()
+            myFixture.doHighlighting().archUnitLensWarnings().single().description.orEmpty()
                 .contains(ArchUnitLensBundle.message("inspection.problem.target.packageInfo", "com.example.service")),
         )
 
@@ -202,12 +202,12 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
             Regex.escape(ArchUnitLensBundle.message("inspection.problem.target.implicitMember", "\u0000")).replace("\u0000", "\\E(.+)\\Q"),
         )
         return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(rulePrefix) == true }
-            .map { warning ->
+            .archUnitLensWarningsByRule()
+            .map { (rule, warning) ->
                 val lines = warning.description.orEmpty().lines()
                 Triple(
                     myFixture.file.text.substring(warning.startOffset, warning.endOffset),
-                    lines.first().removePrefix(rulePrefix),
+                    rule,
                     lines.firstNotNullOfOrNull { targetPattern.matchEntire(it)?.groupValues?.get(1) },
                 )
             }
@@ -217,8 +217,8 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
     private fun warningHighlights(path: String): List<Pair<Int, String>> {
         myFixture.configureFromTempProjectFile(path)
         return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(rulePrefix) == true }
-            .map { it.startOffset to it.description.orEmpty().lines().first().removePrefix(rulePrefix) }
+            .archUnitLensWarningsByRule()
+            .map { (rule, info) -> info.startOffset to rule }
     }
 
     private fun objectMethodWarnings(anchor: String, vararg signatures: String): Array<Triple<String, String, String?>> = signatures
@@ -232,9 +232,6 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
             listOf(Triple(anchor, "methods_are_not_public", signature), Triple(anchor, "methods_are_not_static", signature))
         }
         .toTypedArray()
-
-    private val rulePrefix: String
-        get() = ArchUnitLensBundle.message("inspection.problem.message", "")
 
     private fun sorted(vararg triples: Triple<String, String, String?>): List<Triple<String, String, String?>> = sorted(triples.toList())
 

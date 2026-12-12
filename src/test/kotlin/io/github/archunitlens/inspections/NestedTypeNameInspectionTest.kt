@@ -121,7 +121,7 @@ class NestedTypeNameInspectionTest : BasePlatformTestCase() {
         val highlights = myFixture.doHighlighting()
         assertOneWarningPerElementAndRequirement(highlights)
         return highlights
-            .filter { violatedRuleNames(it.description) != null }
+            .archUnitLensWarnings()
             .sortedWith(compareBy({ it.startOffset }, { it.description }))
             .flatMap { warning ->
                 val text = myFixture.file.text.substring(warning.startOffset, warning.endOffset)

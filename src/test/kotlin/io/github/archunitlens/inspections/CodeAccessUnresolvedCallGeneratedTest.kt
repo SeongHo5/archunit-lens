@@ -76,12 +76,11 @@ class CodeAccessUnresolvedCallGeneratedTest : BasePlatformTestCase() {
         writeRules(rulesSource(chains))
         myFixture.configureFromTempProjectFile("com/example/Subjects.java")
         val warned = chains.indices.associate { ruleName(it) to mutableSetOf<String>() }
-        myFixture.doHighlighting().forEach { warning ->
-            // Rules that forbid the same call share its warning.
-            val rules = violatedRuleNames(warning.description) ?: return@forEach
+        // Rules that forbid the same call share its warning.
+        myFixture.doHighlighting().archUnitLensWarningsByRule().forEach { (rule, warning) ->
             val element = myFixture.file.findElementAt(warning.startOffset)
             val subject = PsiTreeUtil.getParentOfType(element, PsiClass::class.java)?.name ?: error("Warning outside a class")
-            rules.forEach { rule -> warned.getValue(rule) += subject }
+            warned.getValue(rule) += subject
         }
         return warned
     }

@@ -63,9 +63,7 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
             ArchUnitLensBundle.message("inspection.problem.message", "no_foos"),
             ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.decl.Foos"),
         ).joinToString(separator = "\n")
-        val descriptions = myFixture.doHighlighting()
-            .mapNotNull { it.description }
-            .filter { it.startsWith(ArchUnitLensBundle.message("inspection.problem.message", "")) }
+        val descriptions = myFixture.doHighlighting().archUnitLensWarnings().mapNotNull { it.description }
         assertEquals(listOf(expected, expected), descriptions)
     }
 
@@ -107,9 +105,8 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
 
     /** Each warning as `rule: highlighted text on enclosing member or class`, sorted, keeping duplicates. */
     private fun warningList(): List<String> = myFixture.doHighlighting()
-        .filter { it.description?.startsWith(ArchUnitLensBundle.message("inspection.problem.message", "")) == true }
-        .map { info ->
-            val rule = info.description!!.lineSequence().first().removePrefix(ArchUnitLensBundle.message("inspection.problem.message", ""))
+        .archUnitLensWarningsByRule()
+        .map { (rule, info) ->
             val element = myFixture.file.findElementAt(info.startOffset)
             val owner = PsiTreeUtil.getParentOfType(element, PsiMember::class.java)
             "$rule: ${myFixture.file.text.substring(info.startOffset, info.endOffset)} on ${owner?.name}"

@@ -21,6 +21,17 @@ internal fun violatedRuleNames(description: String?): List<String>? {
 }
 
 /**
+ * The warnings of ArchUnit Lens among [this], in both forms of their message: the warning of one rule and the warning
+ * that several rules share.
+ */
+internal fun List<HighlightInfo>.archUnitLensWarnings(): List<HighlightInfo> = filter { violatedRuleNames(it.description) != null }
+
+/** Every warning of ArchUnit Lens among [this] once for each rule that it names, paired with that rule. */
+internal fun List<HighlightInfo>.archUnitLensWarningsByRule(): List<Pair<String, HighlightInfo>> = flatMap { info ->
+    violatedRuleNames(info.description).orEmpty().map { rule -> rule to info }
+}
+
+/**
  * Fails when two warnings of ArchUnit Lens in [highlights] share the element and the requirement, or when one warning names
  * a rule twice. Rules that report the same requirement on the same element share a warning, so a harness that counts the
  * rules of warnings sees a duplicate or a missed merge only through this check.

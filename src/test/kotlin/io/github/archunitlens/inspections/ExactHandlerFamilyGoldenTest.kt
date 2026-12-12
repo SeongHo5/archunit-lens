@@ -103,7 +103,7 @@ class ExactHandlerFamilyGoldenTest : BasePlatformTestCase() {
                 val text = myFixture.file.text
                 val document = myFixture.editor.document
                 myFixture.doHighlighting()
-                    .filter { violatedRuleNames(it.description) != null }
+                    .archUnitLensWarnings()
                     .sortedWith(compareBy({ it.startOffset }, { it.endOffset }, { it.description }))
                     .map { info ->
                         val fixes = mutableListOf<String>()

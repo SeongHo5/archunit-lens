@@ -150,7 +150,7 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
     private fun warnings(fileName: String): List<Warning> {
         myFixture.configureByText(fileName, testData("javaSources/conventionQuickFixes/$fileName"))
         return myFixture.doHighlighting()
-            .filter { violatedRuleNames(it.description) != null }
+            .archUnitLensWarnings()
             .sortedWith(compareBy({ it.startOffset }, { it.description }))
             .map { info ->
                 val fixes = mutableListOf<String>()

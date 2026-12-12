@@ -1991,7 +1991,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .single { it.ruleName == "no_page_impl_constructors" }
         assertEquals(2, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
-        val warnings = allHighlights.filter { it.description?.startsWith(problemMessage("")) == true }
+        val warnings = allHighlights.archUnitLensWarnings()
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 2, warnings.size)
         assertEquals(listOf("PageImpl", "PageImpl"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         assertEquals(
@@ -2130,7 +2130,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .single { it.ruleName == "exact_owners" }
         assertEquals(3, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
-        val warnings = allHighlights.filter { it.description?.startsWith(problemMessage("")) == true }
+        val warnings = allHighlights.archUnitLensWarnings()
             .sortedWith(compareBy({ it.startOffset }, { it.description }))
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 8, warnings.size)
         val document = myFixture.editor.document
@@ -2148,7 +2148,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             warnings.map { warning ->
                 val line = document.getLineNumber(warning.startOffset)
                 document.text.substring(document.getLineStartOffset(line), document.getLineEndOffset(line)).trim() to
-                    warning.description.orEmpty().removePrefix(problemMessage("")).substringBefore('\n')
+                    violatedRuleNames(warning.description).orEmpty().joinToString()
             },
         )
     }
@@ -2185,7 +2185,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .single { it.ruleName == "exact_constructor_delegation" }
         assertEquals(2, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
-        val warnings = allHighlights.filter { it.description?.startsWith(problemMessage("")) == true }
+        val warnings = allHighlights.archUnitLensWarnings()
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 2, warnings.size)
         assertEquals(listOf("this", "super"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
     }
@@ -3630,8 +3630,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    private fun warningHighlights(): List<HighlightInfo> = myFixture.doHighlighting()
-        .filter { violatedRuleNames(it.description) != null }
+    private fun warningHighlights(): List<HighlightInfo> = myFixture.doHighlighting().archUnitLensWarnings()
 
     /** The rules of every warning, once for each warning that names them. */
     private fun warnedRuleNames(): List<String> {

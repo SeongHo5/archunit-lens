@@ -6,7 +6,6 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensSettings
@@ -60,11 +59,7 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
 
     private fun warnedRules(file: VirtualFile): Set<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
-        return myFixture.doHighlighting()
-            .mapNotNull { it.description }
-            .filter { it.startsWith(prefix) }
-            .mapTo(mutableSetOf()) { it.lineSequence().first().removePrefix(prefix) }
+        return myFixture.doHighlighting().archUnitLensWarningsByRule().mapTo(mutableSetOf()) { (rule, _) -> rule }
     }
 
     /** Adds [source] at the path its package declaration implies. */
