@@ -119,7 +119,13 @@ internal fun ArchUnitViolation.quickFixes(): Array<LocalQuickFix> = when (this) 
     )
     is ArchUnitViolation.MissingInterface -> navigationFixes()
     is ArchUnitViolation.MissingAssignableType -> navigationFixes()
-    is ArchUnitViolation.ClassConvention -> navigationFixes()
+    is ArchUnitViolation.ClassConvention -> when (detail) {
+        is ClassConditionViolation.MissingSuffix -> arrayOf(
+            AppendClassSuffixQuickFix(detail.suffix),
+            GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer),
+        )
+        else -> navigationFixes()
+    }
     is ArchUnitViolation.ForbiddenFieldAccess -> navigationFixes()
     is ArchUnitViolation.ForbiddenMethodCall -> navigationFixes()
     is ArchUnitViolation.ForbiddenConstructorCall -> navigationFixes()
