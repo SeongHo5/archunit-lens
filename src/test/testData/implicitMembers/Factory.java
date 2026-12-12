@@ -8,6 +8,12 @@ public class Factory {
 
     Runnable make(String text) {
         class Step {
+            class Part {
+            }
+
+            private class Secret {
+            }
+
             void show() {
                 System.out.println(text);
             }
