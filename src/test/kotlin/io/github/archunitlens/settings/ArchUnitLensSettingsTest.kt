@@ -2,6 +2,8 @@ package io.github.archunitlens.settings
 
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.codeInsight.daemon.impl.DaemonCodeAnalyzerImpl
+import com.intellij.configurationStore.deserializeState
+import com.intellij.configurationStore.serialize
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.RoamingType
 import com.intellij.openapi.components.State
@@ -9,8 +11,6 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.util.JDOMUtil
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import com.intellij.util.xmlb.SkipDefaultsSerializationFilter
-import com.intellij.util.xmlb.XmlSerializer
 import io.github.archunitlens.rules.ScanExclusions
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.awt.Component
@@ -64,7 +64,6 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
         assertTrue(state.showSupportedRulesInOverview)
         assertTrue(state.showUnsupportedRulesInOverview)
         assertTrue(state.showDiagnosticsInOverview)
-        assertTrue(state.metricsLoggingEnabled)
         assertTrue(state.showRuleStatusInRuleFiles)
         assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, state.excludedPathFragments)
         assertEquals("generated", DEFAULT_EXCLUDED_PATH_FRAGMENTS)
@@ -84,10 +83,35 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
 
     fun testStorageWithoutExclusionValueLoadsCurrentDefault() {
         // Settings saved while the legacy default was active omit the exclusion option, like any default value.
-        settings.loadState(storedState("""<option name="metricsLoggingEnabled" value="false" />"""))
+        settings.loadState(storedState("""<option name="showDiagnosticsInOverview" value="false" />"""))
 
         assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, settings.state.excludedPathFragments)
-        assertFalse(settings.state.metricsLoggingEnabled)
+        assertFalse(settings.state.showDiagnosticsInOverview)
+    }
+
+    fun testStoredMetricsLoggingOptionOfEarlierVersionsIsIgnoredAndOtherValuesAreKept() {
+        val otherOptions = mapOf(
+            "classNamingRulesEnabled" to "false",
+            "dependencyRulesEnabled" to "false",
+            "annotationRulesEnabled" to "false",
+            "interfaceRulesEnabled" to "false",
+            "memberDeclarationRulesEnabled" to "false",
+            "showSupportedRulesInOverview" to "false",
+            "showUnsupportedRulesInOverview" to "false",
+            "showDiagnosticsInOverview" to "false",
+            "excludedPathFragments" to "gen,build/out",
+            "showRuleStatusInRuleFiles" to "false",
+        )
+        listOf("true", "false").forEach { storedValue ->
+            settings.loadState(ArchUnitLensSettingsState())
+            val stored = otherOptions + ("metricsLoggingEnabled" to storedValue)
+
+            settings.loadState(
+                storedState(stored.entries.joinToString("") { (name, value) -> """<option name="$name" value="$value" />""" }),
+            )
+
+            assertEquals("Stored metricsLoggingEnabled=$storedValue", otherOptions, persistedOptions(settings.state))
+        }
     }
 
     fun testStoredCustomExclusionIsKeptAndMatchedByDirectorySegment() {
@@ -166,11 +190,11 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
         assertEquals(1, published.get())
     }
 
-    fun testLoadStateWithOnlyMetricsLoggingChangeDoesNotPublishSettingsChanged() {
+    fun testLoadStateWithOnlyRuleFileStatusChangeDoesNotPublishSettingsChanged() {
         settings.loadState(ArchUnitLensSettingsState())
         val published = subscribeToSettingsChanges()
 
-        settings.loadState(ArchUnitLensSettingsState().also { it.metricsLoggingEnabled = false })
+        settings.loadState(ArchUnitLensSettingsState().also { it.showRuleStatusInRuleFiles = false })
         assertEquals(0, published.get())
 
         settings.loadState(ArchUnitLensSettingsState().also { it.interfaceRulesEnabled = false })
@@ -183,12 +207,17 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
         myFixture.doHighlighting()
         val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
         assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
+
+        settings.loadState(ArchUnitLensSettingsState().also { it.showDiagnosticsInOverview = false })
+        assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
         val published = subscribeToSettingsChanges()
 
-        settings.loadState(ArchUnitLensSettingsState().also { it.metricsLoggingEnabled = false })
-        assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
-
-        settings.loadState(ArchUnitLensSettingsState().also { it.showRuleStatusInRuleFiles = false })
+        settings.loadState(
+            ArchUnitLensSettingsState().also {
+                it.showDiagnosticsInOverview = false
+                it.showRuleStatusInRuleFiles = false
+            },
+        )
         assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
         assertEquals(0, published.get())
 
@@ -249,15 +278,19 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
     private fun Component.allComponents(): List<Component> = listOf(this) + ((this as? Container)?.components?.flatMap { it.allComponents() } ?: emptyList())
 
     /** Deserializes the component element of `archUnitLens.xml` the way the platform does before calling `loadState`. */
-    private fun storedState(options: String): ArchUnitLensSettingsState = XmlSerializer.deserialize(
-        JDOMUtil.load("""<component name="ArchUnitLensSettings">$options</component>"""),
-        ArchUnitLensSettingsState::class.java,
+    private fun storedState(options: String): ArchUnitLensSettingsState = checkNotNull(
+        deserializeState(
+            JDOMUtil.load("""<component name="ArchUnitLensSettings">$options</component>"""),
+            ArchUnitLensSettingsState::class.java,
+        ),
     )
 
+    /** Returns the options the platform writes back on the next save, which omits values equal to the default. */
+    private fun persistedOptions(state: ArchUnitLensSettingsState): Map<String, String> = serialize(state)
+        ?.getChildren("option")
+        .orEmpty()
+        .associate { it.getAttributeValue("name") to it.getAttributeValue("value") }
+
     /** Returns the exclusion value the platform would write back, which omits values equal to the default. */
-    private fun persistedExcludedPathFragments(state: ArchUnitLensSettingsState): String? = XmlSerializer
-        .serialize(state, SkipDefaultsSerializationFilter())
-        .getChildren("option")
-        .singleOrNull { it.getAttributeValue("name") == "excludedPathFragments" }
-        ?.getAttributeValue("value")
+    private fun persistedExcludedPathFragments(state: ArchUnitLensSettingsState): String? = persistedOptions(state)["excludedPathFragments"]
 }
