@@ -15,7 +15,10 @@ mkdir -p build/reports/testIdeScenarios
 and fails when a script fails. `prepareIdeScenarioTestData` copies the scripts to `build/ide-scenarios`, fills in the
 classes directory of the `performanceSmoke` source set as for the smoke, and makes one copy of `scenario-java-project`
 for each script, because a script changes its project. Each copy also gets the ArchUnit stubs of the unit tests
-(`src/test/testData/archunitEntryPoints`), so the rule entry points resolve without an ArchUnit library.
+(`src/test/testData/archunitEntryPoints`), so the rule entry points resolve without an ArchUnit library; the project
+has its own stubs of `@ArchTest` and `@AnalyzeClasses`. Its rule class carries `@AnalyzeClasses(packages =
+"com.example")`, because ArchUnit Lens evaluates only rules that ArchUnit would run, and that scope contains every
+class the scenarios check.
 
 ## Scenarios
 
