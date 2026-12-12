@@ -3,6 +3,7 @@ package io.github.archunitlens.oracle;
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.PackageMatcher;
 import com.tngtech.archunit.core.domain.properties.HasOwner;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
@@ -32,6 +33,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -43,7 +45,9 @@ import java.util.stream.Stream;
  * {@value #RULES_FILE_NAME}. The result is one {@code (scenario, rule, class, violated)} line per rule and
  * imported class, which the IntelliJ fixture tests compare with the warnings ArchUnit Lens reports for the
  * same sources. A rule whose {@code that()} clause selects no class also gets an
- * {@value #EMPTY_SHOULD_MARKER} line, so that the comparison can tell it from a rule that passes.
+ * {@value #EMPTY_SHOULD_MARKER} line, so that the comparison can tell it from a rule that passes. Every
+ * identifier of {@value #PACKAGE_IDENTIFIERS_FILE} gets a {@value #PACKAGE_IDENTIFIER_MARKER} line with the result
+ * of {@link PackageMatcher#of(String)}.
  *
  * <p>This program runs on the isolated {@code oracle} source set classpath. It must stay free of IntelliJ
  * Platform and plugin classes, and ArchUnit must never move from here to a plugin classpath.
@@ -51,6 +55,8 @@ import java.util.stream.Stream;
 public final class ArchUnitOracle {
     static final String RULES_FILE_NAME = "ArchitectureRules.java";
     static final String EMPTY_SHOULD_MARKER = "empty-should";
+    static final String PACKAGE_IDENTIFIER_MARKER = "package-identifier";
+    static final String PACKAGE_IDENTIFIERS_FILE = "package-identifiers.txt";
     private static final String SCENARIOS_DIRECTORY = "scenarios";
     private static final String SUPPORT_DIRECTORY = "support";
     private static final String ARCH_TEST_ANNOTATION = "com.tngtech.archunit.junit.ArchTest";
@@ -84,7 +90,9 @@ public final class ArchUnitOracle {
         lines.add("# ArchUnit oracle verdicts. Generated from " + SCENARIOS_DIRECTORY + "/; do not edit.");
         lines.add("# archunit=" + ArchRule.class.getPackage().getImplementationVersion()
                 + " javac=" + System.getProperty("java.version"));
-        lines.add("# scenario\trule\tclass\tviolated, or " + EMPTY_SHOULD_MARKER + "\tscenario\trule");
+        lines.add("# scenario\trule\tclass\tviolated, or " + EMPTY_SHOULD_MARKER + "\tscenario\trule, or "
+                + PACKAGE_IDENTIFIER_MARKER + "\t\"identifier\"\taccepted, or " + PACKAGE_IDENTIFIER_MARKER
+                + "\t\"identifier\"\trejected\tdetail");
         int ruleCount = 0;
         int verdictCount = 0;
         for (Path scenario : scenarios) {
@@ -100,12 +108,53 @@ public final class ArchUnitOracle {
             }
             emptyShouldRules.forEach(rule -> lines.add(String.join("\t", EMPTY_SHOULD_MARKER, id, rule)));
         }
+        List<String> packageIdentifiers = packageIdentifiers(corpus.resolve(PACKAGE_IDENTIFIERS_FILE));
+        packageIdentifiers.forEach(identifier -> lines.add(packageIdentifierVerdict(identifier)));
         Files.createDirectories(verdictFile.toAbsolutePath().getParent());
         Files.write(verdictFile, lines, StandardCharsets.UTF_8);
         System.out.printf(
                 Locale.ROOT,
-                "ArchUnit oracle: %d scenarios, %d rules, %d verdicts -> %s%n",
-                scenarios.size(), ruleCount, verdictCount, verdictFile);
+                "ArchUnit oracle: %d scenarios, %d rules, %d verdicts, %d package identifiers -> %s%n",
+                scenarios.size(), ruleCount, verdictCount, packageIdentifiers.size(), verdictFile);
+    }
+
+    /** Reads the quoted identifiers of {@value #PACKAGE_IDENTIFIERS_FILE}, skipping comments and blank lines. */
+    static List<String> packageIdentifiers(Path file) throws IOException {
+        List<String> identifiers = new ArrayList<>();
+        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            if (line.isBlank() || line.startsWith("#")) {
+                continue;
+            }
+            if (line.length() < 2 || !line.startsWith("\"") || !line.endsWith("\"")) {
+                throw new IllegalStateException(file + ": expected an identifier between double quotes, got: " + line);
+            }
+            identifiers.add(line.substring(1, line.length() - 1));
+        }
+        return identifiers;
+    }
+
+    /**
+     * Passes {@code identifier} to {@link PackageMatcher#of(String)}, which validates it and compiles the regular
+     * expression it converts it to. A rejected identifier gets the exception detail; for a regular expression that
+     * does not compile, the description without the index and the pattern.
+     */
+    static String packageIdentifierVerdict(String identifier) {
+        String quoted = "\"" + identifier + "\"";
+        try {
+            PackageMatcher.of(identifier);
+            return String.join("\t", PACKAGE_IDENTIFIER_MARKER, quoted, "accepted");
+        } catch (PatternSyntaxException e) {
+            return rejected(quoted, e.getDescription());
+        } catch (IllegalArgumentException e) {
+            return rejected(quoted, e.getMessage());
+        }
+    }
+
+    private static String rejected(String quotedIdentifier, String detail) {
+        if (detail.contains("\t") || detail.contains("\n")) {
+            throw new IllegalStateException("Detail for " + quotedIdentifier + " does not fit one verdict line: " + detail);
+        }
+        return String.join("\t", PACKAGE_IDENTIFIER_MARKER, quotedIdentifier, "rejected", detail);
     }
 
     private static Map<String, Map<String, Boolean>> evaluate(

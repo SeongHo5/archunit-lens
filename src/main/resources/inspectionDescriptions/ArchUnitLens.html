@@ -36,7 +36,32 @@ Compiler-synthesized members such as <code>$values()</code>, <code>$VALUES</code
 code-access <code>andShould()</code>/<code>orShould()</code> are live only when every leaf is exact, statically supported, and resolved.
 </p>
 <p>
-Package identifiers in <code>resideInAPackage(...)</code> and <code>resideInAnyPackage(...)</code> follow ArchUnit 1.4.1
+Class selectors and conditions on the simple name (<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>,
+<code>haveSimpleNameContaining</code>) and on the fully qualified name (<code>haveFullyQualifiedName</code>, <code>haveNameMatching</code>),
+and their negations, take one string literal and use the names that ArchUnit reads from the class file: the simple name of an
+anonymous class is empty, and the fully qualified name is the binary name, such as <code>com.example.Outer$Nested</code>.
+A top-level class whose name contains <code>$</code> gets no simple-name warning, and local and anonymous classes and the classes
+inside them get no full-name warning, because the source does not determine those names. A pattern that is not a valid Java
+regular expression keeps the rule metadata-only.
+Declaration position leaves (<code>areTopLevelClasses</code>, <code>areNestedClasses</code>, <code>areMemberClasses</code>,
+<code>areInnerClasses</code>, <code>areAnonymousClasses</code>, <code>areLocalClasses</code>, the matching <code>be...Classes</code> conditions,
+and their negations) follow ArchUnit: an inner class is a nested class that javac does not mark static, so local enums and
+local interfaces are inner, while records and the members of interfaces are not.
+Visibility leaves (<code>arePublic</code>, <code>areProtected</code>, <code>arePackagePrivate</code>, <code>arePrivate</code>, the matching
+<code>be...</code> conditions, and their negations) and <code>haveModifier</code>/<code>doNotHaveModifier</code>/<code>notHaveModifier</code> use the
+class modifiers that ArchUnit reads, <code>PUBLIC</code>, <code>PROTECTED</code>, <code>PRIVATE</code>, <code>STATIC</code>, <code>FINAL</code>,
+<code>ABSTRACT</code>, and <code>SYNTHETIC</code>, including those javac adds implicitly. Local and anonymous classes are package-private.
+An enum with constant bodies that implements an interface and declares no abstract method gets no warning that depends on <code>ABSTRACT</code>.
+<code>areAnnotations</code>, <code>areAssignableTo</code>, <code>areAssignableFrom</code>, <code>implement</code>, <code>beAssignableTo</code>,
+<code>beAssignableFrom</code>, and their negations take one class literal or String naming a type that resolves. <code>implement</code> holds only
+for classes that are assignable to the interface, never for interfaces; with a class literal that is not an interface,
+which ArchUnit rejects, the rule stays metadata-only. A class whose supertype hierarchy does not resolve gets no warning from a
+negated or condition form. <code>areAssignableFrom(X)</code> is unknown for supertypes of X when X is library code or outside the
+<code>@AnalyzeClasses</code> packages, because ArchUnit finds X only among the imported classes.
+</p>
+<p>
+Package identifiers in <code>resideInAPackage(...)</code>, <code>resideInAnyPackage(...)</code>, <code>resideOutsideOfPackage(...)</code>,
+and <code>resideOutsideOfPackages(...)</code> follow ArchUnit 1.4.1
 <code>PackageMatcher</code>, including <code>*</code>, inner <code>..</code>, <code>(*)</code>/<code>(**)</code> capture groups,
 and <code>[a|b]</code> alternations. Identifiers that ArchUnit rejects when the rule is created keep the whole rule metadata-only.
 </p>

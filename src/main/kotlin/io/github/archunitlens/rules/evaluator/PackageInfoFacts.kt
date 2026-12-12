@@ -5,6 +5,8 @@ import com.intellij.psi.PsiPackageStatement
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.ClassPosition
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
 
@@ -18,6 +20,9 @@ import io.github.archunitlens.rules.PredicateExpr
  */
 internal object PackageInfoFacts {
     const val SIMPLE_NAME = "package-info"
+
+    /** javac writes `ACC_INTERFACE | ACC_ABSTRACT | ACC_SYNTHETIC`, so the class is package-private. */
+    private val MODIFIERS = setOf(ClassModifier.ABSTRACT, ClassModifier.SYNTHETIC)
 
     /** Whether [statement] is the annotated package declaration of a `package-info.java` that javac compiles to a class. */
     fun isCompiledToClass(statement: PsiPackageStatement): Boolean {
@@ -34,9 +39,19 @@ internal object PackageInfoFacts {
     private fun evaluatePredicate(packageName: String, predicate: PredicateExpr): Boolean? = when (predicate) {
         PredicateExpr.All -> true
         is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
+        is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
         is PredicateExpr.HaveSimpleNameEndingWith -> SIMPLE_NAME.endsWith(predicate.suffix)
         is PredicateExpr.HaveSimpleNameNotEndingWith -> !SIMPLE_NAME.endsWith(predicate.suffix)
+        is PredicateExpr.HaveSimpleName -> (SIMPLE_NAME == predicate.name) == predicate.expected
+        is PredicateExpr.HaveSimpleNameStartingWith -> SIMPLE_NAME.startsWith(predicate.prefix) == predicate.expected
+        is PredicateExpr.HaveSimpleNameContaining -> SIMPLE_NAME.contains(predicate.infix) == predicate.expected
+        is PredicateExpr.HaveFullyQualifiedName -> (binaryName(packageName) == predicate.name) == predicate.expected
+        is PredicateExpr.HaveNameMatching -> predicate.compiledPattern.matches(binaryName(packageName)) == predicate.expected
+        is PredicateExpr.HavePosition -> (predicate.position == ClassPosition.TOP_LEVEL) == predicate.expected
+        is PredicateExpr.HaveVisibility -> (predicate.visibility == ClassVisibility.PACKAGE_PRIVATE) == predicate.expected
+        is PredicateExpr.HaveModifier -> (predicate.modifier in MODIFIERS) == predicate.expected
         is PredicateExpr.AreInterfaces -> predicate.expected
+        is PredicateExpr.AreAnnotations -> !predicate.expected
         is PredicateExpr.AreEnums -> !predicate.expected
         is PredicateExpr.AreRecords -> !predicate.expected
         is PredicateExpr.And -> combine(evaluatePredicate(packageName, predicate.left), evaluatePredicate(packageName, predicate.right), Boolean::and)
@@ -46,6 +61,7 @@ internal object PackageInfoFacts {
         is PredicateExpr.AreNotAnnotatedWith,
         is PredicateExpr.AreMetaAnnotatedWith,
         is PredicateExpr.AreAssignableTo,
+        is PredicateExpr.AreAssignableFrom,
         is PredicateExpr.Implement,
         -> null
     }
@@ -55,17 +71,66 @@ internal object PackageInfoFacts {
             condition.compiledPatterns.any { it.matches(packageName) },
             ClassConditionViolation.OutsidePackages(condition.patterns),
         )
+        is ConditionExpr.ResideOutsideOfPackages -> violationUnless(
+            condition.compiledPatterns.none { it.matches(packageName) },
+            ClassConditionViolation.InsidePackages(condition.patterns),
+        )
         is ConditionExpr.HaveSimpleNameEndingWith -> when {
             SIMPLE_NAME.endsWith(condition.suffix) == condition.required -> emptyList()
             condition.required -> listOf(ClassConditionViolation.MissingSuffix(condition.suffix))
             else -> listOf(ClassConditionViolation.ForbiddenSuffix(condition.suffix))
         }
+        is ConditionExpr.HaveSimpleName -> requirement(
+            SIMPLE_NAME == condition.name,
+            condition.required,
+            ClassConditionViolation.MissingSimpleName(condition.name),
+            ClassConditionViolation.ForbiddenSimpleName(condition.name),
+        )
+        is ConditionExpr.HaveSimpleNameStartingWith -> requirement(
+            SIMPLE_NAME.startsWith(condition.prefix),
+            condition.required,
+            ClassConditionViolation.MissingPrefix(condition.prefix),
+            ClassConditionViolation.ForbiddenPrefix(condition.prefix),
+        )
+        is ConditionExpr.HaveSimpleNameContaining -> requirement(
+            SIMPLE_NAME.contains(condition.infix),
+            condition.required,
+            ClassConditionViolation.MissingInfix(condition.infix),
+            ClassConditionViolation.ForbiddenInfix(condition.infix),
+        )
+        is ConditionExpr.HaveFullyQualifiedName -> requirement(
+            binaryName(packageName) == condition.name,
+            condition.required,
+            ClassConditionViolation.MissingFullyQualifiedName(condition.name),
+            ClassConditionViolation.ForbiddenFullyQualifiedName(condition.name),
+        )
+        is ConditionExpr.HaveNameMatching -> requirement(
+            condition.compiledPattern.matches(binaryName(packageName)),
+            condition.required,
+            ClassConditionViolation.MissingNamePattern(condition.pattern),
+            ClassConditionViolation.ForbiddenNamePattern(condition.pattern),
+        )
+        is ConditionExpr.HavePosition -> requirement(
+            condition.position == ClassPosition.TOP_LEVEL,
+            condition.required,
+            ClassConditionViolation.MissingPosition(condition.position),
+            ClassConditionViolation.ForbiddenPosition(condition.position),
+        )
+        is ConditionExpr.HaveVisibility -> requirement(
+            condition.visibility == ClassVisibility.PACKAGE_PRIVATE,
+            condition.required,
+            ClassConditionViolation.MissingVisibility(condition.visibility),
+            ClassConditionViolation.ForbiddenVisibility(condition.visibility),
+        )
         is ConditionExpr.BeInterfaces -> violationUnless(condition.required, ClassConditionViolation.MustNotBeInterface)
         is ConditionExpr.BeEnums -> violationUnless(!condition.required, ClassConditionViolation.MustBeEnum)
         is ConditionExpr.BeRecords -> violationUnless(!condition.required, ClassConditionViolation.MustBeRecord)
-        is ConditionExpr.HaveModifier -> when (condition.modifier) {
-            ClassModifier.FINAL -> violationUnless(!condition.required, ClassConditionViolation.MissingModifier(condition.modifier))
-        }
+        is ConditionExpr.HaveModifier -> requirement(
+            condition.modifier in MODIFIERS,
+            condition.required,
+            ClassConditionViolation.MissingModifier(condition.modifier),
+            ClassConditionViolation.ForbiddenModifier(condition.modifier),
+        )
         is ConditionExpr.And -> {
             val left = evaluateCondition(packageName, condition.left)
             val right = evaluateCondition(packageName, condition.right)
@@ -75,11 +140,25 @@ internal object PackageInfoFacts {
         is ConditionExpr.BeAnnotatedWith,
         is ConditionExpr.BeMetaAnnotatedWith,
         is ConditionExpr.BeAssignableTo,
+        is ConditionExpr.BeAssignableFrom,
+        is ConditionExpr.Implement,
         is ConditionExpr.AccessField,
         is ConditionExpr.CallMethod,
         is ConditionExpr.CallConstructor,
         is ConditionExpr.Or,
         -> null
+    }
+
+    private fun binaryName(packageName: String): String = if (packageName.isEmpty()) SIMPLE_NAME else "$packageName.$SIMPLE_NAME"
+
+    private fun requirement(
+        actual: Boolean,
+        required: Boolean,
+        missing: ClassConditionViolation,
+        forbidden: ClassConditionViolation,
+    ): List<ClassConditionViolation> = when (actual) {
+        required -> emptyList()
+        else -> listOf(if (required) missing else forbidden)
     }
 
     private fun violationUnless(satisfied: Boolean, violation: ClassConditionViolation): List<ClassConditionViolation> = if (satisfied) emptyList() else listOf(violation)

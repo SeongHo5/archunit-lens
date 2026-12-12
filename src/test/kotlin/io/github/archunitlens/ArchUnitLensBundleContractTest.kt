@@ -63,7 +63,12 @@ class ArchUnitLensBundleContractTest {
 
     @Test
     fun inspectionDescriptionsExistForDefaultAndKoreanLocales() {
-        listOf("inspectionDescriptions/ArchUnitLens.html", "inspectionDescriptions/ArchUnitLens_ko.html").forEach { path ->
+        listOf(
+            "inspectionDescriptions/ArchUnitLens.html",
+            "inspectionDescriptions/ArchUnitLens_ko.html",
+            "inspectionDescriptions/ArchUnitLensRuleLint.html",
+            "inspectionDescriptions/ArchUnitLensRuleLint_ko.html",
+        ).forEach { path ->
             val url = javaClass.classLoader.getResource(path)
             assertNotNull("Missing inspection description resource $path", url)
             assertTrue("Inspection description $path is blank", url!!.readText(StandardCharsets.UTF_8).isNotBlank())

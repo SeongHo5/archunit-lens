@@ -49,16 +49,36 @@ class ArchRuleParserLeafNameTableTest {
         )
     }
 
+    /**
+     * `ArchRuleFileDependencies` tracks the String arguments of these methods as qualified class names, so a rule is
+     * re-evaluated when the named class appears or disappears. The set follows the type-name argument expectation.
+     */
+    @Test
+    fun typeNameArgumentNamesFollowTheTypeNameExpectation() {
+        assertEquals(
+            setOf(
+                "areAnnotatedWith", "areNotAnnotatedWith", "beAnnotatedWith", "notBeAnnotatedWith",
+                "areMetaAnnotatedWith", "areNotMetaAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
+                "beAssignableTo", "notBeAssignableTo", "areAssignableTo", "areNotAssignableTo",
+                "areAssignableFrom", "areNotAssignableFrom", "beAssignableFrom", "notBeAssignableFrom",
+                "implement", "doNotImplement", "notImplement", "haveRawReturnType",
+            ),
+            ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES,
+        )
+    }
+
     private fun missingExpectations(sets: Map<String, Set<String>>, table: Set<String>): Map<String, Set<String>> = sets
         .mapValues { (setName, names) -> names - table - NAMES_WITHOUT_EXPECTATION[setName].orEmpty() }
         .filterValues { it.isNotEmpty() }
 
     private companion object {
         /**
-         * Class conditions whose argument is a `JavaModifier` constant, validated by `validateStaticClassArguments`
-         * through the static fact resolver on the class path only. Member leaves must never be listed here.
+         * Class predicates and conditions whose argument is a `JavaModifier` constant, validated by
+         * `validateStaticClassArguments` through the static fact resolver on the class path only. Member leaves must
+         * never be listed here.
          */
         val NAMES_WITHOUT_EXPECTATION = mapOf(
+            "CLASS_PREDICATE_LEAF_NAMES" to setOf("haveModifier", "doNotHaveModifier"),
             "CLASS_CONDITION_LEAF_NAMES" to setOf("haveModifier", "notHaveModifier"),
         )
     }

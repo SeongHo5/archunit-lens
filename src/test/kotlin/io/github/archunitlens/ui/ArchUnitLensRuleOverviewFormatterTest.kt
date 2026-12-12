@@ -438,6 +438,60 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertEquals(listOf("base_rule", "included", "own_rule"), search("ev.tests.IncludingTest").sorted())
     }
 
+    fun testFormatsSupportedNoClassesCodeAccessRuleWithNegativePolarity() {
+        myFixture.addFileToProject(
+            "src/test/java/com/example/Util.java",
+            "package com.example; public class Util { public static void reset() {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/com/example/CodeAccessRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                class CodeAccessRules {
+                    @ArchTest static final ArchRule no_reset_calls = noClasses().should()
+                            .callMethod(com.example.Util.class, "reset");
+                }
+            """.trimIndent(),
+        )
+
+        val service = project.service<ArchRuleProjectService>()
+        val output = ArchUnitLensRuleOverviewFormatter.render(
+            service.discoveries().toOverviewItems("CodeAccessRules.java"),
+            service.scanMetrics(),
+        )
+
+        assertTrue(output, output.contains(statusLine(ArchUnitLensBundle.message("overview.status.supported"))))
+        assertTrue(output, output.contains(ArchUnitLensBundle.message("overview.polarity", ArchUnitLensBundle.message("overview.polarity.negative"))))
+        assertFalse(output, output.contains(ArchUnitLensBundle.message("overview.polarity", ArchUnitLensBundle.message("overview.polarity.positive"))))
+    }
+
+    fun testFormatsMemberModifierConditionsWithTheirDslMethodNames() {
+        myFixture.addFileToProject(
+            "src/test/java/com/example/MemberModifierRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
+                class MemberModifierRules {
+                    @ArchTest static final ArchRule no_package_private_methods = noMethods().should().bePackagePrivate();
+                    @ArchTest static final ArchRule no_non_final_methods = noMethods().should().notBeFinal();
+                }
+            """.trimIndent(),
+        )
+
+        val service = project.service<ArchRuleProjectService>()
+        val output = ArchUnitLensRuleOverviewFormatter.render(
+            service.discoveries().toOverviewItems("MemberModifierRules.java"),
+            service.scanMetrics(),
+        )
+
+        assertTrue(output, output.contains(ArchUnitLensBundle.message("overview.condition", "bePackagePrivate")))
+        assertTrue(output, output.contains(ArchUnitLensBundle.message("overview.condition", "notBeFinal")))
+        assertFalse(output, output.contains("bePackage-private"))
+    }
+
     fun testSearchMatchesDisplayedPredicateConditionAndSourceFileName() {
         myFixture.addFileToProject(
             "src/test/java/com/example/ServiceRules.java",
