@@ -41,6 +41,7 @@ IF adding a feature, refactoring plugin runtime behavior, changing inspections, 
 
 - Run the `intellij-platform-auditor` agent before final report.
 - Treat a `BLOCK` verdict as a failed gate.
+- Point contributors without the agent to "Platform contract checks" in `CONTRIBUTING.md`, the same gate as a checklist.
 
 IF changing only docs, rules, comments, or non-runtime metadata:
 

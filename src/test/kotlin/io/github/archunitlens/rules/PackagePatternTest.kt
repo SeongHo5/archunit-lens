@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Expected results are those of ArchUnit 1.4.1 `PackageMatcher`, the `archUnit.reference.version` in
- * `gradle.properties`.
+ * Expected results are those of ArchUnit 1.4.1 `PackageMatcher`, the `archunit` version in
+ * `gradle/libs.versions.toml`.
  */
 class PackagePatternTest {
     @Test

@@ -1,15 +1,13 @@
 package io.github.archunitlens.ui
 
 import com.intellij.openapi.application.impl.NonBlockingReadActionImpl
-import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.components.JBList
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.settings.ArchUnitLensSettings
-import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.awt.Component
 import java.awt.Container
 import java.nio.file.Path
@@ -17,14 +15,11 @@ import javax.swing.JCheckBox
 import javax.swing.JTextArea
 
 class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
-    private lateinit var originalSettings: ArchUnitLensSettingsState
     private lateinit var ruleFile: VirtualFile
 
     override fun setUp() {
         super.setUp()
-        val settings = service<ArchUnitLensSettings>()
-        originalSettings = settings.state
-        settings.loadState(ArchUnitLensSettingsState())
+        useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addFileToProject(
             "src/test/java/com/tngtech/archunit/lang/syntax/ArchRuleDefinition.java",
             testData("stubs/settingsRefresh/ArchRuleDefinition.java"),
@@ -33,16 +28,6 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
             "src/test/java/ArchitectureRules.java",
             testData("archrules/editorSelectionOverview.java"),
         ).virtualFile
-    }
-
-    override fun tearDown() {
-        try {
-            service<ArchUnitLensSettings>().loadState(originalSettings)
-        } catch (error: Throwable) {
-            addSuppressedException(error)
-        } finally {
-            super.tearDown()
-        }
     }
 
     fun testSelectRuleBeforeTheFirstRefreshSelectsItOnceTheOverviewListsIt() {

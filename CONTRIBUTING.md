@@ -39,17 +39,16 @@ A leaf is one supported ArchUnit DSL method, such as `haveSimpleNameEndingWith` 
 2. Argument shape: register the leaf name with its argument expectation (`ARGUMENT_EXPECTATIONS`, read by `validateStaticArguments`, in `rules/ArchRuleParser.kt`). A leaf missing here accepts invalid arguments without validation. Arguments that need the static fact resolver on the class path (such as `haveModifier`) are validated in `validateStaticClassArguments` instead.
 3. Leaf conversion, once per position that supports it (`rules/ArchRuleParser.kt`). Each function recognizes only the names in its set, so add the name to the set and to the `when`; a `when` branch whose name is missing from its set is silently ignored: `classPredicateLeaf` and `CLASS_PREDICATE_LEAF_NAMES` (class selectors), `classConditionLeaf` and `CLASS_CONDITION_LEAF_NAMES` (class conditions), `memberPredicateLeaf` and `MEMBER_PREDICATE_LEAF_NAMES` (member selectors), `memberDeclaringClassPredicateLeaf` and `MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES` (class selectors after `areDeclaredInClassesThat`), `memberConditionLeaf` and `MEMBER_CONDITION_LEAF_NAMES` (member conditions). Support must be identical across positions, or the difference must be deliberate and documented. Code-access leaves (`accessField`, `callMethod`, `callConstructor`) convert in `exactCodeAccessLeaf`, a separate path until #158. `ArchRuleParserLeafNameTableTest` fails when a set holds a name without an argument expectation.
 4. Cache invalidation: when the verdict depends on resolving other files, add the name to `requiresTypeResolution` in `rules/ArchRuleProjectService.kt`. Missing it leaves a stale verdict that no test notices.
-5. Indexing (dumb mode) suppression: when the leaf needs the index, add it to `requiresDumbModeSuppression` in `rules/ArchRuleParser.kt`. Missing it warns from stale facts while indexing.
-6. Unsupported-reason guessing: when the leaf takes a type or symbol argument, add it to `classFallbackReason` and `memberFallbackReason` in `rules/ArchRuleParser.kt`. Missing it collapses the reason into the catch-all reason.
-7. Display strings: every `display()` implementation that renders the node must print the DSL notation (method name and arguments; `resideInAPackage` and `resideInAnyPackage` are documented as `resideInPackages`). Currently they are in `rules/ArchRuleParser.kt`, `ui/ArchUnitLensRuleOverviewFormatter.kt`, and `rules/evaluator/MemberSubjectEvaluator.kt`.
-8. Settings family: map the node to its toggle in `isEnabledBy` in `inspections/ArchUnitLensInspection.kt`. Missing it makes the toggle ineffective for the rule.
-9. Evaluation: handle the node in `rules/evaluator/ClassSubjectEvaluator.kt` or `MemberSubjectEvaluator.kt`. These are `when` expressions over sealed types, so a gap usually fails to compile.
-10. Violation and message: add the violation type in the evaluator and its message in `inspections/ArchUnitViolation.kt`, with the key in both `messages/ArchUnitLensBundle.properties` and `ArchUnitLensBundle_ko.properties`. Add Rule Overview keys (`overview.*`) in both bundles as well.
-11. Tests: parser tests for accepted and rejected shapes, an inspection fixture with a positive control for every no-warning assertion, and a sample in the contract tests named in item 1 when the node is enumerated there.
-12. ArchUnit oracle: add a scenario under `src/test/testData/archunitOracle/scenarios` (see the oracle section) and remove or add `known-differences.txt` entries as the verdicts change.
-13. Documentation: the files in "Documentation and release contract".
+5. Unsupported-reason guessing: when the leaf takes a type or symbol argument, add it to `classFallbackReason` and `memberFallbackReason` in `rules/ArchRuleParser.kt`. Missing it collapses the reason into the catch-all reason.
+6. Display strings: every `display()` implementation that renders the node must print the DSL notation (method name and arguments; `resideInAPackage` and `resideInAnyPackage` are documented as `resideInPackages`). Currently they are in `rules/ArchRuleParser.kt`, `ui/ArchUnitLensRuleOverviewFormatter.kt`, and `rules/evaluator/MemberSubjectEvaluator.kt`.
+7. Settings family: map the node to its toggle in `isEnabledBy` in `inspections/ArchUnitLensInspection.kt`. Missing it makes the toggle ineffective for the rule.
+8. Evaluation: handle the node in `rules/evaluator/ClassSubjectEvaluator.kt` or `MemberSubjectEvaluator.kt`. These are `when` expressions over sealed types, so a gap usually fails to compile.
+9. Violation and message: add the violation type in the evaluator and its message in `inspections/ArchUnitViolation.kt`, with the key in both `messages/ArchUnitLensBundle.properties` and `ArchUnitLensBundle_ko.properties`. Add Rule Overview keys (`overview.*`) in both bundles as well.
+10. Tests: parser tests for accepted and rejected shapes, an inspection fixture with a positive control for every no-warning assertion, and a sample in the contract tests named in item 1 when the node is enumerated there.
+11. ArchUnit oracle: add a scenario under `src/test/testData/archunitOracle/scenarios` (see the oracle section) and remove or add `known-differences.txt` entries as the verdicts change.
+12. Documentation: the files in "Documentation and release contract".
 
-`ArchUnitLensDisplayStringAgreementTest` checks the display strings of item 7, and `ArchRuleParserLeafNameTableTest` checks items 2 and 3. Tick the "Adding a DSL leaf" line of the pull request template once every item was checked.
+`ArchUnitLensDisplayStringAgreementTest` checks the display strings of item 6, and `ArchRuleParserLeafNameTableTest` checks items 2 and 3. Tick the "Adding a DSL leaf" line of the pull request template once every item was checked.
 
 ## Test and fixture conventions
 
@@ -68,7 +67,7 @@ The JAR is the artifact that the `oracle` configuration already resolves. The `t
 
 ## ArchUnit oracle scenarios
 
-`./gradlew test`, and therefore `check`, compares ArchUnit Lens with real ArchUnit. The `generateArchUnitOracleVerdicts` task compiles every scenario under `src/test/testData/archunitOracle/scenarios` with javac, evaluates its rules with the ArchUnit version in `archUnit.reference.version`, and writes one `(rule, class, violated)` verdict per line to `build/archunit-oracle/verdicts.tsv`. `ArchUnitOracleDifferentialTest` puts the same sources into an IntelliJ fixture and compares the inspection warnings class by class.
+`./gradlew test`, and therefore `check`, compares ArchUnit Lens with real ArchUnit. The `generateArchUnitOracleVerdicts` task compiles every scenario under `src/test/testData/archunitOracle/scenarios` with javac, evaluates its rules with the ArchUnit reference version (see below), and writes one `(rule, class, violated)` verdict per line to `build/archunit-oracle/verdicts.tsv`. `ArchUnitOracleDifferentialTest` puts the same sources into an IntelliJ fixture and compares the inspection warnings class by class.
 
 To add a scenario, create a directory `scenarios/<family>/<scenario>/` that holds:
 
@@ -89,7 +88,34 @@ Verdicts that depend on the compiler (the owner javac records for `Runnable.toSt
 
 A verdict that differs between the versions needs a row in `src/test/testData/archunitOracle/version-dependent.txt` (`scenario | rule | class | javac17 | javac21 | javac25 | lens-matches`). `ArchUnitOracleJavacMatrixTest` fails for a wrong row and for a version-dependent verdict without a row, and prints the line to add. `ArchUnitOracleDifferentialTest` recomputes the `lens-matches` column from the live warnings. The corpus is still compared with Lens at javac 21 only, through `known-differences.txt`. Run the matrix with `./gradlew test --tests '*ArchUnitOracle*' --tests '*JavacMatrix*'`.
 
-ArchUnit and the SLF4J API are dependencies of the `oracle` source set (`src/oracle/java`) only. `verifyArchUnitOracleIsolation`, which is part of `check`, fails when they reach a plugin or IntelliJ test classpath.
+ArchUnit and the SLF4J API are dependencies of the `oracle` source set (`src/oracle/java`) only. `verifyArchUnitOracleIsolation`, which is part of `check`, fails when they reach a plugin or IntelliJ test classpath. The `oracleTest` task, also part of `check`, runs the plain JUnit tests of the oracle programs (`src/oracleTest/java`) without ArchUnit, the IntelliJ Platform, or the network.
+
+## ArchUnit reference version
+
+The `archunit` version in `gradle/libs.versions.toml` is the only declaration of the ArchUnit version that Lens is written against. `unpackArchUnitReferenceSources` (sources under `build/reference-sources/archunit/<version>`), the `oracle` source set, and the DSL surface comparison read it. Dependabot opens a pull request when a new ArchUnit release comes out; never merge it without the checklist below.
+
+### Comparing the DSL surface
+
+`compareArchUnitDsl` reads the class files of two ArchUnit JARs without running them and writes the public types of `ArchRuleDefinition`, `lang.syntax.elements`, and `lang.conditions`, with the public and protected methods they declare, as added, removed, and changed entries to `build/reports/archunit-dsl/comparison.md`. It compares the reference version with the version in the `archUnitCompareVersion` property, or with the latest stable release (pre-releases such as `1.0.0-rc1` are skipped) when the property is absent. The JAR it resolves stays off every plugin and test classpath.
+
+```powershell
+.\gradlew.bat compareArchUnitDsl
+.\gradlew.bat compareArchUnitDsl "-ParchUnitCompareVersion=1.5.1"
+```
+
+PowerShell splits an unquoted `-P...=1.5.1` at the dot, so keep the quotes there. The `ArchUnit DSL Comparison` workflow runs the comparison against the latest release every Monday and on demand, and writes the report to the job summary; differences do not fail it. The report compares signatures only, so a release can change verdicts without any entry in it.
+
+### Bumping the ArchUnit reference version
+
+Work through the list in the pull request that changes the version, and search for the old version with `git grep -n -F <old version>` to find the places the list does not name.
+
+1. Run `compareArchUnitDsl` with `-ParchUnitCompareVersion=<new version>` on `main`. On the bump branch, run it with the previous version instead; added and removed entries then swap. Read the upstream release notes too, for changes that keep the signatures, such as `catch` exception types that are dependencies from 1.5.0 (`ArchUnit#1555`) and type dependencies from 1.5.1 (`ArchUnit#1725`), or `java.lang.IO` in `ACCESS_STANDARD_STREAMS` from 1.5.1 (`ArchUnit#1687`).
+2. New DSL methods stay unsupported (no warning) until they are added through "Adding a DSL leaf". For removed or changed methods that Lens supports, adjust the leaf tables in `rules/ArchRuleParser.kt` and their tests.
+3. Oracle verdicts: `./gradlew test` regenerates them with the new version. For every new difference that `ArchUnitOracleDifferentialTest` reports, fix the verdict or list it in `known-differences.txt` with a reason and an issue; remove entries that no longer occur, such as `dependencyBan/catchClause` from 1.5.0. Check the javac rows of `version-dependent.txt` as well.
+4. `docs/rule-support-matrix.md`: the baseline sentence of "Known differences from ArchUnit", the rows marked **version-dependent** (for example the `catch` clause row), the version in the links to ArchUnit sources, and the support rows of changed methods.
+5. Source stubs that mirror the old version: the entry-point stubs under `src/test/testData/archunitEntryPoints` (the comment in `lang/syntax/ArchRuleDefinition.java`, the constants of `core/domain/JavaModifier.java`), the `@ArchTest` and `@AnalyzeClasses` stubs under `src/test/testData/realLibrary/junit` and `archunitOracle/support`, and fixtures that depend on a version, such as `archrules/analyzeScopeClasses.java` for the `classes` attribute added in 1.5.0. Update the comments and expectations of the tests that name the version.
+6. Texts that name the version: `README.md`, `README.ko.md`, both inspection descriptions, the message bundles, and comments in production code such as `rules/PackagePattern.kt`. Add a `CHANGELOG.md` entry for every verdict that changes.
+7. Run `./gradlew unpackArchUnitReferenceSources` to read the new sources, then `./gradlew check`.
 
 ## Documentation and release contract
 
@@ -113,8 +139,21 @@ Before opening a PR, record the commands that match your change scope:
 - [ ] `./gradlew check`
 - [ ] `./gradlew verifyPlugin` when claiming release/plugin compatibility
 - [ ] Documentation diff review when support status, README, inspection descriptions, or release notes changed
+- [ ] Platform contract checks below when the change adds a feature, changes plugin runtime behavior (inspections, quick fixes, tool windows, settings, caches, parser support), or touches `plugin.xml`
 
 Do not add external dependencies unless the change explicitly requires and justifies them.
+
+### Platform contract checks
+
+These are the checks of the IntelliJ Platform audit gate in `AGENTS.md`, which agent workflows run as `intellij-platform-auditor`. The rules behind them are in [`.codex/rules/intellij-plugin-contract.md`](.codex/rules/intellij-plugin-contract.md); [`.codex/rules/testing.md`](.codex/rules/testing.md) covers the tests. Open every changed Kotlin file, `plugin.xml`, and resource that affects runtime behavior, and do not tick an item from the diff summary alone. A failed item blocks the pull request.
+
+- [ ] Threading and read actions: PSI, VFS, and project model reads run inside a read action, and writes inside a write action from a write-safe EDT context. No long-running PSI scan, resolve loop, index query, IO, or verification work runs on the EDT. PSI, VFS, project, and module objects that cross a read-action boundary are checked for validity before use.
+- [ ] Hot paths: inspections, annotators, line markers, and other editor callbacks do no broad resolve loops, document loading, or repeated expensive PSI calls, and use a narrower text API than `getText()` where one is enough, unless the result is cached as described in the next item.
+- [ ] Cache invalidation: every cache is invalidated by every input it depends on (PSI, settings, project state, the right modification tracker), stores `SmartPsiElementPointer` instead of raw PSI elements, and has a regression test that fails when stale data is reused.
+- [ ] Dynamic unload safety: nothing that lives as long as the plugin holds PSI, extension instances, or other classloader-owned objects. Services, listeners, and background work are tied to a `Disposable` and cleaned up. Service instances are not kept in static fields or long-lived properties, and service constructors do no heavy initialization.
+- [ ] Extension registration: every implementation registered in `plugin.xml` is a Kotlin `class`, not an `object` (`RegisteredExtensionClassKindTest` enforces this). Its `companion object` holds only simple constants or a logger; state, caches, `Regex` and `TokenSet` values, factories, and heavy helpers live in top-level declarations, services, or non-registered utility objects. Extension instances of dynamic extension points are not kept in long-lived collections.
+
+`ArchUnitLensRuleOverviewFormatterPsiIndependenceTest` enforces that the Rule Overview formatter references no `com.intellij.psi` type. The JetBrains pages the gate follows are [Services](https://plugins.jetbrains.com/docs/intellij/plugin-services.html), [Threading Model](https://plugins.jetbrains.com/docs/intellij/threading-model.html), [Dynamic Plugins](https://plugins.jetbrains.com/docs/intellij/dynamic-plugins.html), [PSI Performance](https://plugins.jetbrains.com/docs/intellij/psi-performance.html), and [Extension Points](https://plugins.jetbrains.com/docs/intellij/plugin-extension-points.html).
 
 ## Labels
 

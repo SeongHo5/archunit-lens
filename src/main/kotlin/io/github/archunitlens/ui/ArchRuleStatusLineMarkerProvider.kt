@@ -11,13 +11,16 @@ import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiIdentifier
+import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethod
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.SupportStatus
 import java.awt.event.MouseEvent
 import javax.swing.Icon
 
 /**
- * Shows in the gutter of each discovered `@ArchTest` rule field whether the rule is live or metadata-only.
+ * Shows in the gutter of each discovered `@ArchTest` field or method whether the rule is live or metadata-only.
  *
  * Live rules get [AllIcons.General.InspectionsOK] and metadata-only rules get [AllIcons.General.InspectionsPause]. The
  * tooltip repeats the Rule Overview status, subject, and scope lines, and a click shows the rule in the Rule Overview.
@@ -36,11 +39,14 @@ class ArchRuleStatusLineMarkerProvider : LineMarkerProviderDescriptor() {
     ) {
         for (element in elements) {
             val identifier = element as? PsiIdentifier ?: continue
-            val field = identifier.parent as? PsiField ?: continue
-            if (field.nameIdentifier != identifier) continue
+            val member: PsiMember = when (val parent = identifier.parent) {
+                is PsiField -> parent.takeIf { it.nameIdentifier == identifier }
+                is PsiMethod -> parent.takeIf { it.nameIdentifier == identifier }
+                else -> null
+            } ?: continue
             ProgressManager.checkCanceled()
-            val discovery = RuleFileStatus.discoveryFor(field) ?: continue
-            val fileUrl = field.containingFile.virtualFile?.url ?: continue
+            val discovery = RuleFileStatus.discoveryFor(member) ?: continue
+            val fileUrl = member.containingFile.virtualFile?.url ?: continue
             result += statusMarker(identifier, discovery, RuleOverviewSelectionKey(fileUrl, discovery.ruleName))
         }
     }
@@ -82,11 +88,13 @@ private fun ruleStatusTooltip(
     discovery: DiscoveredArchRule,
 ): String {
     val descriptor = discovery.descriptor
+    val hint = (descriptor.supportStatus as? SupportStatus.Unsupported)?.reason?.hint()
     return HtmlBuilder()
         .append(HtmlChunk.text(headline).bold())
         .br()
         .append(ArchUnitLensBundle.message("overview.status", descriptor.supportStatus.label()))
         .br()
+        .apply { if (hint != null) append(ArchUnitLensBundle.message("overview.hint", hint)).br() }
         .append(ArchUnitLensBundle.message("overview.subject", descriptor.subject.label()))
         .br()
         .append(ArchUnitLensBundle.message("overview.scope", descriptor.scope.label()))

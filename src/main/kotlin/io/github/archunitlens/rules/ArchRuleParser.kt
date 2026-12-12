@@ -71,6 +71,16 @@ internal sealed interface ExactHandlerDecision {
  * Unsupported or ambiguous chains return `null` rather than partially guessing.
  */
 object ArchRuleParser {
+    /**
+     * Returns the discovery entry of [source]. An [UnsupportedArchTestSource] always becomes a metadata-only entry
+     * with its declaration shape as the reason and is never parsed into a live rule. Returns `null` only for an
+     * [ArchRuleSource] whose initializer has no method call.
+     */
+    fun discover(source: ArchTestSource): DiscoveredArchRule? = when (source) {
+        is ArchRuleSource -> discover(source)
+        is UnsupportedArchTestSource -> discoverUnsupportedDeclaration(source)
+    }
+
     fun discover(source: ArchRuleSource): DiscoveredArchRule? {
         val callsWithSource = RawCallExtractor.callsWithSource(source.initializer)
         if (callsWithSource.isEmpty()) return null
@@ -369,7 +379,6 @@ object ArchRuleParser {
                 condition = condition,
                 sourcePointer = source.fieldPointer,
                 analyzeScope = source.analyzeScope,
-                suppressDuringDumbMode = calls.requiresDumbModeSuppression(),
             ),
         )
     }
@@ -1052,22 +1061,6 @@ object ArchRuleParser {
         return null
     }
 
-    private fun List<RawCall>.requiresDumbModeSuppression(): Boolean = any { call ->
-        call.name in setOf(
-            "areRecords",
-            "areNotRecords",
-            "beRecords",
-            "notBeRecords",
-            "areMetaAnnotatedWith",
-            "areNotMetaAnnotatedWith",
-            "beMetaAnnotatedWith",
-            "notBeMetaAnnotatedWith",
-            "haveModifier",
-            "notHaveModifier",
-        ) ||
-            (call.name == "resideInAnyPackage" && call.arguments.any { it !is RawArgument.StringLiteral })
-    }
-
     private fun RawArgument.kindName(): String = when (this) {
         is RawArgument.StringLiteral -> "string literal"
         is RawArgument.ClassLiteral -> "class literal"
@@ -1509,6 +1502,31 @@ object ArchRuleParser {
         return UnsupportedReason.UnsupportedOrAmbiguousRuleChain
     }
 
+    /**
+     * The rule call chain of a declaration that is not evaluated still shows its subject, predicate, and condition;
+     * a method, an `ArchTests` inclusion, or an initializer without a call chain shows only the reason.
+     */
+    private fun discoverUnsupportedDeclaration(source: UnsupportedArchTestSource): DiscoveredArchRule {
+        val reason = UnsupportedReason.UnsupportedDeclaration(source.shape)
+        val initializer = source.initializer
+            ?.takeIf { source.shape != UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION }
+        val callsWithSource = initializer?.let(RawCallExtractor::callsWithSource).orEmpty()
+        val descriptor = if (initializer != null && callsWithSource.isNotEmpty()) {
+            unsupportedDescriptor(source, initializer, callsWithSource.splitTrailingRuleModifiers(), reason)
+        } else {
+            RuleDescriptor(
+                subject = SubjectKind.NotDetermined,
+                sourcePointer = source.memberPointer,
+                scope = source.analyzeScope,
+                predicate = PredicateExpr.Leaf("unknown"),
+                condition = ConditionExpr.Leaf("unknown"),
+                reason = null,
+                supportStatus = SupportStatus.Unsupported(reason),
+            )
+        }
+        return DiscoveredArchRule(ruleName = source.ruleName, descriptor = descriptor, liveRule = null)
+    }
+
     private fun unsupportedDescriptor(
         source: ArchRuleSource,
         chain: RuleChain,
@@ -1516,11 +1534,21 @@ object ArchRuleParser {
         condition: ConditionExpr = ConditionExpr.Leaf(
             chain.calls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
         ),
+    ): RuleDescriptor = unsupportedDescriptor(source, source.initializer, chain, reason, condition)
+
+    private fun unsupportedDescriptor(
+        source: ArchTestSource,
+        initializer: PsiExpression,
+        chain: RuleChain,
+        reason: UnsupportedReason,
+        condition: ConditionExpr = ConditionExpr.Leaf(
+            chain.calls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
+        ),
     ): RuleDescriptor = RuleDescriptor(
         subject = chain.calls.subjectKind(),
-        sourcePointer = source.fieldPointer,
+        sourcePointer = source.memberPointer,
         scope = source.analyzeScope,
-        predicate = chain.calls.predicateExpr(source.initializer)
+        predicate = chain.calls.predicateExpr(initializer)
             ?: PredicateExpr.Leaf(chain.calls.takeUntilShould().joinToString(".") { it.name }.ifBlank { "unknown" }),
         condition = condition,
         reason = chain.reason,

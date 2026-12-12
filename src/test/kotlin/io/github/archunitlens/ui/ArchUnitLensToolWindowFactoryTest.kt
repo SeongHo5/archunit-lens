@@ -17,7 +17,7 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
 import io.github.archunitlens.settings.ArchUnitLensSettings
-import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.awt.Component
 import java.awt.Container
 import java.awt.event.HierarchyEvent
@@ -34,10 +34,13 @@ import javax.swing.event.ListDataEvent
 import javax.swing.event.ListDataListener
 
 class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
+    override fun setUp() {
+        super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+    }
+
     fun testSettingsApplyRefreshesExistingPanelsWithoutSourceEditAndSynchronizesFilters() {
         val settings = service<ArchUnitLensSettings>()
-        val original = settings.state
-        settings.loadState(ArchUnitLensSettingsState())
         addOverviewRule()
         val first = ArchUnitLensRuleOverviewPanel(project)
         val second = ArchUnitLensRuleOverviewPanel(project)
@@ -84,14 +87,11 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             Disposer.dispose(first)
             Disposer.dispose(second)
             configurable.disposeUIResources()
-            settings.loadState(original)
         }
     }
 
     fun testSettingsApplyRefreshesScanExclusionsAndDisposedPanelsStopListening() {
         val settings = service<ArchUnitLensSettings>()
-        val original = settings.state
-        settings.loadState(ArchUnitLensSettingsState())
         addOverviewRule()
         val panel = ArchUnitLensRuleOverviewPanel(project)
         val configurable = ArchUnitLensConfigurable()
@@ -117,14 +117,11 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
         } finally {
             if (!panelDisposed) Disposer.dispose(panel)
             configurable.disposeUIResources()
-            settings.loadState(original)
         }
     }
 
     fun testOverviewShowsExcludedCandidateCountWhenScanExclusionsHideEveryRule() {
         val settings = service<ArchUnitLensSettings>()
-        val original = settings.state
-        settings.loadState(ArchUnitLensSettingsState())
         myFixture.addFileToProject(
             "src/test/java/com/tngtech/archunit/lang/syntax/ArchRuleDefinition.java",
             testData("stubs/settingsRefresh/ArchRuleDefinition.java"),
@@ -145,7 +142,6 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             assertEquals(1, ruleCount(panel))
         } finally {
             Disposer.dispose(panel)
-            settings.loadState(original)
         }
     }
 
@@ -413,8 +409,6 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
         action: (ArchUnitLensRuleOverviewPanel, VirtualFile, VirtualFile) -> Unit,
     ) {
         val settings = service<ArchUnitLensSettings>()
-        val original = settings.state
-        settings.loadState(ArchUnitLensSettingsState())
         myFixture.addFileToProject(
             "src/test/java/com/tngtech/archunit/lang/syntax/ArchRuleDefinition.java",
             testData("stubs/settingsRefresh/ArchRuleDefinition.java"),
@@ -438,7 +432,6 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             action(panel, first, second)
         } finally {
             if (!Disposer.isDisposed(panel)) Disposer.dispose(panel)
-            settings.loadState(original)
         }
     }
 
