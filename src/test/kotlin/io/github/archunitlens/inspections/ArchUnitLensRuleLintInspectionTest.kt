@@ -213,6 +213,25 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
         }
     }
 
+    fun testLibrarySubtypesOfTheOwnerRootComeFirst() {
+        val ownerLibrary = compiledLibrary(
+            LibraryClass("liblint/Owner", "java/lang/Object", abstractMethod = "run"),
+            LibraryClass("liblint/OwnRootSub", "liblint/Owner"),
+        )
+        val otherLibrary = compiledLibrary(*Array(20) { LibraryClass("libother/OtherSub$it", "liblint/Owner") })
+        withModuleLibrary("rule-lint-other", otherLibrary) {
+            withModuleLibrary("rule-lint-owner", ownerLibrary) {
+                val owner = JavaPsiFacade.getInstance(project).findClass("liblint.Owner", GlobalSearchScope.allScope(project))!!
+
+                val names = LibrarySubtypes.directSubtypeNames(owner)
+
+                assertEquals("liblint.OwnRootSub", names.first())
+                assertEquals(16, names.size)
+                assertTrue(names.drop(1).all { it.startsWith("libother.OtherSub") })
+            }
+        }
+    }
+
     fun testExcludedGeneratedAndLibraryRuleFilesGetTheEmptyVisitor() {
         val text = Path.of("src/test/testData/ruleLint/ArchitectureRules.java").toFile().readText()
         assertNotSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(addFile("ruleLint/ArchitectureRules.java")))
