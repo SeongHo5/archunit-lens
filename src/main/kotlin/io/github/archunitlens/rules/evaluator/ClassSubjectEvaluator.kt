@@ -65,6 +65,29 @@ internal sealed interface ClassConditionViolation {
 }
 
 /**
+ * Three-valued `and` of two condition results, each `null` when unknown, empty when satisfied, and otherwise the
+ * violations: every conjunct that is definitely violated is reported, whatever the other one is.
+ */
+internal fun conjunction(
+    left: List<ClassConditionViolation>?,
+    right: List<ClassConditionViolation>?,
+): List<ClassConditionViolation>? = when {
+    left == null -> right?.takeIf { it.isNotEmpty() }
+    right == null -> left.takeIf { it.isNotEmpty() }
+    else -> left + right
+}
+
+/** Three-valued `or` of two condition results: violated only when both disjuncts are definitely violated. */
+internal fun disjunction(
+    left: List<ClassConditionViolation>?,
+    right: List<ClassConditionViolation>?,
+): List<ClassConditionViolation>? = when {
+    left?.isEmpty() == true || right?.isEmpty() == true -> emptyList()
+    left == null || right == null -> null
+    else -> left + right
+}
+
+/**
  * Common evaluator for statically supported class-subject ArchUnit descriptors.
  *
  * The evaluator never executes ArchUnit or user helper code. It only consumes PSI
@@ -423,15 +446,17 @@ object ClassSubjectEvaluator {
             ClassConditionViolation.MissingImplementation(condition.qualifiedName),
             ClassConditionViolation.ForbiddenImplementation(condition.qualifiedName),
         )
-        is ConditionExpr.And -> {
-            val left = evaluateCondition(aClass, packageName, condition.left, scope, session) ?: return null
-            val right = evaluateCondition(aClass, packageName, condition.right, scope, session) ?: return null
-            left + right
-        }
+        is ConditionExpr.And -> conjunction(
+            evaluateCondition(aClass, packageName, condition.left, scope, session),
+            evaluateCondition(aClass, packageName, condition.right, scope, session),
+        )
+        is ConditionExpr.Or -> disjunction(
+            evaluateCondition(aClass, packageName, condition.left, scope, session),
+            evaluateCondition(aClass, packageName, condition.right, scope, session),
+        )
         is ConditionExpr.AccessField,
         is ConditionExpr.CallMethod,
         is ConditionExpr.CallConstructor,
-        is ConditionExpr.Or,
         -> null
     }
 

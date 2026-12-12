@@ -1,0 +1,71 @@
+package io.github.archunitlens.rules.evaluator
+
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMethod
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.rules.MemberConditionExpr
+import io.github.archunitlens.rules.MemberConventionRule
+import io.github.archunitlens.rules.MemberPredicateExpr
+import io.github.archunitlens.rules.MemberSubjectKind
+import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.unresolvedSourcePointer
+
+/**
+ * `@Marker` does not resolve but may be `com.example.Marker`, so whether a method is annotated with it is unknown. A
+ * definite side of `andShould`/`orShould` still decides the rule when it alone decides the combination.
+ */
+class MemberSubjectEvaluatorTest : BasePlatformTestCase() {
+    private val marker = MemberConditionExpr.BeAnnotatedWith("com.example.Marker", metaAnnotated = false, required = true)
+
+    fun testNegativeOrIsViolatedByADefiniteSideNextToAnUnknownOne() {
+        val methods = addMethods()
+        val rule = rule(MemberConditionExpr.Or(marker, MemberConditionExpr.BeStatic), RulePolarity.NEGATIVE)
+
+        assertTrue(MemberSubjectEvaluator.violations(rule, methods.getValue("unknownStatic")).single() is MemberConditionViolation.ForbiddenCondition)
+        assertTrue(MemberSubjectEvaluator.violations(rule, methods.getValue("plainStatic")).single() is MemberConditionViolation.ForbiddenCondition)
+        assertEquals(emptyList<MemberConditionViolation>(), MemberSubjectEvaluator.violations(rule, methods.getValue("unknownInstance")))
+    }
+
+    fun testNegativeAndStaysSilentWhenOneSideIsUnknown() {
+        val methods = addMethods()
+        val rule = rule(MemberConditionExpr.And(marker, MemberConditionExpr.BeStatic), RulePolarity.NEGATIVE)
+        val plain = rule(MemberConditionExpr.And(MemberConditionExpr.BeStatic, MemberConditionExpr.BeStatic), RulePolarity.NEGATIVE)
+
+        assertEquals(emptyList<MemberConditionViolation>(), MemberSubjectEvaluator.violations(rule, methods.getValue("unknownStatic")))
+        assertEquals(emptyList<MemberConditionViolation>(), MemberSubjectEvaluator.violations(rule, methods.getValue("unknownInstance")))
+        assertTrue(MemberSubjectEvaluator.violations(plain, methods.getValue("unknownStatic")).single() is MemberConditionViolation.ForbiddenCondition)
+    }
+
+    fun testPositiveAndReportsTheDefinitelyViolatedSideNextToAnUnknownOne() {
+        val methods = addMethods()
+        val rule = rule(MemberConditionExpr.And(marker, MemberConditionExpr.BeStatic), RulePolarity.POSITIVE)
+
+        assertEquals(listOf(MemberConditionViolation.MustBeStatic), MemberSubjectEvaluator.violations(rule, methods.getValue("unknownInstance")))
+        assertEquals(emptyList<MemberConditionViolation>(), MemberSubjectEvaluator.violations(rule, methods.getValue("unknownStatic")))
+    }
+
+    private fun addMethods(): Map<String, PsiMethod> {
+        val file = myFixture.addFileToProject(
+            "com/example/api/Api.java",
+            """
+                package com.example.api;
+
+                class Api {
+                    @Marker static void unknownStatic() {}
+                    @Marker void unknownInstance() {}
+                    static void plainStatic() {}
+                }
+            """.trimIndent(),
+        ) as PsiJavaFile
+        return file.classes.single().methods.associateBy { it.name }
+    }
+
+    private fun rule(condition: MemberConditionExpr, polarity: RulePolarity) = MemberConventionRule(
+        ruleName = "methods",
+        subject = MemberSubjectKind.Methods,
+        predicate = MemberPredicateExpr.All,
+        condition = condition,
+        polarity = polarity,
+        sourcePointer = unresolvedSourcePointer(),
+    )
+}

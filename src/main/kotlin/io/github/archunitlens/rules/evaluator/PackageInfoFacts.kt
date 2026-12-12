@@ -134,11 +134,8 @@ internal object PackageInfoFacts {
             ClassConditionViolation.MissingModifier(condition.modifier),
             ClassConditionViolation.ForbiddenModifier(condition.modifier),
         )
-        is ConditionExpr.And -> {
-            val left = evaluateCondition(packageName, condition.left)
-            val right = evaluateCondition(packageName, condition.right)
-            if (left == null || right == null) null else left + right
-        }
+        is ConditionExpr.And -> conjunction(evaluateCondition(packageName, condition.left), evaluateCondition(packageName, condition.right))
+        is ConditionExpr.Or -> disjunction(evaluateCondition(packageName, condition.left), evaluateCondition(packageName, condition.right))
         is ConditionExpr.Leaf,
         is ConditionExpr.BeAnnotatedWith,
         is ConditionExpr.BeMetaAnnotatedWith,
@@ -148,7 +145,6 @@ internal object PackageInfoFacts {
         is ConditionExpr.AccessField,
         is ConditionExpr.CallMethod,
         is ConditionExpr.CallConstructor,
-        is ConditionExpr.Or,
         -> null
     }
 

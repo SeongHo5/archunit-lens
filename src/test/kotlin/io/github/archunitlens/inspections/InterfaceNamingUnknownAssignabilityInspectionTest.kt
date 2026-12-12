@@ -32,9 +32,8 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
     }
 
     /**
-     * The exact shape reports the definite "must be an interface" whatever the assignability is. The convention rule
-     * reports nothing when one conjunct is unknown, although the other is definitely violated; `PlainPort` shows that
-     * it reports both conjuncts when both are decided.
+     * Both forms report the definite "must be an interface" whatever the assignability is, because a conjunct that is
+     * definitely violated fails the rule; `PlainPort` shows that both conjuncts are reported when both are decided.
      */
     fun testDefiniteMissingInterfaceNextToUnknownAssignability() {
         myFixture.configureByText("Ports.java", testData("javaSources/interfaceNamingUnknownAssignability/Ports.java"))
@@ -43,6 +42,7 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
             listOf(
                 "ports_are_base_ports: GeneratedPort: $MUST_BE_INTERFACE",
                 "ports_are_base_ports: PlainPort: $MUST_BE_INTERFACE",
+                "ports_are_base_ports_twin: GeneratedPort: $MUST_BE_INTERFACE",
                 "ports_are_base_ports_twin: PlainPort: $MUST_BE_INTERFACE",
                 "ports_are_base_ports_twin: PlainPort: $MUST_BE_ASSIGNABLE",
             ).sorted(),

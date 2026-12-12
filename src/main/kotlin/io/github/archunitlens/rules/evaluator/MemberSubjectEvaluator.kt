@@ -144,12 +144,8 @@ internal object MemberSubjectEvaluator {
                     if (condition.required) MemberConditionViolation.RequiredNamePattern(condition.pattern) else MemberConditionViolation.ForbiddenNamePattern(condition.pattern),
                 )
             }
-            is MemberConditionExpr.And -> combineConditions(evaluateCondition(member, condition.left), evaluateCondition(member, condition.right)) { left, right ->
-                ConditionResult(left.satisfied && right.satisfied, left.violations + right.violations)
-            }
-            is MemberConditionExpr.Or -> combineConditions(evaluateCondition(member, condition.left), evaluateCondition(member, condition.right)) { left, right ->
-                ConditionResult(left.satisfied || right.satisfied, left.violations + right.violations)
-            }
+            is MemberConditionExpr.And -> conjunction(evaluateCondition(member, condition.left), evaluateCondition(member, condition.right))
+            is MemberConditionExpr.Or -> disjunction(evaluateCondition(member, condition.left), evaluateCondition(member, condition.right))
         }
     }
 
@@ -163,7 +159,23 @@ internal object MemberSubjectEvaluator {
         DeclarationAnnotationFacts.isAnnotatedWith(this, qualifiedName)
     }
 
-    private fun <T> combineConditions(left: T?, right: T?, combine: (T, T) -> T): T? = if (left == null || right == null) null else combine(left, right)
+    /** Three-valued `and`: violated when either side is definitely violated, with the violations of those sides. */
+    private fun conjunction(left: ConditionResult?, right: ConditionResult?): ConditionResult? {
+        val violated = listOfNotNull(left, right).filterNot { it.satisfied }
+        return when {
+            violated.isNotEmpty() -> ConditionResult(false, violated.flatMap { it.violations })
+            left == null || right == null -> null
+            else -> ConditionResult(true, emptyList())
+        }
+    }
+
+    /** Three-valued `or`: satisfied when either side is definitely satisfied, violated only when both are violated. */
+    private fun disjunction(left: ConditionResult?, right: ConditionResult?): ConditionResult? = when {
+        left?.satisfied == true || right?.satisfied == true -> ConditionResult(true, emptyList())
+        left == null || right == null -> null
+        else -> ConditionResult(false, left.violations + right.violations)
+    }
+
     private fun combineBoolean(left: Boolean?, right: Boolean?, combine: (Boolean, Boolean) -> Boolean): Boolean? = if (left == null || right == null) null else combine(left, right)
 
     private data class ConditionResult(val satisfied: Boolean, val violations: List<MemberConditionViolation>)
