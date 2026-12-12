@@ -170,7 +170,7 @@ jobs:
             latest-platform-verification=${{ needs.latest-platform-verification.result }},
             performance-smoke=${{ needs.performance-smoke.result }}
         run: |
-          title="Scheduled Checks failed"
+          title="[Infrastructure] Scheduled Checks failed"
           body="The [Scheduled Checks run]($RUN_URL) of $GITHUB_SHA ($GITHUB_EVENT_NAME on $GITHUB_REF_NAME) failed.
 
           - Latest stable IntelliJ IDEA release: ${PLATFORM_VERSION:-not resolved}

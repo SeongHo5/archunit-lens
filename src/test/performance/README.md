@@ -38,8 +38,8 @@ smoke check into a tight benchmark.
 The `Scheduled Checks` workflow (`.github/workflows/scheduled-checks.yml`) runs the smoke every Monday and on demand,
 on the default platform and inside `xvfb-run`, because the IDE needs a display on the Linux runner. It keeps
 `build/reports/testIdePerformance`, with the `idea.log` of the run, as the `performance-smoke` artifact for 90 days. A
-failed run opens or updates the "Scheduled Checks failed" issue. Each run is a single sample on a shared runner, so
-compare the metric across runs only for large changes.
+failed run opens or updates the "[Infrastructure] Scheduled Checks failed" issue. Each run is a single sample on a
+shared runner, so compare the metric across runs only for large changes.
 
 ## Workload regressions
 
