@@ -132,7 +132,7 @@ class RawCallExtractorTest : BasePlatformTestCase() {
 
     private fun extractCalls(code: String): List<RawCall> {
         val file = myFixture.configureByText("ArchitectureRules.java", code)
-        return RawCallExtractor.from(file.assignmentInitializer())
+        return RawCallExtractor.callsWithSource(file.assignmentInitializer()).map { it.first }
     }
 
     private fun PsiFile.assignmentInitializer() = PsiTreeUtil.findChildrenOfType(this, PsiField::class.java)

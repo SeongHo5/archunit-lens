@@ -70,8 +70,6 @@ sealed interface RawArgument {
  * Extracts ArchUnit DSL calls in source order without executing user code.
  */
 object RawCallExtractor {
-    fun from(expression: PsiExpression): List<RawCall> = callsWithSource(expression).map { it.first }
-
     internal fun isArchUnitEntryPoint(call: PsiMethodCallExpression): Boolean {
         val result = call.methodExpression.multiResolve(false).singleOrNull() ?: return false
         if (!result.isValidResult) return false
