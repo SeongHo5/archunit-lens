@@ -4,6 +4,7 @@ import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiJavaCodeReferenceElement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
@@ -12,16 +13,20 @@ import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.util.PsiTreeUtil
 
 /**
- * Resolution calls that one inspection pass over a file made, and the problems it registered on method calls.
+ * Resolution calls that one inspection pass over a file made, the problems it registered on method calls, and all
+ * problems it registered.
  *
- * The inspection only needs to resolve the references whose name can match a code-access rule, so these counts
- * depend on the rules and not on how many unrelated references the file holds.
+ * Without a dependency rule for the file, the inspection only needs to resolve the references whose name can match a
+ * code-access rule, so these counts depend on the rules and not on how many unrelated references the file holds. With
+ * dependency rules, every reference, call, and construction is resolved at most once, however many rules apply.
+ * [constructorResolves] counts resolutions of the constructor and of the class reference of a construction.
  */
 internal data class ResolutionCounts(
     val fieldResolves: Int,
     val methodResolves: Int,
     val constructorResolves: Int,
     val methodCallProblems: Int,
+    val problems: Int,
 ) {
     val total: Int get() = fieldResolves + methodResolves + constructorResolves
 }
@@ -59,6 +64,15 @@ internal fun countInspectionResolutions(file: PsiJavaFile): ResolutionCounts {
                 constructorResolves++
                 return expression.resolveConstructor()
             }
+
+            override fun getClassReference(): PsiJavaCodeReferenceElement? = expression.classReference?.let { reference ->
+                object : PsiJavaCodeReferenceElement by reference {
+                    override fun resolve(): PsiElement? {
+                        constructorResolves++
+                        return reference.resolve()
+                    }
+                }
+            }
         }
     }
 
@@ -67,5 +81,5 @@ internal fun countInspectionResolutions(file: PsiJavaFile): ResolutionCounts {
     constructions.forEach(visitor::visitNewExpression)
 
     val methodCallProblems = holder.results.count { it.psiElement?.parent?.parent is PsiMethodCallExpression }
-    return ResolutionCounts(fieldResolves, methodResolves, constructorResolves, methodCallProblems)
+    return ResolutionCounts(fieldResolves, methodResolves, constructorResolves, methodCallProblems, holder.results.size)
 }

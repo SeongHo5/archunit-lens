@@ -25,6 +25,12 @@ codeAccessOwner/objectMethodOnInterfaceReceiverEquals | no_CharSequence_equals |
 codeAccessOwner/innerClassConstructor | no_Objects_requireNonNull | com.example.access.InnerClassConstructor$Inner | false | false | true | 17,21
 codeAccessOwner/innerClassConstructor | no_Objects_requireNonNull | com.example.access.InnerClassConstructor | true | true | true | 17,21,25
 
+# A method reference whose functional interface parameter has an intersection type is compiled into a lambda.
+# javac 17 and 21 give the lambda an Object parameter and cast it to the declaring class Infra; javac 25 types
+# the parameter by the erasure of the type variable, SharedInfra, and records that as the owner. (#133, #142)
+dependencyBan/intersectionMethodReference | domain_must_not_depend_on_infrastructure | com.example.domain.IntersectionMethodReference | true | true | false | 17,21
+dependencyBan/intersectionMethodReference | domain_must_not_depend_on_infrastructure | com.example.domain.PlainBoundMethodReference | true | true | true | 17,21,25
+
 # Controls: the owner of an unqualified static call through an enclosing class or a static import is the
 # same in every version.
 codeAccessOwner/inheritedStaticInInnerClass | no_Base_staticMethod | com.example.access.InheritedStaticInInnerClass$Inner | true | true | true | 17,21,25

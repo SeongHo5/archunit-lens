@@ -42,14 +42,14 @@ cell | typeParameter | className | typeParameter/classTypeParameter, typeParamet
 cell | typeParameter | classAnnotation | constructCoverage/typeParameterClassAnnotation
 cell | typeParameter | member | typeParameter/genericClassImplicitConstructor
 cell | typeParameter | codeAccess | constructCoverage/typeParameterCodeAccess
-cell | typeParameter | dependency | typeParameter/upperBoundDependency
+cell | typeParameter | dependency | typeParameter/upperBoundDependency, dependencyBan/methodSignatures
 
 # Nested and inner classes share the memberClass* scenarios, which hold one class of each kind.
 cell | nestedClass | className | constructCoverage/memberClassName
 cell | nestedClass | classAnnotation | constructCoverage/memberClassAnnotation
 cell | nestedClass | member | constructCoverage/memberClassMember
 cell | nestedClass | codeAccess | constructCoverage/memberClassCodeAccess
-cell | nestedClass | dependency | constructCoverage/memberClassDependency
+cell | nestedClass | dependency | constructCoverage/memberClassDependency, dependencyBan/nestedClassReference
 
 cell | innerClass | className | constructCoverage/memberClassName
 cell | innerClass | classAnnotation | constructCoverage/memberClassAnnotation
@@ -67,19 +67,19 @@ cell | anonymousClass | className | nestedTypeName/anonymousClassSimpleName
 cell | anonymousClass | classAnnotation | constructCoverage/anonymousClassAnnotation
 cell | anonymousClass | member | constructCoverage/anonymousClassMember
 cell | anonymousClass | codeAccess | codeAccessOwner/anonymousClassReceiver, implicitMember/anonymousClassConstructorCall
-cell | anonymousClass | dependency | dependencyBan/anonymousClassArgument
+cell | anonymousClass | dependency | dependencyBan/anonymousClassArgument, dependencyBan/anonymousClassBody, dependencyBan/capturedVariableType, dependencyBan/anonymousSuperConstructorParameter
 
 cell | record | className | constructCoverage/recordName
 cell | record | classAnnotation | constructCoverage/recordClassAnnotation
 cell | record | member | implicitMember/recordCanonicalConstructor, implicitMember/recordComponentFields, constructCoverage/recordAccessorMember, constructCoverage/recordCompactConstructorMember
 cell | record | codeAccess | constructCoverage/recordCodeAccess
-cell | record | dependency | constructCoverage/recordDependency
+cell | record | dependency | constructCoverage/recordDependency, dependencyBan/annotationTargets
 
 cell | enum | className | constructCoverage/enumName
 cell | enum | classAnnotation | constructCoverage/enumClassAnnotation
 cell | enum | member | implicitMember/enumImplicitMethods, constructCoverage/enumConstantBodyMember
 cell | enum | codeAccess | constantFieldAccess/enumConstantRead, constructCoverage/enumMandatedMethodCall
-cell | enum | dependency | constructCoverage/enumDependency
+cell | enum | dependency | constructCoverage/enumDependency, dependencyBan/enumSwitch
 
 cell | interface | className | constructCoverage/interfaceName
 cell | interface | classAnnotation | constructCoverage/interfaceClassAnnotation

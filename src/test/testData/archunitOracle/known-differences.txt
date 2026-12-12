@@ -11,17 +11,11 @@
 # The class is a JVM binary name. A type parameter, which only ArchUnit Lens treats as a class, is
 # written as Owner<T>.
 
-# Package dependency bans (#133)
-dependencyBan/unusedImport | domain_must_not_depend_on_infrastructure | com.example.domain.UnusedImport | lens-only | #133: an import statement leaves no dependency in the class file
-dependencyBan/javadocLink | domain_must_not_depend_on_infrastructure | com.example.domain.JavadocLink | lens-only | #133: a Javadoc link leaves no dependency in the class file
-dependencyBan/localVariableType | domain_must_not_depend_on_infrastructure | com.example.domain.LocalVariableType | lens-only | #133: ArchUnit creates no dependency for a local variable type
-dependencyBan/inlinedConstant | domain_must_not_depend_on_infrastructure | com.example.domain.InlinedConstant | lens-only | #133: javac inlines the constant, so its qualifier leaves no dependency
-dependencyBan/catchClause | domain_must_not_depend_on_infrastructure | com.example.domain.CatchClause | lens-only | #133, #142: ArchUnit 1.4.1 records no dependency for a catch type; 1.5.0 and later do
-dependencyBan/selfReference | selfcontained_must_not_depend_on_selfcontained | com.example.selfcontained.SelfReference | lens-only | #133: ArchUnit creates no dependency from a class to itself
-dependencyBan/fullyQualifiedStaticCall | domain_must_not_depend_on_infrastructure | com.example.domain.FullyQualifiedStaticCall | archunit-only | #133: a qualifier in expression position is not checked
-dependencyBan/onDemandImportStaticCall | domain_must_not_depend_on_infrastructure | com.example.domain.OnDemandImportStaticCall | archunit-only | #133: on-demand imports are skipped and the call qualifier is not checked
-dependencyBan/chainedCall | domain_must_not_depend_on_infrastructure | com.example.domain.ChainedCall | archunit-only | #133: the owner of a chained call target is never named in the source
-dependencyBan/methodReference | domain_must_not_depend_on_infrastructure | com.example.domain.MethodReference | archunit-only | #133: the qualifier of a method reference is not checked
+# Package dependency bans: dependencies that only compiler-generated code holds (#251)
+dependencyBan/enumSwitch | domain_must_not_depend_on_infrastructure | com.example.domain.EnumSwitch$1 | archunit-only | #251: the switch map class that javac generates for an enum switch reads the enum
+dependencyBan/capturedVariableType | domain_must_not_depend_on_infrastructure | com.example.domain.CapturedVariableType$1 | archunit-only | #251: the anonymous class stores the captured variable in a synthetic field of its type
+dependencyBan/anonymousSuperConstructorParameter | domain_must_not_depend_on_infrastructure | com.example.domain.AnonymousSuperConstructorParameter$1 | archunit-only | #251: the anonymous class constructor takes the parameters of the superclass constructor
+dependencyBan/bridgeMethod | domain_must_not_depend_on_infrastructure | com.example.domain.BridgeMethod | archunit-only | #251: the bridge method that javac generates takes the erased type parameter bound
 
 # Implicit members (#138, #139)
 implicitMember/implicitSuperConstructorCall | no_Base_constructor | com.example.access.Child | archunit-only | #139: the implicit default constructor calls the superclass constructor
@@ -44,7 +38,6 @@ constantFieldAccess/primitiveAndStringConstants | no_RUNTIME_TEXT | com.example.
 exactHandler/classNameSuffixMultiRule | billing_classes_end_with_BillingService | com.example.billing.InvoiceHandler | archunit-only | #158: the exact handler reports only the first matching suffix rule per class
 exactHandler/forbiddenAnnotationMultiRule | domain_model_must_not_be_Entity | com.example.domain.model.Order | archunit-only | #158: the exact handler reports only the first matching forbidden-annotation rule per class
 exactHandler/interfaceNamingMultiRule | Repositories_are_Auditable_interfaces | com.example.repo.LegacyRepository | archunit-only | #158: the exact handler reports only the first matching interface-naming rule per class
-exactHandler/dependencyBanMultiRule | domain_model_must_not_depend_on_infrastructure | com.example.domain.model.Order | archunit-only | #158: the exact handler reports only the first matching dependency rule per reference
 exactHandler/annotationExclusivityMultiRule | Aggregate_must_not_be_Transient | com.example.domain.Order | archunit-only | #158: the exact handler reports only the first matching annotation-exclusivity rule per annotation
 exactHandler/classMetaAnnotationMultiRule | interfaces_must_not_be_Experimental | com.example.api.BothApi | archunit-only | #158: the exact handler reports only the first matching meta-annotation rule per annotation
 exactHandler/methodMetaAnnotationMultiRule | interface_methods_must_not_be_Experimental | com.example.api.BothApi | archunit-only | #158: the exact handler reports only the first matching meta-annotation rule per annotation

@@ -1,0 +1,217 @@
+package io.github.archunitlens.inspections
+
+import com.intellij.openapi.roots.LanguageLevelModuleExtension
+import com.intellij.openapi.roots.ModuleRootManager
+import com.intellij.openapi.roots.ModuleRootModificationUtil
+import com.intellij.pom.java.LanguageLevel
+import com.intellij.testFramework.LightProjectDescriptor
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.RealJdkProjectDescriptor
+import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import java.nio.file.Path
+
+/**
+ * Package dependency bans warn where ArchUnit 1.4.1 reads a dependency from the class file: accesses on the accessed
+ * name, other dependencies on the type that causes them, and nothing for source-only references. The verdicts per
+ * class are compared with real ArchUnit in the `dependencyBan` oracle scenarios; these tests pin the locations.
+ */
+class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
+    override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
+
+    override fun setUp() {
+        super.setUp()
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.enableInspections(ArchUnitLensInspection())
+        listOf(
+            "com/example/ArchitectureRules.java" to "ArchitectureRules.java",
+            "com/example/infrastructure/Infra.java" to "Infra.java",
+            "com/example/infrastructure/InfraSupport.java" to "InfraSupport.java",
+            "com/example/shared/Holder.java" to "Holder.java",
+        ).forEach { (path, name) -> myFixture.addFileToProject("src/test/java/$path", testData(name)) }
+    }
+
+    fun testAccessesWarnOnTheAccessedNameAndOtherDependenciesOnTheirType() {
+        configure("Locations.java")
+
+        assertEquals(
+            listOf(
+                "@Marker" to dependency("annotation", "com.example.infrastructure.InfraSupport\$Marker"),
+                "Locations extends Infra" to dependency("inheritance", INFRA),
+                "List<Infra>" to dependency("fieldType", INFRA),
+                "<T extends Infra>" to dependency("typeParameterBound", INFRA),
+                "> Infra convert" to dependency("returnType", INFRA),
+                "(Infra source)" to dependency("parameterType", INFRA),
+                "throws Failure" to dependency("throwsClause", "com.example.infrastructure.InfraSupport\$Failure"),
+                "Holder.get().doIt()" to dependency("methodCall", INFRA),
+                "Holder.get().name" to dependency("fieldAccess", INFRA),
+                "Infra.created =" to dependency("fieldAccess", INFRA),
+                "Infra::new" to dependency("constructorReference", INFRA),
+                "source::doIt" to dependency("methodReference", INFRA),
+                "new Infra()" to dependency("constructorCall", INFRA),
+                "instanceof Infra" to dependency("instanceofCheck", INFRA),
+                "Infra.class" to dependency("classLiteral", INFRA),
+            ).map { (context, message) -> highlightIn(context) to message },
+            warnings(),
+        )
+    }
+
+    fun testSourceOnlyReferencesDoNotWarnUnlikeAFieldTypeInTheSameClass() {
+        configure("SourceOnly.java")
+
+        // Imports, Javadoc, a SOURCE annotation, local variable types, casts, type arguments in code, an inlined
+        // constant, and an array creation leave nothing in the class file; the field type does.
+        assertEquals(listOf(highlightIn("    Infra field;") to dependency("fieldType", INFRA)), warnings())
+    }
+
+    fun testCallsThatJavacGeneratesWarnOnTheExpressionThatCausesThem() {
+        configure("Generated.java")
+
+        assertEquals(
+            listOf(
+                highlightIn("var resource") to dependency("methodCall", "com.example.infrastructure.InfraSupport\$Resource"),
+                highlightIn(": Holder.items()") to dependency("methodCall", "com.example.infrastructure.InfraSupport\$Items"),
+                highlightIn("switch (Holder.kind())") to dependency("methodCall", "com.example.infrastructure.InfraSupport\$Kind"),
+            ),
+            warnings(),
+        )
+    }
+
+    fun testRecordPatternsCallAccessorsWhileTypePatternsAndPatternSwitchesStaySilent() {
+        withLanguageLevel(LanguageLevel.JDK_21) {
+            configure("Patterns.java")
+
+            val point = "com.example.infrastructure.InfraSupport\$Point"
+            // The instanceof check and the accessor calls of the first pattern share one element: one warning.
+            assertEquals(
+                listOf(
+                    highlightIn("instanceof Point(") to dependency("instanceofCheck", point),
+                    highlightIn("case Point(") to dependency("methodCall", point),
+                ),
+                warnings(),
+            )
+        }
+    }
+
+    fun testAnnotationMemberValuesWarnOnTheValueOrOnTheAnnotationForDefaults() {
+        configure("Annotated.java")
+
+        val kind = "com.example.infrastructure.InfraSupport\$Kind"
+        assertEquals(
+            listOf(
+                highlightIn("@Described(") to dependency("annotationMember", kind),
+                highlightIn("type = Infra") to dependency("annotationMember", INFRA),
+                highlightIn("@Described\n") to dependency("annotationMember", kind),
+            ),
+            warnings(),
+        )
+    }
+
+    fun testAClassDoesNotDependOnItselfButOnItsArrayTypeAndFromItsNestedClasses() {
+        configure("SelfReference.java")
+
+        assertEquals(
+            listOf(
+                highlightIn("Neighbor neighbor") to dependency("fieldType", "com.example.selfcontained.Neighbor", SELF_RULE, SELF_PATTERN),
+                highlightIn("SelfReference[] others") to
+                    dependency("fieldType", "com.example.selfcontained.SelfReference[]", SELF_RULE, SELF_PATTERN),
+                highlightIn("return create()") to dependency("methodCall", "com.example.selfcontained.SelfReference", SELF_RULE, SELF_PATTERN),
+            ),
+            warnings(),
+        )
+    }
+
+    private fun configure(name: String) {
+        myFixture.configureByText(name, testData(name))
+    }
+
+    /** Warnings of the file in document order, as the highlighted range and the message. */
+    private fun warnings(): List<Pair<IntRange, String>> = myFixture.doHighlighting()
+        .filter { it.description?.startsWith(ArchUnitLensBundle.message("inspection.problem.message", "")) == true }
+        .sortedBy { it.startOffset }
+        .map { IntRange(it.startOffset, it.endOffset - 1) to it.description.orEmpty() }
+
+    /**
+     * The range of the element that a warning in [context] must highlight: the last identifier, `new` keyword, or
+     * qualified call of the context, which is unique in the fixture.
+     */
+    private fun highlightIn(context: String): IntRange {
+        val text = myFixture.file.text
+        val contextStart = text.indexOf(context)
+        assertTrue("Missing context '$context'", contextStart >= 0 && text.indexOf(context, contextStart + 1) < 0)
+        val highlighted = HIGHLIGHTED_PARTS.getValue(context.trim())
+        val start = text.indexOf(highlighted, contextStart)
+        return IntRange(start, start + highlighted.length - 1)
+    }
+
+    private fun dependency(
+        kind: String,
+        target: String,
+        rule: String = DOMAIN_RULE,
+        pattern: String = "..infrastructure..",
+    ): String = listOf(
+        ArchUnitLensBundle.message("inspection.problem.message", rule),
+        ArchUnitLensBundle.message(
+            "inspection.problem.dependency",
+            ArchUnitLensBundle.message("inspection.problem.dependency.$kind"),
+            target,
+            pattern,
+        ),
+    ).joinToString("\n")
+
+    private fun withLanguageLevel(level: LanguageLevel, action: () -> Unit) {
+        val original = ModuleRootManager.getInstance(module).getModuleExtension(LanguageLevelModuleExtension::class.java).languageLevel
+        setModuleLanguageLevel(level)
+        try {
+            action()
+        } finally {
+            setModuleLanguageLevel(original)
+        }
+    }
+
+    private fun setModuleLanguageLevel(level: LanguageLevel?) {
+        ModuleRootModificationUtil.updateModel(module) {
+            it.getModuleExtension(LanguageLevelModuleExtension::class.java).languageLevel = level
+        }
+    }
+
+    private fun testData(name: String): String = Path.of("src/test/testData/javaSources/dependencyEvidence", name).toFile().readText()
+
+    private companion object {
+        const val DOMAIN_RULE = "domain_must_not_depend_on_infrastructure"
+        const val SELF_RULE = "selfcontained_must_not_depend_on_selfcontained"
+        const val SELF_PATTERN = "..selfcontained.."
+        const val INFRA = "com.example.infrastructure.Infra"
+
+        /** The part of each context that the warning highlights. */
+        val HIGHLIGHTED_PARTS = mapOf(
+            "@Marker" to "Marker",
+            "Locations extends Infra" to "Infra",
+            "List<Infra>" to "Infra",
+            "<T extends Infra>" to "Infra",
+            "> Infra convert" to "Infra",
+            "(Infra source)" to "Infra",
+            "throws Failure" to "Failure",
+            "Holder.get().doIt()" to "doIt",
+            "Holder.get().name" to "name",
+            "Infra.created =" to "created",
+            "Infra::new" to "new",
+            "source::doIt" to "doIt",
+            "new Infra()" to "Infra",
+            "instanceof Infra" to "Infra",
+            "Infra.class" to "Infra",
+            "Infra field;" to "Infra",
+            "var resource" to "resource",
+            ": Holder.items()" to "Holder.items()",
+            "switch (Holder.kind())" to "Holder.kind()",
+            "instanceof Point(" to "Point",
+            "case Point(" to "Point",
+            "@Described(" to "Described",
+            "type = Infra" to "Infra",
+            "@Described" to "Described",
+            "Neighbor neighbor" to "Neighbor",
+            "SelfReference[] others" to "SelfReference",
+            "return create()" to "create",
+        )
+    }
+}

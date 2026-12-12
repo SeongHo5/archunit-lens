@@ -45,6 +45,19 @@ internal fun PsiField.isConstantVariable(): Boolean {
     return isPrimitiveOrString && computeConstantValue() != null
 }
 
+/**
+ * True when [this] is a case label, which javac compiles into a synthetic switch-map class, or an annotation member
+ * value, which the class file holds as a constant instead of a field access.
+ */
+internal fun PsiReferenceExpression.isCaseLabelOrAnnotationValue(): Boolean = PsiTreeUtil.getParentOfType(
+    this,
+    true,
+    PsiCaseLabelElementList::class.java,
+    PsiAnnotation::class.java,
+    PsiStatement::class.java,
+    PsiMember::class.java,
+).let { it is PsiCaseLabelElementList || it is PsiAnnotation }
+
 internal data class ResolvedFieldAccess(
     val ownerQualifiedName: String,
     val fieldName: String,
@@ -78,20 +91,10 @@ internal object ExactCodeAccessEvaluator {
         val field = reference.resolve() as? PsiField ?: return null
         // Constant-variable reads are inlined; assignments still represent field accesses.
         if (reference.isInlinedConstantRead(field)) return null
-        // Case labels are compiled into a synthetic switch-map class and annotation values are not accesses.
         if (reference.isCaseLabelOrAnnotationValue()) return null
         val ownerQualifiedName = SymbolicAccessOwner.of(reference, field).binaryNameOrNull ?: return null
         return ResolvedFieldAccess(ownerQualifiedName, field.name)
     }
-
-    private fun PsiReferenceExpression.isCaseLabelOrAnnotationValue(): Boolean = PsiTreeUtil.getParentOfType(
-        this,
-        true,
-        PsiCaseLabelElementList::class.java,
-        PsiAnnotation::class.java,
-        PsiStatement::class.java,
-        PsiMember::class.java,
-    ).let { it is PsiCaseLabelElementList || it is PsiAnnotation }
 
     fun resolveMethodCall(call: PsiMethodCallExpression): ResolvedMethodCall? {
         val method = call.resolveMethod()?.takeUnless(PsiMethod::isConstructor) ?: return null

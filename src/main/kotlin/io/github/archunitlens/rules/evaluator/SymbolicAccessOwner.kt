@@ -5,6 +5,7 @@ import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiArrayType
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiEllipsisType
 import com.intellij.psi.PsiExpression
@@ -71,11 +72,12 @@ internal val SymbolicOwner.binaryNameOrNull: String?
  * - An array-only member (`clone()`, `length`) records the array type.
  *
  * Method references record the method handle owner, which is the declaring class. javac instead desugars
- * `super::m`, array-only members, varargs-adapted references, and references whose declaring class is inaccessible
- * at the reference into a lambda whose call follows the qualified-access rule. This list is incomplete:
- * `LambdaToMethod.needsConversionToLambda` also desugars protected methods of a superclass of the enclosing class in
- * another package and intersection or union functional-interface parameters, which still record the declaring class
- * here (#133). Constructor references record the constructed class or array type.
+ * `super::m`, array-only members, varargs-adapted references, protected methods declared in another package, and
+ * references whose declaring class is inaccessible at the reference into a lambda whose call follows the
+ * qualified-access rule. A reference whose functional interface has an intersection or union parameter type is
+ * desugared too; javac 17 and 21 cast the erased receiver to the declaring class, which stays the recorded owner, while
+ * javac 25 records the erasure of the type variable (#142).
+ * Constructor references record the constructed class or array type.
  *
  * Owners are JVM binary names, matching the names rules store. Anonymous and local class binary names depend on
  * javac attribution order, so such owners stay unknown.
@@ -96,10 +98,12 @@ internal object SymbolicAccessOwner {
     private fun methodReferenceOwner(reference: PsiMethodReferenceExpression, member: PsiMember?): SymbolicOwner {
         val siteType = reference.qualifier?.qualifierSiteType() ?: return SymbolicOwner.Unknown
         if (reference.isConstructor) return typeOwner(siteType)
-        val declaringClass = member?.containingClass ?: return SymbolicOwner.Unknown
+        if (member == null) return SymbolicOwner.Unknown
+        val declaringClass = member.containingClass ?: return SymbolicOwner.Unknown
         val desugaredToLambda = reference.qualifier is PsiSuperExpression ||
             siteType is PsiArrayType ||
             (reference.advancedResolve(false) as? MethodCandidateInfo)?.isVarargs == true ||
+            (member.hasModifierProperty(PsiModifier.PROTECTED) && declaringClass.packageName() != reference.packageName()) ||
             !JavaPsiFacade.getInstance(reference.project).resolveHelper.isAccessible(declaringClass, reference, null)
         if (!desugaredToLambda) return declaringClass.owner()
         return siteOwner(siteType, declaringClass)
@@ -166,6 +170,8 @@ internal object SymbolicAccessOwner {
     }
 
     private fun PsiClass.owner(): SymbolicOwner = jvmBinaryName?.let(SymbolicOwner::Type) ?: SymbolicOwner.Unknown
+
+    private fun PsiElement.packageName(): String? = (containingFile as? PsiClassOwner)?.packageName
 
     private fun PsiElement.enclosingClass(): PsiClass? {
         var candidate = PsiTreeUtil.getParentOfType(this, PsiClass::class.java)

@@ -9,20 +9,29 @@ import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassObjectAccessExpression
+import com.intellij.psi.PsiDeconstructionPattern
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiField
+import com.intellij.psi.PsiForeachStatement
 import com.intellij.psi.PsiImportStatement
-import com.intellij.psi.PsiJavaCodeReferenceElement
+import com.intellij.psi.PsiInstanceOfExpression
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.PsiMethodReferenceExpression
 import com.intellij.psi.PsiModifierList
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiPackageStatement
+import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiResourceList
+import com.intellij.psi.PsiSwitchExpression
+import com.intellij.psi.PsiSwitchStatement
 import com.intellij.psi.PsiTypeParameter
+import com.intellij.psi.PsiTypeTestPattern
 import com.intellij.psi.util.PsiTreeUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnnotationExclusivityRule
@@ -42,6 +51,8 @@ import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.DependencyEvidence
+import io.github.archunitlens.rules.evaluator.DependencyEvidenceCollector
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import io.github.archunitlens.rules.evaluator.ImplicitMembers
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
@@ -76,30 +87,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             .filter { it.isEnabledBy(settings) }
 
         val dependencyRules = rules.filterIsInstance<PackageDependencyBanRule>()
-        val dependencyChecksAllowedAtBuild = dependencyRules.isNotEmpty() && !DumbService.isDumb(holder.project)
-        val forbiddenImportMatches: Map<String, ForbiddenDependencyMatch> = if (!dependencyChecksAllowedAtBuild) {
-            emptyMap()
-        } else {
-            javaFile.importList
-                ?.allImportStatements
-                ?.asSequence()
-                ?.filterIsInstance<PsiImportStatement>()
-                ?.filterNot { it.isOnDemand }
-                ?.mapNotNull { statement ->
-                    val importName = statement.qualifiedName ?: return@mapNotNull null
-                    val importedClass = statement.resolve() as? PsiClass ?: return@mapNotNull null
-                    val importedName = importedClass.qualifiedName ?: return@mapNotNull null
-                    val targetPackageName = importedClass.dependencyPackageName() ?: return@mapNotNull null
-                    dependencyRules.firstNotNullOfOrNull { rule ->
-                        ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, targetPackageName)?.let { pattern ->
-                            importName to ForbiddenDependencyMatch(rule, importedName, pattern, "import")
-                        }
-                    }
-                }
-                ?.toMap()
-                .orEmpty()
-        }
-        val forbiddenExplicitImports = forbiddenImportMatches.values.mapTo(mutableSetOf()) { it.targetQualifiedName }
+        // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
+        val dependencies = dependencyRules.takeIf { it.isNotEmpty() }
+            ?.let { DependencyEvidenceCollector(DependencyReporter(holder, it)::report) }
         val suffixRules = rules.filterIsInstance<ClassNameSuffixRule>()
         val annotationRules = rules.filterIsInstance<ForbiddenAnnotationRule>()
         val annotationExclusivityRules = rules.filterIsInstance<AnnotationExclusivityRule>()
@@ -127,6 +117,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
         return object : JavaElementVisitor() {
             override fun visitReferenceExpression(expression: PsiReferenceExpression) {
+                if (expression !is PsiMethodReferenceExpression) dependencies?.visitReferenceExpression(expression)
                 if (!codeAccessAllowedAtBuild || DumbService.isDumb(holder.project)) return
                 if (expression.parent is PsiMethodCallExpression) return
                 if (PsiTreeUtil.getParentOfType(expression, PsiImportStatement::class.java) != null) return
@@ -145,6 +136,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
+                dependencies?.visitMethodCallExpression(expression)
                 if (!codeAccessAllowedAtBuild || DumbService.isDumb(holder.project)) return
                 val referenceName = expression.methodExpression.referenceName
                 if (referenceName == "this" || referenceName == "super") {
@@ -177,6 +169,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitNewExpression(expression: PsiNewExpression) {
+                dependencies?.visitNewExpression(expression)
                 if (!codeAccessAllowedAtBuild || DumbService.isDumb(holder.project)) return
                 if (expression.anonymousClass != null) return
                 val classReference = expression.classReference ?: return
@@ -194,55 +187,50 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     }
             }
 
-            override fun visitImportStatement(statement: PsiImportStatement) {
-                if (!dependencyChecksAllowedAtBuild || DumbService.isDumb(holder.project) || statement.isOnDemand) return
-                forbiddenImportMatches[statement.qualifiedName]
-                    ?.let { match ->
-                        val violation = ArchUnitViolation.ForbiddenDependency(
-                            rule = match.rule,
-                            targetQualifiedName = match.targetQualifiedName,
-                            forbiddenPackagePattern = match.forbiddenPackagePattern,
-                            referenceKind = match.referenceKind,
-                        )
-                        holder.registerProblem(
-                            statement,
-                            violation.problemMessage(),
-                            *violation.quickFixes(),
-                        )
-                    }
+            override fun visitMethodReferenceExpression(expression: PsiMethodReferenceExpression) {
+                dependencies?.visitMethodReferenceExpression(expression)
+                super.visitMethodReferenceExpression(expression)
             }
 
-            override fun visitReferenceElement(reference: PsiJavaCodeReferenceElement) {
-                if (!dependencyChecksAllowedAtBuild || DumbService.isDumb(holder.project)) return
-                if (PsiTreeUtil.getParentOfType(reference, PsiImportStatement::class.java) != null) return
-                val targetClass = reference.resolve() as? PsiClass ?: return
-                val targetQualifiedName = targetClass.qualifiedName ?: return
-                val targetPackageName = targetClass.dependencyPackageName() ?: return
-                if (targetQualifiedName in forbiddenExplicitImports) return
+            override fun visitInstanceOfExpression(expression: PsiInstanceOfExpression) {
+                dependencies?.visitInstanceOfExpression(expression)
+            }
 
-                dependencyRules
-                    .firstNotNullOfOrNull { rule ->
-                        ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, targetPackageName)?.let { pattern ->
-                            ForbiddenDependencyMatch(rule, targetQualifiedName, pattern, "reference")
-                        }
-                    }
-                    ?.let { match ->
-                        val violation = ArchUnitViolation.ForbiddenDependency(
-                            rule = match.rule,
-                            targetQualifiedName = match.targetQualifiedName,
-                            forbiddenPackagePattern = match.forbiddenPackagePattern,
-                            referenceKind = match.referenceKind,
-                        )
-                        holder.registerProblem(
-                            reference,
-                            violation.problemMessage(),
-                            *violation.quickFixes(),
-                        )
-                    }
+            override fun visitClassObjectAccessExpression(expression: PsiClassObjectAccessExpression) {
+                dependencies?.visitClassObjectAccessExpression(expression)
+            }
+
+            override fun visitResourceList(resourceList: PsiResourceList) {
+                dependencies?.visitResourceList(resourceList)
+            }
+
+            override fun visitForeachStatement(statement: PsiForeachStatement) {
+                dependencies?.visitForeachStatement(statement)
+            }
+
+            override fun visitSwitchStatement(statement: PsiSwitchStatement) {
+                dependencies?.visitSwitchStatement(statement)
+            }
+
+            override fun visitSwitchExpression(expression: PsiSwitchExpression) {
+                dependencies?.visitSwitchExpression(expression)
+            }
+
+            override fun visitDeconstructionPattern(pattern: PsiDeconstructionPattern) {
+                dependencies?.visitDeconstructionPattern(pattern)
+            }
+
+            override fun visitTypeTestPattern(pattern: PsiTypeTestPattern) {
+                dependencies?.visitTypeTestPattern(pattern)
+            }
+
+            override fun visitRecordComponent(recordComponent: PsiRecordComponent) {
+                dependencies?.visitRecordComponent(recordComponent)
             }
 
             override fun visitClass(aClass: PsiClass) {
                 if (aClass is PsiTypeParameter) return
+                dependencies?.visitClass(aClass)
                 if (aClass is PsiAnonymousClass) {
                     reportAnonymousClass(aClass)
                     return
@@ -302,6 +290,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitPackageStatement(statement: PsiPackageStatement) {
+                dependencies?.visitPackageStatement(statement)
                 if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
                 if (!PackageInfoFacts.isCompiledToClass(statement)) return
                 val anchor = statement.packageReference ?: return
@@ -426,6 +415,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitMethod(method: PsiMethod) {
+                dependencies?.visitMethod(method)
                 if (!DumbService.isDumb(holder.project) && !method.isConstructor) {
                     memberConventionRules
                         .filter { it.subject == MemberSubjectKind.Methods }
@@ -491,6 +481,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitField(field: PsiField) {
+                dependencies?.visitField(field)
                 if (DumbService.isDumb(holder.project)) return
                 memberConventionRules
                     .filter { it.subject == MemberSubjectKind.Fields }
@@ -517,14 +508,30 @@ class ArchUnitLensInspection : LocalInspectionTool() {
     }
 }
 
-private fun PsiClass.dependencyPackageName(): String? = (containingFile as? PsiJavaFile)?.packageName
+/**
+ * Reports each dependency on every rule whose target packages it matches, at most once per element and rule. All
+ * rules share one collection, so each element is resolved once however many rules apply.
+ */
+private class DependencyReporter(
+    private val holder: ProblemsHolder,
+    private val rules: List<PackageDependencyBanRule>,
+) {
+    private val matchesByPackage = HashMap<String, List<Pair<PackageDependencyBanRule, String>>>()
+    private val reported = HashSet<Pair<PsiElement, PackageDependencyBanRule>>()
 
-private data class ForbiddenDependencyMatch(
-    val rule: PackageDependencyBanRule,
-    val targetQualifiedName: String,
-    val forbiddenPackagePattern: String,
-    val referenceKind: String,
-)
+    fun report(evidence: DependencyEvidence) {
+        val matches = matchesByPackage.getOrPut(evidence.target.packageName) {
+            rules.mapNotNull { rule ->
+                ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, evidence.target.packageName)?.let { rule to it }
+            }
+        }
+        matches.forEach { (rule, pattern) ->
+            if (!reported.add(evidence.anchor to rule)) return@forEach
+            val violation = ArchUnitViolation.ForbiddenDependency(rule, evidence.target.name, pattern, evidence.category)
+            holder.registerProblem(evidence.anchor, violation.problemMessage(), *violation.quickFixes())
+        }
+    }
+}
 
 private class CodeAccessReporter(
     private val holder: ProblemsHolder,

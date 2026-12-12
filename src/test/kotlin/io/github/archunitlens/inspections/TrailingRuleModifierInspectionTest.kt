@@ -48,7 +48,7 @@ class TrailingRuleModifierInspectionTest : BasePlatformTestCase() {
                 "service_types" to listOf("OrderPort"),
                 "service_methods" to listOf("handle"),
                 "no_system_out" to listOf("out"),
-                "service_dependencies" to listOf("import com.example.infrastructure.OrderRepository;"),
+                "service_dependencies" to listOf("OrderRepository"),
             ),
             baseline.mapValues { (_, warnings) -> warnings.map { it.text } },
         )

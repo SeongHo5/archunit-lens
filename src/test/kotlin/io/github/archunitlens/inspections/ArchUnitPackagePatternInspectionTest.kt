@@ -175,10 +175,16 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
         vararg details: String,
     ): List<String> = listOf(ArchUnitLensBundle.message("inspection.problem.message", ruleName)) + details
 
+    /** Every dependency in the fixtures is a field type. */
     private fun dependency(
         targetQualifiedName: String,
         forbiddenPackagePattern: String,
-    ): String = ArchUnitLensBundle.message("inspection.problem.dependency", "import", targetQualifiedName, forbiddenPackagePattern)
+    ): String = ArchUnitLensBundle.message(
+        "inspection.problem.dependency",
+        ArchUnitLensBundle.message("inspection.problem.dependency.fieldType"),
+        targetQualifiedName,
+        forbiddenPackagePattern,
+    )
 
     private fun invalidPackageIdentifier(
         methodName: String,
