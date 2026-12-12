@@ -25,11 +25,14 @@ internal data class OracleScenario(
 /**
  * Parsed output of the `generateArchUnitOracleVerdicts` Gradle task.
  *
- * [toolchain] names the ArchUnit and javac versions that produced the verdicts.
+ * [toolchain] names the ArchUnit and javac versions that produced the verdicts. [packageIdentifiers] maps every
+ * identifier of `package-identifiers.txt`, in file order, to null when ArchUnit's `PackageMatcher.of` accepts it and
+ * to the exception detail when it throws.
  */
 internal data class OracleVerdicts(
     val toolchain: String,
     val scenarios: List<OracleScenario>,
+    val packageIdentifiers: Map<String, String?> = emptyMap(),
 )
 
 /** Direction in which an ArchUnit Lens verdict differs from the ArchUnit verdict. */
@@ -70,14 +73,27 @@ internal object ArchUnitOracleComparison {
     private const val COMMENT_PREFIX = "#"
     private const val TOOLCHAIN_PREFIX = "# archunit="
     private const val EMPTY_SHOULD_MARKER = "empty-should"
+    private const val PACKAGE_IDENTIFIER_MARKER = "package-identifier"
 
     fun parseVerdicts(lines: List<String>): OracleVerdicts {
         val verdictsByScenario = linkedMapOf<String, MutableMap<RuleClass, Boolean>>()
         val emptyShouldRules = mutableMapOf<String, MutableSet<String>>()
+        val packageIdentifiers = linkedMapOf<String, String?>()
         lines.filterNot { it.isBlank() || it.startsWith(COMMENT_PREFIX) }.forEach { line ->
             val fields = line.split('\t')
             if (fields.size == 3 && fields[0] == EMPTY_SHOULD_MARKER) {
                 emptyShouldRules.getOrPut(fields[1], ::mutableSetOf) += fields[2]
+                return@forEach
+            }
+            if (fields[0] == PACKAGE_IDENTIFIER_MARKER) {
+                val accepted = fields.size == 3 && fields[2] == "accepted"
+                val rejected = fields.size == 4 && fields[2] == "rejected" && fields[3].isNotEmpty()
+                require(fields[1].length >= 2 && fields[1].startsWith('"') && fields[1].endsWith('"') && (accepted || rejected)) {
+                    "Malformed oracle package identifier line: $line"
+                }
+                val identifier = fields[1].substring(1, fields[1].length - 1)
+                require(identifier !in packageIdentifiers) { "Duplicate oracle package identifier line: $line" }
+                packageIdentifiers[identifier] = if (rejected) fields[3] else null
                 return@forEach
             }
             require(fields.size == 4 && fields[3] in setOf("true", "false")) { "Malformed oracle verdict line: $line" }
@@ -88,6 +104,7 @@ internal object ArchUnitOracleComparison {
         return OracleVerdicts(
             toolchain = lines.firstOrNull { it.startsWith(TOOLCHAIN_PREFIX) }?.removePrefix("# ") ?: "unknown toolchain",
             scenarios = verdictsByScenario.map { (id, verdicts) -> OracleScenario(id, verdicts, emptyShouldRules[id].orEmpty()) },
+            packageIdentifiers = packageIdentifiers,
         )
     }
 
