@@ -1,5 +1,6 @@
 import com.example.access.Api;
 import com.example.access.Base;
+import com.example.access.Both;
 import com.example.access.Port;
 import com.example.access.PortBase;
 import com.example.access.Root;
@@ -33,4 +34,6 @@ class ArchitectureRules {
     static final ArchRule no_Api_call = noClasses().should().callMethod(Api.class, "call");
     @ArchTest
     static final ArchRule no_SubApi_call = noClasses().should().callMethod(SubApi.class, "call");
+    @ArchTest
+    static final ArchRule no_Both_call = noClasses().should().callMethod(Both.class, "call");
 }

@@ -14,12 +14,14 @@ import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiImportStaticStatement
 import com.intellij.psi.PsiIntersectionType
 import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiMethodReferenceExpression
 import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiPrimitiveType
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiSuperExpression
 import com.intellij.psi.PsiType
+import com.intellij.psi.PsiTypeCastExpression
 import com.intellij.psi.PsiTypeElement
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.infos.MethodCandidateInfo
@@ -69,11 +71,14 @@ internal val SymbolicOwner.binaryNameOrNull: String?
  * Field accesses and method calls port javac's `Gen.binaryQualifier` and `Lower.access`:
  * - A qualified access records the erased static type of the qualifier, or the class named by a type qualifier.
  *   A qualifier of an intersection type, also through type variables, records the declaring class unless the
- *   erasure, which is the first bound, is a subtype of it. The first bound of a type variable is the first bound it
- *   declares. javac orders an intersection it computes, such as the bound of a captured wildcard, by
- *   `Types.closureMin`: the class first, then the interfaces with the longest supertype path to `java.lang.Object`.
- *   When interfaces tie on that path and would record different owners, the owner is unknown, because javac 17
- *   breaks the tie by the order in which it reads the names and later javac by the names.
+ *   erasure, which is the first bound, is a subtype of it. The order of the bounds depends on where the intersection
+ *   comes from: a type variable and the capture of `?` or `? super` keep the declared order, a cast keeps the
+ *   written order, and the capture of `? extends X` is X or the declared bound when one is a subtype of the other.
+ *   javac orders the other captures and the intersections it infers for a method call by `Types.closureMin`: the
+ *   class first, then the interfaces with the longest supertype path to `java.lang.Object`. When interfaces tie on
+ *   that path, because javac 17 breaks the tie by the order in which it reads the names and later javac by the names,
+ *   or when the PSI does not tell where an intersection comes from, the owner is known only if every candidate order
+ *   records the same one.
  * - An unqualified access found in the current class records the current class.
  * - An unqualified static member found through an enclosing class records its declaring class; an instance
  *   member records the innermost enclosing class that has it.
@@ -128,8 +133,8 @@ internal object SymbolicAccessOwner {
 
     private fun qualifiedOwner(qualifier: PsiExpression, declaringClass: PsiClass): SymbolicOwner {
         val siteType = qualifier.qualifierSiteType() ?: return SymbolicOwner.Unknown
-        val bounds = qualifier.type?.intersectionAfterTypeVariables() ?: return siteOwner(siteType, declaringClass)
-        val owners = bounds.javacFirstBounds()?.mapTo(HashSet()) { firstBound ->
+        val firstBounds = qualifier.intersectionFirstBounds() ?: return siteOwner(siteType, declaringClass)
+        val owners = firstBounds.mapTo(HashSet()) { firstBound ->
             // javac (TransTypes.visitSelect) casts such a qualifier to the declaring class when its erasure is not one.
             if (InheritanceUtil.isInheritorOrSelf(firstBound, declaringClass, true)) {
                 binaryQualifier(firstBound, declaringClass)
@@ -137,25 +142,30 @@ internal object SymbolicAccessOwner {
                 declaringClass.owner()
             }
         }
-        return owners?.singleOrNull() ?: SymbolicOwner.Unknown
+        return owners.singleOrNull() ?: SymbolicOwner.Unknown
     }
 
-    /** The bounds of an intersection type, in the order a type variable declares them or in the order the PSI computed them. */
-    private class IntersectionBounds(val bounds: List<PsiType>, val declared: Boolean)
-
-    /** The bounds of this type, with type variables replaced by their bounds, when it is an intersection type as javac's `skipTypeVars` sees it. */
-    private fun PsiType.intersectionAfterTypeVariables(): IntersectionBounds? {
-        var type: PsiType = this
+    /**
+     * The classes of the bounds that javac may erase the type of this qualifier to when that type, with type variables
+     * replaced by their bounds as javac's `skipTypeVars` does, is an intersection type; null when it is not one. Several
+     * classes mean that javac's order is not known, none that a bound does not resolve.
+     */
+    private fun PsiExpression.intersectionFirstBounds(): Set<PsiClass>? {
+        var type: PsiType = this.type ?: return null
+        if (type is PsiIntersectionType) return ownIntersectionFirstBounds(type)
         val seen = HashSet<PsiTypeParameter>()
         while (true) {
             when (type) {
-                is PsiIntersectionType -> return IntersectionBounds(type.conjuncts.toList(), declared = false)
-                is PsiCapturedWildcardType -> type = type.upperBound
+                is PsiIntersectionType -> return candidateFirstBounds(type.conjuncts.toList())
+                is PsiCapturedWildcardType -> when (val bound = type.javacUpperBound()) {
+                    is CaptureBound.Intersection -> return bound.firstBounds
+                    is CaptureBound.Single -> type = bound.type
+                }
                 else -> {
                     val typeParameter = (type as? PsiClassType)?.resolve() as? PsiTypeParameter ?: return null
                     if (!seen.add(typeParameter)) return null
                     val bounds = typeParameter.extendsListTypes
-                    if (bounds.size > 1) return IntersectionBounds(bounds.toList(), declared = true)
+                    if (bounds.size > 1) return declaredFirstBound(bounds.toList())
                     type = bounds.singleOrNull() ?: return null
                 }
             }
@@ -163,20 +173,72 @@ internal object SymbolicAccessOwner {
     }
 
     /**
-     * The classes of the bounds that javac may erase this intersection to: one, or the interfaces that tie in javac's
-     * order; null when unknown. The PSI puts the bound of a captured wildcard before the bounds of the type parameter,
-     * so a computed intersection is ordered as `Types.closureMin` orders it.
+     * javac keeps the written order of a cast and orders the intersection it infers for a method call by
+     * `Types.closureMin`. Elsewhere, such as for a `var` initialized by a cast, the PSI does not tell the source.
      */
-    private fun IntersectionBounds.javacFirstBounds(): List<PsiClass>? {
-        if (declared) return PsiUtil.resolveClassInClassTypeOnly(bounds.first())?.let(::listOf)
-        val classes = bounds.map { bound -> PsiUtil.resolveClassInClassTypeOnly(bound)?.takeUnless { it is PsiTypeParameter } ?: return null }
-        val minimal = classes.filterNot { bound -> bound.isJavaLangObject() || classes.any { it != bound && it.isInheritor(bound, true) } }
-        minimal.firstOrNull { !it.isInterface }?.let { return listOf(it) }
-        val ranks = HashMap<PsiClass, Int>()
-        val ranked = minimal.associateWith { it.javacRank(ranks, HashSet()) ?: return null }
-        val highest = ranked.values.maxOrNull() ?: return null
-        return ranked.filterValues { it == highest }.keys.toList()
+    private fun PsiExpression.ownIntersectionFirstBounds(type: PsiIntersectionType): Set<PsiClass> {
+        when (val expression = PsiUtil.skipParenthesizedExprDown(this)) {
+            is PsiTypeCastExpression -> {
+                val writtenFirst = expression.castType?.let { PsiTreeUtil.getChildOfType(it, PsiTypeElement::class.java) }
+                return writtenFirst?.type?.boundClass()?.let(::setOf).orEmpty()
+            }
+            is PsiMethodCallExpression -> return closureMinFirstBounds(type.conjuncts.map { it.boundClass() ?: return emptySet() })
+            else -> return candidateFirstBounds(type.conjuncts.toList())
+        }
     }
+
+    /** The upper bound of a captured wildcard as javac's `Types.capture` gives it: one type, or an intersection with these first bounds. */
+    private sealed interface CaptureBound {
+        class Single(val type: PsiType) : CaptureBound
+
+        class Intersection(val firstBounds: Set<PsiClass>) : CaptureBound
+    }
+
+    /**
+     * For `?` and `? super`, javac takes the declared bound of the type parameter in its order; for `? extends X`,
+     * `glb(X, declared bound)`, which is X or the declared bound when one is a subtype of the other and the bounds
+     * ordered by `Types.closureMin` otherwise. The PSI lists the wildcard bound first, so its upper bound only serves
+     * where it does not name the type parameter or a bound is a type variable.
+     */
+    private fun PsiCapturedWildcardType.javacUpperBound(): CaptureBound {
+        val declared = typeParameter?.extendsListTypes?.toList() ?: return CaptureBound.Single(upperBound)
+        val wildcardBound = wildcard.takeIf { it.isExtends }?.bound
+        if (wildcardBound == null) {
+            return if (declared.size > 1) CaptureBound.Intersection(declaredFirstBound(declared)) else CaptureBound.Single(upperBound)
+        }
+        if (declared.isEmpty()) return CaptureBound.Single(upperBound)
+        val wildcardClass = wildcardBound.boundClass() ?: return CaptureBound.Single(upperBound)
+        val declaredClasses = declared.map { it.boundClass() ?: return CaptureBound.Single(upperBound) }
+        return when {
+            declaredClasses.all { InheritanceUtil.isInheritorOrSelf(wildcardClass, it, true) } -> CaptureBound.Single(wildcardBound)
+            wildcardClass.isJavaLangObject() || declaredClasses.any { InheritanceUtil.isInheritorOrSelf(it, wildcardClass, true) } ->
+                if (declared.size > 1) CaptureBound.Intersection(declaredFirstBound(declared)) else CaptureBound.Single(upperBound)
+            else -> CaptureBound.Intersection(closureMinFirstBounds(listOf(wildcardClass) + declaredClasses))
+        }
+    }
+
+    private fun declaredFirstBound(bounds: List<PsiType>): Set<PsiClass> = bounds.first().boundClass()?.let(::setOf).orEmpty()
+
+    /** The first bounds of the order the PSI lists and of the order of `Types.closureMin`, for an intersection whose source is not known. */
+    private fun candidateFirstBounds(conjuncts: List<PsiType>): Set<PsiClass> {
+        val classes = conjuncts.map { it.boundClass() ?: return emptySet() }
+        return closureMinFirstBounds(classes) + classes.first()
+    }
+
+    /**
+     * The first bounds of javac's `Types.closureMin` order of [bounds]: the class, else the interfaces with the longest
+     * supertype path, of which there are several when they tie.
+     */
+    private fun closureMinFirstBounds(bounds: List<PsiClass>): Set<PsiClass> {
+        val minimal = bounds.filterNot { bound -> bound.isJavaLangObject() || bounds.any { it != bound && it.isInheritor(bound, true) } }
+        minimal.firstOrNull { !it.isInterface }?.let { return setOf(it) }
+        val ranks = HashMap<PsiClass, Int>()
+        val ranked = minimal.associateWith { it.javacRank(ranks, HashSet()) ?: return emptySet() }
+        val highest = ranked.values.maxOrNull() ?: return emptySet()
+        return ranked.filterValues { it == highest }.keys
+    }
+
+    private fun PsiType.boundClass(): PsiClass? = PsiUtil.resolveClassInClassTypeOnly(this)?.takeUnless { it is PsiTypeParameter }
 
     /** javac's `Types.rank`: the length of the longest supertype path to `java.lang.Object`, or null when a supertype does not resolve. */
     private fun PsiClass.javacRank(ranks: MutableMap<PsiClass, Int>, visiting: MutableSet<PsiClass>): Int? {

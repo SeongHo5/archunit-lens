@@ -183,6 +183,36 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * javac keeps the written order of a cast and the declared order of a captured `?`, `? super`, or `? extends` whose
+     * declared bound is a subtype of the wildcard bound, and orders an inferred bound by `glb`. A `var` initialized by
+     * a cast has an intersection type whose source the PSI does not record, so its owner is unknown.
+     */
+    fun testIntersectionReceiversFollowTheOrderOfTheirSource() {
+        val file = myFixture.addFileToProject("com/example/IntersectionSources.java", testData("IntersectionSources.java"))
+        fun owner(name: String) = SymbolicOwner.Type("com.example.IntersectionSources\$$name")
+        val calls = PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java)
+            .filter { it.methodExpression.referenceName == "call" }
+            .map { call -> PsiTreeUtil.getParentOfType(call, PsiMethod::class.java)?.name to SymbolicAccessOwner.of(call.methodExpression, call.resolveMethod()) }
+        assertEquals(
+            listOf(
+                "cast" to owner("Api"),
+                "castSubApiFirst" to owner("SubApi"),
+                "castClassFirst" to owner("Api"),
+                "castThree" to owner("Api"),
+                "castThroughVar" to SymbolicOwner.Unknown,
+                "unbounded" to owner("Api"),
+                "lowerBounded" to owner("Api"),
+                "declaredBelowWildcard" to owner("Api"),
+                "declaredBelowWildcardSecond" to owner("SubApi"),
+                "wildcardBelowDeclared" to owner("Both"),
+                "threeDeclared" to owner("Api"),
+                "inferredInterfaces" to owner("SubApi"),
+            ),
+            calls,
+        )
+    }
+
     private fun warningsIn(className: String): List<Pair<String, String>> {
         myFixture.configureFromTempProjectFile("com/example/$className.java")
         val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")

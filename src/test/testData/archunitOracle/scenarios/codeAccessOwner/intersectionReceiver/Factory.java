@@ -8,4 +8,8 @@ public class Factory {
     public static <T extends PortBase & Other> T makePortBase() {
         return null;
     }
+
+    public static <T extends Port & SubApi> T makeInterfaces() {
+        return null;
+    }
 }
