@@ -175,7 +175,7 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
 
     private fun append(suffix: String) = ArchUnitLensBundle.message("quickfix.appendSuffix.name", suffix)
 
-    private fun goTo(rule: String) = ArchUnitLensBundle.message("quickfix.goto.name", rule)
+    private fun goTo(rule: String) = ArchUnitLensBundle.message("quickfix.goto.name", "ArchitectureRules.$rule")
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

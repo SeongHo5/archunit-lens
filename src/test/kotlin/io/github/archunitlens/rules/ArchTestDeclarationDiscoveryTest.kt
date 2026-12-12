@@ -196,7 +196,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
             assertTrue(details, details.contains(ArchUnitLensBundle.message("overview.status.unsupported", reason.label())))
             assertTrue(details, details.contains(ArchUnitLensBundle.message("overview.hint", reason.hint().orEmpty())))
             assertTrue(text, text.contains(ArchUnitLensBundle.message("overview.group.unsupported", reason.label())))
-            assertTrue(text, text.lines().any { it.endsWith(". $name") })
+            assertTrue(text, text.lines().any { it.endsWith(". DeclarationShapeRules.$name") })
         }
         val methodDetails = ArchUnitLensRuleOverviewFormatter.renderDetails(
             RuleOverviewItem(discoveries.single { it.ruleName == "method_rule" }, "DeclarationShapeRules.java"),

@@ -61,7 +61,7 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
 
             assertNull(pendingRuleSelection(panel))
             assertNull(selectedRule(panel))
-            assertTrue(detailsText(panel).startsWith(ArchUnitLensBundle.message("toolwindow.selectRule.notListed", "package_a_rule")))
+            assertTrue(detailsText(panel).startsWith(ArchUnitLensBundle.message("toolwindow.selectRule.notListed", label("package_a_rule"))))
             assertEquals(listOf("package_a_rule", "package_b_rule"), ruleNames(panel))
 
             panel.selectRule(key("package_a_rule"))
@@ -81,7 +81,7 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
 
             panel.selectRule(key("package_b_rule"))
             awaitRefresh()
-            assertTrue(detailsText(panel).startsWith(ArchUnitLensBundle.message("toolwindow.selectRule.notListed", "package_b_rule")))
+            assertTrue(detailsText(panel).startsWith(ArchUnitLensBundle.message("toolwindow.selectRule.notListed", label("package_b_rule"))))
             assertNull(pendingRuleSelection(panel))
 
             checkbox(panel, "supported").doClick()
@@ -108,11 +108,20 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
         .single()
         .selectedValue
         ?.toString()
+        ?.let(::memberOfRow)
 
     private fun ruleNames(panel: ArchUnitLensRuleOverviewPanel): List<String> {
         val model = descendants(panel).filterIsInstance<JBList<*>>().single().model
-        return (0 until model.size).map { model.getElementAt(it).toString() }
+        return (0 until model.size).map { memberOfRow(model.getElementAt(it).toString()) }
     }
+
+    /** The member name of a row of the fixture's rule class, whose rows are shown as `ArchitectureRules.member`. */
+    private fun memberOfRow(row: String): String {
+        assertTrue("Row '$row' does not name the rule class", row.startsWith("$RULE_CLASS."))
+        return row.removePrefix("$RULE_CLASS.")
+    }
+
+    private fun label(name: String) = "$RULE_CLASS.$name"
 
     private fun ruleId(name: String) = RuleId(RULE_CLASS, RuleMemberKind.FIELD, name)
 

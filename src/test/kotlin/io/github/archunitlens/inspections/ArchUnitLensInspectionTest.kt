@@ -132,7 +132,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         }
         myFixture.configureByText("Target.java", target)
         assertEquals(1, warningDescriptions().size)
-        assertTrue(warningDescriptions().single().startsWith(problemMessage("active_sibling")))
+        assertTrue(warningDescriptions().single().startsWith(problemMessageOf("FieldRules", "active_sibling")))
     }
 
     fun testArchIgnoreRemovalRestoresWarningsAfterWarmCache() {
@@ -1693,11 +1693,11 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("out", "err", "printStackTrace"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         assertEquals(
             listOf(
-                ArchUnitLensBundle.message("inspection.problem.message", "no_system_streams") + "\n" +
+                problemMessage("no_system_streams") + "\n" +
                     ArchUnitLensBundle.message("inspection.problem.fieldAccess", "java.lang.System", "out"),
-                ArchUnitLensBundle.message("inspection.problem.message", "no_system_streams") + "\n" +
+                problemMessage("no_system_streams") + "\n" +
                     ArchUnitLensBundle.message("inspection.problem.fieldAccess", "java.lang.System", "err"),
-                ArchUnitLensBundle.message("inspection.problem.message", "no_print_stack_trace") + "\n" +
+                problemMessage("no_print_stack_trace") + "\n" +
                     ArchUnitLensBundle.message(
                         "inspection.problem.methodCall",
                         "java.lang.Throwable",
@@ -1903,7 +1903,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("error", "warn", "info"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         assertEquals(
             listOf("error", "warn", "info").map { methodName ->
-                ArchUnitLensBundle.message("inspection.problem.message", "no_logger_failures") + "\n" +
+                problemMessageOf("SignatureCodeAccessRules", "no_logger_failures") + "\n" +
                     ArchUnitLensBundle.message(
                         "inspection.problem.methodCall",
                         "org.slf4j.Logger",
@@ -2001,7 +2001,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 "java.util.List",
                 "java.util.List, org.springframework.data.domain.Pageable, long",
             ).map { parameters ->
-                ArchUnitLensBundle.message("inspection.problem.message", "no_page_impl_constructors") + "\n" +
+                problemMessageOf("SignatureCodeAccessRules", "no_page_impl_constructors") + "\n" +
                     ArchUnitLensBundle.message(
                         "inspection.problem.constructorCall",
                         "org.springframework.data.domain.PageImpl",
@@ -3663,12 +3663,15 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningHighlights().isEmpty())
     }
 
-    private fun problemMessage(ruleName: String): String = ArchUnitLensBundle.message("inspection.problem.message", ruleName)
+    /** The first line of a warning of [ruleName], declared in [RULE_CLASS]. */
+    private fun problemMessage(ruleName: String): String = problemMessageOf(RULE_CLASS, ruleName)
+
+    private fun problemMessageOf(ruleClass: String, ruleName: String): String = ArchUnitLensBundle.message("inspection.problem.message", "$ruleClass.$ruleName")
 
     private fun problemMessage(ruleName: String, vararg lines: String): String = listOf(problemMessage(ruleName), *lines)
         .joinToString(separator = "\n")
 
-    private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", ruleName)
+    private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", "$RULE_CLASS.$ruleName")
 
     private fun appendControllerSuffixFixText(): String = ArchUnitLensBundle.message("quickfix.appendSuffix.name", "Controller")
 
@@ -3686,3 +3689,6 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
 /** Shared with the ArchUnit oracle corpus, so real ArchUnit evaluates the same inputs as these tests. */
 private const val CONSTANT_FIELD_ACCESS_SCENARIO = "archunitOracle/scenarios/constantFieldAccess/primitiveAndStringConstants"
+
+/** The rule class that declares the rules of most fixtures of this test. */
+private const val RULE_CLASS = "ArchitectureRules"

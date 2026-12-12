@@ -126,9 +126,9 @@ internal sealed interface ViolationTarget {
     data class ImplicitMember(val signature: String) : ViolationTarget
 }
 
-/** The name under which warnings and their quick fixes show [this] rule. */
+/** The name under which warnings and their quick fixes show [this] rule, see [io.github.archunitlens.rules.RuleId.label]. */
 internal val LiveArchRule.label: String
-    get() = ruleName
+    get() = id.label
 
 /**
  * Builds quick fixes from condition semantics: the fixes that correct the violation, then the navigation to the rule. A

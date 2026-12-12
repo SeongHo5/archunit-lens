@@ -1,21 +1,24 @@
 package io.github.archunitlens.inspections
 
+import com.intellij.codeInsight.intention.IntentionAction
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 
 /**
  * Rules of the same member name in different rule classes that report the same requirement on one element share one
- * warning, which names and navigates to each of them.
+ * warning, which names each of them by its class and navigates to each of them.
  */
 class SameNameRuleInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
-        myFixture.addFileToProject("com/example/rules/ZetaRules.java", ruleClass("ZetaRules", "services_are_enums", "alpha"))
-        myFixture.addFileToProject("com/example/rules/AlphaRules.java", ruleClass("AlphaRules", "services_are_enums"))
+        myFixture.addFileToProject("com/example/rules/ZetaRules.java", ruleClass("ZetaRules", "..service..", "services_are_enums", "alpha"))
+        myFixture.addFileToProject("com/example/rules/AlphaRules.java", ruleClass("AlphaRules", "..service..", "services_are_enums"))
         myFixture.enableInspections(ArchUnitLensInspection())
     }
 
@@ -23,14 +26,40 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
         val target = myFixture.addFileToProject("com/example/service/OrderHandler.java", "package com.example.service;\n\npublic class OrderHandler {}\n")
         myFixture.configureFromExistingVirtualFile(target.virtualFile)
 
-        val warning = myFixture.doHighlighting().archUnitLensWarnings().single()
+        val highlights = myFixture.doHighlighting()
+        val warning = highlights.archUnitLensWarnings().single()
+        val labels = listOf("AlphaRules.services_are_enums", "ZetaRules.alpha", "ZetaRules.services_are_enums")
         assertEquals(
-            ArchUnitLensBundle.message("inspection.problem.message.multiple", "alpha, services_are_enums, services_are_enums"),
+            ArchUnitLensBundle.message("inspection.problem.message.multiple", labels.joinToString()),
             warning.description.orEmpty().lines().first(),
         )
+        assertEquals(labels, violatedRuleLabels(warning.description))
+        assertEquals(listOf("services_are_enums", "alpha", "services_are_enums"), violatedRuleNames(warning.description))
+        assertOneWarningPerElementAndRequirement(highlights)
+        assertEquals(labels.map { ArchUnitLensBundle.message("quickfix.goto.name", it) }, goToRuleFixes().map { it.text })
+
         assertEquals(
-            listOf("alpha", "services_are_enums", "services_are_enums").map { ArchUnitLensBundle.message("quickfix.goto.name", it) },
-            goToRuleFixes().map { it.text },
+            listOf("AlphaRules.java" to "services_are_enums", "ZetaRules.java" to "alpha", "ZetaRules.java" to "services_are_enums"),
+            labels.map { label -> navigate(goToRuleFixes().single { it.text == ArchUnitLensBundle.message("quickfix.goto.name", label) }) },
+        )
+    }
+
+    /** Classes of the same binary name in two files have the same label; each rule keeps its entry and its navigation. */
+    fun testRulesWithTheSameLabelInTwoFilesKeepAnEntryEach() {
+        myFixture.addFileToProject("com/example/rules/FirstDuplicate.java", ruleClass("DuplicateRules", "..billing..", "invoices_are_enums"))
+        myFixture.addFileToProject("com/example/rules/SecondDuplicate.java", ruleClass("DuplicateRules", "..billing..", "invoices_are_enums"))
+        val target = myFixture.addFileToProject("com/example/billing/Invoice.java", "package com.example.billing;\n\npublic class Invoice {}\n")
+        myFixture.configureFromExistingVirtualFile(target.virtualFile)
+
+        val highlights = myFixture.doHighlighting()
+        val warning = highlights.archUnitLensWarnings().single()
+        assertEquals(listOf("DuplicateRules.invoices_are_enums", "DuplicateRules.invoices_are_enums"), violatedRuleLabels(warning.description))
+        assertOneWarningPerElementAndRequirement(highlights)
+
+        assertEquals(2, goToRuleFixes().size)
+        assertEquals(
+            listOf("FirstDuplicate.java" to "invoices_are_enums", "SecondDuplicate.java" to "invoices_are_enums"),
+            (0 until 2).map { index -> navigate(goToRuleFixes()[index]) },
         )
     }
 
@@ -46,8 +75,22 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
 
     private fun goToRuleFixes() = myFixture.getAllQuickFixes().filter { it.familyName == ArchUnitLensBundle.message("quickfix.goto.family") }
 
+    /** Applies [fix] from the target file and returns the file and the identifier at the caret that it navigated to. */
+    private fun navigate(fix: IntentionAction): Pair<String?, String> {
+        val targetFile = myFixture.file.virtualFile
+        myFixture.launchAction(fix)
+        UIUtil.dispatchAllInvocationEvents()
+        val editorManager = FileEditorManager.getInstance(project)
+        val editor = editorManager.selectedTextEditor ?: error("No editor after navigation")
+        val opened = editorManager.selectedEditor?.file?.name
+        val identifier = editor.document.text.substring(editor.caretModel.offset).takeWhile { it.isJavaIdentifierPart() }
+        myFixture.openFileInEditor(targetFile)
+        return opened to identifier
+    }
+
     private fun ruleClass(
         className: String,
+        selectedPackage: String,
         vararg ruleNames: String,
     ): String = buildString {
         appendLine("package com.example.rules;")
@@ -61,7 +104,7 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
         appendLine("public class $className {")
         ruleNames.forEach { name ->
             appendLine("    @ArchTest")
-            appendLine("    static final ArchRule $name = classes().that().resideInAPackage(\"..service..\").should().beEnums();")
+            appendLine("    static final ArchRule $name = classes().that().resideInAPackage(\"$selectedPackage\").should().beEnums();")
         }
         appendLine("}")
     }

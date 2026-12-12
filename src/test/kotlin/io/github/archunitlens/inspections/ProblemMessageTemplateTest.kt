@@ -128,12 +128,12 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
         val expectedByHighlightedText = mapOf(
-            "Unresolved" to message(
+            "Unresolved" to ruleFileMessage(
                 "services_end_with_service",
                 ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Service"),
                 ArchUnitLensBundle.message("inspection.problem.reason", "see adr.md#references and #loc"),
             ),
-            "value" to message(
+            "value" to ruleFileMessage(
                 "no_fields_match_marker_pattern",
                 ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", "haveNameMatching(value(#ref)?)"),
             ),
@@ -179,6 +179,9 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
     private fun archUnitHighlights(): List<HighlightInfo> = myFixture.doHighlighting().archUnitLensWarnings()
 
     private fun highlightedText(highlight: HighlightInfo): String = myFixture.file.text.substring(highlight.startOffset, highlight.endOffset)
+
+    /** [message] of a rule declared in the `ArchitectureRules` fixture class. */
+    private fun ruleFileMessage(ruleName: String, vararg lines: String): String = message("ArchitectureRules.$ruleName", *lines)
 
     private fun message(ruleName: String, vararg lines: String): String = listOf(
         ArchUnitLensBundle.message("inspection.problem.message", ruleName),

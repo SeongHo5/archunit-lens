@@ -284,7 +284,7 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
 
     private fun appendSuffixFixPrefix(): String = appendServiceSuffixFixText().substringBefore("'")
 
-    private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", ruleName)
+    private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", "ArchitectureRules.$ruleName")
 
     private fun testData(path: String): String = Path
         .of("src/test/testData", path)

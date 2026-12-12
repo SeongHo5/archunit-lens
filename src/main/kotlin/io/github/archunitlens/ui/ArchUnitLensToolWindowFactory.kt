@@ -409,7 +409,7 @@ internal class ArchUnitLensRuleOverviewPanel(
         pendingRuleSelection = null
         if (selectListedRule(pending.key)) return
         ruleList.clearSelection()
-        details.text = ArchUnitLensBundle.message("toolwindow.selectRule.notListed", pending.key.id.name) +
+        details.text = ArchUnitLensBundle.message("toolwindow.selectRule.notListed", pending.key.id.label) +
             "\n\n" + latestOverviewText
         details.caretPosition = 0
     }
@@ -468,7 +468,7 @@ private class RuleOverviewRow(
 ) {
     val selectionKey: RuleOverviewSelectionKey = item.selectionKey()
 
-    override fun toString(): String = item.discovery.ruleName
+    override fun toString(): String = item.discovery.id.label
 }
 
 /**

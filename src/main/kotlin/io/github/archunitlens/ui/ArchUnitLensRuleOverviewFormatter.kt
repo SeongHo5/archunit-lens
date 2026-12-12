@@ -124,7 +124,8 @@ internal object ArchUnitLensRuleOverviewFormatter {
         .sortedWith(
             compareBy<RuleOverviewItem> { it.discovery.liveRule == null }
                 .thenBy { it.discovery.descriptor.subject.label() }
-                .thenBy { it.discovery.ruleName },
+                .thenBy { it.discovery.ruleName }
+                .thenBy { it.discovery.id.label },
         )
 
     fun renderDetails(
@@ -194,7 +195,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
     ): String = buildString {
         val discovery = item.discovery
         val descriptor = discovery.descriptor
-        appendLine(ArchUnitLensBundle.message("overview.rule.index", index, discovery.ruleName))
+        appendLine(ArchUnitLensBundle.message("overview.rule.index", index, discovery.id.label))
         appendLine(indented("overview.status", descriptor.supportStatus.label()))
         discovery.hint()?.let { appendLine(indented("overview.hint", it)) }
         appendLine(indented("overview.subject", descriptor.subject.label()))
@@ -208,7 +209,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
             appendLine(indented("overview.condition", descriptor.condition.display()))
         }
         descriptor.reason?.let { appendLine(indented("overview.reason", it)) }
-        appendLine(indented("overview.source", item.sourceFileName ?: discovery.ruleName))
+        appendLine(indented("overview.source", item.sourceFileName ?: discovery.id.label))
         if (includeDiagnostic) {
             appendLine(indented("overview.diagnostic", discovery.diagnostic()))
         }
@@ -237,7 +238,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
             emptyList()
         }
         val haystack = listOfNotNull(
-            discovery.ruleName,
+            discovery.id.label,
             descriptor.subject.label(),
             descriptor.scope.label(),
             descriptor.reason,
