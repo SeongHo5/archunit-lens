@@ -103,6 +103,12 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
                 ArchUnitLensBundle.message("inspection.problem.target.anonymousClass", "Runnable", "com.example.service.OrderService"),
             ),
         )
+        val enumConstantBodyWarning = myFixture.doHighlighting().first { myFixture.file.text.substring(it.startOffset, it.endOffset) == "{" }
+        assertTrue(
+            enumConstantBodyWarning.description.orEmpty().contains(
+                ArchUnitLensBundle.message("inspection.problem.target.anonymousClass", "ModeService", "com.example.service.OrderService\$ModeService"),
+            ),
+        )
         myFixture.editor.caretModel.moveToOffset(anonymousWarning.startOffset)
         val appendSuffix = ArchUnitLensBundle.message("quickfix.appendSuffix.name", "Service")
         assertFalse(myFixture.availableIntentions.any { it.text == appendSuffix })

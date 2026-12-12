@@ -47,6 +47,7 @@ import io.github.archunitlens.rules.evaluator.ImplicitMembers
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.rules.evaluator.PackageInfoFacts
 import io.github.archunitlens.rules.isInJavaSourceRoot
+import io.github.archunitlens.rules.jvmBinaryName
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
 
@@ -344,7 +345,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 }.firstOrNull { it !is PsiAnonymousClass }
                 val target = ViolationTarget.AnonymousClass(
                     typeName = aClass.baseClassType.presentableText,
-                    enclosingName = enclosingClass?.qualifiedName ?: enclosingClass?.name ?: packageName,
+                    enclosingName = enclosingClass?.jvmBinaryName ?: enclosingClass?.name ?: packageName,
                 )
                 violations.forEach { reportUndeclared(anchor, it, target) }
             }
