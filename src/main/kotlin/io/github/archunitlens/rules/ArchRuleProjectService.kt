@@ -149,6 +149,7 @@ class ArchRuleProjectService(private val project: Project) {
         val projectFileIndex = ProjectFileIndex.getInstance(project)
         val scanExclusions = ScanExclusions.parse(settingsFingerprint)
         val environment = ArchRuleFileEnvironment.capture(project)
+        val classLookups = ClassPresenceLookups(project)
         var indexedJavaCandidateFileCount = 0
         var candidateFileCount = 0
         var parsedCandidateFileCount = 0
@@ -158,7 +159,7 @@ class ArchRuleProjectService(private val project: Project) {
             val file = psiManager.findFile(virtualFile) as? PsiJavaFile ?: return@mapNotNull null
             indexedJavaCandidateFileCount++
             val contentStamp = file.viewProvider.modificationStamp
-            val cached = cachedRuleFiles[virtualFile.path]?.revalidated(contentStamp, psiManager, environment)
+            val cached = cachedRuleFiles[virtualFile.path]?.revalidated(contentStamp, psiManager, environment, classLookups)
             when {
                 cached != null -> PendingRuleFile(virtualFile.path, file, cached, sources = null)
                 !ArchRuleSourceFinder.mayContainArchRuleSources(file) ->
@@ -171,6 +172,7 @@ class ArchRuleProjectService(private val project: Project) {
             cached = cachedExecutionGraph,
             ruleClassNames = pendingFiles.flatMap { it.declaringClassNames() },
             environment = environment,
+            classLookups = classLookups,
             searchSettings = settingsFingerprint,
             isDiscoverable = { file ->
                 !projectFileIndex.isInLibrary(file) &&
@@ -428,10 +430,11 @@ private class CachedRuleFile(
         currentContentStamp: Long,
         psiManager: PsiManager,
         environment: ArchRuleFileEnvironment,
+        classLookups: ClassPresenceLookups,
     ): CachedRuleFile? {
         if (contentStamp != currentContentStamp) return null
         val current = dependencies ?: return this
-        val revalidated = current.revalidate(psiManager, environment) ?: return null
+        val revalidated = current.revalidate(psiManager, environment, classLookups) ?: return null
         return if (revalidated === current) this else copy(dependencies = revalidated)
     }
 

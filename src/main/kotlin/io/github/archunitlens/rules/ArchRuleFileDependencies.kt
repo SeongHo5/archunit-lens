@@ -82,8 +82,13 @@ internal data class ArchRuleFileEnvironment(
  * simple name that appears in the referencing file's package or in another on-demand imported package, so
  * those qualified names are recorded as [absentClassNames] and looked up again only after a Java change or a
  * VFS file creation, deletion, move, or rename. A name that did not resolve ties the result to those changes,
- * and a declaration outside Java
- * sources and class files, such as a Kotlin light class, ties it to every PSI change.
+ * and a declaration outside Java sources and class files, such as a Kotlin light class, ties it to every PSI change.
+ *
+ * A name that did not resolve can also start to resolve through a declaration in another language that appears by an
+ * edit of an existing file, which moves neither of those counts. The qualified names it can denote are therefore
+ * recorded as [unresolvedClassNames], per file that holds the reference, and looked up in that file's resolve scope
+ * when the global PSI count moved. When those names cannot be listed, as with a module import, the result is tied to
+ * every PSI change instead.
  *
  * A dependency file is recorded with its URL as well as its content stamp: a VFS move keeps the stamp but can
  * take the file out of the rule file's resolve scope.
@@ -93,19 +98,21 @@ internal data class ArchRuleFileEnvironment(
 internal class ArchRuleFileDependencies private constructor(
     private val sourceFileStamps: Map<VirtualFile, SourceFileStamp>,
     private val absentClassNames: Set<String>,
+    private val unresolvedClassNames: Map<VirtualFile, Set<String>>,
     private val dependsOnJavaChanges: Boolean,
     private val dependsOnAllPsiChanges: Boolean,
     private val parsedIn: ArchRuleFileEnvironment,
 ) {
     /**
-     * Returns these dependencies when every recorded input is unchanged, a copy stamped with the current Java
-     * modification count when only Java changes happened and none of them can affect the result (so the
-     * absent-class lookups are not repeated), or `null` when the rule file must be parsed again.
+     * Returns these dependencies when every recorded input is unchanged, a copy stamped with the current counts
+     * when only changes happened that cannot affect the result (so the same lookups are not repeated until the counts
+     * move again), or `null` when the rule file must be parsed again.
      */
     @RequiresReadLock
     fun revalidate(
         psiManager: PsiManager,
         environment: ArchRuleFileEnvironment,
+        lookups: ClassPresenceLookups,
     ): ArchRuleFileDependencies? {
         val unchanged = parsedIn.projectRootModificationCount == environment.projectRootModificationCount &&
             parsedIn.dumbModeModificationCount == environment.dumbModeModificationCount &&
@@ -115,19 +122,37 @@ internal class ArchRuleFileDependencies private constructor(
             }
         return when {
             !unchanged -> null
-            !parsedIn.javaDeclarationsMayDifferFrom(environment) -> this
-            dependsOnJavaChanges || !absentClassesAreStillAbsent(psiManager.project) -> null
-            else -> ArchRuleFileDependencies(
-                sourceFileStamps = sourceFileStamps,
-                absentClassNames = absentClassNames,
-                dependsOnJavaChanges = false,
-                dependsOnAllPsiChanges = dependsOnAllPsiChanges,
-                parsedIn = parsedIn.copy(
-                    javaModificationCount = environment.javaModificationCount,
-                    vfsStructureModificationCount = environment.vfsStructureModificationCount,
-                ),
-            )
+            parsedIn.javaDeclarationsMayDifferFrom(environment) -> when {
+                dependsOnJavaChanges || !absentClassesAreStillAbsent(psiManager.project) -> null
+                else -> restamped(
+                    parsedIn.copy(
+                        javaModificationCount = environment.javaModificationCount,
+                        vfsStructureModificationCount = environment.vfsStructureModificationCount,
+                    ),
+                )
+            }
+            unresolvedClassNames.isEmpty() || parsedIn.psiModificationCount == environment.psiModificationCount -> this
+            !unresolvedClassesAreStillAbsent(psiManager, lookups) -> null
+            else -> restamped(parsedIn.copy(psiModificationCount = environment.psiModificationCount))
         }
+    }
+
+    private fun restamped(environment: ArchRuleFileEnvironment) = ArchRuleFileDependencies(
+        sourceFileStamps = sourceFileStamps,
+        absentClassNames = absentClassNames,
+        unresolvedClassNames = unresolvedClassNames,
+        dependsOnJavaChanges = dependsOnJavaChanges,
+        dependsOnAllPsiChanges = dependsOnAllPsiChanges,
+        parsedIn = environment,
+    )
+
+    /** A name that did not resolve, looked up in the resolve scope of the file that refers to it. */
+    private fun unresolvedClassesAreStillAbsent(
+        psiManager: PsiManager,
+        lookups: ClassPresenceLookups,
+    ): Boolean = unresolvedClassNames.all { (file, names) ->
+        val scope = file.takeIf { it.isValid }?.let(psiManager::findFile)?.resolveScope ?: return false
+        names.none { lookups.exists(it, scope) }
     }
 
     /** A name found through an on-demand or implicit `java.lang` import changes once a class that shadows it exists. */
@@ -171,11 +196,26 @@ internal class ArchRuleFileDependencies private constructor(
         private fun DependencyCollector.toDependencies(environment: ArchRuleFileEnvironment) = ArchRuleFileDependencies(
             sourceFileStamps = sourceFileStamps,
             absentClassNames = absentClassNames,
+            unresolvedClassNames = unresolvedClassNames,
             dependsOnJavaChanges = dependsOnJavaChanges,
             dependsOnAllPsiChanges = dependsOnAllPsiChanges,
             parsedIn = environment,
         )
     }
+}
+
+/**
+ * Whether a class exists, looked up once per qualified name and scope within one collection, so rule files and
+ * classes that wait for the same name share the lookup. Create one per collection; nothing of it outlives it.
+ */
+internal class ClassPresenceLookups(project: Project) {
+    private val javaPsiFacade = JavaPsiFacade.getInstance(project)
+    private val found = HashMap<Pair<String, GlobalSearchScope>, Boolean>()
+
+    fun exists(
+        qualifiedName: String,
+        scope: GlobalSearchScope,
+    ): Boolean = found.getOrPut(qualifiedName to scope) { javaPsiFacade.findClass(qualifiedName, scope) != null }
 }
 
 /**
@@ -205,6 +245,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
 
     val sourceFileStamps = LinkedHashMap<VirtualFile, SourceFileStamp>()
     val absentClassNames = LinkedHashSet<String>()
+    val unresolvedClassNames = LinkedHashMap<VirtualFile, MutableSet<String>>()
     var dependsOnJavaChanges = false
         private set
     var dependsOnAllPsiChanges = false
@@ -331,19 +372,24 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
     ) {
         if (binaryName.isNullOrEmpty()) return
         val found = findClassByBinaryName(context.project, binaryName, context.resolveScope)
-        if (found == null) dependsOnJavaChanges = true else trackDeclaration(found)
+        if (found == null) trackUnresolvedNames(context, binaryNameLookups(binaryName)) else trackDeclaration(found)
     }
 
     private fun trackMethodReference(expression: PsiReferenceExpression) {
         val results = expression.multiResolve(false)
-        if (results.isEmpty()) dependsOnJavaChanges = true
+        // The method is looked up in its qualifier or, without one, in the enclosing classes and static imports,
+        // which are tracked below; a qualifier that is not a name has a type this walk does not follow.
+        if (results.isEmpty()) {
+            dependsOnJavaChanges = true
+            if (expression.qualifierExpression?.let { it !is PsiJavaCodeReferenceElement } == true) dependsOnAllPsiChanges = true
+        }
         results.forEach { result -> result.element?.let(::trackDeclaration) }
         expression.qualifierExpression?.let(::trackQualifier) ?: trackSimpleNameScope(expression)
     }
 
     private fun trackValueReference(reference: PsiReferenceExpression) {
         when (val target = reference.resolve()) {
-            null -> dependsOnJavaChanges = true
+            null -> trackUnresolved(reference)
             is PsiPackage -> Unit
             is PsiClass -> trackTypeReference(reference)
             is PsiField -> {
@@ -384,7 +430,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
 
     private fun trackTypeReference(reference: PsiJavaCodeReferenceElement) {
         when (val target = reference.resolve()) {
-            null -> dependsOnJavaChanges = true
+            null -> trackUnresolved(reference)
             is PsiPackage -> Unit
             is PsiClass -> {
                 trackDeclaration(target)
@@ -407,7 +453,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
             return
         }
         when (val target = qualifier.resolve()) {
-            null -> dependsOnJavaChanges = true
+            null -> trackUnresolved(qualifier)
             is PsiPackage -> Unit
             is PsiClass -> {
                 trackTypeReference(qualifier)
@@ -426,6 +472,87 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
             enclosing = PsiTreeUtil.getParentOfType(enclosing, PsiClass::class.java)
         }
         (reference.containingFile as? PsiJavaFile)?.let(::trackStaticImports)
+    }
+
+    /**
+     * A reference that did not resolve depends on Java changes, as before, and on the classes [candidateNames] lists,
+     * which a declaration in another language can add without a Java change.
+     */
+    private fun trackUnresolved(reference: PsiJavaCodeReferenceElement) {
+        trackUnresolvedNames(reference, candidateNames(reference, asQualifier = false))
+    }
+
+    /**
+     * Records the [names] that are absent in the resolve scope of [context]. A listed class that exists but did not
+     * make the reference resolve, such as one of two ambiguous on-demand imports, is tracked as a declaration instead.
+     * [names] `null` means the names cannot be listed, so every PSI change is followed.
+     */
+    private fun trackUnresolvedNames(
+        context: PsiElement,
+        names: Collection<String>?,
+    ) {
+        dependsOnJavaChanges = true
+        val file = context.containingFile?.virtualFile
+        if (names == null || file == null) {
+            dependsOnAllPsiChanges = true
+            return
+        }
+        val javaPsiFacade = JavaPsiFacade.getInstance(context.project)
+        val scope = context.resolveScope
+        val absent = names.filter { name -> javaPsiFacade.findClass(name, scope)?.also(::trackDeclaration) == null }
+        if (absent.isNotEmpty()) unresolvedClassNames.getOrPut(file, ::LinkedHashSet).addAll(absent)
+    }
+
+    /**
+     * The qualified names of the classes that would make [reference] resolve, or `null` when they cannot be listed.
+     * A qualified name is looked up under the names its unresolved qualifier can denote, or under its package; a
+     * qualifier that resolves to a class is followed through its hierarchy instead. A simple name is looked up as a
+     * single-type import names it, in the file's package, in `java.lang`, and in every on-demand import (JLS 6.4.1,
+     * 7.5); the enclosing classes, their supertypes, and the static imports that can declare it as a member are
+     * tracked like those of a name that resolved. As a qualifier, a simple name can also be a top-level package.
+     */
+    private fun candidateNames(
+        reference: PsiJavaCodeReferenceElement,
+        asQualifier: Boolean,
+    ): List<String>? {
+        val name = reference.referenceName ?: return null
+        val qualifier = reference.qualifier
+        if (qualifier == null) {
+            trackSimpleNameScope(reference)
+            val names = simpleNameCandidates(reference, name) ?: return null
+            return if (asQualifier) names + name else names
+        }
+        if (qualifier !is PsiJavaCodeReferenceElement) return null
+        return when (val target = qualifier.resolve()) {
+            null -> candidateNames(qualifier, asQualifier = true)?.map { "$it.$name" }
+            is PsiPackage -> listOf(if (target.qualifiedName.isEmpty()) name else "${target.qualifiedName}.$name")
+            is PsiClass -> {
+                trackQualifier(qualifier)
+                emptyList()
+            }
+            else -> null
+        }
+    }
+
+    private fun simpleNameCandidates(
+        reference: PsiJavaCodeReferenceElement,
+        name: String,
+    ): List<String>? {
+        val file = reference.containingFile as? PsiJavaFile ?: return null
+        val imports = file.importList?.allImportStatements.orEmpty()
+        // A module import (Java 25) makes every package its module exports visible on demand.
+        if (imports.any { it !is PsiImportStatement && it !is PsiImportStaticStatement }) return null
+        val singleTypeImports = imports.filterIsInstance<PsiImportStatement>()
+            .filter { !it.isOnDemand }
+            .mapNotNull { it.qualifiedName }
+            .filter { it.substringAfterLast('.') == name }
+        val onDemandContainers = imports.filterIsInstance<PsiImportStatement>()
+            .filter { it.isOnDemand }
+            .mapNotNull { it.qualifiedName }
+        return singleTypeImports +
+            (listOf(file.packageName, JAVA_LANG_PACKAGE) + onDemandContainers).map { container ->
+                if (container.isEmpty()) name else "$container.$name"
+            }
     }
 
     /**
@@ -497,7 +624,14 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
         if (!staticImportFiles.add(file)) return
         file.importList?.importStaticStatements?.forEach { statement ->
             val owner = statement.resolveTargetClass()
-            if (owner == null) dependsOnJavaChanges = true else trackHierarchy(owner)
+            when {
+                owner != null -> trackHierarchy(owner)
+                else -> {
+                    val reference = statement.importReference
+                    val ownerReference = if (statement.isOnDemand) reference else reference?.qualifier as? PsiJavaCodeReferenceElement
+                    if (ownerReference == null) trackUnresolvedNames(file, null) else trackUnresolved(ownerReference)
+                }
+            }
         }
     }
 

@@ -1,26 +1,39 @@
 package io.github.archunitlens.rules
 
+import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.DumbService
+import com.intellij.openapi.roots.LanguageLevelModuleExtension
+import com.intellij.openapi.roots.ModuleRootManager
+import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.util.io.FileUtil
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
+import com.intellij.pom.java.LanguageLevel
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiDirectory
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElementFinder
 import com.intellij.psi.PsiFile
+import com.intellij.psi.impl.PsiModificationTrackerImpl
 import com.intellij.psi.impl.light.LightPsiClassBuilder
 import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.indexing.UnindexedFilesScanner
+import io.github.archunitlens.inspections.ArchUnitLensInspection
+import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import org.jetbrains.org.objectweb.asm.ClassWriter
 import org.jetbrains.org.objectweb.asm.Opcodes
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Collections
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 
@@ -35,6 +48,8 @@ import java.util.jar.JarOutputStream
  * classes declared in a plain-text file, the way Kotlin light classes are served to Java resolution.
  */
 class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
+    private lateinit var foreignFinder: PlainTextDeclarationFinder
+
     override fun setUp() {
         super.setUp()
         myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("ArchTest.java"))
@@ -43,7 +58,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     fun testClassLiteralTargetIndexedAfterRootChangeRevivesRule() {
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("com/example/rules/LibraryTargetRules.java", testData("LibraryTargetRules.java"))
-        val service = project.service<ArchRuleProjectService>()
+        val service = project.service<ArchRuleProjectService>().settled()
 
         addLibraryIndexedAfter(mapOf(LIBRARY_TARGET to classFile(LIBRARY_TARGET))) {
             assertNull(service.discoverySnapshot().discoveries.single().liveRule)
@@ -60,7 +75,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
             myFixture.addFileToProject("com/tngtech/archunit/$relativePath", entryPointData(relativePath))
         }
         myFixture.addFileToProject("com/example/rules/LibraryEntryPointRules.java", testData("LibraryEntryPointRules.java"))
-        val service = project.service<ArchRuleProjectService>()
+        val service = project.service<ArchRuleProjectService>().settled()
 
         addLibraryIndexedAfter(mapOf(ARCH_RULE_DEFINITION to classFile(ARCH_RULE_DEFINITION, ::addClassesEntryPoint))) {
             assertNull(service.discoverySnapshot().discoveries.single().liveRule)
@@ -74,7 +89,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", testData("AnalyzeClasses.java"))
         myFixture.addFileToProject("com/example/rules/LibraryPackagesOfRules.java", testData("LibraryPackagesOfRules.java"))
-        val service = project.service<ArchRuleProjectService>()
+        val service = project.service<ArchRuleProjectService>().settled()
 
         addLibraryIndexedAfter(mapOf(LIBRARY_ANCHOR to classFile(LIBRARY_ANCHOR))) {
             assertEquals(AnalyzeScope.Unknown, service.discoverySnapshot().discoveries.single().descriptor.scope)
@@ -89,7 +104,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         myFixture.addArchUnitEntryPointDeclarations()
         val declarations = addForeignDeclarations(FOREIGN_MARKER)
         myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
-        val service = project.service<ArchRuleProjectService>()
+        val service = project.service<ArchRuleProjectService>().settled()
         val rule = service.discoveries().single().liveRule as ClassConventionRule
         assertEquals(FOREIGN_MARKER, (rule.condition as ConditionExpr.BeAssignableTo).qualifiedName)
 
@@ -103,7 +118,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         myFixture.addArchUnitEntryPointDeclarations()
         addForeignDeclarations("com.example.foreign.OtherMarker")
         myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
-        val service = project.service<ArchRuleProjectService>()
+        val service = project.service<ArchRuleProjectService>().settled()
         assertNull(service.discoveries().single().liveRule)
 
         myFixture.addFileToProject("foreign/more-declarations.txt", FOREIGN_MARKER)
@@ -112,19 +127,12 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
     }
 
-    /**
-     * Disabled until #257: a name that did not resolve is revalidated after a Java PSI change or a VFS file
-     * creation, deletion, move, or rename, so a declaration that appears through an edit of an existing file in
-     * another language leaves the rule metadata-only. Restore the `test` prefix with the fix.
-     *
-     * #257: `@Ignore` and `Assume` do not apply here, because the JUnit 3-style `BasePlatformTestCase` runs
-     * only `test*` methods and the Gradle JUnit 4 runner reports `Assume` as a failure.
-     */
-    fun disabledTestForeignLanguageDeclarationAddedToExistingFileRevivesUnresolvedRule() {
+    /** A declaration that appears through an edit of an existing file in another language moves no Java count (#257). */
+    fun testForeignLanguageDeclarationAddedToExistingFileRevivesUnresolvedRule() {
         myFixture.addArchUnitEntryPointDeclarations()
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
         myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
-        val service = project.service<ArchRuleProjectService>()
+        val service = project.service<ArchRuleProjectService>().settled()
         assertNull(service.discoveries().single().liveRule)
 
         declarations.edit { "$it\n$FOREIGN_MARKER" }
@@ -132,6 +140,236 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         assertEquals(1, service.recollect().parsedRuleCandidateFiles)
         assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
     }
+
+    fun testForeignLanguageDeclarationRenamedInPlaceRevivesUnresolvedRule() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        val service = project.service<ArchRuleProjectService>().settled()
+        assertNull(service.discoveries().single().liveRule)
+
+        declarations.edit { it.replace("com.example.foreign.OtherMarker", FOREIGN_MARKER) }
+
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
+    }
+
+    /** A content change written to disk outside the editor reaches PSI through the reloaded document. */
+    fun testForeignLanguageDeclarationAddedByExternalChangeRevivesUnresolvedRule() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        val service = project.service<ArchRuleProjectService>().settled()
+        assertNull(service.discoveries().single().liveRule)
+
+        WriteAction.run<Throwable> { VfsUtil.saveText(declarations.virtualFile, "com.example.foreign.OtherMarker\n$FOREIGN_MARKER") }
+        PsiDocumentManager.getInstance(project).commitAllDocuments()
+
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
+    }
+
+    /**
+     * A rule revived by a foreign declaration depends on that declaration from then on, so it becomes metadata-only
+     * again when the declaration disappears through another edit of the same file.
+     */
+    fun testForeignLanguageDeclarationThatAppearsAndDisappearsAgainIsFollowed() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        val service = project.service<ArchRuleProjectService>().settled()
+        assertNull(service.discoveries().single().liveRule)
+
+        declarations.edit { "$it\n$FOREIGN_MARKER" }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
+
+        declarations.edit { it.replace(FOREIGN_MARKER, "com.example.foreign.RenamedMarker") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNull(service.discoveries().single().liveRule)
+    }
+
+    fun testForeignLanguageDeclarationAddedToExistingFileReparsesUnresolvedPackagesOf() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", testData("AnalyzeClasses.java"))
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject("com/example/rules/ForeignPackagesOfRules.java", testData("ForeignPackagesOfRules.java"))
+        val service = project.service<ArchRuleProjectService>().settled()
+        assertEquals(AnalyzeScope.Unknown, service.discoveries().single().descriptor.scope)
+
+        declarations.edit { "$it\n$FOREIGN_MARKER" }
+
+        // The class now resolves, but a declaration outside Java sources has no Java package, so the scope stays unknown.
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(AnalyzeScope.Unknown, service.discoveries().single().descriptor.scope)
+    }
+
+    fun testForeignLanguageDeclarationRevivesEveryRuleFileWaitingForIt() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/SecondForeignTargetRules.java", testData("SecondForeignTargetRules.java"))
+        val service = project.service<ArchRuleProjectService>().settled()
+        assertTrue(service.discoveries().all { it.liveRule == null })
+
+        declarations.edit { "$it\n$FOREIGN_MARKER" }
+
+        assertEquals(2, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(2, service.discoveries().count { it.liveRule is ClassConventionRule })
+    }
+
+    /**
+     * The names the unresolved `ForeignMarker` reference can denote (its single-type import, its own package, and
+     * `java.lang`) are looked up only when the global PSI count moved since they were last looked up, once per name
+     * and resolve scope however many rule files wait for them, and an edit that declares none of them reparses nothing.
+     * A settings change collects again without moving the count.
+     */
+    fun testForeignEditLooksUpEachRecordedNameOncePerMoveOfTheGlobalCount() {
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+        myFixture.addArchUnitEntryPointDeclarations()
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/SecondForeignTargetRules.java", testData("SecondForeignTargetRules.java"))
+        val service = project.service<ArchRuleProjectService>().settled()
+        assertTrue(service.discoveries().all { it.liveRule == null })
+        // The graph searches the index for @AnalyzeClasses again after a settings change; only the recorded names count.
+        fun recordedNameLookups() = foreignFinder.lookups.filter { it.endsWith(".ForeignMarker") }.sorted()
+
+        foreignFinder.lookups.clear()
+        assertEquals(0, service.recollectWithChangedSettings().parsedRuleCandidateFiles)
+        assertEquals("nothing moved", emptyList<String>(), recordedNameLookups())
+
+        declarations.edit { "$it\ncom.example.foreign.UnrelatedMarker" }
+        foreignFinder.lookups.clear()
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+        assertTrue(service.discoveries().all { it.liveRule == null })
+        assertEquals(
+            "only the global count moved",
+            listOf(FOREIGN_MARKER, "com.example.rules.ForeignMarker", "java.lang.ForeignMarker").sorted(),
+            recordedNameLookups(),
+        )
+
+        foreignFinder.lookups.clear()
+        assertEquals(0, service.recollectWithChangedSettings().parsedRuleCandidateFiles)
+        assertEquals("the same count again", emptyList<String>(), recordedNameLookups())
+    }
+
+    /** The names are looked up in the rule file's resolve scope: production code does not see a test source root. */
+    fun testForeignLanguageDeclarationOutsideTheResolveScopeDoesNotReviveRule() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val testRoot = myFixture.tempDirFixture.findOrCreateDir("foreign-tests")
+        PsiTestUtil.addSourceRoot(module, testRoot, true)
+        try {
+            val declarations = addForeignDeclarations("com.example.foreign.OtherMarker", directory = "foreign-tests")
+            myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+            val service = project.service<ArchRuleProjectService>().settled()
+            assertNull(service.discoveries().single().liveRule)
+
+            declarations.edit { "$it\n$FOREIGN_MARKER" }
+
+            assertNotNull("the declaration exists in the project", findClass(FOREIGN_MARKER))
+            assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+            assertNull(service.discoveries().single().liveRule)
+        } finally {
+            PsiTestUtil.removeSourceRoot(module, testRoot)
+        }
+    }
+
+    /**
+     * A module import makes every package of a module visible on demand, so the names a simple name can denote are not
+     * listed and the rule file follows every PSI change: an unrelated foreign edit reparses it too.
+     */
+    fun testRuleFileWithModuleImportRevivesOnForeignDeclaration() {
+        val original = ModuleRootManager.getInstance(module).getModuleExtension(LanguageLevelModuleExtension::class.java).languageLevel
+        setModuleLanguageLevel(LanguageLevel.JDK_25)
+        try {
+            myFixture.addArchUnitEntryPointDeclarations()
+            val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+            myFixture.addFileToProject(
+                "com/example/rules/ForeignTargetRules.java",
+                testData("ForeignTargetRules.java").replace("import com.example.foreign.ForeignMarker;", "import module java.base;\nimport com.example.foreign.ForeignMarker;"),
+            )
+            val service = project.service<ArchRuleProjectService>().settled()
+            assertNull(service.discoveries().single().liveRule)
+
+            declarations.edit { "$it\ncom.example.foreign.UnrelatedMarker" }
+            assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+            assertNull(service.discoveries().single().liveRule)
+
+            declarations.edit { "$it\n$FOREIGN_MARKER" }
+            assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+            assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
+        } finally {
+            setModuleLanguageLevel(original)
+        }
+    }
+
+    /** The execution graph reads a class again when the supertype that did not resolve appears in a foreign file. */
+    fun testExecutionGraphRereadsClassWhoseSupertypeAppearsInForeignFile() {
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject(
+            "com/example/rules/ForeignSubclass.java",
+            "package com.example.rules;\nimport com.example.foreign.ForeignBase;\nclass ForeignSubclass extends ForeignBase {}",
+        )
+        val scope = GlobalSearchScope.allScope(project)
+        val before = ArchRuleFileEnvironment.capture(project)
+        val cached = CachedClassFacts.read(FOREIGN_SUBCLASS, project, before, scope)
+        assertNull(cached.facts!!.superclass)
+        assertSame(cached, cached.revalidated(FOREIGN_SUBCLASS, project, before, scope, ClassPresenceLookups(project)))
+
+        declarations.edit { "$it\ncom.example.foreign.ForeignBase" }
+
+        val after = ArchRuleFileEnvironment.capture(project)
+        assertFalse("no Java change", before.javaDeclarationsMayDifferFrom(after))
+        assertNull(cached.revalidated(FOREIGN_SUBCLASS, project, after, scope, ClassPresenceLookups(project)))
+        assertEquals("com.example.foreign.ForeignBase", CachedClassFacts.read(FOREIGN_SUBCLASS, project, after, scope).facts!!.superclass)
+    }
+
+    /** A class name declared twice is counted again when the foreign duplicate disappears without a Java change. */
+    fun testExecutionGraphCountsClassAgainWhenForeignDuplicateDisappears() {
+        val declarations = addForeignDeclarations(FOREIGN_SUBCLASS)
+        myFixture.addFileToProject("com/example/rules/ForeignSubclass.java", "package com.example.rules;\nclass ForeignSubclass {}")
+        val scope = GlobalSearchScope.allScope(project)
+        val before = ArchRuleFileEnvironment.capture(project)
+        val cached = CachedClassFacts.read(FOREIGN_SUBCLASS, project, before, scope)
+        assertNull("a name declared twice has no facts", cached.facts)
+
+        declarations.edit { it.replace(FOREIGN_SUBCLASS, "com.example.foreign.OtherMarker") }
+
+        val after = ArchRuleFileEnvironment.capture(project)
+        assertFalse("no Java change", before.javaDeclarationsMayDifferFrom(after))
+        assertNull(cached.revalidated(FOREIGN_SUBCLASS, project, after, scope, ClassPresenceLookups(project)))
+        assertNotNull(CachedClassFacts.read(FOREIGN_SUBCLASS, project, after, scope).facts)
+    }
+
+    /** The inspection sees a rule revived by a foreign declaration without a Java edit. */
+    fun testInspectionReportsRuleRevivedByForeignDeclaration() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        project.service<ArchRuleProjectService>().settled()
+        myFixture.enableInspections(ArchUnitLensInspection())
+        myFixture.configureByText("Plain.java", "package com.example.work;\nclass Plain {}\n")
+        assertTrue(warnings().isEmpty())
+
+        declarations.edit { "$it\n$FOREIGN_MARKER" }
+
+        assertEquals(1, warnings().size)
+    }
+
+    /**
+     * Collects again after a change that moves only the global PSI count. The first collection of a test JVM can overlap
+     * a Java PSI change of the fixture setup; without this, the next collection parses every rule file again whatever
+     * the change under test does, and a test that expects a reparse passes when it runs first.
+     */
+    private fun ArchRuleProjectService.settled(): ArchRuleProjectService {
+        discoverySnapshot()
+        WriteAction.run<Throwable> { (PsiModificationTracker.getInstance(project) as PsiModificationTrackerImpl).incCounter() }
+        discoverySnapshot()
+        return this
+    }
+
+    private fun warnings() = myFixture.doHighlighting().filter { it.severity == HighlightSeverity.WARNING }
 
     /**
      * Adds a library whose classes stay unindexed while [whileUnindexed] collects in smart mode, then lets a
@@ -165,10 +403,14 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
 
     private fun findClass(qualifiedName: String): PsiClass? = JavaPsiFacade.getInstance(project).findClass(qualifiedName, GlobalSearchScope.allScope(project))
 
-    private fun addForeignDeclarations(vararg qualifiedNames: String): PsiFile {
-        val declarations = myFixture.addFileToProject("foreign/declarations.txt", qualifiedNames.joinToString("\n"))
+    private fun addForeignDeclarations(
+        vararg qualifiedNames: String,
+        directory: String = "foreign",
+    ): PsiFile {
+        val declarations = myFixture.addFileToProject("$directory/declarations.txt", qualifiedNames.joinToString("\n"))
         val finder = PlainTextDeclarationFinder(declarations.containingDirectory)
         PsiElementFinder.EP.getPoint(project).registerExtension(finder, testRootDisposable)
+        foreignFinder = finder
         return declarations
     }
 
@@ -178,6 +420,24 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         WriteCommandAction.runWriteCommandAction(project) {
             document.setText(transform(document.text))
             documentManager.commitDocument(document)
+        }
+    }
+
+    /** Collects again through a settings change, which moves no PSI count. */
+    private fun ArchRuleProjectService.recollectWithChangedSettings(): ArchRuleScanMetrics {
+        val state = service<ArchUnitLensSettings>().state
+        val original = state.excludedPathFragments
+        state.excludedPathFragments = "$original,unrelated-${state.excludedPathFragments.length}"
+        try {
+            return recollect()
+        } finally {
+            state.excludedPathFragments = original
+        }
+    }
+
+    private fun setModuleLanguageLevel(level: LanguageLevel?) {
+        ModuleRootModificationUtil.updateModel(module) {
+            it.getModuleExtension(LanguageLevelModuleExtension::class.java).languageLevel = level
         }
     }
 
@@ -200,12 +460,26 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         private val directory = declarations.virtualFile
         private val psiManager = declarations.manager
 
+        /** The qualified names looked up, once per `findClass` or `findClasses` call. */
+        val lookups: MutableList<String> = Collections.synchronizedList(ArrayList())
+
         override fun findClass(
             qualifiedName: String,
             scope: GlobalSearchScope,
-        ): PsiClass? = findClasses(qualifiedName, scope).firstOrNull()
+        ): PsiClass? {
+            lookups += qualifiedName
+            return declared(qualifiedName, scope).firstOrNull()
+        }
 
         override fun findClasses(
+            qualifiedName: String,
+            scope: GlobalSearchScope,
+        ): Array<PsiClass> {
+            lookups += qualifiedName
+            return declared(qualifiedName, scope)
+        }
+
+        private fun declared(
             qualifiedName: String,
             scope: GlobalSearchScope,
         ): Array<PsiClass> {
@@ -213,7 +487,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
             return directory.children
                 .filter { it.extension == "txt" }
                 .mapNotNull(psiManager::findFile)
-                .filter { file -> file.text.lineSequence().any { it.trim() == qualifiedName } }
+                .filter { file -> scope.contains(file.virtualFile) && file.text.lineSequence().any { it.trim() == qualifiedName } }
                 .map { ForeignLightClass(it, qualifiedName) }
                 .toTypedArray()
         }
@@ -234,6 +508,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         const val LIBRARY_ANCHOR = "com/example/lib/LibraryAnchor"
         const val ARCH_RULE_DEFINITION = "com/tngtech/archunit/lang/syntax/ArchRuleDefinition"
         const val FOREIGN_MARKER = "com.example.foreign.ForeignMarker"
+        const val FOREIGN_SUBCLASS = "com.example.rules.ForeignSubclass"
 
         fun classFile(
             internalName: String,
