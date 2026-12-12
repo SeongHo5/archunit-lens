@@ -68,6 +68,8 @@ class ArchUnitLensBundleContractTest {
             "inspectionDescriptions/ArchUnitLens_ko.html",
             "inspectionDescriptions/ArchUnitLensRuleLint.html",
             "inspectionDescriptions/ArchUnitLensRuleLint_ko.html",
+            "inspectionDescriptions/ArchUnitLensSuppression.html",
+            "inspectionDescriptions/ArchUnitLensSuppression_ko.html",
         ).forEach { path ->
             val url = javaClass.classLoader.getResource(path)
             assertNotNull("Missing inspection description resource $path", url)

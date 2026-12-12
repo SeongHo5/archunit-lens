@@ -1,0 +1,23 @@
+<html lang="ko">
+<body>
+<p>
+Java 코드에서 <b>ArchUnit Lens</b>(<code>ArchUnitLens</code>) 또는 <b>ArchUnit rule 결함</b>(<code>ArchUnitLensRuleLint</code>)
+경고를 억제한 위치를 표시합니다. IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. 에디터의 경고만 숨길 뿐
+ArchUnit 테스트는 여전히 위반을 보고하고, 결함이 있는 rule도 쓰인 그대로 남습니다.
+</p>
+<p>
+두 inspection 모두 플랫폼의 억제 동작을 그대로 제공합니다. ArchUnit Lens는 freeze store, <code>archunit_ignore_patterns.txt</code>,
+모든 위치의 <code>@ArchIgnore</code>를 읽지 않으므로 ArchUnit 테스트가 받아들이는 위반에도 경고가 남을 수 있고, 그 한 곳을 조용히
+하려면 억제가 필요합니다. 이 알림은 그 차이를 보이게 합니다. 별도 inspection이므로 <code>ArchUnitLens</code>나
+<code>ArchUnitLensRuleLint</code>를 억제해도 숨겨지지 않습니다. 숨기려면 <code>ArchUnitLensSuppression</code>을 억제하거나
+이 inspection을 끄세요.
+</p>
+<p>
+Java에서 실제로 억제가 되는 형태만 보고합니다. class, method, field, 지역 변수, parameter에 붙은 <code>@SuppressWarnings</code> 값(문자열 literal, 문자열 상수, 배열 원소, 쉼표로 구분한 목록) 안의 id, statement 바로 앞의
+<code>//noinspection</code> 한 줄 주석 안의 id, class, method, field의 doc comment에서 첫 번째 <code>@noinspection</code> tag 안의 id입니다.
+<code>package-info.java</code>의 <code>@SuppressWarnings</code>와 class나 member 앞의 <code>//noinspection</code> 주석은 아무것도
+억제하지 않으므로 보고하지 않고, block 주석, 다른 id, <code>ALL</code>도 보고하지 않습니다. <b>ArchUnit Lens</b>
+inspection과 같은 파일, 즉 production 또는 test source root 아래의 Java 파일만 검사합니다.
+</p>
+</body>
+</html>

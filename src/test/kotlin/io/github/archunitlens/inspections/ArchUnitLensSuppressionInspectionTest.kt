@@ -1,0 +1,218 @@
+package io.github.archunitlens.inspections
+
+import com.intellij.codeInsight.daemon.impl.HighlightInfo
+import com.intellij.codeInspection.InspectionManager
+import com.intellij.codeInspection.ProblemsHolder
+import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.testFramework.LightProjectDescriptor
+import com.intellij.testFramework.VfsTestUtil
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
+import io.github.archunitlens.addJavaFileAtPackagePath
+import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.withContentRoot
+import java.nio.file.Path
+
+/**
+ * Pins which suppression forms the platform honors for the two inspections of this plugin, and that the
+ * `ArchUnitLensSuppression` notice marks exactly the ids of those forms. Every top-level class of
+ * `suppression/Targets.java` and `suppression/LintRules.java` is one form, next to an unsuppressed control.
+ * `java.lang.SuppressWarnings` must resolve for the annotation forms, so the fixture attaches the real JDK.
+ */
+class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
+    override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkAndArchUnitProjectDescriptor
+
+    override fun setUp() {
+        super.setUp()
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
+        listOf(
+            "realLibrary/junit/ArchTest.java",
+            "suppression/ArchitectureRules.java",
+            "suppression/Api.java",
+            "suppression/Ids.java",
+        ).forEach(::addFile)
+        myFixture.enableInspections(ArchUnitLensInspection(), ArchUnitLensRuleLintInspection(), ArchUnitLensSuppressionInspection())
+    }
+
+    fun testPlatformSuppressesTheArchUnitLensWarningOnlyInTheseForms() {
+        val targets = addFile("suppression/Targets.java")
+
+        assertEquals(
+            mapOf(
+                "Unsuppressed" to 1,
+                "ClassAnnotation" to 0,
+                "ClassAnnotationArray" to 0,
+                "ClassAnnotationNamedValue" to 0,
+                "ClassAnnotationCommaList" to 0,
+                "ClassAnnotationConstant" to 0,
+                "ClassAnnotationWithNoticeId" to 0,
+                "ClassAnnotationAll" to 0,
+                "ClassAnnotationLowerCaseAll" to 0,
+                "ClassAnnotationOtherId" to 1,
+                "ClassAnnotationRuleLintId" to 1,
+                "MethodAnnotation" to 0,
+                "FieldAnnotation" to 0,
+                "LocalVariableAnnotation" to 0,
+                "ParameterAnnotation" to 0,
+                "StatementComment" to 0,
+                "StatementCommentList" to 0,
+                "StatementCommentAll" to 0,
+                "StatementCommentOtherId" to 1,
+                "StatementBlockComment" to 1,
+                "OuterStatementComment" to 1,
+                "DeclarationStatementComment" to 0,
+                "FieldComment" to 1,
+                "MethodComment" to 1,
+                "ClassComment" to 1,
+                "ClassDocTag" to 0,
+                "MethodDocTag" to 0,
+                "FieldDocTag" to 0,
+                "FieldDocTagAll" to 0,
+            ),
+            highlightsPerClass(targets, MAIN_ID).mapValues { it.value.size },
+        )
+    }
+
+    fun testSuppressWarningsInPackageInfoSuppressesNothingAndGetsNoNotice() {
+        val packageInfo = addFile("suppression/packaged/package-info.java")
+        val target = addFile("suppression/packaged/PackagedTarget.java")
+
+        assertEquals(
+            mapOf("PackagedTarget" to 1, "PackagedSuppressed" to 0),
+            highlightsPerClass(target, MAIN_ID).mapValues { it.value.size },
+        )
+        assertEquals(listOf("PackagedSuppressed: \"ArchUnitLens\" inspection"), notices(target))
+        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
+        assertEmpty(myFixture.doHighlighting().filter { it.inspectionToolId == NOTICE_ID })
+    }
+
+    fun testPlatformSuppressesTheRuleLintWarningOnlyInTheseForms() {
+        val rules = addFile("suppression/LintRules.java")
+
+        assertEquals(
+            mapOf(
+                "LintUnsuppressed" to 1,
+                "LintClassAnnotation" to 0,
+                "LintFieldAnnotation" to 0,
+                "LintFieldAnnotationArray" to 0,
+                "LintFieldComment" to 1,
+                "LintFieldDocTag" to 0,
+                "LintClassComment" to 1,
+                "LintAll" to 0,
+                "LintMainId" to 1,
+            ),
+            highlightsPerClass(rules, RULE_LINT_ID).mapValues { it.value.size },
+        )
+    }
+
+    fun testNoticeMarksEachIdOfThisPluginInAFormThatSuppresses() {
+        val targets = addFile("suppression/Targets.java")
+
+        assertEquals(
+            listOf(
+                "ClassAnnotation: \"ArchUnitLens\" inspection",
+                "ClassAnnotationArray: \"ArchUnitLens\" inspection",
+                "ClassAnnotationNamedValue: \"ArchUnitLens\" inspection",
+                "ClassAnnotationCommaList: \"unchecked, ArchUnitLens\" inspection",
+                "ClassAnnotationConstant: Ids.LENS inspection",
+                "ClassAnnotationRuleLintId: \"ArchUnitLensRuleLint\" ruleLint",
+                "MethodAnnotation: \"ArchUnitLens\" inspection",
+                "FieldAnnotation: \"ArchUnitLens\" inspection",
+                "LocalVariableAnnotation: \"ArchUnitLens\" inspection",
+                "ParameterAnnotation: \"ArchUnitLens\" inspection",
+                "StatementComment: ArchUnitLens inspection",
+                "StatementCommentList: ArchUnitLens inspection",
+                "OuterStatementComment: ArchUnitLens inspection",
+                "DeclarationStatementComment: ArchUnitLens inspection",
+                "ClassDocTag: ArchUnitLens inspection",
+                "MethodDocTag: ArchUnitLens inspection",
+                "FieldDocTag: ArchUnitLens inspection",
+            ),
+            notices(targets),
+        )
+
+        val rules = addFile("suppression/LintRules.java")
+        assertEquals(
+            listOf(
+                "LintClassAnnotation: \"ArchUnitLensRuleLint\" ruleLint",
+                "LintFieldAnnotation: \"ArchUnitLensRuleLint\" ruleLint",
+                "LintFieldAnnotationArray: \"ArchUnitLensRuleLint\" ruleLint",
+                "LintFieldDocTag: ArchUnitLensRuleLint ruleLint",
+                "LintMainId: \"ArchUnitLens\" inspection",
+            ),
+            notices(rules),
+        )
+    }
+
+    fun testNoticeIsAWeakWarningWithTheMessageOfTheSuppressedInspection() {
+        myFixture.configureFromExistingVirtualFile(addFile("suppression/LintRules.java").virtualFile)
+        val notices = myFixture.doHighlighting().filter { it.inspectionToolId == NOTICE_ID }
+
+        assertEquals(setOf(HighlightSeverity.WEAK_WARNING), notices.mapTo(HashSet()) { it.severity })
+        assertEquals(
+            setOf(ArchUnitLensBundle.message("suppression.notice.ruleLint"), ArchUnitLensBundle.message("suppression.notice.inspection")),
+            notices.mapTo(HashSet()) { it.description },
+        )
+    }
+
+    fun testNoticeOnlyInJavaSourceRoots() {
+        val suppressed = "package com.example.suppression;\n\n@SuppressWarnings(\"ArchUnitLens\")\nclass Elsewhere {\n}\n"
+        assertEquals(1, noticeCount(myFixture.addFileToProject("com/example/suppression/Elsewhere.java", suppressed).virtualFile))
+
+        myFixture.withContentRoot(module, "suppression-test-source", ContentRootKind.TEST_SOURCE) { root ->
+            assertEquals(1, noticeCount(VfsTestUtil.createFile(root, "com/example/suppression/Elsewhere.java", suppressed)))
+        }
+        myFixture.withContentRoot(module, "suppression-content", ContentRootKind.CONTENT) { root ->
+            assertEquals(0, noticeCount(VfsTestUtil.createFile(root, "com/example/suppression/Elsewhere.java", suppressed)))
+        }
+    }
+
+    /** Drives the visitor directly: the Java highlighting filter of the platform already skips files outside source roots. */
+    private fun noticeCount(virtualFile: VirtualFile): Int {
+        val file = requireNotNull(psiManager.findFile(virtualFile)) { "Expected PSI for $virtualFile" }
+        val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
+        val visitor = ArchUnitLensSuppressionInspection().buildVisitor(holder, false)
+        PsiTreeUtil.processElements(file) { element ->
+            element.accept(visitor)
+            true
+        }
+        return holder.results.size
+    }
+
+    /** The notices of [file] as `class: highlighted text message`, where the message names the suppressed inspection. */
+    private fun notices(file: PsiFile): List<String> {
+        val messages = mapOf(
+            ArchUnitLensBundle.message("suppression.notice.inspection") to "inspection",
+            ArchUnitLensBundle.message("suppression.notice.ruleLint") to "ruleLint",
+        )
+        return highlightsPerClass(file, NOTICE_ID).flatMap { (className, infos) ->
+            infos.map { "$className: ${it.text} ${messages[it.description]}" }
+        }
+    }
+
+    private fun highlightsPerClass(
+        file: PsiFile,
+        toolId: String,
+    ): Map<String, List<HighlightInfo>> {
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        val infos = myFixture.doHighlighting().filter { it.inspectionToolId == toolId }.sortedBy { it.startOffset }
+        return (file as PsiJavaFile).classes.associate { psiClass ->
+            psiClass.name!! to infos.filter { psiClass.textRange.containsOffset(it.startOffset) }
+        }
+    }
+
+    private fun addFile(path: String): PsiFile = myFixture.addJavaFileAtPackagePath(
+        path.substringAfterLast('/'),
+        Path.of("src/test/testData", path).toFile().readText(),
+    )
+}
+
+private const val MAIN_ID = "ArchUnitLens"
+private const val RULE_LINT_ID = "ArchUnitLensRuleLint"
+private const val NOTICE_ID = "ArchUnitLensSuppression"
