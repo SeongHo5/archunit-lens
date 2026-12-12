@@ -80,13 +80,14 @@ internal data class ArchRuleFileEnvironment(
  *
  * A declaration outside Java sources and class files, such as a Kotlin light class, ties the result to every PSI change.
  *
- * Two sets of class names that do not exist yet can change the result when a class with that name appears:
+ * Two sets of class names that do not exist yet can change the result when a class with that name appears. Both are
+ * recorded per file that holds the reference and looked up in that file's resolve scope, the scope its resolution
+ * used, so a class outside it changes nothing:
  * - [absentClassNames]: a name resolved through an on-demand or implicit `java.lang` import is shadowed by a class
- *   with the same simple name in the referencing file's package or in another on-demand imported package. They are
- *   looked up in the project and library scope.
- * - [unresolvedClassNames]: the qualified names a name that did not resolve can denote, per file that holds the
- *   reference. They are looked up in that file's resolve scope. A name that did not resolve also ties the result to
- *   every Java change and VFS file creation, deletion, move, or rename, as before.
+ *   with the same simple name in the referencing file's package or in another on-demand imported package.
+ * - [unresolvedClassNames]: the qualified names a name that did not resolve can denote, and those of its unresolved
+ *   qualifier. A name that did not resolve also ties the result to every Java change and VFS file creation, deletion,
+ *   move, or rename, as before.
  *
  * Both sets are looked up again when a Java or VFS structure change happened, and also when only the global PSI count
  * moved, because a declaration in another language can appear by an edit of an existing file without moving the Java
@@ -100,7 +101,7 @@ internal data class ArchRuleFileEnvironment(
  */
 internal class ArchRuleFileDependencies private constructor(
     private val sourceFileStamps: Map<VirtualFile, SourceFileStamp>,
-    private val absentClassNames: Set<String>,
+    private val absentClassNames: Map<VirtualFile, Set<String>>,
     private val unresolvedClassNames: Map<VirtualFile, Set<String>>,
     private val dependsOnJavaChanges: Boolean,
     private val dependsOnAllPsiChanges: Boolean,
@@ -126,17 +127,20 @@ internal class ArchRuleFileDependencies private constructor(
         return when {
             !unchanged -> null
             parsedIn.javaDeclarationsMayDifferFrom(environment) -> when {
-                dependsOnJavaChanges || !absentClassesAreStillAbsent(psiManager.project, lookups) -> null
+                dependsOnJavaChanges || !absentClassNames.areStillAbsent(psiManager, lookups) -> null
+                // No unresolved name is recorded without dependsOnJavaChanges, dependsOnAllPsiChanges is false or
+                // `unchanged` would have failed, and the absent names were just looked up, so the PSI count is current too.
                 else -> restamped(
                     parsedIn.copy(
                         javaModificationCount = environment.javaModificationCount,
                         vfsStructureModificationCount = environment.vfsStructureModificationCount,
+                        psiModificationCount = environment.psiModificationCount,
                     ),
                 )
             }
             parsedIn.psiModificationCount == environment.psiModificationCount -> this
             unresolvedClassNames.isEmpty() && absentClassNames.isEmpty() -> this
-            !unresolvedClassesAreStillAbsent(psiManager, lookups) || !absentClassesAreStillAbsent(psiManager.project, lookups) -> null
+            !unresolvedClassNames.areStillAbsent(psiManager, lookups) || !absentClassNames.areStillAbsent(psiManager, lookups) -> null
             else -> restamped(parsedIn.copy(psiModificationCount = environment.psiModificationCount))
         }
     }
@@ -150,23 +154,13 @@ internal class ArchRuleFileDependencies private constructor(
         parsedIn = environment,
     )
 
-    /** A name that did not resolve, looked up in the resolve scope of the file that refers to it. */
-    private fun unresolvedClassesAreStillAbsent(
+    /** Whether none of the names exists in the resolve scope of the file that refers to them. */
+    private fun Map<VirtualFile, Set<String>>.areStillAbsent(
         psiManager: PsiManager,
         lookups: ClassPresenceLookups,
-    ): Boolean = unresolvedClassNames.all { (file, names) ->
+    ): Boolean = all { (file, names) ->
         val scope = file.takeIf { it.isValid }?.let(psiManager::findFile)?.resolveScope ?: return false
         names.none { lookups.exists(it, scope) }
-    }
-
-    /** A name found through an on-demand or implicit `java.lang` import changes once a class that shadows it exists. */
-    private fun absentClassesAreStillAbsent(
-        project: Project,
-        lookups: ClassPresenceLookups,
-    ): Boolean {
-        if (absentClassNames.isEmpty()) return true
-        val scope = GlobalSearchScope.allScope(project)
-        return absentClassNames.none { lookups.exists(it, scope) }
     }
 
     companion object {
@@ -250,7 +244,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
     private val pendingSuperReferences = ArrayDeque<PsiJavaCodeReferenceElement>()
 
     val sourceFileStamps = LinkedHashMap<VirtualFile, SourceFileStamp>()
-    val absentClassNames = LinkedHashSet<String>()
+    val absentClassNames = LinkedHashMap<VirtualFile, MutableSet<String>>()
     val unresolvedClassNames = LinkedHashMap<VirtualFile, MutableSet<String>>()
     var dependsOnJavaChanges = false
         private set
@@ -530,7 +524,8 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
         }
         if (qualifier !is PsiJavaCodeReferenceElement) return null
         return when (val target = qualifier.resolve()) {
-            null -> candidateNames(qualifier, asQualifier = true)?.map { "$it.$name" }
+            // The qualifier's own names as well: a class that appears with one of them can inherit the member.
+            null -> candidateNames(qualifier, asQualifier = true)?.let { qualifierNames -> qualifierNames.map { "$it.$name" } + qualifierNames }
             is PsiPackage -> listOf(if (target.qualifiedName.isEmpty()) name else "${target.qualifiedName}.$name")
             is PsiClass -> {
                 trackQualifier(qualifier)
@@ -592,12 +587,13 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
         target: PsiClass,
     ) {
         val file = reference.containingFile as? PsiJavaFile
+        val virtualFile = file?.virtualFile
         val name = reference.referenceName
         // A module import (Java 25) makes every package its module exports visible on demand; those packages
         // are not enumerated here.
         val importsModules = file?.importList?.allImportStatements.orEmpty()
             .any { it !is PsiImportStatement && it !is PsiImportStaticStatement }
-        if (file == null || name == null || importsModules) {
+        if (file == null || virtualFile == null || name == null || importsModules) {
             dependsOnJavaChanges = true
             dependsOnAllPsiChanges = true
             return
@@ -605,10 +601,10 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
         val onDemandContainers = file.importList?.importStatements.orEmpty()
             .filter { it.isOnDemand }
             .mapNotNull { it.qualifiedName }
-        (listOf(file.packageName, JAVA_LANG_PACKAGE) + onDemandContainers)
+        val names = (listOf(file.packageName, JAVA_LANG_PACKAGE) + onDemandContainers)
             .map { container -> if (container.isEmpty()) name else "$container.$name" }
             .filterNot { it == target.qualifiedName }
-            .forEach(absentClassNames::add)
+        if (names.isNotEmpty()) absentClassNames.getOrPut(virtualFile, ::LinkedHashSet).addAll(names)
     }
 
     private fun PsiJavaFile.importsStaticMember(

@@ -18,6 +18,8 @@ import com.intellij.psi.PsiDirectory
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElementFinder
 import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiPackage
 import com.intellij.psi.impl.PsiModificationTrackerImpl
 import com.intellij.psi.impl.light.LightPsiClassBuilder
@@ -276,6 +278,140 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         } finally {
             PsiTestUtil.removeSourceRoot(module, testRoot)
         }
+    }
+
+    /**
+     * The names that can shadow a class found through an on-demand import are looked up in the rule file's resolve
+     * scope, as its resolution was: a class with such a name in a test source root, which production code does not
+     * see, reparses nothing however often Java changes, and one that appears inside the scope still does.
+     */
+    fun testShadowingNameOutsideTheResolveScopeReparsesNothing() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val testRoot = myFixture.tempDirFixture.findOrCreateDir("shadow-tests")
+        PsiTestUtil.addSourceRoot(module, testRoot, true)
+        try {
+            myFixture.addFileToProject("shadow-tests/com/example/rules/Entity.java", "package com.example.rules;\npublic class Entity {}")
+            addShadowRules()
+            val service = project.service<ArchRuleProjectService>().settled()
+            assertEquals("com.example.model.Entity", service.assignableTarget())
+
+            myFixture.addFileToProject("com/example/other/Unrelated.java", "package com.example.other;\npublic class Unrelated {}")
+            assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+            myFixture.addFileToProject("com/example/other/SecondUnrelated.java", "package com.example.other;\npublic class SecondUnrelated {}")
+            assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+            myFixture.addFileToProject("com/example/rules/Entity.java", "package com.example.rules;\npublic class Entity {}")
+            assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+            assertEquals("com.example.rules.Entity", service.assignableTarget())
+        } finally {
+            PsiTestUtil.removeSourceRoot(module, testRoot)
+        }
+    }
+
+    /**
+     * After a Java change the shadowing names are looked up and the global PSI count is stamped along with the Java
+     * count, so revalidating at the same counts again returns the same dependencies without a lookup. The finder does
+     * not see such a repeat, because `JavaPsiFacadeImpl` caches `findClass` until the next PSI change; the identity
+     * does, because only the branches that look nothing up return the receiver.
+     */
+    fun testJavaChangeStampsTheGlobalCountWithTheShadowingNameLookup() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        addShadowRules()
+        val ruleFile = myFixture.findFileInTempDir("com/example/rules/ForeignShadowRules.java")
+        val psiManager = PsiManager.getInstance(project)
+        val parsed = ArchRuleFileDependencies.collect(
+            psiManager.findFile(ruleFile) as PsiJavaFile,
+            ArchRuleSourceFinder.findInFile(psiManager.findFile(ruleFile) as PsiJavaFile),
+            ArchRuleFileEnvironment.capture(project),
+        )
+
+        myFixture.addFileToProject("com/example/other/Unrelated.java", "package com.example.other;\npublic class Unrelated {}")
+        val environment = ArchRuleFileEnvironment.capture(project)
+        val afterJavaChange = requireNotNull(parsed.revalidate(psiManager, environment, ClassPresenceLookups(project)))
+        assertNotSame("restamped after the lookup", parsed, afterJavaChange)
+
+        assertSame("no count moved since", afterJavaChange, afterJavaChange.revalidate(psiManager, environment, ClassPresenceLookups(project)))
+    }
+
+    /** The owner of a static import that did not resolve is waited for like any other unresolved name. */
+    fun testForeignStaticImportOwnerReparsesRuleFile() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject(
+            "com/example/rules/ForeignTargetRules.java",
+            testData("ForeignTargetRules.java")
+                .replace("import com.example.foreign.ForeignMarker;", "import static com.example.foreign.ForeignOwner.*;")
+                .replace("beAssignableTo(ForeignMarker.class)", "beAssignableTo(Object.class)"),
+        )
+        assertForeignDeclarationReparsesRuleFile(declarations, "com.example.foreign.ForeignOwner")
+    }
+
+    /**
+     * A qualified type name whose qualifier did not resolve: once the qualifier's class appears, the name can denote a
+     * member type it inherits, though no class is named after the qualified name itself.
+     */
+    fun testForeignQualifierOfQualifiedTypeNameReparsesRuleFile() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject(
+            "com/example/rules/ForeignTargetRules.java",
+            testData("ForeignTargetRules.java")
+                .replace("import com.example.foreign.ForeignMarker;", "import com.example.foreign.ForeignOuter;")
+                .replace("beAssignableTo(ForeignMarker.class)", "beAssignableTo(ForeignOuter.Nested.class)"),
+        )
+        assertForeignDeclarationReparsesRuleFile(declarations, "com.example.foreign.ForeignOuter")
+    }
+
+    /** A binary type name in a string argument that names no class yet. */
+    fun testForeignBinaryNameArgumentReparsesRuleFile() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject(
+            "com/example/rules/ForeignTargetRules.java",
+            testData("ForeignTargetRules.java")
+                .replace("import com.example.foreign.ForeignMarker;\n", "")
+                .replace("beAssignableTo(ForeignMarker.class)", "beAssignableTo(\"$FOREIGN_MARKER\")"),
+        )
+        assertForeignDeclarationReparsesRuleFile(declarations, FOREIGN_MARKER)
+    }
+
+    /** The qualifier of a qualified value that did not resolve is itself a value reference of the initializer. */
+    fun testForeignQualifierOfQualifiedValueReparsesRuleFile() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
+        myFixture.addFileToProject(
+            "com/example/rules/ForeignConstantRules.java",
+            """
+                package com.example.rules;
+
+                import com.example.foreign.Constants;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                class ForeignConstantRules {
+                    @ArchTest
+                    static final ArchRule in_constant_package = classes().that().areNotEnums()
+                            .should().resideInAPackage(Constants.PKG);
+                }
+            """.trimIndent(),
+        )
+        assertForeignDeclarationReparsesRuleFile(declarations, "com.example.foreign.Constants")
+    }
+
+    private fun assertForeignDeclarationReparsesRuleFile(
+        declarations: PsiFile,
+        qualifiedName: String,
+    ) {
+        val service = project.service<ArchRuleProjectService>().settled()
+        assertEquals(1, service.discoveries().size)
+
+        declarations.edit { "$it\ncom.example.foreign.UnrelatedMarker" }
+        assertEquals("an unrelated foreign declaration", 0, service.recollect().parsedRuleCandidateFiles)
+
+        declarations.edit { "$it\n$qualifiedName" }
+        assertNotNull(findClass(qualifiedName))
+        assertEquals("the awaited foreign declaration", 1, service.recollect().parsedRuleCandidateFiles)
     }
 
     /**
