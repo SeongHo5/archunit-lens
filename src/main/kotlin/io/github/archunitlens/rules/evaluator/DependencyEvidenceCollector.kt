@@ -21,9 +21,9 @@ import com.intellij.psi.PsiField
 import com.intellij.psi.PsiForeachStatement
 import com.intellij.psi.PsiInstanceOfExpression
 import com.intellij.psi.PsiJavaCodeReferenceElement
+import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
-import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethodReferenceExpression
 import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.PsiNewExpression
