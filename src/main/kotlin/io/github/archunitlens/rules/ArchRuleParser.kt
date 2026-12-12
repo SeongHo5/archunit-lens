@@ -731,6 +731,26 @@ object ArchRuleParser {
         }
     }
 
+    /**
+     * Returns the reasons that the parser derives from [call] alone: its argument expectation, a trailing modifier
+     * arity, invalid package identifier literals, and unresolved class literals. Reasons that need other calls of the
+     * chain or resolved constants are not included.
+     */
+    internal fun callOwnReasons(call: RawCall): Set<UnsupportedReason> = buildSet {
+        ARGUMENT_EXPECTATIONS[call.name]?.validate(call)?.let(::add)
+        if (call.name in RULE_MODIFIER_NAMES && call.arguments.size != 1) {
+            add(UnsupportedReason.InvalidArity(call.name, "1", call.arguments.size))
+        }
+        if (call.name == "resideInAPackage" || call.name == "resideInAnyPackage") {
+            call.arguments.filterIsInstance<RawArgument.StringLiteral>().forEach { argument ->
+                invalidPackageIdentifierReason(call.name, argument.position, argument.value)?.let(::add)
+            }
+        }
+        call.arguments.filterIsInstance<RawArgument.ClassLiteral>()
+            .filter { it.resolvedQualifiedName == null }
+            .forEach { add(UnsupportedReason.UnresolvedSymbol(call.name, it.canonicalName)) }
+    }
+
     private fun List<RawCall>.validateStaticArguments(): UnsupportedReason? {
         for (call in this) {
             val expectation = ARGUMENT_EXPECTATIONS[call.name] ?: continue

@@ -41,6 +41,7 @@ import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
@@ -2698,10 +2699,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testClassFactsHighlightRecordsAndResolvedMetaModifiersWithBoundedPackageList() {
-        myFixture.addFileToProject(
-            "src/test/java/com/tngtech/archunit/core/domain/JavaModifier.java",
-            "package com.tngtech.archunit.core.domain; public enum JavaModifier { FINAL }",
-        )
+        myFixture.addArchUnitJavaModifierDeclaration()
         myFixture.addFileToProject(
             "src/test/java/com/example/Transactional.java",
             "package com.example; public @interface Transactional {}",

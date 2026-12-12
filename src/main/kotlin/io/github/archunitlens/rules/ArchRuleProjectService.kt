@@ -189,12 +189,14 @@ class ArchRuleProjectService(private val project: Project) {
             staleCacheFallback = false,
             excludedGeneratedSourceFiles = candidates.excludedGeneratedSourceFiles,
             excludedDirectoryFiles = candidates.excludedDirectoryFiles,
+            ignoredOutsideSourceRootFiles = candidates.ignoredOutsideSourceRootFiles,
         )
         logMetrics {
             "ArchUnit Lens scan completed: indexedJavaCandidateFiles=${scanMetrics.indexedJavaCandidateFiles}, " +
                 "excludedCandidateFiles=${scanMetrics.excludedCandidateFiles}, " +
                 "excludedGeneratedSourceFiles=${scanMetrics.excludedGeneratedSourceFiles}, " +
                 "excludedDirectoryFiles=${scanMetrics.excludedDirectoryFiles}, " +
+                "ignoredOutsideSourceRootFiles=${scanMetrics.ignoredOutsideSourceRootFiles}, " +
                 "archRuleCandidateFiles=${scanMetrics.archRuleCandidateFiles}, " +
                 "parsedRuleCandidateFiles=${scanMetrics.parsedRuleCandidateFiles}, " +
                 "archRuleSources=${scanMetrics.archRuleSources}, " +
@@ -236,6 +238,7 @@ class ArchRuleProjectService(private val project: Project) {
         val files = linkedSetOf<VirtualFile>()
         var excludedGeneratedSourceFiles = 0
         var excludedDirectoryFiles = 0
+        var ignoredOutsideSourceRootFiles = 0
         PsiSearchHelper.getInstance(project).processCandidateFilesForText(
             GlobalSearchScope.projectScope(project),
             UsageSearchContext.IN_CODE,
@@ -243,15 +246,24 @@ class ArchRuleProjectService(private val project: Project) {
             ARCH_TEST_WORD,
         ) { file ->
             if (file.fileType == JavaFileType.INSTANCE && !projectFileIndex.isInLibrary(file)) {
-                when (scanExclusions.exclusionReason(file, projectFileIndex)) {
-                    null -> files += file
-                    ScanExclusionReason.GENERATED_SOURCE_ROOT -> excludedGeneratedSourceFiles++
-                    ScanExclusionReason.EXCLUDED_DIRECTORY -> excludedDirectoryFiles++
+                if (!projectFileIndex.isInJavaSourceRoot(file)) {
+                    ignoredOutsideSourceRootFiles++
+                } else {
+                    when (scanExclusions.exclusionReason(file, projectFileIndex)) {
+                        null -> files += file
+                        ScanExclusionReason.GENERATED_SOURCE_ROOT -> excludedGeneratedSourceFiles++
+                        ScanExclusionReason.EXCLUDED_DIRECTORY -> excludedDirectoryFiles++
+                    }
                 }
             }
             true
         }
-        return IndexedRuleCandidates(files, excludedGeneratedSourceFiles, excludedDirectoryFiles)
+        return IndexedRuleCandidates(
+            files,
+            excludedGeneratedSourceFiles,
+            excludedDirectoryFiles,
+            ignoredOutsideSourceRootFiles,
+        )
     }
 
     private fun discoverySettingsFingerprint(): String = service<ArchUnitLensSettings>()
@@ -282,6 +294,7 @@ private data class IndexedRuleCandidates(
     val files: Set<VirtualFile>,
     val excludedGeneratedSourceFiles: Int,
     val excludedDirectoryFiles: Int,
+    val ignoredOutsideSourceRootFiles: Int,
 )
 
 private data class ArchRuleDiscoveryResult(
@@ -346,6 +359,8 @@ internal data class ArchRuleScanMetrics(
     val staleCacheFallback: Boolean = false,
     val excludedGeneratedSourceFiles: Int = 0,
     val excludedDirectoryFiles: Int = 0,
+    /** Indexed Java candidates that the last scan ignored because they lie outside every Java source root. */
+    val ignoredOutsideSourceRootFiles: Int = 0,
 ) {
     /** Indexed Java candidates that the last scan skipped because of a scan exclusion. */
     val excludedCandidateFiles: Int

@@ -1,7 +1,5 @@
 package io.github.archunitlens.inspections
 
-import com.intellij.openapi.projectRoots.JavaSdk
-import com.intellij.openapi.projectRoots.Sdk
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethodCallExpression
@@ -11,6 +9,7 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.SymbolicAccessOwner
 import io.github.archunitlens.rules.evaluator.SymbolicOwner
@@ -18,7 +17,7 @@ import java.nio.file.Path
 
 /** Issue #136: exact access owners follow the symbolic owner javac records, which ArchUnit compares with the rule owner. */
 class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
-    override fun getProjectDescriptor(): LightProjectDescriptor = symbolicOwnerJdkDescriptor
+    override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
 
     override fun setUp() {
         super.setUp()
@@ -170,7 +169,3 @@ private val exampleSources = listOf(
     "AnonymousReceivers",
     "Operation",
 )
-
-private val symbolicOwnerJdkDescriptor = object : LightProjectDescriptor() {
-    override fun getSdk(): Sdk = JavaSdk.getInstance().createJdk("Symbolic owner JDK", System.getProperty("java.home"), false)
-}

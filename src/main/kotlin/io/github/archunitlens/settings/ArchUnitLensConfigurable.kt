@@ -25,6 +25,7 @@ class ArchUnitLensConfigurable : Configurable {
     private lateinit var showUnsupported: JCheckBox
     private lateinit var showDiagnostics: JCheckBox
     private lateinit var metricsLogging: JCheckBox
+    private lateinit var ruleFileStatus: JCheckBox
     private lateinit var excludedPaths: JTextField
 
     override fun getDisplayName(): String = ArchUnitLensBundle.message("settings.display.name")
@@ -48,6 +49,7 @@ class ArchUnitLensConfigurable : Configurable {
         showUnsupported = JCheckBox(ArchUnitLensBundle.message("settings.overview.showUnsupported"))
         showDiagnostics = JCheckBox(ArchUnitLensBundle.message("settings.overview.showDiagnostics"))
         metricsLogging = JCheckBox(ArchUnitLensBundle.message("settings.metrics.logging"))
+        ruleFileStatus = JCheckBox(ArchUnitLensBundle.message("settings.ruleFiles.showStatus"))
         excludedPaths = JTextField()
 
         listOf(
@@ -62,6 +64,8 @@ class ArchUnitLensConfigurable : Configurable {
             showUnsupported,
             showDiagnostics,
             metricsLogging,
+            JLabel(ArchUnitLensBundle.message("settings.section.ruleFiles")),
+            ruleFileStatus,
             JLabel(ArchUnitLensBundle.message("settings.excludedPaths")),
             excludedPaths,
         ).forEach { component ->
@@ -85,6 +89,7 @@ class ArchUnitLensConfigurable : Configurable {
             showUnsupported.isSelected != state.showUnsupportedRulesInOverview ||
             showDiagnostics.isSelected != state.showDiagnosticsInOverview ||
             metricsLogging.isSelected != state.metricsLoggingEnabled ||
+            ruleFileStatus.isSelected != state.showRuleStatusInRuleFiles ||
             excludedPaths.text.trim() != state.excludedPathFragments
     }
 
@@ -99,6 +104,7 @@ class ArchUnitLensConfigurable : Configurable {
             state.showUnsupportedRulesInOverview = showUnsupported.isSelected
             state.showDiagnosticsInOverview = showDiagnostics.isSelected
             state.metricsLoggingEnabled = metricsLogging.isSelected
+            state.showRuleStatusInRuleFiles = ruleFileStatus.isSelected
             state.excludedPathFragments = excludedPaths.text.trim()
         }
     }
@@ -114,6 +120,7 @@ class ArchUnitLensConfigurable : Configurable {
         showUnsupported.isSelected = state.showUnsupportedRulesInOverview
         showDiagnostics.isSelected = state.showDiagnosticsInOverview
         metricsLogging.isSelected = state.metricsLoggingEnabled
+        ruleFileStatus.isSelected = state.showRuleStatusInRuleFiles
         excludedPaths.text = state.excludedPathFragments
     }
 

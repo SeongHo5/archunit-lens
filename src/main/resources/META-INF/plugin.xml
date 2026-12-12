@@ -21,6 +21,12 @@
                 id="ArchUnit Lens"
                 anchor="right"
                 factoryClass="io.github.archunitlens.ui.ArchUnitLensToolWindowFactory"/>
+        <codeInsight.lineMarkerProvider
+                language="JAVA"
+                implementationClass="io.github.archunitlens.ui.ArchRuleStatusLineMarkerProvider"/>
+        <annotator
+                language="JAVA"
+                implementationClass="io.github.archunitlens.ui.ArchRuleUnevaluatedCallAnnotator"/>
         <applicationConfigurable
                 id="io.github.archunitlens.settings"
                 parentId="tools"

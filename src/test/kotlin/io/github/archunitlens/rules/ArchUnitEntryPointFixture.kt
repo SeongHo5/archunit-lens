@@ -3,16 +3,26 @@ package io.github.archunitlens.rules
 import com.intellij.testFramework.fixtures.CodeInsightTestFixture
 import java.nio.file.Path
 
-/** Installs only the declarations needed to resolve genuine ArchUnit roots in PSI fixtures. */
+/**
+ * Installs only the declarations needed to resolve genuine ArchUnit roots in PSI fixtures. These are minimal stubs
+ * of the ArchUnit 1.4.1 types; `RealLibraryInspectionTest` covers the real compiled signatures.
+ */
 fun CodeInsightTestFixture.addArchUnitEntryPointDeclarations() {
     listOf(
         "lang/ArchRule.java",
         "lang/syntax/ArchRuleDefinition.java",
         "lang/syntax/elements/GivenClasses.java",
-    ).forEach { relativePath ->
-        addFileToProject(
-            "src/test/java/com/tngtech/archunit/$relativePath",
-            Path.of("src/test/testData/archunitEntryPoints/$relativePath").toFile().readText(),
-        )
-    }
+    ).forEach(::addArchUnitStub)
+}
+
+/** Installs the shared `JavaModifier` stub with the constants of ArchUnit 1.4.1. */
+fun CodeInsightTestFixture.addArchUnitJavaModifierDeclaration() {
+    addArchUnitStub("core/domain/JavaModifier.java")
+}
+
+private fun CodeInsightTestFixture.addArchUnitStub(relativePath: String) {
+    addFileToProject(
+        "com/tngtech/archunit/$relativePath",
+        Path.of("src/test/testData/archunitEntryPoints/$relativePath").toFile().readText(),
+    )
 }

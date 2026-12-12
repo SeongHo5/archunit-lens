@@ -1,5 +1,7 @@
 package io.github.archunitlens.settings
 
+import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
+import com.intellij.codeInsight.daemon.impl.DaemonCodeAnalyzerImpl
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.RoamingType
 import com.intellij.openapi.components.State
@@ -54,6 +56,7 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
         assertTrue(state.showUnsupportedRulesInOverview)
         assertTrue(state.showDiagnosticsInOverview)
         assertTrue(state.metricsLoggingEnabled)
+        assertTrue(state.showRuleStatusInRuleFiles)
         assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, state.excludedPathFragments)
         assertEquals("generated", DEFAULT_EXCLUDED_PATH_FRAGMENTS)
     }
@@ -178,6 +181,29 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
 
             settings.loadState(ArchUnitLensSettingsState().also { it.interfaceRulesEnabled = false })
             assertEquals(1, published.get())
+        }
+    }
+
+    fun testRuleFileStatusChangeRestartsEditorAnalysisWithoutPublishingSettingsChanged() {
+        withRestoredSettings { settings ->
+            settings.loadState(ArchUnitLensSettingsState())
+            myFixture.configureByText("Plain.java", "class Plain {}")
+            myFixture.doHighlighting()
+            val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
+            assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
+            val published = subscribeToSettingsChanges()
+
+            settings.loadState(ArchUnitLensSettingsState().also { it.metricsLoggingEnabled = false })
+            assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
+
+            settings.loadState(ArchUnitLensSettingsState().also { it.showRuleStatusInRuleFiles = false })
+            assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+            assertEquals(0, published.get())
+
+            myFixture.doHighlighting()
+            settings.update { it.showRuleStatusInRuleFiles = true }
+            assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+            assertEquals(0, published.get())
         }
     }
 

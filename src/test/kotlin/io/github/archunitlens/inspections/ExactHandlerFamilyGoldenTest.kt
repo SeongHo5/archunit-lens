@@ -2,14 +2,13 @@ package io.github.archunitlens.inspections
 
 import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.openapi.application.runWriteAction
-import com.intellij.openapi.projectRoots.JavaSdk
-import com.intellij.openapi.projectRoots.Sdk
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import java.io.File
 import java.nio.file.Path
@@ -27,7 +26,7 @@ import java.util.Locale
 class ExactHandlerFamilyGoldenTest : BasePlatformTestCase() {
     private var defaultLocale: Locale? = null
 
-    override fun getProjectDescriptor(): LightProjectDescriptor = goldenProjectDescriptor
+    override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
 
     override fun setUp() {
         defaultLocale = Locale.getDefault()
@@ -166,7 +165,3 @@ private const val RULES_FILE_NAME = "ArchitectureRules.java"
 private val corpus: File = Path.of("src/test/testData/archunitOracle").toFile()
 private val scenariosRoot: File = corpus.resolve("scenarios/exactHandler")
 private val goldenRoot: File = Path.of("src/test/testData/inspectionGolden/exactHandler").toFile()
-
-private val goldenProjectDescriptor = object : LightProjectDescriptor() {
-    override fun getSdk(): Sdk = JavaSdk.getInstance().createJdk("Golden test JDK", System.getProperty("java.home"), false)
-}

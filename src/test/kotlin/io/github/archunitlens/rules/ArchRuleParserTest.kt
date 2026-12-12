@@ -49,10 +49,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             "src/test/java/org/springframework/data/domain/PageImpl.java",
             "package org.springframework.data.domain; public class PageImpl<T> {}",
         )
-        myFixture.addFileToProject(
-            "src/test/java/com/tngtech/archunit/core/domain/JavaModifier.java",
-            "package com.tngtech.archunit.core.domain; public enum JavaModifier { FINAL, STATIC }",
-        )
+        myFixture.addArchUnitJavaModifierDeclaration()
         myFixture.addFileToProject(
             "src/test/java/com/example/Value.java",
             "package com.example; public @interface Value {}",
