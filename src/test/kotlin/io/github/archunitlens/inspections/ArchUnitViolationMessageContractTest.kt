@@ -15,6 +15,8 @@ import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.suffixConventionRule
@@ -26,7 +28,7 @@ import io.github.archunitlens.unresolvedSourcePointer
  * violation whose message key is missing from the bundle fails the rendering check.
  */
 class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
-    private val rule: LiveArchRule = suffixConventionRule("rule_name", "..p..", "Suffix", unresolvedSourcePointer())
+    private val rule: LiveArchRule = suffixConventionRule(RuleId(null, RuleMemberKind.FIELD, "rule_name"), "..p..", "Suffix", unresolvedSourcePointer())
 
     private val renderTarget by lazy { myFixture.configureByText("Rendered.java", "class Rendered {}") }
 
@@ -210,7 +212,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
      * navigation to every rule. A group of one rule keeps the message and fixes of its violation.
      */
     fun testViolationsOfSeveralRulesWithTheSameDetailShareOneMessage() {
-        fun suffixRule(name: String, reason: String?) = suffixConventionRule(name, "..p..", "Suffix", unresolvedSourcePointer(), reason)
+        fun suffixRule(name: String, reason: String?) = suffixConventionRule(RuleId(null, RuleMemberKind.FIELD, name), "..p..", "Suffix", unresolvedSourcePointer(), reason)
         fun missingSuffix(rule: LiveArchRule) = ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Suffix"), canAppendSuffix = true)
         val second = missingSuffix(suffixRule("rule_b", "keep names uniform"))
         val first = missingSuffix(suffixRule("rule_a", null))
@@ -243,7 +245,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
 
         // A corrective fix that not every rule of the warning offers is left out.
         val prefixAndSuffixRule = ClassConventionRule(
-            ruleName = "rule_d",
+            id = RuleId(null, RuleMemberKind.FIELD, "rule_d"),
             predicate = PredicateExpr.All,
             condition = ConditionExpr.And(
                 ConditionExpr.HaveSimpleNameStartingWith("Order", required = true),

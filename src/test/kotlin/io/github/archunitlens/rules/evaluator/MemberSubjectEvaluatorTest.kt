@@ -7,6 +7,8 @@ import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.unresolvedSourcePointer
 
@@ -61,7 +63,7 @@ class MemberSubjectEvaluatorTest : BasePlatformTestCase() {
     }
 
     private fun rule(condition: MemberConditionExpr, polarity: RulePolarity) = MemberConventionRule(
-        ruleName = "methods",
+        id = RuleId(null, RuleMemberKind.FIELD, "methods"),
         subject = MemberSubjectKind.Methods,
         predicate = MemberPredicateExpr.All,
         condition = condition,

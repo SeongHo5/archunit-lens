@@ -15,6 +15,8 @@ import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
@@ -585,14 +587,14 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
     }
 
     private fun positiveRule(condition: ConditionExpr) = ClassConventionRule(
-        ruleName = "classes",
+        id = RuleId(null, RuleMemberKind.FIELD, "classes"),
         predicate = PredicateExpr.All,
         condition = condition,
         sourcePointer = unresolvedSourcePointer(),
     )
 
     private fun negativeRule(condition: ConditionExpr) = ClassConventionRule(
-        ruleName = "no_classes",
+        id = RuleId(null, RuleMemberKind.FIELD, "no_classes"),
         predicate = PredicateExpr.All,
         condition = condition,
         sourcePointer = unresolvedSourcePointer(),

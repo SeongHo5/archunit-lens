@@ -444,7 +444,13 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
 
     private fun ruleNames(panel: JPanel): List<String> {
         val model = descendants(panel).filterIsInstance<JBList<*>>().single().model
-        return (0 until model.size).map { model.getElementAt(it).toString() }
+        return (0 until model.size).map { memberOfRow(model.getElementAt(it).toString()) }
+    }
+
+    /** The member name of a row of the fixtures' rule class, whose rows are shown as `ArchitectureRules.member`. */
+    private fun memberOfRow(row: String): String {
+        assertTrue("Row '$row' does not name the rule class", row.startsWith("ArchitectureRules."))
+        return row.removePrefix("ArchitectureRules.")
     }
 
     private fun assertCurrentPackage(panel: JPanel, packageName: String?) {
@@ -475,7 +481,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
 
     private fun ruleList(panel: JPanel): JBList<*> = descendants(panel).filterIsInstance<JBList<*>>().single()
 
-    private fun selectedRuleName(panel: JPanel): String? = ruleList(panel).selectedValue?.toString()
+    private fun selectedRuleName(panel: JPanel): String? = ruleList(panel).selectedValue?.toString()?.let(::memberOfRow)
 
     private fun searchField(panel: JPanel): JTextField = descendants(panel).filterIsInstance<JTextField>().single()
 

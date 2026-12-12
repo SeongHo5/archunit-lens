@@ -10,8 +10,11 @@ import com.intellij.psi.SmartPsiElementPointer
  * that found it; discovery results keep only [memberPointer].
  */
 sealed interface ArchTestSource {
+    val id: RuleId
+
     /** Name of the field or method. */
     val ruleName: String
+        get() = id.name
 
     val memberPointer: SmartPsiElementPointer<out PsiMember>
 
@@ -20,11 +23,6 @@ sealed interface ArchTestSource {
      * reads it, replaced by the effective scope of the rule's execution paths during project discovery.
      */
     val analyzeScope: AnalyzeScope
-
-    /** JVM binary name of the declaring class, or `null` for a local or anonymous class. */
-    val declaringClassName: String?
-
-    val memberKind: RuleMemberKind
 
     /**
      * Whether the declaring class carries `@ArchIgnore`. Such a member is still found, because ArchUnit runs it when
@@ -41,18 +39,14 @@ sealed interface ArchTestSource {
  * declaration shape that the conservative parser evaluates.
  */
 data class ArchRuleSource(
-    override val ruleName: String,
+    override val id: RuleId,
     val fieldPointer: SmartPsiElementPointer<PsiField>,
     val initializer: PsiExpression,
     override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
-    override val declaringClassName: String? = null,
     override val declaringClassIgnored: Boolean = false,
 ) : ArchTestSource {
     override val memberPointer: SmartPsiElementPointer<out PsiMember>
         get() = fieldPointer
-
-    override val memberKind: RuleMemberKind
-        get() = RuleMemberKind.FIELD
 
     override fun withAnalyzeScope(scope: AnalyzeScope): ArchRuleSource = copy(analyzeScope = scope)
 }
@@ -63,13 +57,11 @@ data class ArchRuleSource(
  * field without one; its call chain, if any, is read for display metadata only.
  */
 data class UnsupportedArchTestSource(
-    override val ruleName: String,
+    override val id: RuleId,
     override val memberPointer: SmartPsiElementPointer<out PsiMember>,
     val shape: UnsupportedDeclarationShape,
     val initializer: PsiExpression?,
     override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
-    override val declaringClassName: String? = null,
-    override val memberKind: RuleMemberKind = RuleMemberKind.FIELD,
     override val declaringClassIgnored: Boolean = false,
 ) : ArchTestSource {
     override fun withAnalyzeScope(scope: AnalyzeScope): UnsupportedArchTestSource = copy(analyzeScope = scope)

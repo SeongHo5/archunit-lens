@@ -13,13 +13,13 @@ internal val LiveArchRule?.selectorPackagePatterns: List<String>?
 
 /** The rule `classes().that().resideInAPackage(packagePattern).should().haveSimpleNameEndingWith(suffix)`. */
 internal fun suffixConventionRule(
-    ruleName: String,
+    id: RuleId,
     packagePattern: String,
     suffix: String,
     sourcePointer: SmartPsiElementPointer<out PsiElement>,
     reason: String? = null,
 ): ClassConventionRule = ClassConventionRule(
-    ruleName = ruleName,
+    id = id,
     predicate = PredicateExpr.ResideInPackages(listOf(packagePattern)),
     condition = ConditionExpr.HaveSimpleNameEndingWith(suffix, required = true),
     sourcePointer = sourcePointer,

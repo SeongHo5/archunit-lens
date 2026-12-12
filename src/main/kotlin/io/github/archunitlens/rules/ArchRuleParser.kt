@@ -83,7 +83,7 @@ object ArchRuleParser {
         val chain = callsWithSource.splitTrailingRuleModifiers()
         if (source.analyzeScope == AnalyzeScope.Unknown) {
             return DiscoveredArchRule(
-                ruleName = source.ruleName,
+                id = source.id,
                 descriptor = unsupportedDescriptor(
                     source,
                     chain,
@@ -107,7 +107,7 @@ object ArchRuleParser {
                 !RawCallExtractor.isArchUnitEntryPoint(callsWithSource.first().second)
             ) {
                 return DiscoveredArchRule(
-                    ruleName = source.ruleName,
+                    id = source.id,
                     descriptor = unsupportedDescriptor(
                         source,
                         chain,
@@ -119,7 +119,7 @@ object ArchRuleParser {
             if (calls.first().name in ARCHUNIT_SUBJECT_ENTRY_POINTS) {
                 chain.modifierFailure?.let { reason ->
                     return DiscoveredArchRule(
-                        ruleName = source.ruleName,
+                        id = source.id,
                         descriptor = unsupportedDescriptor(source, chain, reason),
                         liveRule = null,
                     )
@@ -127,7 +127,7 @@ object ArchRuleParser {
             }
             calls.helperBackedCustomCondition()?.let { helper ->
                 return DiscoveredArchRule(
-                    ruleName = source.ruleName,
+                    id = source.id,
                     descriptor = unsupportedDescriptor(
                         source = source,
                         chain = chain,
@@ -146,18 +146,18 @@ object ArchRuleParser {
                 is ExactHandlerDecision.Matched -> {
                     val rule = decision.rule.withReason(chain.reason)
                     DiscoveredArchRule(
-                        ruleName = source.ruleName,
+                        id = source.id,
                         descriptor = rule.toDescriptor(calls, source).copy(ruleModifiers = chain.modifiers),
                         liveRule = rule,
                     )
                 }
                 is ExactHandlerDecision.Unsupported -> DiscoveredArchRule(
-                    ruleName = source.ruleName,
+                    id = source.id,
                     descriptor = unsupportedDescriptor(source, chain, decision.reason),
                     liveRule = null,
                 )
                 ExactHandlerDecision.NotApplicable -> DiscoveredArchRule(
-                    ruleName = source.ruleName,
+                    id = source.id,
                     descriptor = unsupportedDescriptor(source, chain),
                     liveRule = null,
                 )
@@ -359,7 +359,7 @@ object ArchRuleParser {
 
         return ExactHandlerDecision.Matched(
             ClassConventionRule(
-                ruleName = source.ruleName,
+                id = source.id,
                 predicate = predicate,
                 condition = condition,
                 sourcePointer = source.fieldPointer,
@@ -397,7 +397,7 @@ object ArchRuleParser {
             ?: return ExactHandlerDecision.Unsupported(calls.memberFallbackReason(source.initializer))
         return ExactHandlerDecision.Matched(
             MemberConventionRule(
-                ruleName = source.ruleName,
+                id = source.id,
                 subject = subject,
                 predicate = predicate,
                 condition = condition,
@@ -428,7 +428,7 @@ object ArchRuleParser {
         if (forbiddenPatterns.isEmpty()) return null
 
         return PackageDependencyBanRule(
-            ruleName = source.ruleName,
+            id = source.id,
             sourcePackagePatterns = sourcePatterns,
             forbiddenPackagePatterns = forbiddenPatterns,
             sourcePointer = source.fieldPointer,
@@ -460,7 +460,7 @@ object ArchRuleParser {
             ?: return null
 
         return ForbiddenAnnotationRule(
-            ruleName = source.ruleName,
+            id = source.id,
             sourcePackagePattern = sourcePattern,
             forbiddenAnnotationQualifiedName = annotationLiteral.resolvedQualifiedName ?: return null,
             sourcePointer = source.fieldPointer,
@@ -492,7 +492,7 @@ object ArchRuleParser {
             ?: return null
 
         return MethodMetaAnnotationRule(
-            ruleName = source.ruleName,
+            id = source.id,
             forbiddenMetaAnnotationQualifiedName = forbiddenMetaAnnotation,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
@@ -530,7 +530,7 @@ object ArchRuleParser {
         if (pendingOperator != null) return null
 
         return NoClassesCodeAccessRule(
-            ruleName = source.ruleName,
+            id = source.id,
             condition = condition ?: return null,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
@@ -1394,7 +1394,7 @@ object ArchRuleParser {
                 supportStatus = SupportStatus.Unsupported(reason),
             )
         }
-        return DiscoveredArchRule(ruleName = source.ruleName, descriptor = descriptor, liveRule = null)
+        return DiscoveredArchRule(id = source.id, descriptor = descriptor, liveRule = null)
     }
 
     private fun unsupportedDescriptor(

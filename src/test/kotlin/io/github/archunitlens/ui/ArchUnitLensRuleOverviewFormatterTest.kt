@@ -410,7 +410,8 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         val items = service.discoveries().toOverviewItems("Rules.java")
         val output = ArchUnitLensRuleOverviewFormatter.render(discoveries = items, metrics = service.scanMetrics())
 
-        fun section(ruleName: String) = output.substringAfter(" $ruleName\n").substringBefore("\n\n")
+        // Each rule is listed as `N. Class.member`.
+        fun section(ruleName: String) = output.substringAfter(".$ruleName\n").substringBefore("\n\n")
         fun runBy(
             testClass: String,
             how: String,

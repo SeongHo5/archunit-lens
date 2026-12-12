@@ -73,15 +73,21 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
 
         assertEquals(
             listOf(MUST_BE_INTERFACE, MUST_BE_ASSIGNABLE).map { detail ->
-                listOf(ArchUnitLensBundle.message("inspection.problem.message.multiple", "ports_are_base_ports, ports_are_base_ports_twin"), detail) to
+                listOf(
+                    ArchUnitLensBundle.message("inspection.problem.message.multiple", listOf("ports_are_base_ports", "ports_are_base_ports_twin").joinToString { label(it) }),
+                    detail,
+                ) to
                     listOf(
-                        ArchUnitLensBundle.message("quickfix.goto.name", "ports_are_base_ports"),
-                        ArchUnitLensBundle.message("quickfix.goto.name", "ports_are_base_ports_twin"),
+                        ArchUnitLensBundle.message("quickfix.goto.name", label("ports_are_base_ports")),
+                        ArchUnitLensBundle.message("quickfix.goto.name", label("ports_are_base_ports_twin")),
                     )
             }.sortedBy { it.first.joinToString("\n") },
             onPlainPort,
         )
     }
+
+    /** The label of a rule of the `ArchitectureRules` fixture class. */
+    private fun label(ruleName: String) = "ArchitectureRules.$ruleName"
 
     /** Each rule of each warning as `rule: enclosing class: detail`, sorted, keeping duplicates. */
     private fun warnings(): List<String> = myFixture.doHighlighting()

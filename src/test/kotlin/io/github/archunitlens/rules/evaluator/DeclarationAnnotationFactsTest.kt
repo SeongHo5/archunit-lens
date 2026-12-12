@@ -17,6 +17,8 @@ import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import java.nio.file.Path
 
@@ -95,13 +97,13 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         for (queried in listOf("$PACKAGE.Missing", "$PACKAGE.Missings", "$PACKAGE.Marker")) {
             assertNull(queried, DeclarationAnnotationFacts.isAnnotatedWith(repeated, queried))
             repeated.members().forEach { (member, _) -> assertNull(queried, DeclarationAnnotationFacts.isAnnotatedWith(member, queried)) }
-            val required = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith(queried, true), pointer)
+            val required = ClassConventionRule(RuleId(null, RuleMemberKind.FIELD, "decl"), PredicateExpr.All, ConditionExpr.BeAnnotatedWith(queried, true), pointer)
             assertEquals(queried, 0, ClassSubjectEvaluator.violations(required, repeated, PACKAGE).size)
         }
 
         val single = configureTarget("@$PACKAGE.Missing")
         assertEquals(false, DeclarationAnnotationFacts.isAnnotatedWith(single, "$PACKAGE.Missings"))
-        val required = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith("$PACKAGE.Missings", true), pointer)
+        val required = ClassConventionRule(RuleId(null, RuleMemberKind.FIELD, "decl"), PredicateExpr.All, ConditionExpr.BeAnnotatedWith("$PACKAGE.Missings", true), pointer)
         assertEquals(1, ClassSubjectEvaluator.violations(required, single, PACKAGE).size)
     }
 
@@ -118,17 +120,17 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         assertNull(DeclarationAnnotationFacts.isAnnotatedWith(aClass, "$PACKAGE.Outer\$Missing"))
         assertNull(DeclarationAnnotationFacts.isAnnotatedWith(aClass, "other.Missing"))
         for (required in listOf(true, false)) {
-            val sameSimpleName = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith(qualifiedName, required), pointer)
+            val sameSimpleName = ClassConventionRule(RuleId(null, RuleMemberKind.FIELD, "decl"), PredicateExpr.All, ConditionExpr.BeAnnotatedWith(qualifiedName, required), pointer)
             assertEquals("same simple name required=$required", 0, ClassSubjectEvaluator.violations(sameSimpleName, aClass, PACKAGE).size)
-            val otherName = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith("$PACKAGE.Marker", required), pointer)
+            val otherName = ClassConventionRule(RuleId(null, RuleMemberKind.FIELD, "decl"), PredicateExpr.All, ConditionExpr.BeAnnotatedWith("$PACKAGE.Marker", required), pointer)
             assertEquals("other simple name required=$required", if (required) 1 else 0, ClassSubjectEvaluator.violations(otherName, aClass, PACKAGE).size)
         }
-        val exact = ForbiddenAnnotationRule("decl", "..decl..", qualifiedName, pointer)
+        val exact = ForbiddenAnnotationRule(RuleId(null, RuleMemberKind.FIELD, "decl"), "..decl..", qualifiedName, pointer)
         assertFalse(ClassSubjectEvaluator.isForbiddenAnnotation(aClass.modifierList!!.annotations.single(), exact))
         assertFalse(ClassSubjectEvaluator.matches(exclusivityRule(qualifiedName, pointer), aClass, PACKAGE))
 
         val withResolved = configureTarget("@$PACKAGE.Missing @$PACKAGE.DefaultKept")
-        val forbidden = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith("$PACKAGE.DefaultKept", false), pointer)
+        val forbidden = ClassConventionRule(RuleId(null, RuleMemberKind.FIELD, "decl"), PredicateExpr.All, ConditionExpr.BeAnnotatedWith("$PACKAGE.DefaultKept", false), pointer)
         assertEquals(1, ClassSubjectEvaluator.violations(forbidden, withResolved, PACKAGE).size)
     }
 
@@ -154,11 +156,11 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         assertEquals(label, expected, ClassSubjectEvaluator.matchesPredicate(aClass, PACKAGE, PredicateExpr.AreAnnotatedWith(qualifiedName)))
         assertEquals(label, expected?.not(), ClassSubjectEvaluator.matchesPredicate(aClass, PACKAGE, PredicateExpr.AreNotAnnotatedWith(qualifiedName)))
         for (required in listOf(true, false)) {
-            val rule = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith(qualifiedName, required), pointer)
+            val rule = ClassConventionRule(RuleId(null, RuleMemberKind.FIELD, "decl"), PredicateExpr.All, ConditionExpr.BeAnnotatedWith(qualifiedName, required), pointer)
             val violated = expected != null && expected != required
             assertEquals("$label required=$required", if (violated) 1 else 0, ClassSubjectEvaluator.violations(rule, aClass, PACKAGE).size)
         }
-        val exact = ForbiddenAnnotationRule("decl", "..decl..", qualifiedName, pointer)
+        val exact = ForbiddenAnnotationRule(RuleId(null, RuleMemberKind.FIELD, "decl"), "..decl..", qualifiedName, pointer)
         aClass.modifierList!!.annotations.forEach { annotation ->
             assertEquals(label, expected == true, ClassSubjectEvaluator.isForbiddenAnnotation(annotation, exact))
         }
@@ -167,7 +169,7 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
 
     /** `classes().that().areAnnotatedWith(qualifiedName).should().notBeAnnotatedWith(Marker)`. */
     private fun exclusivityRule(qualifiedName: String, pointer: SmartPsiElementPointer<out PsiElement>) = ClassConventionRule(
-        "decl",
+        RuleId(null, RuleMemberKind.FIELD, "decl"),
         PredicateExpr.AreAnnotatedWith(qualifiedName),
         ConditionExpr.BeAnnotatedWith("$PACKAGE.Marker", required = false),
         pointer,
@@ -178,7 +180,7 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         assertEquals(label, expected, DeclarationAnnotationFacts.isAnnotatedWith(member, qualifiedName))
         assertEquals(label, expected, MetaAnnotationFacts.matches(member, qualifiedName))
         val selected = MemberConventionRule(
-            "decl",
+            RuleId(null, RuleMemberKind.FIELD, "decl"),
             subject,
             MemberPredicateExpr.IsAnnotatedWith(qualifiedName, metaAnnotated = false),
             MemberConditionExpr.BePrivate,
@@ -211,7 +213,7 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         aClass.members().forEach { (member, subject) ->
             assertEquals("$label on ${member.name}", memberExpected, MetaAnnotationFacts.matches(member, marker))
             val selected = MemberConventionRule(
-                "decl",
+                RuleId(null, RuleMemberKind.FIELD, "decl"),
                 subject,
                 MemberPredicateExpr.IsAnnotatedWith(marker, metaAnnotated = true),
                 MemberConditionExpr.BePrivate,
