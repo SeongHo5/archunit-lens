@@ -1,0 +1,39 @@
+name: ArchUnit DSL Comparison
+
+# Compares the public DSL surface of the ArchUnit reference version
+# (gradle/libs.versions.toml) with the latest stable ArchUnit release and
+# writes the report to the job summary. Differences are expected between
+# releases and do not fail the job; see "Bumping the ArchUnit reference
+# version" in CONTRIBUTING.md.
+
+on:
+  schedule:
+    - cron: "17 0 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare with the latest ArchUnit release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Compare the DSL surface
+        run: ./gradlew compareArchUnitDsl --no-daemon
+
+      - name: Write the report to the job summary
+        run: cat build/reports/archunit-dsl/comparison.md >> "$GITHUB_STEP_SUMMARY"
