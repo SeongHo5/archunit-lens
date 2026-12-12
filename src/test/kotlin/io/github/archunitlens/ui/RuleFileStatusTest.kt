@@ -496,8 +496,10 @@ class RuleFileStatusTest : BasePlatformTestCase() {
      * file dirty when another file changes the status of its rules. This pins that platform behavior: after each
      * status-changing edit in another file (a subclass with `@AnalyzeClasses` added, its annotation removed, the file
      * deleted) the daemon's file status map reports a dirty line-marker scope for the rule file before the rule file is
-     * highlighted again. The control is an edit inside a method body of an unrelated class, which cannot change a
-     * status and which the platform treats as local to that method, so the rule file stays clean.
+     * highlighted again; before each such edit the rule file is highlighted and asserted clean, so a dirty scope left
+     * by an earlier step cannot satisfy the assertion. The control is an edit inside a method body of an unrelated
+     * class, which cannot change a status: only that is asserted. Whether the daemon leaves the rule file clean after
+     * it is not asserted, because it was clean when the test ran alone and dirty when it ran in the whole suite.
      */
     fun testDaemonMarksTheOpenRuleFileDirtyWhenAnotherFileChangesTheStatusOfItsRules() {
         myFixture.addFileToProject(
@@ -511,8 +513,9 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         assertNull("highlighted rule file is clean", ruleFileDirtyScope())
 
         unrelated.replaceText("package com.example; class Unrelated { void run() { int x = 2; } }")
-        assertNull("a local edit elsewhere leaves the rule file clean", ruleFileDirtyScope())
         assertTrue(project.service<ArchRuleProjectService>().discoveries().single { it.ruleName == "live_rule" }.executionPathUnconfirmed)
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+        assertNull(ruleFileDirtyScope())
 
         val subTest = myFixture.addFileToProject("com/example/SubTest.java", subTestSource("com.example.sub"))
         assertNotNull("a new test class marks the rule file dirty", ruleFileDirtyScope())
@@ -525,6 +528,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
 
         subTest.replaceText(subTestSource("com.example.sub"))
         assertSame(AllIcons.General.InspectionsOK, statusMarkers().getValue("live_rule").icon)
+        assertNull(ruleFileDirtyScope())
         WriteCommandAction.runWriteCommandAction(project) { subTest.delete() }
         assertNotNull("deleting the test class marks the rule file dirty", ruleFileDirtyScope())
         assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
