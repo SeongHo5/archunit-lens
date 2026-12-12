@@ -328,6 +328,25 @@ tasks.named<TestIdePerformanceTask>("testIdePerformance") {
     profilerName.set(ProfilerName.ASYNC)
 }
 
+/**
+ * Downloads the dependencies of every configuration of the project, and the IDE that the tests run on with it,
+ * without running a task that uses them; -PresolvePluginVerifierIdes=true adds the IDEs that verifyPlugin checks. The
+ * workflows run it in a step of its own that is repeated when an artifact repository rate-limits the download, so the
+ * step running the tests or Plugin Verifier needs no download and a failed test is never repeated.
+ */
+tasks.register("resolveDependencies") {
+    description = "Downloads the dependencies of all configurations, and optionally the Plugin Verifier IDEs."
+    notCompatibleWithConfigurationCache("Resolves the configurations of the project at execution time.")
+    // Leaves out the IDEs of verifyPlugin, which only the jobs that run Plugin Verifier download.
+    val resolvable = configurations.matching { it.isCanBeResolved && !it.name.startsWith("intellijPluginVerifierIdes") }
+    val pluginVerifierIdes = tasks.named<VerifyPluginTask>("verifyPlugin").map { it.ides }
+    val withPluginVerifierIdes = providers.gradleProperty("resolvePluginVerifierIdes").map(String::toBoolean)
+    doLast {
+        resolvable.forEach { it.incoming.files.files }
+        if (withPluginVerifierIdes.getOrElse(false)) pluginVerifierIdes.get().files
+    }
+}
+
 tasks.named<SignPluginTask>("signPlugin") {
     val platformVersion = providers.gradleProperty("platformVersion")
     // The since-build of a signed plugin must come from the default compile target, not from platformVersion.
