@@ -9,12 +9,16 @@ import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.DEFAULT_EXCLUDED_PATH_FRAGMENTS
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import org.jetbrains.jps.model.java.JavaSourceRootType
 import org.jetbrains.jps.model.java.JpsJavaExtensionService
 
 class ScanExclusionsTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
     }
 

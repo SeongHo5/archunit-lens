@@ -5,6 +5,7 @@ import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.inspections.countInspectionResolutions
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 
 /**
  * Asserts how much work discovery and inspection do on a generated project, never how long they take.
@@ -28,6 +29,11 @@ import io.github.archunitlens.settings.ArchUnitLensSettings
  * run happened, so a count of 0 cannot come from a skipped run.
  */
 class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
+    override fun setUp() {
+        super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+    }
+
     fun testThirtyRuleFilesWithFifteenRulesEachAreDiscoveredAsLiveRules() {
         val synthetic = myFixture.addSyntheticArchProject(THIRTY_BY_FIFTEEN)
         val service = project.service<ArchRuleProjectService>()

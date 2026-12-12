@@ -9,16 +9,21 @@ import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
 import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class ArchRuleProjectServiceTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
     }
 
@@ -83,24 +88,28 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         val realAnnotation = addArchIgnoreAnnotation()
         val sourceRoot = myFixture.tempDirFixture.getFile("src/test/java") ?: error("Expected Java source root")
         PsiTestUtil.addSourceRoot(module, sourceRoot)
-        addArchitectureRules("WildcardRules.java", testData("archIgnore/WildcardRules.java"))
-        val service = project.service<ArchRuleProjectService>()
-        assertTrue(service.discoveries().isEmpty())
-        assertTrue(service.rulesForPackage("com.example.active").isEmpty())
+        try {
+            addArchitectureRules("WildcardRules.java", testData("archIgnore/WildcardRules.java"))
+            val service = project.service<ArchRuleProjectService>()
+            assertTrue(service.discoveries().isEmpty())
+            assertTrue(service.rulesForPackage("com.example.active").isEmpty())
 
-        WriteCommandAction.runWriteCommandAction(project) { realAnnotation.delete() }
-        val unrelatedAnnotation = myFixture.addFileToProject(
-            "src/test/java/com/example/fake/ArchIgnore.java",
-            testData("archIgnore/UnrelatedArchIgnore.java"),
-        )
-        assertEquals(listOf("wildcard_rule"), service.discoveries().map { it.ruleName })
-        assertEquals(listOf("wildcard_rule"), service.rulesForPackage("com.example.active").map { it.ruleName })
-        assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
+            WriteCommandAction.runWriteCommandAction(project) { realAnnotation.delete() }
+            val unrelatedAnnotation = myFixture.addFileToProject(
+                "src/test/java/com/example/fake/ArchIgnore.java",
+                testData("archIgnore/UnrelatedArchIgnore.java"),
+            )
+            assertEquals(listOf("wildcard_rule"), service.discoveries().map { it.ruleName })
+            assertEquals(listOf("wildcard_rule"), service.rulesForPackage("com.example.active").map { it.ruleName })
+            assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
 
-        WriteCommandAction.runWriteCommandAction(project) { unrelatedAnnotation.delete() }
-        addArchIgnoreAnnotation()
-        assertTrue(service.discoveries().isEmpty())
-        assertTrue(service.rulesForPackage("com.example.active").isEmpty())
+            WriteCommandAction.runWriteCommandAction(project) { unrelatedAnnotation.delete() }
+            addArchIgnoreAnnotation()
+            assertTrue(service.discoveries().isEmpty())
+            assertTrue(service.rulesForPackage("com.example.active").isEmpty())
+        } finally {
+            PsiTestUtil.removeSourceRoot(module, sourceRoot)
+        }
     }
 
     private fun addArchIgnoreAnnotation(): PsiFile = myFixture.addFileToProject(
@@ -123,7 +132,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
 
             assertTrue(failure is AssertionError)
         } finally {
-            executor.shutdownNow()
+            executor.shutdownNowAndAwaitTermination()
         }
     }
 
@@ -159,8 +168,13 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             assertEquals(2, metrics.packageLookupCacheHits + metrics.packageLookupCacheMisses)
         } finally {
             startReaders.countDown()
-            executor.shutdownNow()
+            executor.shutdownNowAndAwaitTermination()
         }
+    }
+
+    private fun ExecutorService.shutdownNowAndAwaitTermination() {
+        shutdownNow()
+        assertTrue("Executor threads did not terminate", awaitTermination(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS))
     }
 
     fun testDiscoverySkipsOrdinaryJavaFilesAndRevalidatesUnchangedRuleEntryPointOwnership() {
