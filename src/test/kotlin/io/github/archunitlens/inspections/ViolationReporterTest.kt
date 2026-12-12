@@ -6,6 +6,8 @@ import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.unresolvedSourcePointer
 
 /** Pins that the reports of one visitor callback are registered with that callback only. */
@@ -16,7 +18,7 @@ class ViolationReporterTest : BasePlatformTestCase() {
         val reporter = ViolationReporter(holder)
         val order = file.classes.single()
         val total = order.fields.single()
-        val rule = ClassNameSuffixRule("entities_end_with_Entity", "..p..", "Entity", unresolvedSourcePointer())
+        val rule = ClassNameSuffixRule(RuleId(null, RuleMemberKind.FIELD, "entities_end_with_Entity"), "..p..", "Entity", unresolvedSourcePointer())
 
         try {
             reporter.collect {

@@ -33,13 +33,6 @@ enum class RuleMemberKind {
     METHOD,
 }
 
-/** One `@ArchTest` member by its declaring class's JVM binary name, its kind, and its name. */
-internal data class RuleMemberKey(
-    val declaringClass: String,
-    val kind: RuleMemberKind,
-    val name: String,
-)
-
 /**
  * The scope an `@AnalyzeClasses` annotation asks for. [TestClassPackage] stands for empty `packages` and
  * `packagesOf`, which ArchUnit resolves to the package of the test class that runs, not of the class that declares

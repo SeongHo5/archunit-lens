@@ -14,6 +14,8 @@ import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.unresolvedSourcePointer
@@ -25,7 +27,7 @@ import io.github.archunitlens.unresolvedSourcePointer
  */
 class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
     private val rule: LiveArchRule = ClassNameSuffixRule(
-        ruleName = "rule_name",
+        id = RuleId(null, RuleMemberKind.FIELD, "rule_name"),
         sourcePackagePattern = "..p..",
         requiredSuffix = "Suffix",
         sourcePointer = unresolvedSourcePointer(),
@@ -221,7 +223,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
      */
     fun testViolationsOfSeveralRulesWithTheSameDetailShareOneMessage() {
         fun suffixRule(name: String, reason: String?) = ClassNameSuffixRule(
-            ruleName = name,
+            id = RuleId(null, RuleMemberKind.FIELD, name),
             sourcePackagePattern = "..p..",
             requiredSuffix = "Suffix",
             sourcePointer = unresolvedSourcePointer(),
