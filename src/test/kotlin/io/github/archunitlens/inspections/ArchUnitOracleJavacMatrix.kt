@@ -4,23 +4,23 @@ package io.github.archunitlens.inspections
  * One verdict of the version table: whether ArchUnit reports [rule] as violated by [className] for class files
  * compiled with each javac version, and which of those versions ArchUnit Lens agrees with.
  *
- * [violatedByJavac] is keyed by the major version of javac. [lensMatchesJavac] is empty when ArchUnit Lens
- * agrees with none of them.
+ * [violatedByJavac] is keyed by the major version of javac; the value is `null` for a javac that does not
+ * compile the scenario (`-` in the table). [lensMatchesJavac] is empty when ArchUnit Lens agrees with none of them.
  */
 internal data class VersionedVerdict(
     val scenario: String,
     val rule: String,
     val className: String,
-    val violatedByJavac: Map<Int, Boolean>,
+    val violatedByJavac: Map<Int, Boolean?>,
     val lensMatchesJavac: Set<Int>,
 ) {
     val key: ScenarioVerdict get() = ScenarioVerdict(scenario, RuleClass(rule, className))
 
     /** Whether the compiler version changes the verdict, as opposed to a stable control row. */
-    val isVersionDependent: Boolean get() = violatedByJavac.values.toSet().size > 1
+    val isVersionDependent: Boolean get() = violatedByJavac.values.filterNotNull().toSet().size > 1
 
     fun toEntry(): String = listOf(scenario, rule, className).plus(
-        JavacMatrix.VERSIONS.map { violatedByJavac[it]?.toString() ?: "?" },
+        JavacMatrix.VERSIONS.map { violatedByJavac[it]?.toString() ?: JavacMatrix.NOT_COMPILED },
     ).plus(
         lensMatchesJavac.sorted().joinToString(",").ifEmpty { JavacMatrix.NO_MATCH },
     ).joinToString(" | ")
@@ -39,6 +39,7 @@ internal data class ScenarioVerdict(val scenario: String, val verdict: RuleClass
 internal object JavacMatrix {
     const val VERSION_TABLE_FILE = "version-dependent.txt"
     const val NO_MATCH = "none"
+    const val NOT_COMPILED = "-"
     val VERSIONS = listOf(17, 21, 25)
     private const val FIELD_SEPARATOR = '|'
     private const val COMMENT_PREFIX = "#"
@@ -64,7 +65,8 @@ internal object JavacMatrix {
     /**
      * Returns one message per reason the oracle verdicts of the javac versions disagree with [table]: a file that
      * a different javac produced, a row whose verdict differs, and a verdict that differs between versions
-     * without a row.
+     * without a row. A javac that skips a scenario as too old for it gives no verdict, which the table writes as `-`
+     * and which counts as no difference.
      */
     fun oracleFailures(
         verdictsByJavac: Map<Int, OracleVerdicts>,
@@ -79,24 +81,28 @@ internal object JavacMatrix {
         if (failures.isNotEmpty()) return failures
 
         val byVersion = VERSIONS.associateWith { version -> verdictsByJavac.getValue(version).verdicts() }
+        val skippedByVersion = VERSIONS.associateWith { version -> verdictsByJavac.getValue(version).skippedScenarios }
         val allKeys = byVersion.values.flatMapTo(sortedSetOf(compareBy({ it.scenario }, { it.verdict.rule }, { it.verdict.className }))) { it.keys }
         table.forEach { row ->
             VERSIONS.forEach { version ->
                 val actual = byVersion.getValue(version)[row.key]
                 val expected = row.violatedByJavac.getValue(version)
-                if (actual != expected) {
+                val skipped = row.scenario in skippedByVersion.getValue(version)
+                if (actual != expected || (expected == null && !skipped)) {
                     failures += "javac $version: ${row.scenario} | ${row.rule} | ${row.className}: the table expects " +
-                        "violated=$expected, the ArchUnit oracle gives ${actual ?: "no verdict"}."
+                        "${expected?.let { "violated=$it" } ?: "a skipped scenario"}, the ArchUnit oracle gives " +
+                        "${actual ?: if (skipped) "a skipped scenario" else "no verdict"}."
                 }
             }
         }
         val listed = table.mapTo(mutableSetOf()) { it.key }
         allKeys.filter { it !in listed }.forEach { key ->
             val violated = VERSIONS.associateWith { byVersion.getValue(it)[key] }
-            if (violated.values.toSet().size > 1) {
+            val compiledBy = VERSIONS.filterNot { key.scenario in skippedByVersion.getValue(it) }
+            if (compiledBy.map { violated.getValue(it) }.toSet().size > 1) {
                 failures += "Unlisted version-dependent verdict. List it in $VERSION_TABLE_FILE as:\n    " +
                     "${key.scenario} | ${key.verdict.rule} | ${key.verdict.className} | " +
-                    "${violated.values.joinToString(" | ") { it?.toString() ?: "?" }} | <javac versions Lens matches>"
+                    "${violated.values.joinToString(" | ") { it?.toString() ?: NOT_COMPILED }} | <javac versions Lens matches>"
             }
         }
         return failures
@@ -124,14 +130,17 @@ internal object JavacMatrix {
     /** Describes, per row, the javac versions ArchUnit Lens matches; printed so that a passing run shows them. */
     fun summary(table: List<VersionedVerdict>): String = table.filter { it.isVersionDependent }.joinToString("\n") { row ->
         "  ${row.scenario} ${row.rule} ${row.className}: " +
-            VERSIONS.joinToString(" ") { "javac$it=${row.violatedByJavac.getValue(it)}" } +
+            VERSIONS.joinToString(" ") { "javac$it=${row.violatedByJavac.getValue(it) ?: NOT_COMPILED}" } +
             "; ArchUnit Lens matches javac ${row.lensMatchesJavac.sorted().joinToString(",").ifEmpty { NO_MATCH }}"
     }
 
     private fun OracleVerdicts.verdicts(): Map<ScenarioVerdict, Boolean> = scenarios.flatMap { scenario -> scenario.verdicts.map { (key, violated) -> ScenarioVerdict(scenario.id, key) to violated } }.toMap()
 
-    private fun parseViolated(value: String, index: Int): Boolean {
-        require(value == "true" || value == "false") { "$VERSION_TABLE_FILE:${index + 1}: expected true or false, got: $value" }
+    private fun parseViolated(value: String, index: Int): Boolean? {
+        if (value == NOT_COMPILED) return null
+        require(value == "true" || value == "false") {
+            "$VERSION_TABLE_FILE:${index + 1}: expected true, false, or $NOT_COMPILED, got: $value"
+        }
         return value.toBoolean()
     }
 

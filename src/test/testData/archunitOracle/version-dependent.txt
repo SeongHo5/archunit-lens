@@ -6,7 +6,9 @@
 # listed too, as a control that the version does not matter for it.
 #
 # Format: scenario | rule | class | javac17 | javac21 | javac25 | lens-matches
-#   javacNN       true when ArchUnit reports a violation for the class compiled with javac NN, else false
+#   javacNN       true when ArchUnit reports a violation for the class compiled with javac NN, else false;
+#                 - when javac NN does not compile the scenario, which says `// Requires javac <version>` in its
+#                 ArchitectureRules.java
 #   lens-matches  the javac versions whose verdict ArchUnit Lens gives, as a comma-separated list, or none.
 #                 ArchUnit Lens reads no javac version yet (#142), so it gives one verdict for all of them.
 #                 ArchUnitOracleDifferentialTest recomputes this column from the live warnings.

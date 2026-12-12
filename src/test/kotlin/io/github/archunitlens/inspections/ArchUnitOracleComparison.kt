@@ -25,11 +25,13 @@ internal data class OracleScenario(
 /**
  * Parsed output of the `generateArchUnitOracleVerdicts` Gradle task.
  *
- * [toolchain] names the ArchUnit and javac versions that produced the verdicts.
+ * [toolchain] names the ArchUnit and javac versions that produced the verdicts. [skippedScenarios] names the
+ * scenarios that need a newer javac than the one that produced them, so they have no verdicts.
  */
 internal data class OracleVerdicts(
     val toolchain: String,
     val scenarios: List<OracleScenario>,
+    val skippedScenarios: Set<String> = emptySet(),
 )
 
 /** Direction in which an ArchUnit Lens verdict differs from the ArchUnit verdict. */
@@ -70,14 +72,20 @@ internal object ArchUnitOracleComparison {
     private const val COMMENT_PREFIX = "#"
     private const val TOOLCHAIN_PREFIX = "# archunit="
     private const val EMPTY_SHOULD_MARKER = "empty-should"
+    private const val REQUIRES_JAVAC_MARKER = "requires-javac"
 
     fun parseVerdicts(lines: List<String>): OracleVerdicts {
         val verdictsByScenario = linkedMapOf<String, MutableMap<RuleClass, Boolean>>()
         val emptyShouldRules = mutableMapOf<String, MutableSet<String>>()
+        val skippedScenarios = sortedSetOf<String>()
         lines.filterNot { it.isBlank() || it.startsWith(COMMENT_PREFIX) }.forEach { line ->
             val fields = line.split('\t')
             if (fields.size == 3 && fields[0] == EMPTY_SHOULD_MARKER) {
                 emptyShouldRules.getOrPut(fields[1], ::mutableSetOf) += fields[2]
+                return@forEach
+            }
+            if (fields.size == 3 && fields[0] == REQUIRES_JAVAC_MARKER) {
+                skippedScenarios += fields[1]
                 return@forEach
             }
             require(fields.size == 4 && fields[3] in setOf("true", "false")) { "Malformed oracle verdict line: $line" }
@@ -88,6 +96,7 @@ internal object ArchUnitOracleComparison {
         return OracleVerdicts(
             toolchain = lines.firstOrNull { it.startsWith(TOOLCHAIN_PREFIX) }?.removePrefix("# ") ?: "unknown toolchain",
             scenarios = verdictsByScenario.map { (id, verdicts) -> OracleScenario(id, verdicts, emptyShouldRules[id].orEmpty()) },
+            skippedScenarios = skippedScenarios,
         )
     }
 
