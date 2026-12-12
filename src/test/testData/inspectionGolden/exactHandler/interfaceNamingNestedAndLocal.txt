@@ -1,0 +1,4 @@
+Outer.java:7 | StaticNestedRepository | ArchUnit rule violation: Repositories_are_BaseRepository_interfaces\nType must be an interface | Go to ArchUnit rule 'Repositories_are_BaseRepository_interfaces'
+Outer.java:10 | InnerRepository | ArchUnit rule violation: Repositories_are_BaseRepository_interfaces\nType must be an interface | Go to ArchUnit rule 'Repositories_are_BaseRepository_interfaces'
+Outer.java:13 | StatusRepository | ArchUnit rule violation: Repositories_are_BaseRepository_interfaces\nType must be an interface | Go to ArchUnit rule 'Repositories_are_BaseRepository_interfaces'
+Outer.java:18 | LocalRepository | ArchUnit rule violation: Repositories_are_BaseRepository_interfaces\nType must be an interface | Go to ArchUnit rule 'Repositories_are_BaseRepository_interfaces'
