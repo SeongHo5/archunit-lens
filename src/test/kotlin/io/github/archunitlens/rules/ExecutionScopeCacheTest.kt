@@ -63,6 +63,44 @@ class ExecutionScopeCacheTest : BasePlatformTestCase() {
         assertScope(AnalyzeScope.All)
     }
 
+    /**
+     * The package lookup narrows the effective scope by the rule's selector and follows a scope change made in the
+     * including class. `ev.other.svc` lies outside every scope a test class gives the rule, although the rule's own
+     * class declares none; `ev.target.a` and `ev.target.b` lie inside one but outside the selector.
+     */
+    fun testPackageLookupFollowsAScopeChangeMadeInTheIncludingClass() {
+        addJava(
+            "SelectorRules",
+            """
+            public class SelectorRules {
+                @ArchTest
+                static final ArchRule svc_types_are_interfaces = classes().that().resideInAPackage("..svc..").should().beInterfaces();
+            }
+            """,
+        )
+        val runner = addJava(
+            "IncludingTest",
+            """
+            @AnalyzeClasses(packages = "ev.target.a")
+            public class IncludingTest {
+                @ArchTest
+                static final ArchTests included = ArchTests.in(SelectorRules.class);
+            }
+            """,
+        )
+        assertTrue(service.rulesForPackage("ev.target.a.svc").single { it.ruleName == SELECTOR_RULE } is ClassConventionRule)
+        assertEquals(setOf("ev.target.a.svc"), packagesWithSelectorRule())
+
+        runner.editText { it.replace("ev.target.a", "ev.target.b") }
+        assertEquals(setOf("ev.target.b.svc"), packagesWithSelectorRule())
+        assertCachedDiscoveriesMatchFreshCollection(project)
+    }
+
+    private fun packagesWithSelectorRule(): Set<String> = LOOKUP_PACKAGES.filterTo(mutableSetOf()) { packageName ->
+        service.rulesForPackage(packageName).any { it.ruleName == SELECTOR_RULE } &&
+            service.discoveriesForPackage(packageName).any { it.ruleName == SELECTOR_RULE }
+    }
+
     fun testExtendsAddedAndRemoved() {
         val subclass = addJava(
             "SubTest",
@@ -303,6 +341,10 @@ class ExecutionScopeCacheTest : BasePlatformTestCase() {
 
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
         """.trimIndent()
+
+        const val SELECTOR_RULE = "svc_types_are_interfaces"
+
+        val LOOKUP_PACKAGES = listOf("ev.target.a", "ev.target.a.svc", "ev.target.b", "ev.target.b.svc", "ev.other.svc")
 
         val STUBS = listOf(
             "com/tngtech/archunit/junit/AnalyzeClasses.java" to "AnalyzeClasses.java",
