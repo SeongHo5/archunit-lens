@@ -165,14 +165,14 @@ class RawCallExtractorTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
         val initializer = PsiTreeUtil.findChildrenOfType(file, PsiLocalVariable::class.java).single { it.name == "rule" }.initializer
-        val localLiteral = RawCallExtractor.from(checkNotNull(initializer)).last().arguments.first() as RawArgument.ClassLiteral
+        val localLiteral = RawCallExtractor.callsWithSource(checkNotNull(initializer)).map { it.first }.last().arguments.first() as RawArgument.ClassLiteral
         assertEquals("Local", localLiteral.canonicalName)
         assertNull(localLiteral.resolvedQualifiedName)
     }
 
     private fun extractCalls(code: String): List<RawCall> {
         val file = myFixture.configureByText("ArchitectureRules.java", code)
-        return RawCallExtractor.from(file.assignmentInitializer())
+        return RawCallExtractor.callsWithSource(file.assignmentInitializer()).map { it.first }
     }
 
     private fun PsiFile.assignmentInitializer() = PsiTreeUtil.findChildrenOfType(this, PsiField::class.java)

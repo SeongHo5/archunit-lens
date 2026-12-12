@@ -18,6 +18,7 @@ import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ArchRuleSource
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.RawCallExtractor
 import io.github.archunitlens.rules.SupportStatus
@@ -179,7 +180,7 @@ class RealLibraryInspectionTest : BasePlatformTestCase() {
         assertNull(forged.liveRule)
         assertEquals(SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint("classes")), forged.descriptor.supportStatus)
 
-        val entryPoints = ArchRuleSourceFinder.findInFile(rules).associate { source ->
+        val entryPoints = ArchRuleSourceFinder.findInFile(rules).filterIsInstance<ArchRuleSource>().associate { source ->
             source.ruleName to RawCallExtractor.callsWithSource(source.initializer).first().second
         }
         assertTrue(RawCallExtractor.isArchUnitEntryPoint(entryPoints.getValue("types_are_final")))

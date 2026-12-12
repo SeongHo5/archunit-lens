@@ -64,22 +64,6 @@ object ClassSubjectEvaluator {
         packageName: String,
     ): List<ClassConditionViolation> = evaluateCondition(aClass, packageName, rule.condition).orEmpty()
 
-    fun appliesToPackage(
-        rule: PackageDependencyBanRule,
-        packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) &&
-        rule.compiledSourcePackagePatterns.any { it.matches(packageName) }
-
-    fun appliesToPackage(
-        rule: ClassNameSuffixRule,
-        packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) && rule.compiledSourcePackagePattern.matches(packageName)
-
-    fun appliesToPackage(
-        rule: ForbiddenAnnotationRule,
-        packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) && rule.compiledSourcePackagePattern.matches(packageName)
-
     fun matchedForbiddenDependencyPattern(
         rule: PackageDependencyBanRule,
         targetPackageName: String,
