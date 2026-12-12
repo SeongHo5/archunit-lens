@@ -108,7 +108,7 @@ internal object ExactCodeAccessEvaluator {
 
     fun resolveNewExpression(expression: PsiNewExpression): ResolvedConstructorCall? {
         if (expression.anonymousClass != null) return null
-        val constructor = expression.resolveConstructor()
+        val constructor = expression.resolveConstructor()?.takeIf { it.ownerDeclaresConstructors() }
         if (constructor != null) {
             val ownerQualifiedName = expression.type?.erasedJvmTypeName() ?: return null
             val targetClass = constructor.containingClass ?: return null
@@ -122,7 +122,7 @@ internal object ExactCodeAccessEvaluator {
     fun resolveExplicitConstructorCall(call: PsiMethodCallExpression): ResolvedConstructorCall? {
         val referenceName = call.methodExpression.referenceName
         if (referenceName != "this" && referenceName != "super") return null
-        val constructor = call.resolveMethod()?.takeIf(PsiMethod::isConstructor)
+        val constructor = call.resolveMethod()?.takeIf { it.isConstructor && it.ownerDeclaresConstructors() }
         if (constructor == null) return call.resolveImplicitDefaultSuperConstructor(referenceName)
         val ownerQualifiedName = if (referenceName == "this") {
             PsiTreeUtil.getParentOfType(call, PsiClass::class.java)?.jvmBinaryName
@@ -176,6 +176,15 @@ internal object ExactCodeAccessEvaluator {
         if (PsiTreeUtil.findChildOfType(this, PsiErrorElement::class.java) != null) return false
         return argumentList?.expressions?.isEmpty() == true
     }
+
+    /**
+     * True when the class of [this] has constructors of its own. From IntelliJ IDEA 2025.3 the platform resolves a
+     * constructor call of a class without constructors to a synthesized default constructor whatever the arguments,
+     * the accessibility, or the abstractness of the class, so such a result proves nothing and the call takes the
+     * checked implicit default constructor path instead. The canonical constructor of a record is one of the
+     * record's constructors and stays trusted.
+     */
+    private fun PsiMethod.ownerDeclaresConstructors(): Boolean = containingClass?.constructors?.isNotEmpty() == true
 
     private fun PsiClass.hasImplicitDefaultConstructor(): Boolean = constructors.isEmpty() &&
         this !is PsiTypeParameter &&
