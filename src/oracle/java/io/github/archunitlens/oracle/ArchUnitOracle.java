@@ -30,9 +30,12 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -52,6 +55,10 @@ import java.util.stream.Stream;
  * them, one {@value #GENERATED_PACKAGE_MATCH_MARKER} line per generated package name with the result of
  * {@link PackageMatcher#matches(String)}.
  *
+ * <p>A scenario whose {@value #RULES_FILE_NAME} starts a line with {@code // Requires javac <version>} uses
+ * language features older compilers reject. A javac below that version skips it and writes one
+ * {@value #REQUIRES_JAVAC_MARKER} line instead of its verdicts.
+ *
  * <p>This program runs on the isolated {@code oracle} source set classpath. It must stay free of IntelliJ
  * Platform and plugin classes, and ArchUnit must never move from here to a plugin classpath.
  */
@@ -60,6 +67,8 @@ public final class ArchUnitOracle {
     static final String EMPTY_SHOULD_MARKER = "empty-should";
     static final String PACKAGE_IDENTIFIER_MARKER = "package-identifier";
     static final String PACKAGE_IDENTIFIERS_FILE = "package-identifiers.txt";
+    static final String REQUIRES_JAVAC_MARKER = "requires-javac";
+    private static final Pattern REQUIRES_JAVAC = Pattern.compile("^// Requires javac (\\d+)\\b", Pattern.MULTILINE);
     static final String GENERATED_PACKAGE_SEED_MARKER = "generated-package-seed";
     static final String GENERATED_PACKAGE_PATTERN_MARKER = "generated-package-pattern";
     static final String GENERATED_PACKAGE_MATCH_MARKER = "generated-package-match";
@@ -105,6 +114,11 @@ public final class ArchUnitOracle {
         int verdictCount = 0;
         for (Path scenario : scenarios) {
             String id = scenarioId(corpus.resolve(SCENARIOS_DIRECTORY), scenario);
+            OptionalInt requiredJavac = requiredJavacVersion(scenario.resolve(RULES_FILE_NAME));
+            if (requiredJavac.isPresent() && Runtime.version().feature() < requiredJavac.getAsInt()) {
+                lines.add(String.join("\t", REQUIRES_JAVAC_MARKER, id, Integer.toString(requiredJavac.getAsInt())));
+                continue;
+            }
             Set<String> emptyShouldRules = new TreeSet<>();
             Map<String, Map<String, Boolean>> verdicts =
                     evaluate(compiler, id, scenario, supportSources, workDirectory.resolve(id), emptyShouldRules);
@@ -388,6 +402,11 @@ public final class ArchUnitOracle {
                         + " scenarios; every source must be in exactly one directory with " + RULES_FILE_NAME);
             }
         }
+    }
+
+    private static OptionalInt requiredJavacVersion(Path rulesFile) throws IOException {
+        Matcher matcher = REQUIRES_JAVAC.matcher(Files.readString(rulesFile, StandardCharsets.UTF_8));
+        return matcher.find() ? OptionalInt.of(Integer.parseInt(matcher.group(1))) : OptionalInt.empty();
     }
 
     private static String scenarioId(Path scenariosRoot, Path scenario) {

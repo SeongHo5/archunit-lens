@@ -93,14 +93,14 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    fun testSuppressionOfAClassDoesNotReachItsImports() {
+    fun testAnImportGetsNoWarningNextToASuppressedClass() {
         val target = addFile("suppression/imported/ImportTarget.java")
         myFixture.configureFromExistingVirtualFile(target.virtualFile)
         val warnings = myFixture.doHighlighting().filter { it.inspectionToolId == MAIN_ID }
-        val classRange = (target as PsiJavaFile).classes.single().textRange
+        val control = (target as PsiJavaFile).classes.single { it.name == "ImportControl" }.textRange
 
-        assertEquals(listOf("import com.example.forbidden.Api;"), warnings.map { it.text })
-        assertFalse(classRange.containsOffset(warnings.single().startOffset))
+        assertEquals(listOf("Api"), warnings.map { it.text })
+        assertTrue(control.containsOffset(warnings.single().startOffset))
         assertEquals(listOf("ImportTarget: \"ArchUnitLens\" inspection"), notices(target))
     }
 

@@ -17,6 +17,7 @@ import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
+import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.unresolvedSourcePointer
 
@@ -115,9 +116,15 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         assertDistinctResolvedMessages(violations.map { it to ArchUnitViolation.MemberConvention(rule, it) })
     }
 
+    fun testEveryDependencyCategoryHasADistinctResolvedMessage() {
+        assertDistinctResolvedMessages(
+            DependencyCategory.entries.map { it to ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", it) },
+        )
+    }
+
     fun testEveryArchUnitViolationTypeResolvesItsMessage() {
         val violations = listOf(
-            ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", "import"),
+            ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", DependencyCategory.METHOD_CALL),
             ArchUnitViolation.MissingClassNameSuffix(rule, "Suffix"),
             ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_ANNOTATION, "com.example.A"),
             ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_META_ANNOTATION, "com.example.Meta"),

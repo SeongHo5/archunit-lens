@@ -25,14 +25,17 @@ internal data class OracleScenario(
 /**
  * Parsed output of the `generateArchUnitOracleVerdicts` Gradle task.
  *
- * [toolchain] names the ArchUnit and javac versions that produced the verdicts. [packageIdentifiers] maps every
- * identifier of `package-identifiers.txt`, in file order, to null when ArchUnit's `PackageMatcher.of` accepts it and
- * to the exception detail when it throws. [generatedPackagePatterns] are the identifiers that the oracle generates
- * from [generatedPackageSeed], in index order, with ArchUnit's results.
+ * [toolchain] names the ArchUnit and javac versions that produced the verdicts. [skippedScenarios] names the
+ * scenarios that need a newer javac than the one that produced them, so they have no verdicts.
+ * [packageIdentifiers] maps every identifier of `package-identifiers.txt`, in file order, to null when
+ * ArchUnit's `PackageMatcher.of` accepts it and to the exception detail when it throws.
+ * [generatedPackagePatterns] are the identifiers that the oracle generates from [generatedPackageSeed], in index
+ * order, with ArchUnit's results.
  */
 internal data class OracleVerdicts(
     val toolchain: String,
     val scenarios: List<OracleScenario>,
+    val skippedScenarios: Set<String> = emptySet(),
     val packageIdentifiers: Map<String, String?> = emptyMap(),
     val generatedPackageSeed: Long? = null,
     val generatedPackagePatterns: List<GeneratedPackagePattern> = emptyList(),
@@ -88,6 +91,7 @@ internal object ArchUnitOracleComparison {
     private const val COMMENT_PREFIX = "#"
     private const val TOOLCHAIN_PREFIX = "# archunit="
     private const val EMPTY_SHOULD_MARKER = "empty-should"
+    private const val REQUIRES_JAVAC_MARKER = "requires-javac"
     private const val PACKAGE_IDENTIFIER_MARKER = "package-identifier"
     private const val GENERATED_PACKAGE_SEED_MARKER = "generated-package-seed"
     private const val GENERATED_PACKAGE_PATTERN_MARKER = "generated-package-pattern"
@@ -96,6 +100,7 @@ internal object ArchUnitOracleComparison {
     fun parseVerdicts(lines: List<String>): OracleVerdicts {
         val verdictsByScenario = linkedMapOf<String, MutableMap<RuleClass, Boolean>>()
         val emptyShouldRules = mutableMapOf<String, MutableSet<String>>()
+        val skippedScenarios = sortedSetOf<String>()
         val packageIdentifiers = linkedMapOf<String, String?>()
         var generatedSeed: Long? = null
         val generatedPatterns = mutableListOf<GeneratedPackagePattern>()
@@ -136,6 +141,10 @@ internal object ArchUnitOracleComparison {
                 emptyShouldRules.getOrPut(fields[1], ::mutableSetOf) += fields[2]
                 return@forEach
             }
+            if (fields.size == 3 && fields[0] == REQUIRES_JAVAC_MARKER) {
+                skippedScenarios += fields[1]
+                return@forEach
+            }
             if (fields[0] == PACKAGE_IDENTIFIER_MARKER) {
                 val accepted = fields.size == 3 && fields[2] == "accepted"
                 val rejected = fields.size == 4 && fields[2] == "rejected" && fields[3].isNotEmpty()
@@ -155,6 +164,7 @@ internal object ArchUnitOracleComparison {
         return OracleVerdicts(
             toolchain = lines.firstOrNull { it.startsWith(TOOLCHAIN_PREFIX) }?.removePrefix("# ") ?: "unknown toolchain",
             scenarios = verdictsByScenario.map { (id, verdicts) -> OracleScenario(id, verdicts, emptyShouldRules[id].orEmpty()) },
+            skippedScenarios = skippedScenarios,
             packageIdentifiers = packageIdentifiers,
             generatedPackageSeed = generatedSeed,
             generatedPackagePatterns = generatedPatterns,

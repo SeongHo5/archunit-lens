@@ -1,0 +1,555 @@
+package io.github.archunitlens.rules.evaluator
+
+import com.intellij.psi.CommonClassNames
+import com.intellij.psi.JavaElementVisitor
+import com.intellij.psi.PsiAnnotation
+import com.intellij.psi.PsiAnnotationMemberValue
+import com.intellij.psi.PsiAnnotationMethod
+import com.intellij.psi.PsiAnonymousClass
+import com.intellij.psi.PsiArrayInitializerMemberValue
+import com.intellij.psi.PsiArrayType
+import com.intellij.psi.PsiCaseLabelElementList
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassObjectAccessExpression
+import com.intellij.psi.PsiClassOwner
+import com.intellij.psi.PsiClassType
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiEnumConstant
+import com.intellij.psi.PsiEnumConstantInitializer
+import com.intellij.psi.PsiField
+import com.intellij.psi.PsiForeachStatement
+import com.intellij.psi.PsiInstanceOfExpression
+import com.intellij.psi.PsiJavaCodeReferenceElement
+import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.PsiMethodReferenceExpression
+import com.intellij.psi.PsiModifierListOwner
+import com.intellij.psi.PsiNewExpression
+import com.intellij.psi.PsiPackageStatement
+import com.intellij.psi.PsiPattern
+import com.intellij.psi.PsiPrimitiveType
+import com.intellij.psi.PsiRecordComponent
+import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiResourceExpression
+import com.intellij.psi.PsiResourceList
+import com.intellij.psi.PsiResourceVariable
+import com.intellij.psi.PsiSwitchBlock
+import com.intellij.psi.PsiSwitchExpression
+import com.intellij.psi.PsiSwitchLabelStatementBase
+import com.intellij.psi.PsiSwitchStatement
+import com.intellij.psi.PsiType
+import com.intellij.psi.PsiTypeElement
+import com.intellij.psi.PsiTypeParameter
+import com.intellij.psi.PsiTypeParameterListOwner
+import com.intellij.psi.PsiTypeTestPattern
+import com.intellij.psi.PsiWildcardType
+import com.intellij.psi.impl.source.tree.JavaElementType
+import com.intellij.psi.util.InheritanceUtil
+import com.intellij.psi.util.JavaPsiPatternUtil
+import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.psi.util.PsiUtil
+import com.intellij.psi.util.TypeConversionUtil
+import io.github.archunitlens.rules.jvmBinaryName
+
+private const val JAVA_LANG = "java.lang"
+private const val AUTO_CLOSEABLE = "java.lang.AutoCloseable"
+private const val ITERATOR = "java.util.Iterator"
+
+/**
+ * Collects, element by element, the dependencies that ArchUnit 1.4.1 `JavaClassDependencies` reads from class files,
+ * and passes each one to [sink].
+ *
+ * Declarations contribute their inheritance, field, return, parameter, `throws`, and type parameter bound types,
+ * raw and with the classes in their type arguments, and the annotations javac keeps in the class file with their
+ * member values, defaults included. Code contributes the owner javac records for field accesses, calls, and method
+ * and constructor references ([SymbolicAccessOwner]), the class of a constructor call unless the call is known not to
+ * compile ([ExactCodeAccessEvaluator.constructedClass]), `instanceof` checks, and class literals, plus the calls javac
+ * generates without a written owner: `close()` of try-with-resources, `iterator()` of an enhanced `for`, `ordinal()`
+ * of an enum `switch`, and the accessors of a record pattern. Anything else that names a type, such as an import,
+ * Javadoc, a local variable type, a cast, a type argument in code, or an array creation, leaves no dependency.
+ *
+ * A dependency of a class on itself is dropped, as ArchUnit does, and so is every target without a stable binary
+ * name or that does not resolve. Each element is resolved at most once per visit.
+ */
+internal class DependencyEvidenceCollector(
+    private val sink: (DependencyEvidence) -> Unit,
+) : JavaElementVisitor() {
+    private val originNames = HashMap<PsiClass, String?>()
+
+    override fun visitClass(aClass: PsiClass) {
+        if (aClass is PsiTypeParameter) return
+        when (aClass) {
+            // An enum constant body extends its enum; the base reference is not in the source.
+            is PsiEnumConstantInitializer -> aClass.lBrace?.let { anchor ->
+                classTarget(aClass.baseClassType.resolve())?.let { emit(aClass, it, DependencyCategory.INHERITANCE, anchor) }
+            }
+            is PsiAnonymousClass -> referencedType(aClass, aClass.baseClassReference, DependencyCategory.INHERITANCE)
+            else -> {
+                aClass.extendsList?.referenceElements?.forEach { referencedType(aClass, it, DependencyCategory.INHERITANCE) }
+                aClass.implementsList?.referenceElements?.forEach { referencedType(aClass, it, DependencyCategory.INHERITANCE) }
+            }
+        }
+        typeParameterBounds(aClass, aClass)
+        annotations(aClass, aClass)
+    }
+
+    override fun visitField(field: PsiField) {
+        val origin = field.containingClass ?: return
+        if (field !is PsiEnumConstant) declaredType(origin, field.typeElement, field.type, DependencyCategory.FIELD_TYPE)
+        annotations(origin, field)
+    }
+
+    override fun visitRecordComponent(component: PsiRecordComponent) {
+        val origin = component.containingClass ?: return
+        declaredType(origin, component.typeElement, component.type, DependencyCategory.FIELD_TYPE)
+        annotations(origin, component)
+    }
+
+    override fun visitMethod(method: PsiMethod) {
+        val origin = method.containingClass ?: return
+        method.returnType?.let { declaredType(origin, method.returnTypeElement, it, DependencyCategory.RETURN_TYPE) }
+        method.parameterList.parameters.forEach { parameter ->
+            declaredType(origin, parameter.typeElement, parameter.type, DependencyCategory.PARAMETER_TYPE)
+            annotations(origin, parameter)
+        }
+        val thrownTypes = method.throwsList.referencedTypes
+        method.throwsList.referenceElements.forEachIndexed { index, reference ->
+            thrownTypes.getOrNull(index)?.let { type ->
+                erasedTargets(type).forEach { emit(origin, it, DependencyCategory.THROWS_CLAUSE, reference) }
+            }
+        }
+        typeParameterBounds(origin, method)
+        annotations(origin, method)
+    }
+
+    override fun visitPackageStatement(statement: PsiPackageStatement) {
+        if (!PackageInfoFacts.isCompiledToClass(statement)) return
+        val annotations = statement.annotationList?.annotations.orEmpty()
+        annotations.forEach { annotation ->
+            val type = annotation.resolveAnnotationType() ?: return@forEach
+            // A repeated annotation is recorded as its container, which is not modeled here.
+            if (annotations.count { it.qualifiedName == type.qualifiedName } > 1) return@forEach
+            if (DeclarationAnnotationFacts.isRetainedInClassFile(type) != true) return@forEach
+            val anchor = annotation.nameReferenceElement ?: annotation
+            classTarget(type)?.let { emit(null, it, DependencyCategory.ANNOTATION, anchor) }
+            memberValues(null, annotation, anchor, fixedAnchor = null, HashSet())
+        }
+    }
+
+    override fun visitReferenceExpression(expression: PsiReferenceExpression) {
+        if (expression.parent is PsiMethodCallExpression || expression.isInAnnotationValue() || expression.isCaseLabelOrAnnotationValue()) return
+        val field = expression.resolve() as? PsiField ?: return
+        if (expression.isInlinedConstantRead(field) || PsiUtil.isArrayClass(field.containingClass)) return
+        val origin = expression.codeOrigin() ?: return
+        ownerTargets(SymbolicAccessOwner.of(expression, field)).forEach {
+            emit(origin, it, DependencyCategory.FIELD_ACCESS, expression.referenceNameElement ?: expression)
+        }
+    }
+
+    override fun visitMethodReferenceExpression(expression: PsiMethodReferenceExpression) {
+        val owner = SymbolicAccessOwner.of(expression, expression.resolve() as? PsiMember)
+        // javac compiles an array constructor reference into a lambda that creates the array, which is no access.
+        if (expression.isConstructor && owner is SymbolicOwner.Array) return
+        val origin = expression.codeOrigin() ?: return
+        val category = if (expression.isConstructor) DependencyCategory.CONSTRUCTOR_REFERENCE else DependencyCategory.METHOD_REFERENCE
+        ownerTargets(owner).forEach { emit(origin, it, category, expression.referenceNameElement ?: expression) }
+    }
+
+    override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
+        val referenceName = expression.methodExpression.referenceName
+        val anchor = expression.methodExpression.referenceNameElement ?: expression.methodExpression
+        if (referenceName == "this" || referenceName == "super") {
+            val constructedClass = ExactCodeAccessEvaluator.constructedClass(expression) ?: return
+            val origin = expression.codeOrigin() ?: return
+            classTarget(constructedClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, anchor) }
+            return
+        }
+        val method = expression.resolveMethod() ?: return
+        val origin = expression.codeOrigin() ?: return
+        ownerTargets(SymbolicAccessOwner.of(expression.methodExpression, method)).forEach {
+            emit(origin, it, DependencyCategory.METHOD_CALL, anchor)
+        }
+    }
+
+    override fun visitNewExpression(expression: PsiNewExpression) {
+        // An array creation is no access, and an anonymous class is created through its own unnamed constructor.
+        if (expression.isArrayCreation || expression.anonymousClass != null) return
+        val reference = expression.classReference ?: return
+        val createdClass = ExactCodeAccessEvaluator.constructedClass(expression) ?: return
+        val origin = expression.codeOrigin() ?: return
+        classTarget(createdClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, reference.referenceNameElement ?: reference) }
+    }
+
+    override fun visitInstanceOfExpression(expression: PsiInstanceOfExpression) {
+        // A record pattern reports its check together with its accessor calls.
+        val typeElement = expression.checkType ?: (expression.pattern as? PsiTypeTestPattern)?.checkType ?: return
+        typeCheck(expression, typeElement)
+    }
+
+    override fun visitClassObjectAccessExpression(expression: PsiClassObjectAccessExpression) {
+        if (expression.isInAnnotationValue()) return
+        val operand = expression.operand
+        // A primitive literal such as int.class reads a field of its java.lang wrapper class.
+        if (operand.type is PsiPrimitiveType) return
+        val origin = expression.codeOrigin() ?: return
+        erasedTargets(operand.type).forEach {
+            emit(origin, it, DependencyCategory.CLASS_LITERAL, operand.innermostComponentReferenceElement ?: operand)
+        }
+    }
+
+    /** try-with-resources calls `close()` on the static type of each resource, or on `AutoCloseable` after a cast. */
+    override fun visitResourceList(resourceList: PsiResourceList) {
+        val origin = resourceList.codeOrigin() ?: return
+        resourceList.forEach { resource ->
+            val (type, anchor) = when (resource) {
+                is PsiResourceVariable -> resource.type to (resource.nameIdentifier ?: resource)
+                is PsiResourceExpression -> resource.expression.type to resource.expression
+                else -> return@forEach
+            }
+            val resourceClass = type?.let { PsiUtil.resolveClassInClassTypeOnly(TypeConversionUtil.erasure(it)) } ?: return@forEach
+            val target = if (InheritanceUtil.isInheritor(resourceClass, AUTO_CLOSEABLE)) {
+                classTarget(resourceClass)
+            } else {
+                DependencyTarget(AUTO_CLOSEABLE, JAVA_LANG)
+            }
+            target?.let { emit(origin, it, DependencyCategory.METHOD_CALL, anchor) }
+        }
+    }
+
+    /**
+     * An enhanced `for` over an `Iterable` calls `iterator()` on the erased type of the iterated value, or on `Iterable`
+     * after a cast, and `hasNext()` and `next()` on `Iterator`. One over an array makes no call.
+     */
+    override fun visitForeachStatement(statement: PsiForeachStatement) {
+        val iteratedValue = statement.iteratedValue ?: return
+        val type = iteratedValue.type?.let(TypeConversionUtil::erasure) ?: return
+        if (type is PsiArrayType) return
+        val iterableClass = PsiUtil.resolveClassInClassTypeOnly(type) ?: return
+        val origin = statement.codeOrigin() ?: return
+        val iterable = if (InheritanceUtil.isInheritor(iterableClass, CommonClassNames.JAVA_LANG_ITERABLE)) {
+            classTarget(iterableClass)
+        } else {
+            DependencyTarget(CommonClassNames.JAVA_LANG_ITERABLE, JAVA_LANG)
+        }
+        iterable?.let { emit(origin, it, DependencyCategory.METHOD_CALL, iteratedValue) }
+        emit(origin, DependencyTarget(ITERATOR, "java.util"), DependencyCategory.METHOD_CALL, iteratedValue)
+    }
+
+    override fun visitSwitchStatement(statement: PsiSwitchStatement) = enumSwitch(statement)
+
+    override fun visitSwitchExpression(expression: PsiSwitchExpression) = enumSwitch(expression)
+
+    /**
+     * A record pattern in `instanceof` or nested in another record pattern checks the value with `instanceof`; a
+     * top-level one in a `switch` is matched by an `invokedynamic` instead. Either calls the accessor of each
+     * component on the record type.
+     */
+    override fun visitPattern(pattern: PsiPattern) {
+        if (!pattern.isRecordPattern()) return
+        val origin = pattern.codeOrigin() ?: return
+        val typeElement = JavaPsiPatternUtil.getPatternTypeElement(pattern) ?: return
+        val anchor = typeElement.innermostComponentReferenceElement ?: typeElement
+        val targets = erasedTargets(typeElement.type)
+        if (pattern.parent is PsiInstanceOfExpression || (pattern.isRecordComponentPattern() && !pattern.isInMergedSwitchCase())) {
+            targets.forEach { emit(origin, it, DependencyCategory.INSTANCEOF_CHECK, anchor) }
+        }
+        if (pattern.recordComponentPatterns().isNotEmpty()) {
+            targets.forEach { emit(origin, it, DependencyCategory.METHOD_CALL, anchor) }
+        }
+    }
+
+    /** A nested type pattern checks the component value with `instanceof` unless it matches every value of the component type. */
+    override fun visitTypeTestPattern(pattern: PsiTypeTestPattern) {
+        if (!pattern.isRecordComponentPattern() || pattern.isInMergedSwitchCase()) return
+        val typeElement = pattern.checkType ?: return
+        val patternType = typeElement.type
+        if (patternType is PsiPrimitiveType) return
+        val componentType = JavaPsiPatternUtil.getDeconstructedImplicitPatternType(pattern) ?: return
+        if (TypeConversionUtil.isAssignable(TypeConversionUtil.erasure(patternType), TypeConversionUtil.erasure(componentType))) return
+        typeCheck(pattern, typeElement)
+    }
+
+    /**
+     * javac reads `ordinal()` of the selector for a `switch` on an enum whose labels are all enum constants, if any,
+     * through a switch map in a synthetic class. A `null` or pattern label, or a selector whose type is a type
+     * variable bounded by the enum, makes it a pattern `switch`, which passes the selector to an `invokedynamic`
+     * instead.
+     */
+    private fun enumSwitch(block: PsiSwitchBlock) {
+        val selector = block.expression ?: return
+        val enumClass = (selector.type as? PsiClassType)?.resolve()?.takeIf { it.isEnum } ?: return
+        val labels = block.body?.statements.orEmpty()
+            .filterIsInstance<PsiSwitchLabelStatementBase>()
+            .flatMap { it.caseLabelElementList?.elements.orEmpty().asList() }
+        if (labels.any { it !is PsiReferenceExpression }) return
+        val origin = block.codeOrigin() ?: return
+        classTarget(enumClass)?.let { emit(origin, it, DependencyCategory.METHOD_CALL, selector) }
+    }
+
+    private fun typeCheck(context: PsiElement, typeElement: PsiTypeElement) {
+        val origin = context.codeOrigin() ?: return
+        val anchor = typeElement.innermostComponentReferenceElement ?: typeElement
+        erasedTargets(typeElement.type).forEach { emit(origin, it, DependencyCategory.INSTANCEOF_CHECK, anchor) }
+    }
+
+    /** The erased type of a declaration, as the descriptor holds it, and the classes in its type arguments. */
+    private fun declaredType(
+        origin: PsiClass,
+        typeElement: PsiTypeElement?,
+        type: PsiType,
+        category: DependencyCategory,
+    ) {
+        val reference = typeElement?.innermostComponentReferenceElement
+        val anchor = reference ?: typeElement ?: return
+        erasedTargets(type).forEach { emit(origin, it, category, anchor) }
+        if (type is PsiClassType && reference != null) typeArguments(origin, reference, category)
+    }
+
+    private fun typeParameterBounds(origin: PsiClass, owner: PsiTypeParameterListOwner) {
+        owner.typeParameters.forEach { parameter ->
+            parameter.extendsList.referenceElements.forEach { referencedType(origin, it, DependencyCategory.TYPE_PARAMETER_BOUND) }
+        }
+    }
+
+    /** The class [reference] names and the classes in its type arguments; a type variable contributes nothing. */
+    private fun referencedType(
+        origin: PsiClass,
+        reference: PsiJavaCodeReferenceElement,
+        category: DependencyCategory,
+    ) {
+        val referencedClass = reference.resolve() as? PsiClass ?: return
+        if (referencedClass is PsiTypeParameter) return
+        classTarget(referencedClass)?.let { emit(origin, it, category, reference) }
+        typeArguments(origin, reference, category)
+    }
+
+    /**
+     * The classes in the type arguments of [reference], read like ArchUnit's `dependenciesOfType`: a wildcard
+     * contributes its bound, and an array of a parameterized type or of a type variable contributes nothing.
+     */
+    private fun typeArguments(
+        origin: PsiClass,
+        reference: PsiJavaCodeReferenceElement,
+        category: DependencyCategory,
+    ) {
+        reference.parameterList?.typeParameterElements?.forEach { typeArgument(origin, it, category) }
+    }
+
+    private fun typeArgument(
+        origin: PsiClass,
+        element: PsiTypeElement,
+        category: DependencyCategory,
+    ) {
+        when (val type = element.type) {
+            is PsiWildcardType -> PsiTreeUtil.getChildOfType(element, PsiTypeElement::class.java)?.let { typeArgument(origin, it, category) }
+            is PsiArrayType -> {
+                val component = type.deepComponentType
+                val elementTarget = when (component) {
+                    is PsiPrimitiveType -> null
+                    // ArchUnit reads an array of a parameterized type or of a type variable as a generic array, which is no dependency.
+                    is PsiClassType -> component.takeIf { it.parameterCount == 0 }?.resolve()?.takeUnless { it is PsiTypeParameter }?.let(::classTarget) ?: return
+                    else -> return
+                }
+                val anchor = element.innermostComponentReferenceElement ?: element
+                arrayTargets(elementTarget, component, type.arrayDimensions).forEach { emit(origin, it, category, anchor) }
+            }
+            is PsiClassType -> element.innermostComponentReferenceElement?.let { referencedType(origin, it, category) }
+            else -> Unit
+        }
+    }
+
+    /** The declaration annotations javac keeps in the class file, with the classes their member values name. */
+    private fun annotations(
+        origin: PsiClass,
+        owner: PsiModifierListOwner,
+    ) {
+        DeclarationAnnotationFacts.of(owner).forEach { entry ->
+            if (entry !is DeclarationAnnotation.Stored) return@forEach
+            val recordedType = classTarget(entry.type)
+            entry.sources.forEach { source ->
+                val anchor = source.nameReferenceElement ?: source
+                recordedType?.let { emit(origin, it, DependencyCategory.ANNOTATION, anchor) }
+                // A repeated annotation is recorded as its container, whose value holds the repeated annotations and
+                // whose other members keep their defaults.
+                if (entry.sources.size > 1) {
+                    classTarget(source.resolveAnnotationType())?.let { emit(origin, it, DependencyCategory.ANNOTATION_MEMBER, anchor) }
+                    val entered = listOfNotNull(entry.type.qualifiedName).toHashSet()
+                    defaultValues(origin, entry.type, explicitMembers = setOf(PsiAnnotation.DEFAULT_REFERENCED_METHOD_NAME), anchor, entered)
+                }
+                memberValues(origin, source, anchor, fixedAnchor = null, HashSet())
+            }
+        }
+    }
+
+    /**
+     * The classes the member values of [annotation] name, including the defaults of members it does not set, which
+     * ArchUnit reads from the annotation type. [fixedAnchor] replaces every anchor for values written in another file.
+     * [entered] holds the qualified names of the annotation types whose values this traversal is reading, so that an
+     * annotation type that names itself in a default, directly or through another one, which javac rejects but the
+     * editor shows, ends the traversal. The defaults of an annotation type without a qualified name are not read.
+     */
+    private fun memberValues(
+        origin: PsiClass?,
+        annotation: PsiAnnotation,
+        annotationAnchor: PsiElement,
+        fixedAnchor: PsiElement?,
+        entered: MutableSet<String>,
+    ) {
+        val annotationType = annotation.resolveAnnotationType()
+        val typeName = annotationType?.qualifiedName
+        if (typeName != null && !entered.add(typeName)) return
+        val explicitMembers = HashSet<String>()
+        annotation.parameterList.attributes.forEach { pair ->
+            explicitMembers += pair.attributeName
+            memberValue(origin, pair.value, fixedAnchor, entered)
+        }
+        if (annotationType != null && typeName != null) {
+            defaultValues(origin, annotationType, explicitMembers, fixedAnchor ?: annotationAnchor, entered)
+            entered -= typeName
+        }
+    }
+
+    private fun defaultValues(
+        origin: PsiClass?,
+        annotationType: PsiClass,
+        explicitMembers: Set<String>,
+        anchor: PsiElement,
+        entered: MutableSet<String>,
+    ) {
+        annotationType.methods.forEach { method ->
+            if (method !is PsiAnnotationMethod || method.name in explicitMembers) return@forEach
+            memberValue(origin, method.defaultValue, anchor, entered)
+        }
+    }
+
+    private fun memberValue(
+        origin: PsiClass?,
+        value: PsiAnnotationMemberValue?,
+        fixedAnchor: PsiElement?,
+        entered: MutableSet<String>,
+    ) {
+        when (value) {
+            is PsiClassObjectAccessExpression -> erasedTargets(value.operand.type).forEach {
+                emit(origin, it, DependencyCategory.ANNOTATION_MEMBER, fixedAnchor ?: value.operand.innermostComponentReferenceElement ?: value)
+            }
+            is PsiReferenceExpression -> (value.resolve() as? PsiEnumConstant)?.containingClass?.let(::classTarget)?.let {
+                emit(origin, it, DependencyCategory.ANNOTATION_MEMBER, fixedAnchor ?: value)
+            }
+            is PsiAnnotation -> {
+                val anchor = fixedAnchor ?: value.nameReferenceElement ?: value
+                classTarget(value.resolveAnnotationType())?.let { emit(origin, it, DependencyCategory.ANNOTATION_MEMBER, anchor) }
+                memberValues(origin, value, anchor, fixedAnchor, entered)
+            }
+            is PsiArrayInitializerMemberValue -> value.initializers.forEach { memberValue(origin, it, fixedAnchor, entered) }
+            else -> Unit
+        }
+    }
+
+    private fun emit(
+        origin: PsiClass?,
+        target: DependencyTarget,
+        category: DependencyCategory,
+        anchor: PsiElement,
+    ) {
+        if (origin != null && target.name == originNames.getOrPut(origin) { origin.jvmBinaryName }) return
+        sink(DependencyEvidence(origin, target, category, anchor))
+    }
+}
+
+/**
+ * The class whose code holds [this]: the innermost class around it, except that the arguments of an anonymous class
+ * creation are evaluated in the class around the anonymous class.
+ */
+private fun PsiElement.codeOrigin(): PsiClass? {
+    var candidate = PsiTreeUtil.getParentOfType(this, PsiClass::class.java)
+    while (candidate is PsiTypeParameter || (candidate is PsiAnonymousClass && PsiTreeUtil.isAncestor(candidate.argumentList, this, false))) {
+        candidate = PsiTreeUtil.getParentOfType(candidate, PsiClass::class.java)
+    }
+    return candidate
+}
+
+/**
+ * True for a pattern nested in the record pattern of a `switch` case that javac may merge with a neighboring case.
+ *
+ * javac (`TransPatterns.processCases`) merges consecutive cases whose labels are record patterns of the same record
+ * type into one case that matches the components with a nested `typeSwitch`, so the nested patterns leave no
+ * `instanceof` in the class file. Whether a nested check survives the merge depends on the shapes of the merged
+ * patterns and differs between javac versions, so every nested pattern of a case next to a record pattern case of
+ * the same type counts as merged.
+ */
+private fun PsiPattern.isInMergedSwitchCase(): Boolean {
+    val topLevel = generateSequence(parent) { it.parent }
+        .takeWhile { it.isRecordComponentList() || it.isRecordPattern() }
+        .lastOrNull { it.isRecordPattern() } as? PsiPattern ?: return false
+    val label = (topLevel.parent as? PsiCaseLabelElementList)?.parent as? PsiSwitchLabelStatementBase ?: return false
+    val recordClass = topLevel.recordClass() ?: return true
+    val labels = label.enclosingSwitchBlock?.body?.statements.orEmpty().filterIsInstance<PsiSwitchLabelStatementBase>()
+    val index = labels.indexOf(label)
+    return listOfNotNull(labels.getOrNull(index - 1), labels.getOrNull(index + 1)).any { neighbor ->
+        val element = neighbor.caseLabelElementList?.elements?.singleOrNull()?.takeIf { it.isRecordPattern() } as? PsiPattern
+        element?.recordClass()?.let { it == recordClass } ?: (element != null)
+    }
+}
+
+private fun PsiPattern.recordClass(): PsiClass? = PsiUtil.resolveClassInClassTypeOnly(JavaPsiPatternUtil.getPatternTypeElement(this)?.type)
+
+// The PSI interfaces of record patterns are experimental API, so record patterns and their component lists are told
+// apart by their element types.
+private fun PsiElement.isRecordPattern(): Boolean = node?.elementType == JavaElementType.DECONSTRUCTION_PATTERN
+
+private fun PsiElement.isRecordComponentList(): Boolean = node?.elementType == JavaElementType.DECONSTRUCTION_LIST
+
+/** True for a pattern that matches a component of a record pattern. */
+private fun PsiPattern.isRecordComponentPattern(): Boolean = parent?.isRecordComponentList() == true
+
+/** The patterns of the components of this record pattern. */
+private fun PsiPattern.recordComponentPatterns(): List<PsiPattern> = children.firstOrNull { it.isRecordComponentList() }
+    ?.let { PsiTreeUtil.getChildrenOfTypeAsList(it, PsiPattern::class.java) }
+    .orEmpty()
+
+/**
+ * True inside an annotation or the default value of an annotation member, which the class file holds as constants
+ * instead of code. ArchUnit reads the classes named there only for annotations of the class and its members.
+ */
+private fun PsiElement.isInAnnotationValue(): Boolean = PsiTreeUtil.getParentOfType(this, true, PsiAnnotation::class.java, PsiMember::class.java)
+    .let { it is PsiAnnotation || it is PsiAnnotationMethod }
+
+private fun classTarget(psiClass: PsiClass?): DependencyTarget? {
+    val name = psiClass?.jvmBinaryName ?: return null
+    val packageName = (psiClass.containingFile as? PsiClassOwner)?.packageName ?: return null
+    return DependencyTarget(name, packageName)
+}
+
+/**
+ * The classes ArchUnit depends on for the erased [type]: the class, or for an array the element class followed by the
+ * array type of every dimension. A primitive, and the element of a primitive array, is no dependency.
+ */
+private fun erasedTargets(type: PsiType): List<DependencyTarget> {
+    val erased = TypeConversionUtil.erasure(type) ?: return emptyList()
+    if (erased !is PsiArrayType) return listOfNotNull(classTarget(PsiUtil.resolveClassInClassTypeOnly(erased)))
+    val component = erased.deepComponentType
+    val element = if (component is PsiPrimitiveType) null else classTarget(PsiUtil.resolveClassInClassTypeOnly(component)) ?: return emptyList()
+    return arrayTargets(element, component, erased.arrayDimensions)
+}
+
+/** [element], unless the element is primitive, followed by the array type of every dimension from the outermost. */
+private fun arrayTargets(
+    element: DependencyTarget?,
+    component: PsiType,
+    dimensions: Int,
+): List<DependencyTarget> {
+    val elementName = element?.name ?: component.canonicalText
+    val packageName = element?.packageName ?: JAVA_LANG
+    return listOfNotNull(element) + (dimensions downTo 1).map { DependencyTarget(elementName + "[]".repeat(it), packageName) }
+}
+
+private fun ownerTargets(owner: SymbolicOwner): List<DependencyTarget> = when (owner) {
+    is SymbolicOwner.Type -> listOf(DependencyTarget(owner.binaryName, owner.binaryName.substringBeforeLast('.', "")))
+    is SymbolicOwner.Array -> {
+        val packageName = if (owner.primitiveElement) JAVA_LANG else owner.elementTypeName.substringBeforeLast('.', "")
+        val element = DependencyTarget(owner.elementTypeName, packageName).takeUnless { owner.primitiveElement }
+        listOfNotNull(element) + (owner.dimensions downTo 1).map { DependencyTarget(owner.elementTypeName + "[]".repeat(it), packageName) }
+    }
+    SymbolicOwner.Unknown -> emptyList()
+}
