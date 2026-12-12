@@ -129,7 +129,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule services_should_have_suffix =
                             classes().that().resideInAnyPackage("..service..", "..application..")
@@ -177,7 +177,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule exact_signatures = noClasses().should()
                             .callMethod(org.slf4j.Logger.class, "error", java.lang.String.class, java.lang.Throwable.class)
                             .orShould().callConstructor(org.springframework.data.domain.PageImpl.class, java.util.List.class);
@@ -216,7 +216,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     private static final String[] UTIL_PACKAGES = {"..util.."};
                     @ArchTest static final ArchRule utility_records = classes().that()
                             .resideInAnyPackage(UTIL_PACKAGES)
@@ -303,7 +303,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule services_should_end_with_service =
                             classes().that().resideInAPackage("..service..")
@@ -347,7 +347,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-                class NegativeMemberRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class NegativeMemberRules {
                     @ArchTest static final ArchRule no_value_fields = noFields().should()
                             .beAnnotatedWith(com.example.Value.class);
                 }
@@ -450,7 +450,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class CodeAccessRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class CodeAccessRules {
                     @ArchTest static final ArchRule no_reset_calls = noClasses().should()
                             .callMethod(com.example.Util.class, "reset");
                 }
@@ -475,7 +475,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
-                class MemberModifierRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MemberModifierRules {
                     @ArchTest static final ArchRule no_package_private_methods = noMethods().should().bePackagePrivate();
                     @ArchTest static final ArchRule no_non_final_methods = noMethods().should().notBeFinal();
                 }
@@ -530,7 +530,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class MixedRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MixedRules {
                     @ArchTest
                     static void method_rule(Object classes) {}
 
@@ -575,7 +575,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class $className {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class $className {
                 @ArchTest
                 static final ArchRule $ruleName = classes().that().resideInAPackage("$packagePattern").and().areNotInterfaces()
                         .should().haveSimpleNameEndingWith("$suffix");
@@ -705,7 +705,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class $className {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class $className {
                 @ArchTest
                 static final ArchRule $ruleName = classes().that().resideInAPackage("..controller..")
                         .should().haveSimpleNameEndingWith("Controller");

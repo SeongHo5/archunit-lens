@@ -291,7 +291,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ShapeRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ShapeRules {
                     @ArchTest
                     static final ArchRule live_rule = classes().that().resideInAPackage("..service..")
                             .should().haveSimpleNameEndingWith("Service");

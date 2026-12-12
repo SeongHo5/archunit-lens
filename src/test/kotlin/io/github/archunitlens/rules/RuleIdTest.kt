@@ -62,7 +62,7 @@ class RuleIdTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            public class Rules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") public class Rules {
                 @ArchTest
                 static final ArchRule rule = classes().should().beEnums();
 
