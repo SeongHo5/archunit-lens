@@ -15,6 +15,7 @@ import com.intellij.ui.dsl.builder.panel
 import com.intellij.ui.dsl.builder.selected
 import com.intellij.ui.layout.not
 import io.github.archunitlens.ArchUnitLensBundle
+import javax.swing.JTextField
 import kotlin.reflect.KMutableProperty1
 
 /**
@@ -36,8 +37,9 @@ class ArchUnitLensConfigurable(project: Project? = null) : BoundConfigurable(Arc
     override fun createPanel(): DialogPanel = panel {
         val project = project
         val projectSwitch = project?.let { switchRow(it) }
+        lateinit var applicationFields: RuleFields
         val applicationRules = group(ArchUnitLensBundle.message("settings.section.rules.allProjects")) {
-            ruleRows(
+            applicationFields = ruleRows(
                 current = { service<ArchUnitLensSettings>().state },
                 changes = applicationChanges,
                 family = { it.application },
@@ -46,14 +48,18 @@ class ArchUnitLensConfigurable(project: Project? = null) : BoundConfigurable(Arc
         }
         if (project != null && projectSwitch != null) {
             applicationRules.visibleIf(projectSwitch.selected.not())
+            lateinit var projectFields: RuleFields
             group(ArchUnitLensBundle.message("settings.section.rules.project")) {
-                ruleRows(
+                projectFields = ruleRows(
                     current = { project.service<ArchUnitLensProjectSettings>().state },
                     changes = projectChanges,
                     family = { it.project },
                     exclusions = ArchUnitLensProjectSettingsState::excludedPathFragments,
                 )
             }.visibleIf(projectSwitch.selected)
+            projectSwitch.component.addActionListener {
+                switchToggled(projectSwitch.component.isSelected, project, applicationFields, projectFields)
+            }
         }
         group(ArchUnitLensBundle.message("settings.section.overview")) {
             displayRow("settings.overview.showSupported", ArchUnitLensSettingsState::showSupportedRulesInOverview)
@@ -100,24 +106,47 @@ class ArchUnitLensConfigurable(project: Project? = null) : BoundConfigurable(Arc
         return switch
     }
 
+    /**
+     * Shows the stored values in the group that the switch now hides. Apply runs for every modified field, shown or
+     * not, so an edit left in a hidden group would otherwise be written although the user no longer sees it.
+     */
+    private fun switchToggled(
+        useProjectSettings: Boolean,
+        project: Project,
+        applicationFields: RuleFields,
+        projectFields: RuleFields,
+    ) {
+        if (useProjectSettings) {
+            val application = service<ArchUnitLensSettings>().state
+            applicationFields.show({ it.application.get(application) }, application.excludedPathFragments)
+        } else {
+            val own = project.service<ArchUnitLensProjectSettings>().state
+            projectFields.show({ it.project.get(own) }, own.excludedPathFragments)
+        }
+    }
+
     private fun <S> Panel.ruleRows(
         current: () -> S,
         changes: MutableList<(S) -> Unit>,
         family: (RuleFamily) -> KMutableProperty1<S, Boolean>,
         exclusions: KMutableProperty1<S, String>,
-    ) {
+    ): RuleFields {
         row { comment(ArchUnitLensBundle.message("settings.ruleFamilies.comment")) }
-        RuleFamily.entries.forEach { ruleFamily ->
+        val checkBoxes = RuleFamily.entries.associateWith { ruleFamily ->
             val property = family(ruleFamily)
+            lateinit var checkBox: JBCheckBox
             row {
-                checkBox(ArchUnitLensBundle.message(ruleFamily.nameKey))
+                checkBox = checkBox(ArchUnitLensBundle.message(ruleFamily.nameKey))
                     .bindSelected({ property.get(current()) }, { value -> changes += { property.set(it, value) } })
                     .comment(ArchUnitLensBundle.message(ruleFamily.commentKey))
+                    .component
             }
+            checkBox
         }
+        lateinit var exclusionField: JTextField
         row {
             // The popup shows one entry per line; the field and the stored value stay comma-separated.
-            expandableTextField({ text -> text.split(',').mapTo(mutableListOf(), String::trim) }, { entries -> entries.joinToString(",") })
+            exclusionField = expandableTextField({ text -> text.split(',').mapTo(mutableListOf(), String::trim) }, { entries -> entries.joinToString(",") })
                 .label(ArchUnitLensBundle.message("settings.excludedPaths"), LabelPosition.TOP)
                 .align(AlignX.FILL)
                 .bind(
@@ -125,6 +154,16 @@ class ArchUnitLensConfigurable(project: Project? = null) : BoundConfigurable(Arc
                     { field, value -> field.text = value },
                     MutableProperty({ exclusions.get(current()) }, { value -> changes += { exclusions.set(it, value) } }),
                 )
+                .component
+        }
+        return RuleFields(checkBoxes, exclusionField)
+    }
+
+    /** The family checkboxes and the exclusion field of one group of rule values. */
+    private class RuleFields(private val checkBoxes: Map<RuleFamily, JBCheckBox>, private val exclusionField: JTextField) {
+        fun show(enabled: (RuleFamily) -> Boolean, exclusions: String) {
+            checkBoxes.forEach { (ruleFamily, checkBox) -> checkBox.isSelected = enabled(ruleFamily) }
+            exclusionField.text = exclusions
         }
     }
 

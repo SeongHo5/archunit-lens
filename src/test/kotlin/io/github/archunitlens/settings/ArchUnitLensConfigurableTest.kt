@@ -114,6 +114,61 @@ class ArchUnitLensConfigurableTest : BasePlatformTestCase() {
         }
     }
 
+    fun testEditsForAllProjectsAreDiscardedWhenTheSwitchHidesThem() {
+        val configurable = ArchUnitLensConfigurable(project)
+        try {
+            val page = configurable.createComponent()
+            val switch = page.checkBoxOrNull(ArchUnitLensBundle.message("settings.project.useProjectSettings"))!!
+            val applicationFields = listOf(page.familyCheckBox("settings.ruleFamily.classNaming"), page.exclusionField())
+            page.familyCheckBox("settings.ruleFamily.classNaming").isSelected = false
+            page.exclusionField().text = "gen"
+
+            switch.doClick()
+            assertTrue(applicationFields.none { it.isVisibleOnPage() })
+            page.familyCheckBox("settings.ruleFamily.interfaces").isSelected = false
+            configurable.apply()
+
+            assertTrue("The hidden edit is not applied", applicationState.classNamingRulesEnabled)
+            assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, applicationState.excludedPathFragments)
+            assertFalse("The visible edit is applied", projectState.interfaceRulesEnabled)
+            assertTrue(projectState.useProjectSettings)
+            assertFalse(configurable.isModified)
+
+            switch.doClick()
+            assertTrue("The fields for all projects show the stored values again", page.familyCheckBox("settings.ruleFamily.classNaming").isSelected)
+            assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, page.exclusionField().text)
+        } finally {
+            configurable.disposeUIResources()
+        }
+    }
+
+    fun testProjectEditsAreDiscardedWhenTheSwitchIsTurnedOffBeforeApply() {
+        val configurable = ArchUnitLensConfigurable(project)
+        try {
+            val page = configurable.createComponent()
+            val switch = page.checkBoxOrNull(ArchUnitLensBundle.message("settings.project.useProjectSettings"))!!
+            switch.doClick()
+            page.familyCheckBox("settings.ruleFamily.dependencies").isSelected = false
+            page.exclusionField().text = "gen"
+
+            switch.doClick()
+            assertFalse("Hidden project edits leave nothing to apply", configurable.isModified)
+            page.familyCheckBox("settings.ruleFamily.annotations").isSelected = false
+            configurable.apply()
+
+            assertFalse("The visible edit is applied", applicationState.annotationRulesEnabled)
+            assertEquals("Nothing is stored for the project", ArchUnitLensProjectSettingsState().allValues(), projectState.allValues())
+            assertTrue(applicationState.dependencyRulesEnabled)
+            assertFalse(configurable.isModified)
+
+            switch.doClick()
+            assertTrue("The project fields show the stored values again", page.familyCheckBox("settings.ruleFamily.dependencies").isSelected)
+            assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, page.exclusionField().text)
+        } finally {
+            configurable.disposeUIResources()
+        }
+    }
+
     fun testDisplayValuesApplyToAllProjectsAndKeepTheirPlaceWithEitherSwitchPosition() {
         val configurable = ArchUnitLensConfigurable(project)
         try {
