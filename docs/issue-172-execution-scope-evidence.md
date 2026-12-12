@@ -96,7 +96,8 @@ Paths are relative to the `archunit-junit5-engine` 1.4.1 sources, package `com.t
 
 | Situation | Lens | Overview |
 | --- | --- | --- |
-| A meta-annotation whose retention or own annotations do not resolve | the path has an unknown scope | `Run by: <class> (…), scope: unresolved or unsupported import scope` |
+| An annotation of the class that cannot be followed (its retention, or a meta-annotation searched before `@AnalyzeClasses`, does not resolve), followed by another annotation of the class that leads to `@AnalyzeClasses` | the path has an unknown scope | `Run by: <class> (…), scope: unresolved or unsupported import scope` |
+| The same annotation without a later annotation of the class that leads to `@AnalyzeClasses` | the class is not treated as a test class and adds no path; without another path the rule keeps its declared scope | no line for that class |
 | `@AnalyzeClasses` attributes that cannot be read (as before) | the path has an unknown scope | the same |
 | An inclusion whose argument is not a class literal of a resolvable class | no path through it | the inclusion entry: "whose included class could not be resolved" |
 | A cyclic inclusion route | every path below the top-level field has an unknown scope | `scope: not counted, the inclusion route has a cycle` |
