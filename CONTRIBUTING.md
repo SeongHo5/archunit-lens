@@ -128,7 +128,7 @@ When changing rule behavior or user-visible messages, update the same slice:
 
 When you fix or newly find a verdict difference from ArchUnit, update the "Known differences from ArchUnit" section of `docs/rule-support-matrix.md` and keep it consistent with `src/test/testData/archunitOracle/known-differences.txt`.
 
-Release readiness requires a clean explanation of known limitations, the supported IntelliJ/JDK policy, Plugin Verifier status, and verification commands.
+Release readiness requires a clean explanation of known limitations, the supported IntelliJ/JDK policy, Plugin Verifier status, and verification commands. [`docs/compatibility-policy.md`](docs/compatibility-policy.md) is that policy: it sets the supported IntelliJ IDEA versions, the IntelliJ Platform API the plugin may use, and when `since-build` may be raised.
 
 ## Pull request checklist
 
