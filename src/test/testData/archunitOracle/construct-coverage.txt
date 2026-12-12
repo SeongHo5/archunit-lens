@@ -41,15 +41,15 @@ row | packageInfo | package-info | // file: package-info\.java
 cell | typeParameter | className | typeParameter/classTypeParameter, typeParameter/methodTypeParameter, fullName/binaryNames
 cell | typeParameter | classAnnotation | constructCoverage/typeParameterClassAnnotation
 cell | typeParameter | member | typeParameter/genericClassImplicitConstructor
-cell | typeParameter | codeAccess | constructCoverage/typeParameterCodeAccess
-cell | typeParameter | dependency | typeParameter/upperBoundDependency
+cell | typeParameter | codeAccess | constructCoverage/typeParameterCodeAccess, codeAccessOwner/intersectionReceiver
+cell | typeParameter | dependency | typeParameter/upperBoundDependency, dependencyBan/methodSignatures
 
 # Nested and inner classes share the memberClass* scenarios, which hold one class of each kind.
 cell | nestedClass | className | constructCoverage/memberClassName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, packageOutside/nestedPackages
 cell | nestedClass | classAnnotation | constructCoverage/memberClassAnnotation
 cell | nestedClass | member | constructCoverage/memberClassMember
 cell | nestedClass | codeAccess | constructCoverage/memberClassCodeAccess
-cell | nestedClass | dependency | constructCoverage/memberClassDependency
+cell | nestedClass | dependency | constructCoverage/memberClassDependency, dependencyBan/nestedClassReference
 
 cell | innerClass | className | constructCoverage/memberClassName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames
 cell | innerClass | classAnnotation | constructCoverage/memberClassAnnotation
@@ -67,19 +67,19 @@ cell | anonymousClass | className | nestedTypeName/anonymousClassSimpleName, sim
 cell | anonymousClass | classAnnotation | constructCoverage/anonymousClassAnnotation
 cell | anonymousClass | member | constructCoverage/anonymousClassMember
 cell | anonymousClass | codeAccess | codeAccessOwner/anonymousClassReceiver, implicitMember/anonymousClassConstructorCall
-cell | anonymousClass | dependency | dependencyBan/anonymousClassArgument
+cell | anonymousClass | dependency | dependencyBan/anonymousClassArgument, dependencyBan/anonymousClassBody, dependencyBan/capturedVariableType, dependencyBan/anonymousSuperConstructorParameter
 
 cell | record | className | constructCoverage/recordName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | record | classAnnotation | constructCoverage/recordClassAnnotation
 cell | record | member | implicitMember/recordCanonicalConstructor, implicitMember/recordComponentFields, constructCoverage/recordAccessorMember, constructCoverage/recordCompactConstructorMember
 cell | record | codeAccess | constructCoverage/recordCodeAccess
-cell | record | dependency | constructCoverage/recordDependency
+cell | record | dependency | constructCoverage/recordDependency, dependencyBan/annotationTargets, dependencyBan/recordPatternSwitch
 
 cell | enum | className | constructCoverage/enumName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | enum | classAnnotation | constructCoverage/enumClassAnnotation
 cell | enum | member | implicitMember/enumImplicitMethods, constructCoverage/enumConstantBodyMember
 cell | enum | codeAccess | constantFieldAccess/enumConstantRead, constructCoverage/enumMandatedMethodCall
-cell | enum | dependency | constructCoverage/enumDependency
+cell | enum | dependency | constructCoverage/enumDependency, dependencyBan/enumSwitch, dependencyBan/enumSwitchWithoutConstants, dependencyBan/enumSwitchTypeVariableSelector
 
 cell | interface | className | constructCoverage/interfaceName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | interface | classAnnotation | constructCoverage/interfaceClassAnnotation
