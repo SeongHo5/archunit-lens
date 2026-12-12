@@ -7,7 +7,9 @@ import org.jetbrains.intellij.platform.gradle.performanceTest.ProfilerName
 import org.jetbrains.intellij.platform.gradle.tasks.PublishPluginTask
 import org.jetbrains.intellij.platform.gradle.tasks.SignPluginTask
 import org.jetbrains.intellij.platform.gradle.tasks.TestIdePerformanceTask
+import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -52,6 +54,19 @@ intellijPlatform {
             providers.gradleProperty("pluginVerifierIdeVersion").orNull?.let { create(IntelliJPlatformType.IntellijIdea, it) }
         }
     }
+}
+
+// Issue #291: with the configuration cache, the Kotlin compile tasks get no classpath snapshot for the directories on
+// their classpath, such as build/classes/kotlin/main for compileTestKotlin. The IntelliJ Platform Gradle Plugin
+// registers the artifact type "directory" with attributes of its own, the configuration cache keeps the snapshot
+// transform only for that attribute set, and a classpath directory, which carries the artifact type alone, then
+// matches nothing and is dropped. Without this input, a change of the main classes left the build cache key and the
+// up-to-date check of compileTestKotlin unchanged. ClasspathNormalizer hashes the full class files, so a changed
+// inline function body or const value also counts; the ABI-only CompileClasspathNormalizer would miss both.
+tasks.withType<KotlinCompile>().configureEach {
+    inputs.files(libraries.filter { it.isDirectory })
+        .withPropertyName("classpathDirectories")
+        .withNormalizer(ClasspathNormalizer::class)
 }
 
 val archUnitReferenceSources: NamedDomainObjectProvider<Configuration> = configurations.register("archUnitReferenceSources") {
@@ -114,6 +129,24 @@ dependencies {
         bundledPlugin("com.intellij.java")
         javaCompiler()
         testFramework(TestFrameworkType.Platform)
+    }
+}
+
+intellijPlatform {
+    pluginVerification {
+        // The gate of docs/compatibility-policy.md. DEPRECATED_API_USAGES stays out: the policy allows a deprecated
+        // call while the since-build release line has no replacement.
+        failureLevel = listOf(
+            VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS,
+            VerifyPluginTask.FailureLevel.INTERNAL_API_USAGES,
+            VerifyPluginTask.FailureLevel.OVERRIDE_ONLY_API_USAGES,
+            VerifyPluginTask.FailureLevel.NON_EXTENDABLE_API_USAGES,
+            VerifyPluginTask.FailureLevel.SCHEDULED_FOR_REMOVAL_API_USAGES,
+            VerifyPluginTask.FailureLevel.EXPERIMENTAL_API_USAGES,
+        )
+        ides {
+            recommended()
+        }
     }
 }
 
