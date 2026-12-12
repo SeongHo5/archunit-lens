@@ -114,7 +114,6 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         val violations = listOf(
             ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", "import"),
             ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_ANNOTATION, "com.example.A"),
-            ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_META_ANNOTATION, "com.example.Meta"),
             ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.METHOD_META_ANNOTATION, "com.example.Meta"),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeEnum),
             ArchUnitViolation.ForbiddenFieldAccess(rule, ConditionExpr.AccessField("com.example.A", "field")),
@@ -162,12 +161,8 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
                 ForbiddenAnnotationKind.CLASS_ANNOTATION,
                 "com.example.Service",
             ) to ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.Service"),
-            ArchUnitViolation.ForbiddenAnnotation(
-                rule,
-                "com.example.Transactional",
-                ForbiddenAnnotationKind.CLASS_META_ANNOTATION,
-                "com.example.Proxy",
-            ) to ArchUnitLensBundle.message("inspection.problem.class.forbiddenMetaAnnotation", "com.example.Proxy"),
+            ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")) to
+                ArchUnitLensBundle.message("inspection.problem.class.forbiddenMetaAnnotation", "com.example.Proxy"),
             ArchUnitViolation.ForbiddenAnnotation(
                 rule,
                 "com.example.Transactional",
@@ -185,7 +180,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         }
         assertEquals(
             "Each forbidden-annotation kind needs its own detail",
-            3,
+            ForbiddenAnnotationKind.entries.size,
             expectedDetails.filter { it.first is ArchUnitViolation.ForbiddenAnnotation }.map { it.second }.distinct().size,
         )
     }

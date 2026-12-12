@@ -7,7 +7,6 @@ import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.SmartPointerManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
@@ -74,8 +73,7 @@ class AnnotationRetentionEvaluatorTest : BasePlatformTestCase() {
             val violations = ClassSubjectEvaluator.violations(rule, target, "com.example")
             assertEquals(target.name, if (expected == null || expected == required) 0 else 1, violations.size)
         }
-        val classRule = ClassMetaAnnotationRule("retention", qualifiedName, pointer)
-        assertEquals(target.name, expected == true, ClassSubjectEvaluator.isForbiddenMetaAnnotation(target.modifierList!!.annotations.single(), classRule))
+        assertEquals(target.name, expected == true, MetaAnnotationFacts.matches(target.modifierList!!.annotations.single(), qualifiedName) == true)
         val methodRule = MethodMetaAnnotationRule("retention", qualifiedName, pointer)
         val method = target.methods.single { !it.isConstructor }
         assertEquals(target.name, expected == true, ClassSubjectEvaluator.isForbiddenMetaAnnotation(method.modifierList.annotations.single(), methodRule))

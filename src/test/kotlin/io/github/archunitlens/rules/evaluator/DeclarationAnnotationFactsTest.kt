@@ -10,7 +10,6 @@ import com.intellij.psi.SmartPsiElementPointer
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.MemberConditionExpr
@@ -207,7 +206,7 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         assertEquals(label, classExpected, MetaAnnotationFacts.matches(aClass, marker))
         assertEquals(label, classExpected, ClassSubjectEvaluator.matchesPredicate(aClass, PACKAGE, PredicateExpr.AreMetaAnnotatedWith(marker, true)))
         aClass.modifierList!!.annotations.forEach { source ->
-            assertEquals(label, classExpected, ClassSubjectEvaluator.isForbiddenMetaAnnotation(source, ClassMetaAnnotationRule("decl", marker, pointer)))
+            assertEquals(label, classExpected, MetaAnnotationFacts.matches(source, marker) == true)
         }
         aClass.members().forEach { (member, subject) ->
             assertEquals("$label on ${member.name}", memberExpected, MetaAnnotationFacts.matches(member, marker))

@@ -90,7 +90,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 statusLine(
                     ArchUnitLensBundle.message(
                         "overview.status.unsupported",
-                        ArchUnitLensBundle.message("overview.unsupported.customOrMetaAnnotationPredicates"),
+                        ArchUnitLensBundle.message("overview.unsupported.argument", "notBeMetaAnnotatedWith", 1, "helper call"),
                     ),
                 ),
             ),
@@ -333,7 +333,14 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertEquals(2, discoveries.size)
         assertFalse(output.contains("services_should_end_with_service"))
         assertTrue(output.contains("custom_proxy_helper_is_unsupported"))
-        assertTrue(output.contains(ArchUnitLensBundle.message("overview.diagnostic.unsupported", "custom")))
+        assertTrue(
+            output.contains(
+                ArchUnitLensBundle.message(
+                    "overview.diagnostic.unsupported",
+                    ArchUnitLensBundle.message("overview.unsupported.argument", "notBeMetaAnnotatedWith", 1, "helper call"),
+                ),
+            ),
+        )
     }
 
     fun testFormatsNegativeMemberSubjectAndPolarity() {

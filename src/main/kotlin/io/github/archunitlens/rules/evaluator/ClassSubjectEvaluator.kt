@@ -10,7 +10,6 @@ import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiJavaFile
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
@@ -207,11 +206,6 @@ object ClassSubjectEvaluator {
     ): Boolean = annotation.isDeclaredAs(rule.forbiddenAnnotationQualifiedName)
 
     private fun PsiAnnotation.isDeclaredAs(qualifiedName: String): Boolean = DeclarationAnnotationFacts.of(this)?.matches(qualifiedName) == true
-
-    fun isForbiddenMetaAnnotation(
-        annotation: PsiAnnotation,
-        rule: ClassMetaAnnotationRule,
-    ): Boolean = MetaAnnotationFacts.matches(annotation, rule.forbiddenMetaAnnotationQualifiedName) == true
 
     private fun PsiClass.metaAnnotationState(qualifiedName: String): Boolean? = MetaAnnotationFacts.matches(this, qualifiedName)
 

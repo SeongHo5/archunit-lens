@@ -29,7 +29,6 @@ import com.intellij.psi.util.PsiUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.LiveArchRule
@@ -112,7 +111,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         }
         val forbiddenExplicitImports = forbiddenImportMatches.values.mapTo(mutableSetOf()) { it.targetQualifiedName }
         val annotationRules = rules.filterIsInstance<ForbiddenAnnotationRule>()
-        val classMetaAnnotationRules = rules.filterIsInstance<ClassMetaAnnotationRule>()
         val methodMetaAnnotationRules = rules.filterIsInstance<MethodMetaAnnotationRule>()
         val memberConventionRules = rules.filterIsInstance<MemberConventionRule>()
         val classConventionRules = rules.filterIsInstance<ClassConventionRule>()
@@ -281,7 +279,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     reportAnonymousClass(aClass)
                     return
                 }
-                aClass.modifierList?.annotations?.forEach { annotation -> reportClassAnnotation(aClass, annotation) }
+                aClass.modifierList?.annotations?.forEach(::reportClassAnnotation)
                 val nameIdentifier = aClass.nameIdentifier ?: return
                 classConventionRules
                     .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession) }
@@ -417,8 +415,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 reporter.report(anchor, ArchUnitViolation.UndeclaredTarget(violation, target))
             }
 
-            /** The exact annotation shapes report on the annotation of [annotatedClass] that they forbid. */
-            private fun reportClassAnnotation(annotatedClass: PsiClass, annotation: PsiAnnotation) {
+            /** The exact forbidden-annotation shape reports on the class annotation that it forbids. */
+            private fun reportClassAnnotation(annotation: PsiAnnotation) {
                 val annotationName = annotation.qualifiedName ?: return
                 annotationRules
                     .firstOrNull { ClassSubjectEvaluator.isForbiddenAnnotation(annotation, it) }
@@ -430,20 +428,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                                 annotationName,
                                 ForbiddenAnnotationKind.CLASS_ANNOTATION,
                                 rule.forbiddenAnnotationQualifiedName,
-                            ),
-                        )
-                    }
-                classMetaAnnotationRules
-                    .filter { annotatedClass.isInterface }
-                    .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule) }
-                    ?.let { rule ->
-                        reporter.report(
-                            annotation,
-                            ArchUnitViolation.ForbiddenAnnotation(
-                                rule,
-                                annotationName,
-                                ForbiddenAnnotationKind.CLASS_META_ANNOTATION,
-                                rule.forbiddenMetaAnnotationQualifiedName,
                             ),
                         )
                     }
@@ -601,7 +585,6 @@ private fun LiveArchRule.isEnabledBy(
     is ClassConventionRule -> condition.isEnabledBy(settings)
     is PackageDependencyBanRule -> settings.dependencyRulesEnabled
     is ForbiddenAnnotationRule,
-    is ClassMetaAnnotationRule,
     is MethodMetaAnnotationRule,
     -> settings.annotationRulesEnabled
     is MemberConventionRule -> settings.memberDeclarationRulesEnabled

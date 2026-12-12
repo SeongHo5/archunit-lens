@@ -199,7 +199,6 @@ private fun ConditionExpr.requiresAnnotation(): Boolean = (this is ConditionExpr
  */
 internal enum class ForbiddenAnnotationKind {
     CLASS_ANNOTATION,
-    CLASS_META_ANNOTATION,
     METHOD_META_ANNOTATION,
 }
 
@@ -297,10 +296,6 @@ internal fun ArchUnitViolation.detailMessage(): String = when (this) {
     is ArchUnitViolation.ForbiddenAnnotation -> when (kind) {
         ForbiddenAnnotationKind.CLASS_ANNOTATION -> ArchUnitLensBundle.message(
             "inspection.problem.class.forbiddenAnnotation",
-            forbiddenQualifiedName,
-        )
-        ForbiddenAnnotationKind.CLASS_META_ANNOTATION -> ArchUnitLensBundle.message(
-            "inspection.problem.class.forbiddenMetaAnnotation",
             forbiddenQualifiedName,
         )
         ForbiddenAnnotationKind.METHOD_META_ANNOTATION -> ArchUnitLensBundle.message(

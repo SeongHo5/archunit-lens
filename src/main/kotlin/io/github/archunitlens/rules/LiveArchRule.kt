@@ -73,18 +73,6 @@ data class ForbiddenAnnotationRule(
 
 /**
  * Rule forbidding annotations that are themselves annotated with
- * [forbiddenMetaAnnotationQualifiedName] on interfaces.
- */
-data class ClassMetaAnnotationRule(
-    override val ruleName: String,
-    val forbiddenMetaAnnotationQualifiedName: String,
-    override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
-    override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
-    override val reason: String? = null,
-) : LiveArchRule
-
-/**
- * Rule forbidding annotations that are themselves annotated with
  * [forbiddenMetaAnnotationQualifiedName] on methods declared in interfaces.
  */
 data class MethodMetaAnnotationRule(

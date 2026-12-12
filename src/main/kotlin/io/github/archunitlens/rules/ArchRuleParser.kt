@@ -51,7 +51,6 @@ private val PRIMITIVE_TYPE_NAMES = setOf(
 internal enum class ExactHandlerFamily {
     PACKAGE_DEPENDENCY_BAN,
     FORBIDDEN_ANNOTATION,
-    CLASS_META_ANNOTATION,
     METHOD_META_ANNOTATION,
     CODE_ACCESS,
 }
@@ -240,7 +239,6 @@ object ArchRuleParser {
         is ClassConventionRule -> copy(reason = reason)
         is PackageDependencyBanRule -> copy(reason = reason)
         is ForbiddenAnnotationRule -> copy(reason = reason)
-        is ClassMetaAnnotationRule -> copy(reason = reason)
         is MethodMetaAnnotationRule -> copy(reason = reason)
         is NoClassesCodeAccessRule -> copy(reason = reason)
         is MemberConventionRule -> copy(reason = reason)
@@ -282,9 +280,7 @@ object ArchRuleParser {
     ): ExactHandlerDecision {
         if (!family.owns(calls)) return ExactHandlerDecision.NotApplicable
         calls.validateStaticArguments()?.let { reason ->
-            val metaAnnotationFamily = family == ExactHandlerFamily.CLASS_META_ANNOTATION ||
-                family == ExactHandlerFamily.METHOD_META_ANNOTATION
-            val stableReason = if (metaAnnotationFamily && reason !is UnsupportedReason.UnresolvedSymbol) {
+            val stableReason = if (family == ExactHandlerFamily.METHOD_META_ANNOTATION && reason !is UnsupportedReason.UnresolvedSymbol) {
                 UnsupportedReason.CustomOrMetaAnnotationPredicates
             } else {
                 reason
@@ -298,7 +294,6 @@ object ArchRuleParser {
         val rule = when (family) {
             ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN -> parsePackageDependencyBan(source, calls)
             ExactHandlerFamily.FORBIDDEN_ANNOTATION -> parseForbiddenAnnotation(source, calls)
-            ExactHandlerFamily.CLASS_META_ANNOTATION -> parseClassMetaAnnotation(source, calls)
             ExactHandlerFamily.METHOD_META_ANNOTATION -> parseMethodMetaAnnotation(source, calls)
             ExactHandlerFamily.CODE_ACCESS -> parseNoClassesCodeAccess(source, calls)
         }
@@ -473,35 +468,6 @@ object ArchRuleParser {
         )
     }
 
-    private fun parseClassMetaAnnotation(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): ClassMetaAnnotationRule? {
-        if (calls.firstOrNull()?.name != "classes") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return null
-        if (!calls.matchesExactShape(
-                predicateNames = listOf("classes", "that", "areInterfaces"),
-                conditionNames = listOf("notBeMetaAnnotatedWith"),
-            )
-        ) {
-            return null
-        }
-        if (calls.take(shouldIndex).none { it.name == "areInterfaces" }) return null
-
-        val forbiddenMetaAnnotation = calls
-            .drop(shouldIndex + 1)
-            .firstAnnotationArg("notBeMetaAnnotatedWith", source.initializer)
-            ?: return null
-
-        return ClassMetaAnnotationRule(
-            ruleName = source.ruleName,
-            forbiddenMetaAnnotationQualifiedName = forbiddenMetaAnnotation,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
-    }
-
     private fun parseMethodMetaAnnotation(
         source: ArchRuleSource,
         calls: List<RawCall>,
@@ -618,8 +584,6 @@ object ArchRuleParser {
                     )
             ExactHandlerFamily.FORBIDDEN_ANNOTATION -> predicateNames == listOf("noClasses", "that", "resideInAPackage") &&
                 conditionNames == listOf("beAnnotatedWith")
-            ExactHandlerFamily.CLASS_META_ANNOTATION -> predicateNames == listOf("classes", "that", "areInterfaces") &&
-                conditionNames == listOf("notBeMetaAnnotatedWith")
             ExactHandlerFamily.METHOD_META_ANNOTATION ->
                 predicateNames == listOf("methods", "that", "areDeclaredInClassesThat", "areInterfaces") &&
                     conditionNames == listOf("notBeMetaAnnotatedWith")
@@ -1497,15 +1461,6 @@ object ArchRuleParser {
             reason = reason,
             supportStatus = SupportStatus.Supported,
             polarity = calls.rootPolarity(),
-        )
-        is ClassMetaAnnotationRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = calls.predicateExpr(source.initializer) ?: PredicateExpr.Leaf("areInterfaces"),
-            condition = ConditionExpr.Leaf("notBeMetaAnnotatedWith($forbiddenMetaAnnotationQualifiedName)"),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
         )
         is MethodMetaAnnotationRule -> RuleDescriptor(
             subject = SubjectKind.Methods,
