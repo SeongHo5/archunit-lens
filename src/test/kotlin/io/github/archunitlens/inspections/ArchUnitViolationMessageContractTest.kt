@@ -10,6 +10,8 @@ import io.github.archunitlens.assertSamplesCoverSealedLeaves
 import io.github.archunitlens.inspections.quickfix.GoToArchRuleQuickFix
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.ClassPosition
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
@@ -36,8 +38,39 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ClassConditionViolation.MissingAnnotation("com.example.A"),
             ClassConditionViolation.ForbiddenAnnotation("com.example.A"),
             ClassConditionViolation.OutsidePackages(listOf("..p..")),
+            ClassConditionViolation.InsidePackages(listOf("..p..")),
             ClassConditionViolation.MissingSuffix("Suffix"),
             ClassConditionViolation.ForbiddenSuffix("Suffix"),
+            ClassConditionViolation.MissingSimpleName("Name"),
+            ClassConditionViolation.ForbiddenSimpleName("Name"),
+            ClassConditionViolation.MissingPrefix("Prefix"),
+            ClassConditionViolation.ForbiddenPrefix("Prefix"),
+            ClassConditionViolation.MissingInfix("Infix"),
+            ClassConditionViolation.ForbiddenInfix("Infix"),
+            ClassConditionViolation.MissingFullyQualifiedName("a.B"),
+            ClassConditionViolation.ForbiddenFullyQualifiedName("a.B"),
+            ClassConditionViolation.MissingNamePattern(".*B"),
+            ClassConditionViolation.ForbiddenNamePattern(".*B"),
+            ClassConditionViolation.MissingPosition(ClassPosition.TOP_LEVEL),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.TOP_LEVEL),
+            ClassConditionViolation.MissingPosition(ClassPosition.NESTED),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.NESTED),
+            ClassConditionViolation.MissingPosition(ClassPosition.MEMBER),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.MEMBER),
+            ClassConditionViolation.MissingPosition(ClassPosition.INNER),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.INNER),
+            ClassConditionViolation.MissingPosition(ClassPosition.ANONYMOUS),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.ANONYMOUS),
+            ClassConditionViolation.MissingPosition(ClassPosition.LOCAL),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.LOCAL),
+            ClassConditionViolation.MissingVisibility(ClassVisibility.PUBLIC),
+            ClassConditionViolation.ForbiddenVisibility(ClassVisibility.PUBLIC),
+            ClassConditionViolation.MissingVisibility(ClassVisibility.PROTECTED),
+            ClassConditionViolation.ForbiddenVisibility(ClassVisibility.PROTECTED),
+            ClassConditionViolation.MissingVisibility(ClassVisibility.PACKAGE_PRIVATE),
+            ClassConditionViolation.ForbiddenVisibility(ClassVisibility.PACKAGE_PRIVATE),
+            ClassConditionViolation.MissingVisibility(ClassVisibility.PRIVATE),
+            ClassConditionViolation.ForbiddenVisibility(ClassVisibility.PRIVATE),
             ClassConditionViolation.MustBeInterface,
             ClassConditionViolation.MustNotBeInterface,
             ClassConditionViolation.MustBeEnum,
@@ -49,6 +82,11 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ClassConditionViolation.MissingMetaAnnotation("com.example.A"),
             ClassConditionViolation.ForbiddenMetaAnnotation("com.example.A"),
             ClassConditionViolation.MissingAssignableType("com.example.A"),
+            ClassConditionViolation.ForbiddenAssignableType("com.example.A"),
+            ClassConditionViolation.MissingAssignableFrom("com.example.A"),
+            ClassConditionViolation.ForbiddenAssignableFrom("com.example.A"),
+            ClassConditionViolation.MissingImplementation("com.example.A"),
+            ClassConditionViolation.ForbiddenImplementation("com.example.A"),
         )
         assertSamplesCoverSealedLeaves(ClassConditionViolation::class.java, violations)
 

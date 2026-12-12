@@ -55,10 +55,12 @@ class ArchRuleParserLeafNameTableTest {
 
     private companion object {
         /**
-         * Class conditions whose argument is a `JavaModifier` constant, validated by `validateStaticClassArguments`
-         * through the static fact resolver on the class path only. Member leaves must never be listed here.
+         * Class predicates and conditions whose argument is a `JavaModifier` constant, validated by
+         * `validateStaticClassArguments` through the static fact resolver on the class path only. Member leaves must
+         * never be listed here.
          */
         val NAMES_WITHOUT_EXPECTATION = mapOf(
+            "CLASS_PREDICATE_LEAF_NAMES" to setOf("haveModifier", "doNotHaveModifier"),
             "CLASS_CONDITION_LEAF_NAMES" to setOf("haveModifier", "notHaveModifier"),
         )
     }

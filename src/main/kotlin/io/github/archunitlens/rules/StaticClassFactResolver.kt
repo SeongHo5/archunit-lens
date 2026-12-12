@@ -79,10 +79,9 @@ internal class StaticClassFactResolver(
         if (field.containingClass?.qualifiedName != ARCHUNIT_JAVA_MODIFIER_FQN) {
             return StaticArgumentResult.Unsupported("modifier '${reference.text}' is not ArchUnit JavaModifier")
         }
-        return when (field.name) {
-            ClassModifier.FINAL.name -> StaticArgumentResult.Resolved(ClassModifier.FINAL)
-            else -> StaticArgumentResult.Unsupported("ArchUnit JavaModifier.${field.name} is not supported for classes")
-        }
+        return ClassModifier.entries.firstOrNull { it.name == field.name }
+            ?.let { StaticArgumentResult.Resolved(it) }
+            ?: StaticArgumentResult.Unsupported("ArchUnit JavaModifier.${field.name} is not supported for classes")
     }
 
     private fun PsiExpression?.literalStringArrayValues(): List<String>? {

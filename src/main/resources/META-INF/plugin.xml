@@ -17,6 +17,14 @@
                 enabledByDefault="true"
                 level="WARNING"
                 implementationClass="io.github.archunitlens.inspections.ArchUnitLensInspection"/>
+        <localInspection
+                language="JAVA"
+                shortName="ArchUnitLensRuleLint"
+                key="ruleLint.display.name"
+                groupKey="inspection.group.name"
+                enabledByDefault="true"
+                level="WARNING"
+                implementationClass="io.github.archunitlens.inspections.ArchUnitLensRuleLintInspection"/>
         <toolWindow
                 id="ArchUnit Lens"
                 anchor="right"

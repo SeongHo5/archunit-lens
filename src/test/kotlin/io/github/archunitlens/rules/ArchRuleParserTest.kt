@@ -1213,7 +1213,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             "notBeInterfaces()" to ConditionExpr.BeInterfaces(required = false),
             "beEnums()" to ConditionExpr.BeEnums(required = true),
             "notBeEnums()" to ConditionExpr.BeEnums(required = false),
-            "beAssignableTo(\"com.example.Base\")" to ConditionExpr.BeAssignableTo("com.example.Base"),
+            "beAssignableTo(\"com.example.Base\")" to ConditionExpr.BeAssignableTo("com.example.Base", required = true),
         )
 
         cases.forEach { (condition, expected) ->
@@ -1519,7 +1519,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 @ArchTest static final ArchRule rule = classes().should().haveModifier(com.example.JavaModifier.FINAL);
             """,
             "unsupportedModifier" to """
-                @ArchTest static final ArchRule rule = classes().should().haveModifier(com.tngtech.archunit.core.domain.JavaModifier.STATIC);
+                @ArchTest static final ArchRule rule = classes().should().haveModifier(com.tngtech.archunit.core.domain.JavaModifier.VOLATILE);
             """,
         )
         myFixture.addFileToProject(

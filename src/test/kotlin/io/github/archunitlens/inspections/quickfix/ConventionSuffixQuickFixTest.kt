@@ -21,6 +21,8 @@ import io.github.archunitlens.inspections.ViolationTarget
 import io.github.archunitlens.inspections.quickFixes
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassModifier
+import io.github.archunitlens.rules.ClassPosition
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
@@ -56,8 +58,28 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
             ClassConditionViolation.MissingAnnotation("com.example.A"),
             ClassConditionViolation.ForbiddenAnnotation("com.example.A"),
             ClassConditionViolation.OutsidePackages(listOf("..p..")),
+            ClassConditionViolation.InsidePackages(listOf("..p..")),
             ClassConditionViolation.MissingSuffix("Service"),
             ClassConditionViolation.ForbiddenSuffix("Service"),
+            ClassConditionViolation.MissingSimpleName("Name"),
+            ClassConditionViolation.ForbiddenSimpleName("Name"),
+            ClassConditionViolation.MissingPrefix("Prefix"),
+            ClassConditionViolation.ForbiddenPrefix("Prefix"),
+            ClassConditionViolation.MissingInfix("Infix"),
+            ClassConditionViolation.ForbiddenInfix("Infix"),
+            ClassConditionViolation.MissingFullyQualifiedName("a.B"),
+            ClassConditionViolation.ForbiddenFullyQualifiedName("a.B"),
+            ClassConditionViolation.MissingNamePattern(".*B"),
+            ClassConditionViolation.ForbiddenNamePattern(".*B"),
+            ClassConditionViolation.MissingPosition(ClassPosition.TOP_LEVEL),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.TOP_LEVEL),
+            ClassConditionViolation.MissingVisibility(ClassVisibility.PUBLIC),
+            ClassConditionViolation.ForbiddenVisibility(ClassVisibility.PUBLIC),
+            ClassConditionViolation.ForbiddenAssignableType("com.example.A"),
+            ClassConditionViolation.MissingAssignableFrom("com.example.A"),
+            ClassConditionViolation.ForbiddenAssignableFrom("com.example.A"),
+            ClassConditionViolation.MissingImplementation("com.example.A"),
+            ClassConditionViolation.ForbiddenImplementation("com.example.A"),
             ClassConditionViolation.MustBeInterface,
             ClassConditionViolation.MustNotBeInterface,
             ClassConditionViolation.MustBeEnum,
