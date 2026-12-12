@@ -34,6 +34,7 @@ codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.LambdaAr
 codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.RedundantInferredCall | archunit-only | #324: javac keeps the written order of the cast that infers the receiver type, which the PSI does not prove, so the owner stays unknown
 codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ReturnLambdaCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
 codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ReturnLambdaVarCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
+dependencyBan/intersectionReceiver | domain_must_not_depend_on_infrastructure | com.example.domain.UnboundVarargsReferenceSubCall | archunit-only | #324: javac infers the receiver of the method reference from the cast in its context, which the PSI does not prove, so the owner stays unknown
 
 # Implicit members (#138, #139)
 implicitMember/implicitSuperConstructorCall | no_Base_constructor | com.example.access.Child | archunit-only | #139: the implicit default constructor calls the superclass constructor

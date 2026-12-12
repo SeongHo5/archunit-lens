@@ -18,6 +18,7 @@ import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiExpressionList
 import com.intellij.psi.PsiExpressionStatement
 import com.intellij.psi.PsiField
+import com.intellij.psi.PsiFunctionalExpression
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiForeachStatementBase
 import com.intellij.psi.PsiImportStaticStatement
@@ -123,7 +124,8 @@ internal val SymbolicOwner.binaryNameOrNull: String?
  * Method references record the method handle owner, which is the declaring class. javac instead desugars
  * `super::m`, array-only members, varargs-adapted references, protected methods declared in another package, and
  * references whose declaring class is inaccessible at the reference into a lambda whose call follows the
- * qualified-access rule. A reference whose functional interface has an intersection or union parameter type is
+ * qualified-access rule; an unbound one has no owner when a cast to an intersection type may reach the context that its
+ * function type is inferred from. A reference whose functional interface has an intersection or union parameter type is
  * desugared too; javac 17 and 21 cast the erased receiver to the declaring class, which stays the recorded owner, while
  * javac 25 records the erasure of the type variable (#142).
  * Constructor references record the constructed class or array type.
@@ -155,8 +157,20 @@ internal object SymbolicAccessOwner {
             (member.hasModifierProperty(PsiModifier.PROTECTED) && declaringClass.packageName() != reference.packageName()) ||
             !JavaPsiFacade.getInstance(reference.project).resolveHelper.isAccessible(declaringClass, reference, null)
         if (!desugaredToLambda) return declaringClass.owner()
-        val qualifier = reference.qualifierExpression ?: return siteOwner(siteType, declaringClass)
-        return qualifiedOwner(qualifier, declaringClass)
+        val qualifier = reference.qualifierExpression
+        if (qualifier != null && (qualifier as? PsiReferenceExpression)?.resolve() !is PsiClass) {
+            return qualifiedOwner(qualifier, declaringClass)
+        }
+        // The receiver of an unbound reference is the first parameter of its function type, which javac infers from the
+        // context of the reference, so a written bound that the PSI drops may be its erasure.
+        if (!member.hasModifierProperty(PsiModifier.STATIC) && reference.contextMayHaveWrittenBounds()) return SymbolicOwner.Unknown
+        return siteOwner(siteType, declaringClass)
+    }
+
+    private fun PsiMethodReferenceExpression.contextMayHaveWrittenBounds(): Boolean {
+        val walks = IntersectionCastWalks.of(containingFile ?: return false) ?: return false
+        val context = outermostContext() ?: return true
+        return walks.writtenConjuncts(context)?.isNotEmpty() ?: true
     }
 
     private fun PsiElement.qualifierSiteType(): PsiType? = when (this) {
@@ -450,10 +464,10 @@ internal class IntersectionCastWalks private constructor() {
         get() = sourceWalks.get()
 
     /**
-     * The written conjuncts of the intersection casts that reach [qualifier], or null when it reads an implicitly typed
-     * variable whose source is not known.
+     * The written conjuncts of the intersection casts that reach [qualifier], an expression or the context of a function
+     * type, or null when it reads an implicitly typed variable whose source is not known.
      */
-    fun writtenConjuncts(qualifier: PsiExpression): List<PsiType>? {
+    fun writtenConjuncts(qualifier: PsiElement): List<PsiType>? {
         val reach = reach(qualifier, HashMap(), qualifierWalks).reach
         if (!reach.provable) return null
         return reach.casts.flatMap { it.writtenIntersection().orEmpty() }
@@ -583,12 +597,13 @@ private fun PsiVariable.inferenceSource(): PsiElement? = when (this) {
 }
 
 /**
- * The expression that contains this lambda and that is not itself part of an expression, such as the call the lambda
- * is passed to; for a lambda that another lambda returns, the one that contains the returning lambda. Null for a
- * lambda in the result of a switch expression, given by a switch rule or `yield`: the IDE does not type its parameter
- * as javac does when the switch expression is an argument of a generic call, so no source of that type is proven.
+ * The expression that contains this lambda or method reference and that is not itself part of an expression, such as
+ * the call it is passed to; for one that a lambda returns, the one that contains the returning lambda. Null for one in
+ * the result of a switch expression, given by a switch rule or `yield`: the IDE does not type the parameters of its
+ * function type as javac does when the switch expression is an argument of a generic call, so no source of that type
+ * is proven.
  */
-private fun PsiLambdaExpression.outermostContext(): PsiElement? {
+private fun PsiFunctionalExpression.outermostContext(): PsiElement? {
     var outermost: PsiElement = this
     while (true) {
         outermost = when (val parent = outermost.parent) {

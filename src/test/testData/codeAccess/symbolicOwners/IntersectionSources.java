@@ -257,4 +257,12 @@ class IntersectionSources {
         var all = arr((Api & SubApi) value);
         return all::clone;
     }
+
+    void unboundVarargsReference(Object value) {
+        each((Api & SubApi) value, SubApi::callAll);
+    }
+
+    void unboundVarargsReferenceOfOneBound(Object value) {
+        each((SubApi) value, SubApi::callAll);
+    }
 }
