@@ -1187,6 +1187,26 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         }
     }
 
+    fun testClassLiteralsOfDefaultPackageAnnotationsKeepClassConventionsLive() {
+        listOf("DefaultMarker", "DefaultTransient").forEach { name ->
+            myFixture.addFileToProject("$name.java", "public @interface $name {}")
+        }
+
+        val annotationRule = parseSingleRule(
+            classConventionRule("areAnnotatedWith(DefaultMarker.class)", "beAnnotatedWith(DefaultTransient.class)"),
+        ) as ClassConventionRule
+        assertEquals(PredicateExpr.AreAnnotatedWith("DefaultMarker"), annotationRule.predicate)
+        assertEquals(ConditionExpr.BeAnnotatedWith("DefaultTransient", required = true), annotationRule.condition)
+        val metaAnnotationRule = parseSingleRule(
+            classConventionRule("areNotInterfaces()", "notBeMetaAnnotatedWith(DefaultMarker.class)"),
+        ) as ClassConventionRule
+        assertEquals(ConditionExpr.BeMetaAnnotatedWith("DefaultMarker", required = false), metaAnnotationRule.condition)
+
+        val unresolved = discoverSingleRule(classConventionRule("areInterfaces()", "notBeAnnotatedWith(MissingMarker.class)"))
+        assertNull(unresolved.liveRule)
+        assertEquals(UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "MissingMarker"), unresolved.unsupportedReason())
+    }
+
     fun testDanglingClassPredicateTokensStayMetadataOnly() {
         val malformedRules = listOf(
             "classes().that().should().beEnums()",

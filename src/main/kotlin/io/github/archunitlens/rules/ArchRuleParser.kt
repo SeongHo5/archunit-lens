@@ -1093,8 +1093,8 @@ object ArchRuleParser {
         factResolver: StaticClassFactResolver,
     ): PredicateExpr? = when (call.name) {
         !in CLASS_PREDICATE_LEAF_NAMES -> null
-        "areAnnotatedWith" -> call.staticQualifiedType(context)?.let(PredicateExpr::AreAnnotatedWith)
-        "areNotAnnotatedWith" -> call.staticQualifiedType(context)?.let(PredicateExpr::AreNotAnnotatedWith)
+        "areAnnotatedWith" -> call.staticQualifiedType()?.let(PredicateExpr::AreAnnotatedWith)
+        "areNotAnnotatedWith" -> call.staticQualifiedType()?.let(PredicateExpr::AreNotAnnotatedWith)
         "areMetaAnnotatedWith" -> call.staticallyResolvableType(context)
             ?.let { PredicateExpr.AreMetaAnnotatedWith(it, expected = true) }
         "areNotMetaAnnotatedWith" -> call.staticallyResolvableType(context)
@@ -1172,8 +1172,8 @@ object ArchRuleParser {
         factResolver: StaticClassFactResolver,
     ): ConditionExpr? = when (call.name) {
         !in CLASS_CONDITION_LEAF_NAMES -> null
-        "beAnnotatedWith" -> call.staticQualifiedType(context)?.let { ConditionExpr.BeAnnotatedWith(it, required = true) }
-        "notBeAnnotatedWith" -> call.staticQualifiedType(context)?.let { ConditionExpr.BeAnnotatedWith(it, required = false) }
+        "beAnnotatedWith" -> call.staticQualifiedType()?.let { ConditionExpr.BeAnnotatedWith(it, required = true) }
+        "notBeAnnotatedWith" -> call.staticQualifiedType()?.let { ConditionExpr.BeAnnotatedWith(it, required = false) }
         "beMetaAnnotatedWith" -> call.staticallyResolvableType(context)
             ?.let { ConditionExpr.BeMetaAnnotatedWith(it, required = true) }
         "notBeMetaAnnotatedWith" -> call.staticallyResolvableType(context)
@@ -1377,11 +1377,8 @@ object ArchRuleParser {
         return UnsupportedReason.UnsupportedArgument(name, 0, "invalid regular expression: ${error.description}")
     }
 
-    private fun RawCall.staticQualifiedType(context: PsiExpression): String? = stringArgs.singleOrNull()?.takeIf { it.contains('.') }
-        ?: arguments.singleOrNull()
-            ?.let { it as? RawArgument.ClassLiteral }
-            ?.resolvedQualifiedName
-            ?.let { qualifyClassLiteral(it, context) }
+    private fun RawCall.staticQualifiedType(): String? = stringArgs.singleOrNull()?.takeIf { it.contains('.') }
+        ?: (arguments.singleOrNull() as? RawArgument.ClassLiteral)?.resolvedQualifiedName
 
     private fun RawCall.supportedPackagePatterns(): List<String>? = stringArgs.takeIf { patterns ->
         patterns.isNotEmpty() && patterns.all { PackagePattern.isSupported(it) }
@@ -1411,7 +1408,7 @@ object ArchRuleParser {
     }
 
     private fun RawCall.staticallyResolvableType(context: PsiExpression): String? {
-        val binaryName = staticQualifiedType(context) ?: return null
+        val binaryName = staticQualifiedType() ?: return null
         return findClassByBinaryName(context.project, binaryName, context.resolveScope)?.jvmBinaryName
     }
 
@@ -1441,7 +1438,7 @@ object ArchRuleParser {
                 ) {
                     it.staticallyResolvableType(context) == null
                 } else {
-                    it.staticQualifiedType(context) == null
+                    it.staticQualifiedType() == null
                 }
         }
         if (typeCall != null) {

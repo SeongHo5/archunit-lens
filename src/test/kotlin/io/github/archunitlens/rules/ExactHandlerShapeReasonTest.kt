@@ -70,7 +70,7 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
         )
     }
 
-    /** The exact shapes take the binary name of a resolved class literal as it is; the convention path re-qualifies it. */
+    /** A resolved class literal names its class by the binary name, which for the default package has no dot. */
     fun testAnnotationTargetsInTheDefaultPackage() {
         myFixture.addFileToProject("DefaultPackageShapeReasons.java", testData("archrules/defaultPackageShapeReasons.java"))
 
@@ -79,7 +79,7 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
                 "forbidden_default_package_annotation" to LIVE,
                 "exclusivity_default_package_annotation" to LIVE,
                 "class_meta_default_package_annotation" to LIVE,
-                "convention_default_package_annotation" to UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "DefaultMarker"),
+                "convention_default_package_annotation" to LIVE,
             ),
         )
     }

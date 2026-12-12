@@ -1317,6 +1317,35 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warnings[2].contains(ArchUnitLensBundle.message("inspection.problem.class.missingAnnotation", "com.example.Mapper")))
     }
 
+    fun testClassConventionWithADefaultPackageAnnotationClassLiteralIsLive() {
+        myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", testData("realLibrary/junit/AnalyzeClasses.java"))
+        myFixture.addFileToProject("DefaultMarker.java", "public @interface DefaultMarker {}")
+        myFixture.addFileToProject(
+            "DefaultPackageRules.java",
+            """
+                import com.tngtech.archunit.junit.AnalyzeClasses;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                @AnalyzeClasses(packages = "")
+                class DefaultPackageRules {
+                    @ArchTest
+                    static final ArchRule orders_are_not_marked = classes().that().haveSimpleNameEndingWith("Order")
+                            .should().notBeAnnotatedWith(DefaultMarker.class);
+                }
+            """.trimIndent(),
+        )
+
+        assertSingleClassWarning(
+            "@DefaultMarker class Order {}",
+            "Order",
+            ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "DefaultMarker"),
+            expectedText = "@DefaultMarker",
+        )
+        assertNoClassWarning("class PlainOrder {}")
+    }
+
     fun testClassConventionRequiresEveryLeafFamilySetting() {
         myFixture.addFileToProject(
             "src/test/java/com/example/Mapper.java",
