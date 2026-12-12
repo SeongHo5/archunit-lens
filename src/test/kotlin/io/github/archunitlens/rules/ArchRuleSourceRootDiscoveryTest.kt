@@ -6,6 +6,7 @@ import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.markContentRoot
 import io.github.archunitlens.testing.withContentRoot
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
@@ -19,6 +20,7 @@ import io.github.archunitlens.ui.RuleOverviewItem
 class ArchRuleSourceRootDiscoveryTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("src/test/java/com/example/KeptRules.java", ruleSource("KeptRules", "kept_rule"))
     }
