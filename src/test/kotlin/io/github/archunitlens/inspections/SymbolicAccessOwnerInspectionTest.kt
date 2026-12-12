@@ -190,7 +190,8 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
      * so may an array element or an assignment that such a type reaches, and the parameter of a lambda that another
      * lambda returns. The parameter of a lambda in the result of a switch expression is unknown in such a file even
      * with a written target type. A variable with a written type keeps that type, as does the parameter of a lambda
-     * that a method returns.
+     * that a method returns. A method reference that javac compiles into a lambda, such as one with varargs, follows
+     * the same rule; a plain one names the declaring class.
      */
     fun testIntersectionReceiversFollowTheOrderOfTheirSource() {
         val file = myFixture.addFileToProject("com/example/IntersectionSources.java", testData("IntersectionSources.java"))
@@ -235,6 +236,10 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
             ),
             calls,
         )
+        val references = PsiTreeUtil.findChildrenOfType(file, PsiMethodReferenceExpression::class.java).map { reference ->
+            PsiTreeUtil.getParentOfType(reference, PsiMethod::class.java)?.name to SymbolicAccessOwner.of(reference, reference.resolve() as? PsiMember)
+        }
+        assertEquals(listOf("varargsReference" to SymbolicOwner.Unknown, "plainReference" to owner("Api")), references)
     }
 
     private fun warningsIn(className: String): List<Pair<String, String>> {

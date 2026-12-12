@@ -154,7 +154,8 @@ internal object SymbolicAccessOwner {
             (member.hasModifierProperty(PsiModifier.PROTECTED) && declaringClass.packageName() != reference.packageName()) ||
             !JavaPsiFacade.getInstance(reference.project).resolveHelper.isAccessible(declaringClass, reference, null)
         if (!desugaredToLambda) return declaringClass.owner()
-        return siteOwner(siteType, declaringClass)
+        val qualifier = reference.qualifierExpression ?: return siteOwner(siteType, declaringClass)
+        return qualifiedOwner(qualifier, declaringClass)
     }
 
     private fun PsiElement.qualifierSiteType(): PsiType? = when (this) {

@@ -9,6 +9,9 @@ class IntersectionSources {
 
     interface Api {
         void call();
+
+        default void callAll(String... names) {
+        }
     }
 
     interface SubApi extends Api {
@@ -228,5 +231,15 @@ class IntersectionSources {
         java.util.function.Consumer<SubApi> action = switch (k) {
             default -> p -> p.call();
         };
+    }
+
+    java.util.function.Consumer<String> varargsReference(Object value) {
+        var both = (Api & SubApi) value;
+        return both::callAll;
+    }
+
+    Runnable plainReference(Object value) {
+        var both = (Api & SubApi) value;
+        return both::call;
     }
 }
