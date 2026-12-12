@@ -18,9 +18,9 @@ import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiExpressionList
 import com.intellij.psi.PsiExpressionStatement
 import com.intellij.psi.PsiField
-import com.intellij.psi.PsiFunctionalExpression
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiForeachStatementBase
+import com.intellij.psi.PsiFunctionalExpression
 import com.intellij.psi.PsiImportStaticStatement
 import com.intellij.psi.PsiInstanceOfExpression
 import com.intellij.psi.PsiIntersectionType
