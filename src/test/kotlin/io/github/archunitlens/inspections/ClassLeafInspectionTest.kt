@@ -164,6 +164,28 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /** `resideOutsideOfPackage(s)` negates the package match of `resideInAnyPackage`, including `(*)` capture groups. */
+    fun testResideOutsideOfPackageLeaves() {
+        addRules("outsideRules.java", supported = 3)
+        assertEquals(
+            setOf("place_classes_reside_deeper: com.example.place.internal.InternalHelper"),
+            warnings("InternalHelper.java"),
+        )
+        assertEquals(
+            setOf(
+                "only_internal_classes_are_helpers: com.example.place.shared.SharedHelper",
+                "helpers_reside_outside_shared_packages: com.example.place.shared.SharedHelper",
+                "place_classes_reside_deeper: com.example.place.shared.SharedHelper",
+                "place_classes_reside_deeper: com.example.place.shared.SharedHelper\$Inner",
+            ),
+            warnings("SharedHelper.java"),
+        )
+        assertEquals(
+            setOf("only_internal_classes_are_helpers: com.example.place.app.core.CoreHelper"),
+            warnings("CoreHelper.java"),
+        )
+    }
+
     private fun addRules(
         fileName: String,
         supported: Int,

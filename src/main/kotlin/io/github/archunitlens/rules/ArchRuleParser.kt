@@ -319,7 +319,7 @@ object ArchRuleParser {
 
     private fun List<RawCall>.invalidPackageIdentifierReason(): UnsupportedReason? {
         for (call in this) {
-            if (call.name != "resideInAPackage" && call.name != "resideInAnyPackage") continue
+            if (call.name !in PACKAGE_IDENTIFIER_METHOD_NAMES) continue
             for (argument in call.arguments.filterIsInstance<RawArgument.StringLiteral>()) {
                 invalidPackageIdentifierReason(call.name, argument.position, argument.value)?.let { return it }
             }
@@ -742,7 +742,7 @@ object ArchRuleParser {
         if (call.name in RULE_MODIFIER_NAMES && call.arguments.size != 1) {
             add(UnsupportedReason.InvalidArity(call.name, "1", call.arguments.size))
         }
-        if (call.name == "resideInAPackage" || call.name == "resideInAnyPackage") {
+        if (call.name in PACKAGE_IDENTIFIER_METHOD_NAMES) {
             call.arguments.filterIsInstance<RawArgument.StringLiteral>().forEach { argument ->
                 invalidPackageIdentifierReason(call.name, argument.position, argument.value)?.let(::add)
             }
@@ -762,6 +762,8 @@ object ArchRuleParser {
     }
 
     /** Names the parser accepts as leaves of each position. Every leaf name needs an entry in [ARGUMENT_EXPECTATIONS]. */
+    private val PACKAGE_IDENTIFIER_METHOD_NAMES = setOf("resideInAPackage", "resideInAnyPackage", "resideOutsideOfPackage", "resideOutsideOfPackages")
+
     /** Class predicates and conditions whose argument names a type that must resolve, apart from the annotation leaves. */
     private val CLASS_TYPE_ARGUMENT_LEAF_NAMES = setOf(
         "areAssignableTo", "areNotAssignableTo", "areAssignableFrom", "areNotAssignableFrom", "implement", "doNotImplement",
@@ -811,7 +813,7 @@ object ArchRuleParser {
         "haveSimpleName", "doNotHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
         "haveSimpleNameContaining", "haveSimpleNameNotContaining",
         "haveFullyQualifiedName", "doNotHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
-        "haveModifier", "doNotHaveModifier", "areAnnotations", "areNotAnnotations",
+        "haveModifier", "doNotHaveModifier", "areAnnotations", "areNotAnnotations", "resideOutsideOfPackage", "resideOutsideOfPackages",
         "areAssignableTo", "areNotAssignableTo", "areAssignableFrom", "areNotAssignableFrom", "implement", "doNotImplement",
     ) + CLASS_POSITION_PREDICATE_NAMES.keys + CLASS_VISIBILITY_PREDICATE_NAMES.keys
 
@@ -824,6 +826,7 @@ object ArchRuleParser {
         "haveSimpleNameContaining", "haveSimpleNameNotContaining",
         "haveFullyQualifiedName", "notHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
         "notBeAssignableTo", "beAssignableFrom", "notBeAssignableFrom", "implement", "notImplement",
+        "resideOutsideOfPackage", "resideOutsideOfPackages",
     ) + CLASS_POSITION_CONDITION_NAMES.keys + CLASS_VISIBILITY_CONDITION_NAMES.keys
 
     internal val MEMBER_PREDICATE_LEAF_NAMES = setOf("areAnnotatedWith", "areMetaAnnotatedWith")
@@ -855,8 +858,10 @@ object ArchRuleParser {
             .forEach { put(it, ArgumentExpectation.None) }
         listOf("areAnnotations", "areNotAnnotations").forEach { put(it, ArgumentExpectation.None) }
         put("resideInAnyPackage", ArgumentExpectation.Strings(minimum = 1))
+        put("resideOutsideOfPackages", ArgumentExpectation.Strings(minimum = 1))
         listOf(
             "resideInAPackage",
+            "resideOutsideOfPackage",
             "haveSimpleNameEndingWith",
             "haveSimpleNameNotEndingWith",
             "haveName",
@@ -1009,7 +1014,7 @@ object ArchRuleParser {
     ): UnsupportedReason? {
         forEachIndexed { index, call ->
             val reason = when (call.name) {
-                "resideInAnyPackage" -> {
+                "resideInAnyPackage", "resideOutsideOfPackages" -> {
                     if (call.arguments.all { it is RawArgument.StringLiteral }) {
                         ArgumentExpectation.Strings(minimum = 1).validate(call)
                     } else {
@@ -1133,6 +1138,8 @@ object ArchRuleParser {
             ?.let { PredicateExpr.AreMetaAnnotatedWith(it, expected = false) }
         "resideInAPackage" -> call.supportedPackagePatterns()?.let(PredicateExpr::ResideInPackages)
         "resideInAnyPackage" -> resolvedPackagePatterns(factResolver)?.let(PredicateExpr::ResideInPackages)
+        "resideOutsideOfPackage" -> call.supportedPackagePatterns()?.let(PredicateExpr::ResideOutsideOfPackages)
+        "resideOutsideOfPackages" -> resolvedPackagePatterns(factResolver)?.let(PredicateExpr::ResideOutsideOfPackages)
         "haveSimpleNameEndingWith" -> call.stringArgs.singleOrNull()?.let(PredicateExpr::HaveSimpleNameEndingWith)
         "haveSimpleNameNotEndingWith" -> call.stringArgs.singleOrNull()?.let(PredicateExpr::HaveSimpleNameNotEndingWith)
         "haveSimpleName" -> call.stringArgs.singleOrNull()?.let { PredicateExpr.HaveSimpleName(it, expected = true) }
@@ -1210,6 +1217,8 @@ object ArchRuleParser {
             ?.let { ConditionExpr.BeMetaAnnotatedWith(it, required = false) }
         "resideInAPackage" -> call.supportedPackagePatterns()?.let(ConditionExpr::ResideInPackages)
         "resideInAnyPackage" -> resolvedPackagePatterns(factResolver)?.let(ConditionExpr::ResideInPackages)
+        "resideOutsideOfPackage" -> call.supportedPackagePatterns()?.let(ConditionExpr::ResideOutsideOfPackages)
+        "resideOutsideOfPackages" -> resolvedPackagePatterns(factResolver)?.let(ConditionExpr::ResideOutsideOfPackages)
         "haveSimpleNameEndingWith" -> call.stringArgs.singleOrNull()?.let {
             ConditionExpr.HaveSimpleNameEndingWith(it, required = true)
         }
@@ -1665,6 +1674,7 @@ object ArchRuleParser {
         is PredicateExpr.AreAssignableTo -> "${if (expected) "are" else "areNot"}AssignableTo($qualifiedName)"
         is PredicateExpr.Implement -> "${if (expected) "implement" else "doNotImplement"}($qualifiedName)"
         is PredicateExpr.ResideInPackages -> "resideInPackages(${patterns.joinToString()})"
+        is PredicateExpr.ResideOutsideOfPackages -> "resideOutsideOfPackages(${patterns.joinToString()})"
         is PredicateExpr.HaveSimpleNameEndingWith -> "haveSimpleNameEndingWith($suffix)"
         is PredicateExpr.HaveSimpleNameNotEndingWith -> "haveSimpleNameNotEndingWith($suffix)"
         is PredicateExpr.HaveSimpleName -> "${if (expected) "haveSimpleName" else "doNotHaveSimpleName"}($name)"

@@ -273,6 +273,53 @@ class ClassLeafParserTest : BasePlatformTestCase() {
         )
     }
 
+    fun testResideOutsideOfPackageLeavesParseAsPredicatesAndConditions() {
+        assertParsed(
+            "resideOutsideOfPackage(\"..internal..\")" to PredicateExpr.ResideOutsideOfPackages(listOf("..internal..")),
+            "resideOutsideOfPackages(\"..a..\", \"com.(*)\")" to PredicateExpr.ResideOutsideOfPackages(listOf("..a..", "com.(*)")),
+            "resideOutsideOfPackages(PACKAGES)" to PredicateExpr.ResideOutsideOfPackages(listOf("..a..", "..b..")),
+        )
+        assertParsedConditions(
+            "resideOutsideOfPackage(\"..internal..\")" to ConditionExpr.ResideOutsideOfPackages(listOf("..internal..")),
+            "resideOutsideOfPackages(\"..a..\", \"..b..\")" to ConditionExpr.ResideOutsideOfPackages(listOf("..a..", "..b..")),
+            "resideOutsideOfPackages(PACKAGES)" to ConditionExpr.ResideOutsideOfPackages(listOf("..a..", "..b..")),
+        )
+    }
+
+    /** Package identifiers follow `resideInAPackage`: ArchUnit rejects an invalid one, and only literals or a private package list resolve. */
+    fun testResideOutsideOfPackageLeavesRejectInvalidIdentifiersAndDynamicArguments() {
+        assertRejected(
+            "invalidIdentifier" to Rejected(
+                "that().resideOutsideOfPackage(\"com...service\").should().beInterfaces()",
+                UnsupportedReason.UnsupportedArgument(
+                    "resideOutsideOfPackage",
+                    0,
+                    "invalid package identifier 'com...service': ${PackagePattern.invalidReason("com...service")}",
+                ),
+            ),
+            "invalidSecondIdentifier" to Rejected(
+                "should().resideOutsideOfPackages(\"..a..\", \"com.**.service\")",
+                UnsupportedReason.UnsupportedArgument(
+                    "resideOutsideOfPackages",
+                    1,
+                    "invalid package identifier 'com.**.service': ${PackagePattern.invalidReason("com.**.service")}",
+                ),
+            ),
+            "constant" to Rejected(
+                "should().resideOutsideOfPackage(NAME)",
+                UnsupportedReason.UnsupportedArgument("resideOutsideOfPackage", 0, "dynamic reference"),
+            ),
+            "nonPrivateList" to Rejected(
+                "should().resideOutsideOfPackages(OPEN_PACKAGES)",
+                UnsupportedReason.UnsupportedArgument("resideOutsideOfPackages", 0, "package list 'OPEN_PACKAGES' is not private"),
+            ),
+            "noArgument" to Rejected(
+                "that().resideOutsideOfPackages().should().beInterfaces()",
+                UnsupportedReason.InvalidArity("resideOutsideOfPackages", "at least 1", 0),
+            ),
+        )
+    }
+
     private fun assertParsed(vararg cases: Pair<String, PredicateExpr>) {
         val mismatches = cases.mapNotNull { (predicate, expected) ->
             val rule = parse("that().$predicate.should().beInterfaces()") as? ClassConventionRule
@@ -316,6 +363,8 @@ class ClassLeafParserTest : BasePlatformTestCase() {
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
                 class ArchitectureRules {
                     private static final String NAME = "A";
+                    private static final String[] PACKAGES = {"..a..", "..b.."};
+                    static final String[] OPEN_PACKAGES = {"..a.."};
                     static Object prefix() { return null; }
                     @ArchTest static final ArchRule rule = classes().$chain;
                 }

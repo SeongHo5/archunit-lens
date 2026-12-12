@@ -33,6 +33,11 @@ sealed interface PredicateExpr {
     data class ResideInPackages(val patterns: List<String>) : PredicateExpr {
         internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
     }
+
+    /** `resideOutsideOfPackage(s)`: the package matches none of [patterns], which [PackagePattern.of] accepts. */
+    data class ResideOutsideOfPackages(val patterns: List<String>) : PredicateExpr {
+        internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
+    }
     data class HaveSimpleNameEndingWith(val suffix: String) : PredicateExpr
     data class HaveSimpleNameNotEndingWith(val suffix: String) : PredicateExpr
 
@@ -83,6 +88,11 @@ sealed interface ConditionExpr {
 
     /** [patterns] must be package identifiers that [PackagePattern.of] accepts; they are compiled once here. */
     data class ResideInPackages(val patterns: List<String>) : ConditionExpr {
+        internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
+    }
+
+    /** `resideOutsideOfPackage(s)`: the package must match none of [patterns], which [PackagePattern.of] accepts. */
+    data class ResideOutsideOfPackages(val patterns: List<String>) : ConditionExpr {
         internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
     }
     data class HaveSimpleNameEndingWith(val suffix: String, val required: Boolean) : ConditionExpr

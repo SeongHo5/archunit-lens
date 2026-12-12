@@ -28,6 +28,7 @@ internal sealed interface ClassConditionViolation {
     data class MissingAnnotation(val qualifiedName: String) : ClassConditionViolation
     data class ForbiddenAnnotation(val qualifiedName: String) : ClassConditionViolation
     data class OutsidePackages(val patterns: List<String>) : ClassConditionViolation
+    data class InsidePackages(val patterns: List<String>) : ClassConditionViolation
     data class MissingSuffix(val suffix: String) : ClassConditionViolation
     data class ForbiddenSuffix(val suffix: String) : ClassConditionViolation
     data class MissingSimpleName(val name: String) : ClassConditionViolation
@@ -248,6 +249,7 @@ object ClassSubjectEvaluator {
         is PredicateExpr.AreAssignableFrom -> assignableFrom(aClass, predicate.qualifiedName, scope)?.let { it == predicate.expected }
         is PredicateExpr.AreAnnotations -> aClass.isAnnotationType == predicate.expected
         is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
+        is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
         is PredicateExpr.HaveSimpleNameEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)
         is PredicateExpr.HaveSimpleNameNotEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)?.not()
         is PredicateExpr.HaveSimpleName -> ClassDeclarationFacts.simpleName(aClass)
@@ -306,6 +308,11 @@ object ClassSubjectEvaluator {
             emptyList()
         } else {
             listOf(ClassConditionViolation.OutsidePackages(condition.patterns))
+        }
+        is ConditionExpr.ResideOutsideOfPackages -> if (condition.compiledPatterns.none { it.matches(packageName) }) {
+            emptyList()
+        } else {
+            listOf(ClassConditionViolation.InsidePackages(condition.patterns))
         }
         is ConditionExpr.HaveSimpleNameEndingWith -> {
             val endsWith = aClass.archUnitSimpleName?.endsWith(condition.suffix) ?: return null

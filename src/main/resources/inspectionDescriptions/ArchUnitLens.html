@@ -57,7 +57,8 @@ negated or condition form. <code>areAssignableFrom(X)</code> is unknown for supe
 <code>@AnalyzeClasses</code> packages, because ArchUnit finds X only among the imported classes.
 </p>
 <p>
-Package identifiers in <code>resideInAPackage(...)</code> and <code>resideInAnyPackage(...)</code> follow ArchUnit 1.4.1
+Package identifiers in <code>resideInAPackage(...)</code>, <code>resideInAnyPackage(...)</code>, <code>resideOutsideOfPackage(...)</code>,
+and <code>resideOutsideOfPackages(...)</code> follow ArchUnit 1.4.1
 <code>PackageMatcher</code>, including <code>*</code>, inner <code>..</code>, <code>(*)</code>/<code>(**)</code> capture groups,
 and <code>[a|b]</code> alternations. Identifiers that ArchUnit rejects when the rule is created keep the whole rule metadata-only.
 </p>

@@ -45,7 +45,7 @@ cell | typeParameter | codeAccess | constructCoverage/typeParameterCodeAccess
 cell | typeParameter | dependency | typeParameter/upperBoundDependency
 
 # Nested and inner classes share the memberClass* scenarios, which hold one class of each kind.
-cell | nestedClass | className | constructCoverage/memberClassName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames
+cell | nestedClass | className | constructCoverage/memberClassName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, packageOutside/nestedPackages
 cell | nestedClass | classAnnotation | constructCoverage/memberClassAnnotation
 cell | nestedClass | member | constructCoverage/memberClassMember
 cell | nestedClass | codeAccess | constructCoverage/memberClassCodeAccess
@@ -63,7 +63,7 @@ cell | localClass | member | constructCoverage/localClassMember
 cell | localClass | codeAccess | constructCoverage/localClassCodeAccess
 cell | localClass | dependency | constructCoverage/localClassDependency
 
-cell | anonymousClass | className | nestedTypeName/anonymousClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
+cell | anonymousClass | className | nestedTypeName/anonymousClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability, packageOutside/nestedPackages
 cell | anonymousClass | classAnnotation | constructCoverage/anonymousClassAnnotation
 cell | anonymousClass | member | constructCoverage/anonymousClassMember
 cell | anonymousClass | codeAccess | codeAccessOwner/anonymousClassReceiver, implicitMember/anonymousClassConstructorCall

@@ -272,6 +272,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
         is PredicateExpr.AreAssignableTo -> "${if (expected) "are" else "areNot"}AssignableTo($qualifiedName)"
         is PredicateExpr.Implement -> "${if (expected) "implement" else "doNotImplement"}($qualifiedName)"
         is PredicateExpr.ResideInPackages -> "resideInPackages(${patterns.joinToString()})"
+        is PredicateExpr.ResideOutsideOfPackages -> "resideOutsideOfPackages(${patterns.joinToString()})"
         is PredicateExpr.HaveSimpleNameEndingWith -> "haveSimpleNameEndingWith($suffix)"
         is PredicateExpr.HaveSimpleNameNotEndingWith -> "haveSimpleNameNotEndingWith($suffix)"
         is PredicateExpr.HaveSimpleName -> "${if (expected) "haveSimpleName" else "doNotHaveSimpleName"}($name)"
@@ -302,6 +303,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
             "notBeAnnotatedWith($qualifiedName)"
         }
         is ConditionExpr.ResideInPackages -> "resideInPackages(${patterns.joinToString()})"
+        is ConditionExpr.ResideOutsideOfPackages -> "resideOutsideOfPackages(${patterns.joinToString()})"
         is ConditionExpr.HaveSimpleNameEndingWith -> if (required) {
             "haveSimpleNameEndingWith($suffix)"
         } else {

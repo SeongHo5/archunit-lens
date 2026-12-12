@@ -39,6 +39,7 @@ internal object PackageInfoFacts {
     private fun evaluatePredicate(packageName: String, predicate: PredicateExpr): Boolean? = when (predicate) {
         PredicateExpr.All -> true
         is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
+        is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
         is PredicateExpr.HaveSimpleNameEndingWith -> SIMPLE_NAME.endsWith(predicate.suffix)
         is PredicateExpr.HaveSimpleNameNotEndingWith -> !SIMPLE_NAME.endsWith(predicate.suffix)
         is PredicateExpr.HaveSimpleName -> (SIMPLE_NAME == predicate.name) == predicate.expected
@@ -69,6 +70,10 @@ internal object PackageInfoFacts {
         is ConditionExpr.ResideInPackages -> violationUnless(
             condition.compiledPatterns.any { it.matches(packageName) },
             ClassConditionViolation.OutsidePackages(condition.patterns),
+        )
+        is ConditionExpr.ResideOutsideOfPackages -> violationUnless(
+            condition.compiledPatterns.none { it.matches(packageName) },
+            ClassConditionViolation.InsidePackages(condition.patterns),
         )
         is ConditionExpr.HaveSimpleNameEndingWith -> when {
             SIMPLE_NAME.endsWith(condition.suffix) == condition.required -> emptyList()

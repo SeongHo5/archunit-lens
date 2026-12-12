@@ -38,6 +38,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ClassConditionViolation.MissingAnnotation("com.example.A"),
             ClassConditionViolation.ForbiddenAnnotation("com.example.A"),
             ClassConditionViolation.OutsidePackages(listOf("..p..")),
+            ClassConditionViolation.InsidePackages(listOf("..p..")),
             ClassConditionViolation.MissingSuffix("Suffix"),
             ClassConditionViolation.ForbiddenSuffix("Suffix"),
             ClassConditionViolation.MissingSimpleName("Name"),

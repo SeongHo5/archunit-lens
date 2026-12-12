@@ -302,6 +302,10 @@ private fun ClassConditionViolation.message(): String = when (this) {
         "inspection.problem.class.outsidePackages",
         patterns.joinToString(),
     )
+    is ClassConditionViolation.InsidePackages -> ArchUnitLensBundle.message(
+        "inspection.problem.class.insidePackages",
+        patterns.joinToString(),
+    )
     is ClassConditionViolation.MissingSuffix -> ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", suffix)
     is ClassConditionViolation.ForbiddenSuffix -> ArchUnitLensBundle.message("inspection.problem.class.forbiddenSuffix", suffix)
     is ClassConditionViolation.MissingSimpleName -> ArchUnitLensBundle.message("inspection.problem.class.missingSimpleName", name)
