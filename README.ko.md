@@ -90,7 +90,7 @@ rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이
 
 모든 warning에는 **Go to ArchUnit rule**이 붙습니다. 일부 위반에는 직접 수정 action도 붙습니다.
 
-- class suffix 누락 -> 필요한 suffix를 붙이도록 class 이름 변경. annotation이나 `and()` selector, `andShould()` 조건을 쓰는 class convention을 포함해 실패한 조건이 `haveSimpleNameEndingWith(...)`인 모든 rule에 붙습니다. 한 rule에서 여러 조건이 실패하면 suffix warning에만 이름 변경이 붙습니다. 이름을 바꾼 뒤 다른 rule은 확인하지 않으므로, 새 이름이 다른 rule을 어기면 그 rule이 평소처럼 warning을 표시합니다.
+- class suffix 누락 -> 필요한 suffix를 붙이도록 class 이름 변경. annotation이나 `and()` selector, `andShould()` 조건을 쓰는 class convention을 포함해 실패한 조건이 `haveSimpleNameEndingWith(...)`인 모든 rule에 붙습니다. 한 rule에서 여러 조건이 실패하면 suffix warning에만 이름 변경이 붙습니다. `-Impl`처럼 붙이면 Java identifier가 되지 않는 suffix에는 navigation만 붙습니다. 이름을 바꾼 뒤 다른 rule은 확인하지 않으므로, 새 이름이 다른 rule을 어기면 그 rule이 평소처럼 warning을 표시합니다.
 - forbidden annotation / `notBeAnnotatedWith(...)` 위반 -> 금지된 annotation 제거
 
 dependency 위반은 navigation/explanation 중심입니다. 플러그인은 import나 아키텍처 의존성을 자동으로 바꾸지 않습니다.

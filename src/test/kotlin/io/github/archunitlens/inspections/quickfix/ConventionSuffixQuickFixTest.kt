@@ -73,7 +73,7 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
         assertSamplesCoverSealedLeaves(ClassConditionViolation::class.java, details)
 
         details.forEach { detail ->
-            val fixes = ArchUnitViolation.ClassConvention(rule, detail).quickFixes()
+            val fixes = ArchUnitViolation.ClassConvention(rule, detail).quickFixes { true }
             if (detail is ClassConditionViolation.MissingSuffix) {
                 assertEquals(detail.toString(), 2, fixes.size)
                 assertTrue(detail.toString(), fixes[0] is AppendClassSuffixQuickFix)
@@ -83,11 +83,11 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
                 assertTrue(detail.toString(), fixes.single() is GoToArchRuleQuickFix)
             }
         }
-        val anonymous = ArchUnitViolation.UndeclaredTarget(
-            ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Service")),
-            ViolationTarget.AnonymousClass("Runnable", "com.example.A"),
-        )
-        assertTrue(anonymous.quickFixes().single() is GoToArchRuleQuickFix)
+        val missingSuffix = ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Service"))
+        assertTrue(missingSuffix.quickFixes { false }.single() is GoToArchRuleQuickFix)
+        assertTrue(missingSuffix.quickFixes().single() is GoToArchRuleQuickFix)
+        val anonymous = ArchUnitViolation.UndeclaredTarget(missingSuffix, ViolationTarget.AnonymousClass("Runnable", "com.example.A"))
+        assertTrue(anonymous.quickFixes { true }.single() is GoToArchRuleQuickFix)
     }
 
     fun testAnnotationSelectorRuleOffersRenameThatAppliesAndUndoes() {
@@ -150,7 +150,8 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
 
     fun testForbiddenSuffixGetsNoRename() {
         configureTarget("conventionSuffixQuickFixForbiddenSuffix")
-        assertTrue(targetWarningDetails().isEmpty())
+        assertEquals(listOf(missingServiceSuffix()), targetWarningDetails())
+        assertTrue(myFixture.getAllQuickFixes().any { it.text == appendServiceSuffixFixText() })
 
         myFixture.configureFromExistingVirtualFile(findClass("com.example.OrderService")!!.containingFile.virtualFile)
 
@@ -161,6 +162,45 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
         val fixes = myFixture.getAllQuickFixes().map { it.text }
         assertFalse(fixes.toString(), fixes.any { it.startsWith(appendSuffixFixPrefix()) })
         assertEquals(listOf(goToRuleFixText("services_do_not_end_with_Service")), fixes)
+    }
+
+    fun testConventionSuffixThatCannotEndAnIdentifierGetsNavigationOnly() {
+        configureTarget("conventionSuffixQuickFixInvalidIdentifier")
+
+        assertEquals(
+            setOf(
+                ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "-Impl"),
+                ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Impl"),
+            ),
+            targetWarningDetails().toSet(),
+        )
+        val fixes = myFixture.getAllQuickFixes().map { it.text }
+        assertTrue(fixes.toString(), ArchUnitLensBundle.message("quickfix.appendSuffix.name", "Impl") in fixes)
+        assertFalse(fixes.toString(), ArchUnitLensBundle.message("quickfix.appendSuffix.name", "-Impl") in fixes)
+        assertTrue(fixes.toString(), goToRuleFixText("services_end_with_dash_Impl") in fixes)
+    }
+
+    fun testExactSuffixThatCannotEndAnIdentifierGetsNavigationOnly() {
+        myFixture.addFileToProject("com/example/ArchitectureRules.java", testData("archrules/classSuffixQuickFixInvalidIdentifier.java"))
+        val dashTarget = myFixture.addFileToProject(
+            "com/example/dash/DashTarget.java",
+            testData("javaSources/classSuffixQuickFixInvalidIdentifier/DashTarget.java"),
+        )
+        val plainTarget = myFixture.addFileToProject(
+            "com/example/plain/PlainTarget.java",
+            testData("javaSources/classSuffixQuickFixInvalidIdentifier/PlainTarget.java"),
+        )
+
+        myFixture.configureFromExistingVirtualFile(plainTarget.virtualFile)
+        assertEquals(listOf(ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Impl")), targetWarningDetails())
+        assertEquals(
+            listOf(ArchUnitLensBundle.message("quickfix.appendSuffix.name", "Impl"), goToRuleFixText("plain_classes_end_with_Impl")),
+            myFixture.getAllQuickFixes().map { it.text },
+        )
+
+        myFixture.configureFromExistingVirtualFile(dashTarget.virtualFile)
+        assertEquals(listOf(ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "-Impl")), targetWarningDetails())
+        assertEquals(listOf(goToRuleFixText("dash_classes_end_with_dash_Impl")), myFixture.getAllQuickFixes().map { it.text })
     }
 
     private fun configureTarget(rulesFixture: String) {

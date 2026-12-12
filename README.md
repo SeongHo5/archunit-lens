@@ -90,7 +90,7 @@ In the Java file that declares the rules, each discovered `@ArchTest` field or m
 
 Every warning includes **Go to ArchUnit rule**. Some violations also include a direct fix:
 
-- Missing class suffix -> rename the class by appending the required suffix. This applies to every rule whose failed condition is `haveSimpleNameEndingWith(...)`, including class conventions with annotation or `and()` selectors and `andShould()` conditions; when several conditions of one rule fail, only the suffix warning offers the rename. The rename does not check other rules: if the new name breaks one, that rule warns as usual.
+- Missing class suffix -> rename the class by appending the required suffix. This applies to every rule whose failed condition is `haveSimpleNameEndingWith(...)`, including class conventions with annotation or `and()` selectors and `andShould()` conditions; when several conditions of one rule fail, only the suffix warning offers the rename. A suffix that would not leave a Java identifier, such as `-Impl`, offers navigation only. The rename does not check other rules: if the new name breaks one, that rule warns as usual.
 - Forbidden annotation / `notBeAnnotatedWith(...)` violation -> remove the forbidden annotation.
 
 Dependency violations stay navigation/explanation-only; the plugin does not rewrite imports or architecture dependencies automatically.

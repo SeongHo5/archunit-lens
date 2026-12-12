@@ -9,4 +9,9 @@ class ArchitectureRules {
     static final ArchRule services_do_not_end_with_Service =
             classes().that().areAnnotatedWith(Service.class)
                     .should().haveSimpleNameNotEndingWith("Service");
+
+    @ArchTest
+    static final ArchRule services_end_with_Service =
+            classes().that().areAnnotatedWith(Service.class)
+                    .should().haveSimpleNameEndingWith("Service");
 }
