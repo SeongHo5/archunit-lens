@@ -2246,7 +2246,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warnings.all { it.description.orEmpty().contains("jvm_signatures") })
         assertEquals(3, warnings.count { myFixture.file.text.substring(it.startOffset, it.endOffset) == "this" })
         assertEquals(2, warnings.count { myFixture.file.text.substring(it.startOffset, it.endOffset) == "super" })
-        val innerCalls = warnings.filter { it.description.orEmpty().contains("Outer.ExplicitInner") }
+        val innerCalls = warnings.filter { it.description.orEmpty().contains("Outer\$ExplicitInner") }
         assertEquals(8, innerCalls.size)
         assertEquals(3, innerCalls.count { it.description.orEmpty().endsWith("(org.example.Outer)") })
         assertEquals(5, innerCalls.count { it.description.orEmpty().endsWith("(org.example.Outer, java.lang.String)") })

@@ -40,6 +40,7 @@ sealed interface RawArgument {
         val value: String,
     ) : RawArgument
 
+    /** [resolvedQualifiedName] is the JVM binary name of the resolved type (`pkg.Outer$Nested`, `int[]`). */
     data class ClassLiteral(
         override val position: Int,
         val canonicalName: String,
@@ -126,6 +127,6 @@ object RawCallExtractor {
     private fun PsiType.resolvedClassLiteralName(): String? = when (this) {
         is PsiPrimitiveType -> canonicalText
         is PsiArrayType -> componentType.resolvedClassLiteralName()?.plus("[]")
-        else -> (TypeConversionUtil.erasure(this) as? PsiClassType)?.resolve()?.qualifiedName
+        else -> (TypeConversionUtil.erasure(this) as? PsiClassType)?.resolve()?.jvmBinaryName
     }
 }
