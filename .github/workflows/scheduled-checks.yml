@@ -5,12 +5,15 @@ name: Scheduled Checks
 #   the matrix of the platform-tests job;
 # - verifyPlugin, the gate of docs/compatibility-policy.md, so new IDE builds are verified without a change here;
 # - the testIdePerformance smoke (src/test/performance/README.md) on the compile target.
-# Reports and the smoke artifacts are kept as workflow artifacts. A failed run
-# opens an issue, or comments on the one that is still open. The jobs restore
+# Reports and the smoke artifacts are kept as workflow artifacts. A run with a
+# failed job or a job that ran into its timeout opens an issue, or comments on
+# the one that is still open. The jobs restore
 # the Gradle cache entry that CI writes on main and write none, so the IDE
 # downloads of this workflow do not evict that entry.
 # What they do not find in it they download in a step before the build, which
 # is repeated when an artifact repository rate-limits it (.github/scripts/retry.sh).
+# When that step still fails, Rerun Refused Downloads runs the failed jobs once
+# more on other runners, and the failure is reported after that second attempt.
 
 on:
   schedule:
@@ -140,19 +143,42 @@ jobs:
         timeout-minutes: 15
         run: .github/scripts/retry.sh ./gradlew resolveDependencies --no-daemon
 
-      # testIdePerformance starts the IDE with its UI, so it runs on the virtual
-      # X display of xvfb-run (preinstalled on the Ubuntu runner), the way the
-      # IntelliJ IDE Starter runs IDEs on Linux without a display. The artifacts
-      # directory is an input of the task and has to exist before it starts.
+      # testIdePerformance starts the IDE with its UI, so it needs a display. Xvfb
+      # (the xvfb package of the Ubuntu runner image) serves display :99 for the
+      # rest of the job, so the diagnostics of the next step can reach it too;
+      # xvfb-run would choose the display number itself and hide it.
+      - name: Start the virtual display
+        run: |
+          Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          for _ in $(seq 1 50); do
+            [ -e /tmp/.X11-unix/X99 ] && break
+            sleep 0.2
+          done
+          if [ ! -e /tmp/.X11-unix/X99 ]; then
+            cat "$RUNNER_TEMP/xvfb.log"
+            echo "::error::Xvfb did not start display :99"
+            exit 1
+          fi
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
+      # The artifacts directory is an input of the task and has to exist before
+      # it starts. The script fails the step when the smoke is not done within
+      # 8 minutes and first keeps the state of the IDE in the diagnostics
+      # directory: processes, thread dump, screenshot, and sandbox logs. With
+      # the 15 minute limit of the download step this ends a hang, diagnostics
+      # uploaded, inside the job timeout.
       - name: Run the performance smoke
+        timeout-minutes: 11
         run: |
           mkdir -p build/reports/testIdePerformance
-          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" ./gradlew testIdePerformance --no-daemon
+          .github/scripts/run-performance-smoke.sh 480 build/reports/testIdePerformance/diagnostics \
+            ./gradlew testIdePerformance --no-daemon
 
       # Holds idea.log of the smoke run with the discovery metrics and the
-      # "ArchUnit Lens Performance Smoke | Total Time Execution" statistic.
+      # "ArchUnit Lens Performance Smoke | Total Time Execution" statistic, and
+      # the diagnostics of a smoke that did not finish.
       - name: Upload performance artifacts
-        if: ${{ !cancelled() }}
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: performance-smoke
@@ -163,22 +189,46 @@ jobs:
   report-failure:
     name: Report a failed run
     needs: [platform-tests, plugin-verification, performance-smoke]
-    if: failure()
+    # A job that ran into its timeout ends as cancelled, not failed. A run that
+    # a person cancelled makes cancelled() true, and that one is not reported.
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       issues: write
     steps:
+      # On the first attempt, a job that failed in Download dependencies makes
+      # rerun-refused-downloads.yml run the failed jobs again, and this job runs
+      # again with them; that attempt reports whatever failed. That workflow runs
+      # only a run that concluded as failure, and a job that ran into its timeout
+      # can make the run conclude as cancelled, so with a cancelled job the run is
+      # reported at once (and once more if it is run again after all). Every other
+      # first attempt and every later attempt is reported here.
       - name: Open or update the failure issue
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          CANCELLED_JOB: ${{ contains(needs.*.result, 'cancelled') }}
+          # The same test as in rerun-refused-downloads.yml.
+          REFUSED_DOWNLOAD: >-
+            any(.jobs[]; .conclusion == "failure"
+            and any(.steps[]?; .name == "Download dependencies" and .conclusion == "failure"))
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RESULTS: >-
             platform-tests=${{ needs.platform-tests.result }},
             plugin-verification=${{ needs.plugin-verification.result }},
             performance-smoke=${{ needs.performance-smoke.result }}
         run: |
+          if [ "$GITHUB_RUN_ATTEMPT" = 1 ] && [ "$CANCELLED_JOB" != true ]; then
+            # When the jobs cannot be read, the run is reported as before.
+            refused="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/1/jobs?per_page=100" \
+              --jq "$REFUSED_DOWNLOAD" || echo unknown)"
+            if [ "$refused" = true ]; then
+              echo "::notice::A job failed in Download dependencies; the second attempt of this run reports the result."
+              exit 0
+            fi
+          fi
           title="[Infrastructure] Scheduled Checks failed"
           body="The [Scheduled Checks run]($RUN_URL) of $GITHUB_SHA ($GITHUB_EVENT_NAME on $GITHUB_REF_NAME) failed.
 
