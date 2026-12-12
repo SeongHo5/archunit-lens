@@ -63,13 +63,13 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     fun testRuleFileEditReparsesOnlyThatRuleFile() {
         val fixture = addThirtyRuleFiles()
         val service = project.service<ArchRuleProjectService>()
-        assertEquals("Service", (service.discovery("rule_0_0").liveRule as ClassNameSuffixRule).requiredSuffix)
+        assertEquals("Service", service.discovery("rule_0_0").liveRule.requiredSuffix)
 
         fixture.firstRuleFile.edit { it.replace("haveSimpleNameEndingWith(\"Service\")", "haveSimpleNameEndingWith(\"Handler\")") }
 
         assertEquals(1, service.recollect().parsedRuleCandidateFiles)
-        assertEquals("Handler", (service.discovery("rule_0_0").liveRule as ClassNameSuffixRule).requiredSuffix)
-        assertEquals("Service", (service.discovery("rule_1_0").liveRule as ClassNameSuffixRule).requiredSuffix)
+        assertEquals("Handler", service.discovery("rule_0_0").liveRule.requiredSuffix)
+        assertEquals("Service", service.discovery("rule_1_0").liveRule.requiredSuffix)
     }
 
     fun testClassLiteralTargetEditReparsesOnlyItsRuleFile() {
@@ -754,7 +754,7 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         return (rule.condition as ConditionExpr.BeAssignableTo).qualifiedName
     }
 
-    private fun ArchRuleProjectService.requiredSuffix(): String = (discoveries().single().liveRule as ClassNameSuffixRule).requiredSuffix
+    private fun ArchRuleProjectService.requiredSuffix(): String? = discoveries().single().liveRule.requiredSuffix
 
     private fun testData(fileName: String): String = Path.of("src/test/testData/ruleFileDependencies", fileName).toFile().readText()
 

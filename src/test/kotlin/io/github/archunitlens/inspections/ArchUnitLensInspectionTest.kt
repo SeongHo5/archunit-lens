@@ -33,7 +33,6 @@ import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.MemberConventionRule
@@ -43,8 +42,11 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
+import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
+import io.github.archunitlens.rules.requiredSuffix
+import io.github.archunitlens.rules.suffixConventionRule
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
@@ -242,7 +244,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         val activeRules = project
             .service<ArchRuleProjectService>()
             .rulesForPackage(file.packageName)
-        assertTrue(activeRules.any { it is ClassNameSuffixRule })
+        assertTrue(activeRules.any { it.requiredSuffix == "Controller" })
         assertFalse(activeRules.any { it is PackageDependencyBanRule })
 
         val references = PsiTreeUtil.findChildrenOfType(file, PsiJavaCodeReferenceElement::class.java)
@@ -616,13 +618,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
         val sourcePointer = SmartPointerManager.createPointer<PsiElement>(file)
-        val suffixRule = ClassNameSuffixRule(
-            ruleName = "sample_rule",
-            sourcePackagePattern = "..controller..",
-            requiredSuffix = "Controller",
-            sourcePointer = sourcePointer,
-            analyzeScope = AnalyzeScope.All,
-        )
+        val suffixRule = suffixConventionRule("sample_rule", "..controller..", "Controller", sourcePointer)
         val annotationRule = ForbiddenAnnotationRule(
             ruleName = "sample_rule",
             sourcePackagePattern = "..domain..",
@@ -631,7 +627,11 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             analyzeScope = AnalyzeScope.All,
         )
 
-        val suffixFixes = ArchUnitViolation.MissingClassNameSuffix(suffixRule, "Controller", canAppendSuffix = true).quickFixes()
+        val suffixFixes = ArchUnitViolation.ClassConvention(
+            suffixRule,
+            ClassConditionViolation.MissingSuffix("Controller"),
+            canAppendSuffix = true,
+        ).quickFixes()
         assertTrue(suffixFixes.first().name.contains(appendControllerSuffixFixText()))
         assertTrue(suffixFixes.last() is LowPriorityAction)
         assertTrue(suffixFixes.last().name.contains(goToRuleFixText("sample_rule")))

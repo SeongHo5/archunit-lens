@@ -32,16 +32,6 @@ internal sealed interface ArchUnitViolation {
     ) : ArchUnitViolation
 
     /**
-     * [canAppendSuffix] states that the reported class's name with [requiredSuffix] appended is a Java identifier at the
-     * class's language level; the rename quick fix is offered only then.
-     */
-    data class MissingClassNameSuffix(
-        override val rule: LiveArchRule,
-        val requiredSuffix: String,
-        val canAppendSuffix: Boolean = false,
-    ) : ArchUnitViolation
-
-    /**
      * [annotationName] is the annotation present on the element, which the removal quick fix targets;
      * [forbiddenQualifiedName] is the annotation or meta-annotation the rule forbids, which the message names.
      */
@@ -164,7 +154,6 @@ private class FixIdentity(val fix: LocalQuickFix) {
  * that failed, and only when applying it cannot make another condition of the same rule fail.
  */
 private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (this) {
-    is ArchUnitViolation.MissingClassNameSuffix -> listOfNotNull(AppendClassSuffixQuickFix(requiredSuffix).takeIf { canAppendSuffix })
     is ArchUnitViolation.ForbiddenAnnotation -> listOf(RemoveAnnotationQuickFix(annotationName))
     is ArchUnitViolation.ClassConvention -> classConventionFixes()
     is ArchUnitViolation.MemberConvention -> listOfNotNull(removableAnnotation?.let(::RemoveAnnotationQuickFix))
@@ -316,7 +305,6 @@ internal fun ArchUnitViolation.detailMessage(): String = when (this) {
         targetQualifiedName,
         forbiddenPackagePattern,
     )
-    is ArchUnitViolation.MissingClassNameSuffix -> ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", requiredSuffix)
     is ArchUnitViolation.ForbiddenAnnotation -> when (kind) {
         ForbiddenAnnotationKind.CLASS_ANNOTATION -> ArchUnitLensBundle.message(
             "inspection.problem.class.forbiddenAnnotation",

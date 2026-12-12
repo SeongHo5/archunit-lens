@@ -56,22 +56,6 @@ data class PackageDependencyBanRule(
 }
 
 /**
- * Rule requiring classes in [sourcePackagePattern] to end with [requiredSuffix].
- * [sourcePackagePattern] must be a package identifier that [PackagePattern.of]
- * accepts; it is compiled once per rule.
- */
-data class ClassNameSuffixRule(
-    override val ruleName: String,
-    val sourcePackagePattern: String,
-    val requiredSuffix: String,
-    override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
-    override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
-    override val reason: String? = null,
-) : LiveArchRule {
-    internal val compiledSourcePackagePattern = PackagePattern.of(sourcePackagePattern)
-}
-
-/**
  * Rule forbidding [forbiddenAnnotationQualifiedName] on classes in
  * [sourcePackagePattern]. [sourcePackagePattern] must be a package identifier
  * that [PackagePattern.of] accepts; it is compiled once per rule.

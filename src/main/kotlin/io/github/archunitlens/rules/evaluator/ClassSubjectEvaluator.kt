@@ -13,7 +13,6 @@ import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ClassModifier
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
@@ -123,11 +122,6 @@ object ClassSubjectEvaluator {
         rule: PackageDependencyBanRule,
         targetPackageName: String,
     ): String? = rule.compiledForbiddenPackagePatterns.firstOrNull { it.matches(targetPackageName) }?.identifier
-
-    fun isMissingRequiredSuffix(
-        aClass: PsiClass,
-        rule: ClassNameSuffixRule,
-    ): Boolean = aClass.archUnitSimpleName?.endsWith(rule.requiredSuffix) == false
 
     fun isMissingInterface(aClass: PsiClass): Boolean = !aClass.isInterface
 

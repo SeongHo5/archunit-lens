@@ -50,7 +50,6 @@ private val PRIMITIVE_TYPE_NAMES = setOf(
 
 internal enum class ExactHandlerFamily {
     PACKAGE_DEPENDENCY_BAN,
-    CLASS_NAME_SUFFIX,
     FORBIDDEN_ANNOTATION,
     ANNOTATION_EXCLUSIVITY,
     INTERFACE_NAMING,
@@ -242,7 +241,6 @@ object ArchRuleParser {
     private fun LiveArchRule.withReason(reason: String?): LiveArchRule = when (this) {
         is ClassConventionRule -> copy(reason = reason)
         is PackageDependencyBanRule -> copy(reason = reason)
-        is ClassNameSuffixRule -> copy(reason = reason)
         is ForbiddenAnnotationRule -> copy(reason = reason)
         is AnnotationExclusivityRule -> copy(reason = reason)
         is InterfaceNamingRule -> copy(reason = reason)
@@ -303,7 +301,6 @@ object ArchRuleParser {
 
         val rule = when (family) {
             ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN -> parsePackageDependencyBan(source, calls)
-            ExactHandlerFamily.CLASS_NAME_SUFFIX -> parseClassNameSuffix(source, calls)
             ExactHandlerFamily.FORBIDDEN_ANNOTATION -> parseForbiddenAnnotation(source, calls)
             ExactHandlerFamily.ANNOTATION_EXCLUSIVITY -> parseAnnotationExclusivity(source, calls)
             ExactHandlerFamily.INTERFACE_NAMING -> parseInterfaceNaming(source, calls)
@@ -320,7 +317,6 @@ object ArchRuleParser {
         calls: List<RawCall>,
     ): UnsupportedReason? = when (family) {
         ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN,
-        ExactHandlerFamily.CLASS_NAME_SUFFIX,
         ExactHandlerFamily.FORBIDDEN_ANNOTATION,
         -> calls.invalidPackageIdentifierReason()
 
@@ -446,34 +442,6 @@ object ArchRuleParser {
             ruleName = source.ruleName,
             sourcePackagePatterns = sourcePatterns,
             forbiddenPackagePatterns = forbiddenPatterns,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
-    }
-
-    private fun parseClassNameSuffix(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): ClassNameSuffixRule? {
-        if (calls.firstOrNull()?.name != "classes") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return null
-        if (!calls.matchesExactShape(
-                predicateNames = listOf("classes", "that", "resideInAPackage"),
-                conditionNames = listOf("haveSimpleNameEndingWith"),
-            )
-        ) {
-            return null
-        }
-
-        val sourcePattern = calls.take(shouldIndex)
-            .firstStringArg("resideInAPackage") ?: return null
-        val suffix = calls.firstStringArg("haveSimpleNameEndingWith") ?: return null
-
-        return ClassNameSuffixRule(
-            ruleName = source.ruleName,
-            sourcePackagePattern = sourcePattern,
-            requiredSuffix = suffix,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
         )
@@ -722,8 +690,6 @@ object ArchRuleParser {
                             listOf("dependOnClassesThat", "resideInAnyPackage"),
                         )
                     )
-            ExactHandlerFamily.CLASS_NAME_SUFFIX -> predicateNames == listOf("classes", "that", "resideInAPackage") &&
-                conditionNames == listOf("haveSimpleNameEndingWith")
             ExactHandlerFamily.FORBIDDEN_ANNOTATION -> predicateNames == listOf("noClasses", "that", "resideInAPackage") &&
                 conditionNames == listOf("beAnnotatedWith")
             ExactHandlerFamily.ANNOTATION_EXCLUSIVITY -> predicateNames == listOf("classes", "that", "areAnnotatedWith") &&
@@ -1602,15 +1568,6 @@ object ArchRuleParser {
             reason = reason,
             supportStatus = SupportStatus.Supported,
             polarity = calls.rootPolarity(),
-        )
-        is ClassNameSuffixRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = calls.predicateExpr(source.initializer) ?: PredicateExpr.Leaf("resideInAPackage($sourcePackagePattern)"),
-            condition = ConditionExpr.Leaf("haveSimpleNameEndingWith($requiredSuffix)"),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
         )
         is ForbiddenAnnotationRule -> RuleDescriptor(
             subject = SubjectKind.Classes,

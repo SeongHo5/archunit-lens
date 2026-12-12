@@ -384,7 +384,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             assertEquals(1, reads.get())
             assertEquals(listOf("package_a_rule", "package_b_rule"), ruleNames(panel))
 
-            searchField(panel).text = "resideInAPackage(com.example.b..)"
+            searchField(panel).text = "resideInPackages(com.example.b..)"
             awaitCondition { ruleNames(panel) == listOf("package_b_rule") }
             assertTrue(detailsText(panel).contains("package_b_rule"))
 

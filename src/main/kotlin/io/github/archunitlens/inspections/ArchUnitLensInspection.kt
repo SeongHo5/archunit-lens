@@ -31,7 +31,6 @@ import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassMetaAnnotationRule
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.InterfaceNamingRule
@@ -114,7 +113,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 .orEmpty()
         }
         val forbiddenExplicitImports = forbiddenImportMatches.values.mapTo(mutableSetOf()) { it.targetQualifiedName }
-        val suffixRules = rules.filterIsInstance<ClassNameSuffixRule>()
         val annotationRules = rules.filterIsInstance<ForbiddenAnnotationRule>()
         val annotationExclusivityRules = rules.filterIsInstance<AnnotationExclusivityRule>()
         val interfaceNamingRules = rules.filterIsInstance<InterfaceNamingRule>()
@@ -297,14 +295,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             reportClassConvention(aClass, nameIdentifier, rule, detail)
                         }
                     }
-                suffixRules
-                    .firstOrNull { ClassSubjectEvaluator.isMissingRequiredSuffix(aClass, it) }
-                    ?.let { rule ->
-                        reporter.report(
-                            nameIdentifier,
-                            ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix, aClass.acceptsAppendedSuffix(rule.requiredSuffix)),
-                        )
-                    }
                 interfaceNamingRules
                     .filter { className.endsWith(it.requiredSuffix) }
                     .firstOrNull { ClassSubjectEvaluator.isMissingInterface(aClass) }
@@ -322,7 +312,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             private fun reportPackageInfo(statement: PsiPackageStatement) {
-                if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
+                if (classConventionRules.isEmpty()) return
                 if (!PackageInfoFacts.isCompiledToClass(statement)) return
                 val anchor = statement.packageReference ?: return
                 val target = ViolationTarget.PackageInfo(packageName)
@@ -333,16 +323,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             reportUndeclared(anchor, ArchUnitViolation.ClassConvention(rule, detail), target)
                         }
                     }
-                suffixRules
-                    .firstOrNull(PackageInfoFacts::isMissingRequiredSuffix)
-                    ?.let { rule ->
-                        reportUndeclared(anchor, ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix), target)
-                    }
             }
 
             /** ArchUnit checks an anonymous class like a named one; its simple name is empty. */
             private fun reportAnonymousClass(aClass: PsiAnonymousClass) {
-                if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
+                if (classConventionRules.isEmpty()) return
                 val violations = buildList<ArchUnitViolation> {
                     classConventionRules
                         .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession) }
@@ -350,9 +335,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession)
                                 .mapTo(this) { detail -> ArchUnitViolation.ClassConvention(rule, detail) }
                         }
-                    suffixRules
-                        .firstOrNull { ClassSubjectEvaluator.isMissingRequiredSuffix(aClass, it) }
-                        ?.let { rule -> add(ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix)) }
                 }
                 if (violations.isEmpty()) return
                 val anchor = if (aClass is PsiEnumConstantInitializer) {
@@ -646,7 +628,6 @@ private data class CodeAccessObservation(
 private fun LiveArchRule.isEnabledBy(
     settings: ArchUnitLensSettingsState,
 ): Boolean = when (this) {
-    is ClassNameSuffixRule -> settings.classNamingRulesEnabled
     // The selector only narrows which classes are checked; the conditions decide which family a rule belongs to.
     is ClassConventionRule -> condition.isEnabledBy(settings)
     is PackageDependencyBanRule -> settings.dependencyRulesEnabled

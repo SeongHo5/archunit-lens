@@ -11,7 +11,6 @@ import io.github.archunitlens.rules.ArchRuleSource
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassMetaAnnotationRule
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.InterfaceNamingRule
 import io.github.archunitlens.rules.MemberConventionRule
@@ -64,7 +63,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        val suffixRule = parseRule<ClassNameSuffixRule>(
+        val suffixRule = parseRule<ClassConventionRule>(
             """
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
@@ -106,7 +105,11 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             "package com.example; interface OtherQueryMapper {}",
         )
 
-        assertTrue(ClassSubjectEvaluator.isMissingRequiredSuffix(badService, suffixRule))
+        assertTrue(ClassSubjectEvaluator.matches(suffixRule, badService, "com.example.service"))
+        assertEquals(
+            listOf(ClassConditionViolation.MissingSuffix("Service")),
+            ClassSubjectEvaluator.violations(suffixRule, badService, "com.example.service"),
+        )
         assertFalse(ClassSubjectEvaluator.isMissingInterface(goodMapper))
         assertFalse(ClassSubjectEvaluator.isMissingAssignableType(goodMapper, interfaceRule))
         assertTrue(ClassSubjectEvaluator.isMissingAssignableType(badMapper, interfaceRule))

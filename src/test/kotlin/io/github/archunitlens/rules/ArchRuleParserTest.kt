@@ -159,11 +159,11 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(rule is ClassNameSuffixRule)
-        rule as ClassNameSuffixRule
+        rule as ClassConventionRule
         assertEquals("controller_classes_should_end_with_controller", rule.ruleName)
-        assertEquals("..controller..", rule.sourcePackagePattern)
-        assertEquals("Controller", rule.requiredSuffix)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..controller..")), rule.predicate)
+        assertEquals(ConditionExpr.HaveSimpleNameEndingWith("Controller", required = true), rule.condition)
+        assertEquals(RulePolarity.POSITIVE, rule.polarity)
     }
 
     fun testParsesForbiddenAnnotationRuleWithQualifiedImport() {
@@ -341,7 +341,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         val discovered = ArchRuleParser.discover(source) ?: error("Expected discovered rule metadata")
 
         assertEquals("controller_classes_should_end_with_controller", discovered.ruleName)
-        assertTrue(discovered.liveRule is ClassNameSuffixRule)
+        assertTrue(discovered.liveRule is ClassConventionRule)
         assertEquals(discovered.liveRule, ArchRuleParser.discover(source)?.liveRule)
         assertEquals(SubjectKind.Classes, discovered.descriptor.subject)
         assertEquals(source.fieldPointer, discovered.descriptor.sourcePointer)
@@ -394,9 +394,9 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertTrue(classNameSuffix.liveRule is ClassNameSuffixRule)
-        assertEquals(PredicateExpr.Leaf("resideInAPackage(..controller..)"), classNameSuffix.descriptor.predicate)
-        assertEquals(ConditionExpr.Leaf("haveSimpleNameEndingWith(Controller)"), classNameSuffix.descriptor.condition)
+        assertTrue(classNameSuffix.liveRule is ClassConventionRule)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..controller..")), classNameSuffix.descriptor.predicate)
+        assertEquals(ConditionExpr.HaveSimpleNameEndingWith("Controller", required = true), classNameSuffix.descriptor.condition)
         assertEquals(SupportStatus.Supported, classNameSuffix.descriptor.supportStatus)
 
         val forbiddenAnnotation = discoverSingleRule(
@@ -1121,7 +1121,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertTrue(packageDependency.liveRule is PackageDependencyBanRule)
-        assertTrue(suffix.liveRule is ClassNameSuffixRule)
+        assertTrue(suffix.liveRule is ClassConventionRule)
         assertTrue(forbiddenAnnotation.liveRule is ForbiddenAnnotationRule)
     }
 
@@ -1150,7 +1150,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                         "classes().that().resideInAPackage(\"$pattern\").should().haveSimpleNameEndingWith(\"Service\")",
                         "classes",
                     ),
-                ) { listOfNotNull((it as? ClassNameSuffixRule)?.sourcePackagePattern) },
+                ) { it.selectorPackagePatterns },
                 LivePackagePatternCase(
                     "forbidden annotation",
                     exactRule(
@@ -2003,10 +2003,6 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN to exactRule(
             "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().resideInAPackage(\"..adapter..\")",
             "noClasses",
-        ),
-        ExactHandlerFamily.CLASS_NAME_SUFFIX to exactRule(
-            "classes().that().resideInAPackage(\"..service..\").should().haveSimpleNameEndingWith(\"Service\")",
-            "classes",
         ),
         ExactHandlerFamily.FORBIDDEN_ANNOTATION to exactRule(
             "noClasses().that().resideInAPackage(\"..domain..\").should().beAnnotatedWith(com.example.Service.class)",
