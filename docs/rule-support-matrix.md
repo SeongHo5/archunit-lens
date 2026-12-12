@@ -61,7 +61,7 @@ Rule discovery, rule-file status indicators, and the inspection consider only Ja
 
 The support matrix above lists which rule forms are supported. This section lists the verdicts that differ from real ArchUnit inside a supported form. Rows without an oracle scenario or a test that demonstrates them are marked **under investigation**, so an unlisted form is not guaranteed to agree.
 
-Baseline: every row compares the live warnings with ArchUnit 1.4.1 (`archUnit.reference.version` in `gradle.properties`) evaluating class files compiled by javac 21. Rows marked **version-dependent** change with the ArchUnit or javac version of the user's project. Lens reads neither version yet ([#142](https://github.com/SeongHo5/archunit-lens/issues/142)). The javac-dependent verdicts are pinned for javac 17, 21, and 25 in `src/test/testData/archunitOracle/version-dependent.txt`, together with the javac versions Lens agrees with.
+Baseline: every row compares the live warnings with ArchUnit 1.4.1 (the `archunit` version in `gradle/libs.versions.toml`) evaluating class files compiled by javac 21. Rows marked **version-dependent** change with the ArchUnit or javac version of the user's project. Lens reads neither version yet ([#142](https://github.com/SeongHo5/archunit-lens/issues/142)). The javac-dependent verdicts are pinned for javac 17, 21, and 25 in `src/test/testData/archunitOracle/version-dependent.txt`, together with the javac versions Lens agrees with.
 
 - **False positive**: Lens warns, and ArchUnit reports no violation for the class.
 - **False negative**: ArchUnit reports a violation, and Lens is silent.

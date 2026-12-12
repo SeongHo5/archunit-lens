@@ -68,7 +68,7 @@ The JAR is the artifact that the `oracle` configuration already resolves. The `t
 
 ## ArchUnit oracle scenarios
 
-`./gradlew test`, and therefore `check`, compares ArchUnit Lens with real ArchUnit. The `generateArchUnitOracleVerdicts` task compiles every scenario under `src/test/testData/archunitOracle/scenarios` with javac, evaluates its rules with the ArchUnit version in `archUnit.reference.version`, and writes one `(rule, class, violated)` verdict per line to `build/archunit-oracle/verdicts.tsv`. `ArchUnitOracleDifferentialTest` puts the same sources into an IntelliJ fixture and compares the inspection warnings class by class.
+`./gradlew test`, and therefore `check`, compares ArchUnit Lens with real ArchUnit. The `generateArchUnitOracleVerdicts` task compiles every scenario under `src/test/testData/archunitOracle/scenarios` with javac, evaluates its rules with the ArchUnit reference version (see below), and writes one `(rule, class, violated)` verdict per line to `build/archunit-oracle/verdicts.tsv`. `ArchUnitOracleDifferentialTest` puts the same sources into an IntelliJ fixture and compares the inspection warnings class by class.
 
 To add a scenario, create a directory `scenarios/<family>/<scenario>/` that holds:
 
@@ -89,7 +89,34 @@ Verdicts that depend on the compiler (the owner javac records for `Runnable.toSt
 
 A verdict that differs between the versions needs a row in `src/test/testData/archunitOracle/version-dependent.txt` (`scenario | rule | class | javac17 | javac21 | javac25 | lens-matches`). `ArchUnitOracleJavacMatrixTest` fails for a wrong row and for a version-dependent verdict without a row, and prints the line to add. `ArchUnitOracleDifferentialTest` recomputes the `lens-matches` column from the live warnings. The corpus is still compared with Lens at javac 21 only, through `known-differences.txt`. Run the matrix with `./gradlew test --tests '*ArchUnitOracle*' --tests '*JavacMatrix*'`.
 
-ArchUnit and the SLF4J API are dependencies of the `oracle` source set (`src/oracle/java`) only. `verifyArchUnitOracleIsolation`, which is part of `check`, fails when they reach a plugin or IntelliJ test classpath.
+ArchUnit and the SLF4J API are dependencies of the `oracle` source set (`src/oracle/java`) only. `verifyArchUnitOracleIsolation`, which is part of `check`, fails when they reach a plugin or IntelliJ test classpath. The `oracleTest` task, also part of `check`, runs the plain JUnit tests of the oracle programs (`src/oracleTest/java`) without ArchUnit, the IntelliJ Platform, or the network.
+
+## ArchUnit reference version
+
+The `archunit` version in `gradle/libs.versions.toml` is the only declaration of the ArchUnit version that Lens is written against. `unpackArchUnitReferenceSources` (sources under `build/reference-sources/archunit/<version>`), the `oracle` source set, and the DSL surface comparison read it. Dependabot opens a pull request when a new ArchUnit release comes out; never merge it without the checklist below.
+
+### Comparing the DSL surface
+
+`compareArchUnitDsl` reads the class files of two ArchUnit JARs without running them and writes the public types of `ArchRuleDefinition`, `lang.syntax.elements`, and `lang.conditions`, with the public and protected methods they declare, as added, removed, and changed entries to `build/reports/archunit-dsl/comparison.md`. It compares the reference version with the version in the `archUnitCompareVersion` property, or with the latest stable release (pre-releases such as `1.0.0-rc1` are skipped) when the property is absent. The JAR it resolves stays off every plugin and test classpath.
+
+```powershell
+.\gradlew.bat compareArchUnitDsl
+.\gradlew.bat compareArchUnitDsl "-ParchUnitCompareVersion=1.5.1"
+```
+
+PowerShell splits an unquoted `-P...=1.5.1` at the dot, so keep the quotes there. The `ArchUnit DSL Comparison` workflow runs the comparison against the latest release every Monday and on demand, and writes the report to the job summary; differences do not fail it. The report compares signatures only, so a release can change verdicts without any entry in it.
+
+### Bumping the ArchUnit reference version
+
+Work through the list in the pull request that changes the version, and search for the old version with `git grep -n -F <old version>` to find the places the list does not name.
+
+1. Run `compareArchUnitDsl` with `-ParchUnitCompareVersion=<new version>` on `main`. On the bump branch, run it with the previous version instead; added and removed entries then swap. Read the upstream release notes too, for changes that keep the signatures, such as `catch` exception types that are dependencies from 1.5.0 (`ArchUnit#1555`) and type dependencies from 1.5.1 (`ArchUnit#1725`), or `java.lang.IO` in `ACCESS_STANDARD_STREAMS` from 1.5.1 (`ArchUnit#1687`).
+2. New DSL methods stay unsupported (no warning) until they are added through "Adding a DSL leaf". For removed or changed methods that Lens supports, adjust the leaf tables in `rules/ArchRuleParser.kt` and their tests.
+3. Oracle verdicts: `./gradlew test` regenerates them with the new version. For every new difference that `ArchUnitOracleDifferentialTest` reports, fix the verdict or list it in `known-differences.txt` with a reason and an issue; remove entries that no longer occur, such as `dependencyBan/catchClause` from 1.5.0. Check the javac rows of `version-dependent.txt` as well.
+4. `docs/rule-support-matrix.md`: the baseline sentence of "Known differences from ArchUnit", the rows marked **version-dependent** (for example the `catch` clause row), the version in the links to ArchUnit sources, and the support rows of changed methods.
+5. Source stubs that mirror the old version: the entry-point stubs under `src/test/testData/archunitEntryPoints` (the comment in `lang/syntax/ArchRuleDefinition.java`, the constants of `core/domain/JavaModifier.java`), the `@ArchTest` and `@AnalyzeClasses` stubs under `src/test/testData/realLibrary/junit` and `archunitOracle/support`, and fixtures that depend on a version, such as `archrules/analyzeScopeClasses.java` for the `classes` attribute added in 1.5.0. Update the comments and expectations of the tests that name the version.
+6. Texts that name the version: `README.md`, `README.ko.md`, both inspection descriptions, the message bundles, and comments in production code such as `rules/PackagePattern.kt`. Add a `CHANGELOG.md` entry for every verdict that changes.
+7. Run `./gradlew unpackArchUnitReferenceSources` to read the new sources, then `./gradlew check`.
 
 ## Documentation and release contract
 
