@@ -7,7 +7,12 @@ import com.intellij.psi.SmartPsiElementPointer
  * Parsed ArchUnit rule that can be evaluated by the live inspection.
  */
 sealed interface LiveArchRule {
+    val id: RuleId
+
+    /** Name of the field the rule is declared in. */
     val ruleName: String
+        get() = id.name
+
     val sourcePointer: SmartPsiElementPointer<out PsiElement>
     val analyzeScope: AnalyzeScope
     val reason: String?
@@ -19,7 +24,7 @@ sealed interface LiveArchRule {
  * writes it, is violated by a selected class that satisfies [condition].
  */
 data class ClassConventionRule(
-    override val ruleName: String,
+    override val id: RuleId,
     val predicate: PredicateExpr,
     val condition: ConditionExpr,
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
@@ -44,7 +49,7 @@ internal val ClassConventionRule.effectiveCondition: ConditionExpr?
  * [PackagePattern.of] accepts; they are compiled once per rule.
  */
 data class PackageDependencyBanRule(
-    override val ruleName: String,
+    override val id: RuleId,
     val sourcePackagePatterns: List<String>,
     val forbiddenPackagePatterns: List<String>,
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
@@ -61,7 +66,7 @@ data class PackageDependencyBanRule(
  * accepts; it is compiled once per rule.
  */
 data class ClassNameSuffixRule(
-    override val ruleName: String,
+    override val id: RuleId,
     val sourcePackagePattern: String,
     val requiredSuffix: String,
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
@@ -77,7 +82,7 @@ data class ClassNameSuffixRule(
  * that [PackagePattern.of] accepts; it is compiled once per rule.
  */
 data class ForbiddenAnnotationRule(
-    override val ruleName: String,
+    override val id: RuleId,
     val sourcePackagePattern: String,
     val forbiddenAnnotationQualifiedName: String,
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
@@ -92,7 +97,7 @@ data class ForbiddenAnnotationRule(
  * [requiredAnnotationQualifiedName].
  */
 data class AnnotationExclusivityRule(
-    override val ruleName: String,
+    override val id: RuleId,
     val requiredAnnotationQualifiedName: String,
     val forbiddenAnnotationQualifiedName: String,
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
@@ -105,7 +110,7 @@ data class AnnotationExclusivityRule(
  * target type can be resolved, assignable to [assignableToQualifiedName].
  */
 data class InterfaceNamingRule(
-    override val ruleName: String,
+    override val id: RuleId,
     val requiredSuffix: String,
     val assignableToQualifiedName: String,
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
@@ -118,7 +123,7 @@ data class InterfaceNamingRule(
  * [forbiddenMetaAnnotationQualifiedName] on interfaces.
  */
 data class ClassMetaAnnotationRule(
-    override val ruleName: String,
+    override val id: RuleId,
     val forbiddenMetaAnnotationQualifiedName: String,
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
     override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
@@ -130,7 +135,7 @@ data class ClassMetaAnnotationRule(
  * [forbiddenMetaAnnotationQualifiedName] on methods declared in interfaces.
  */
 data class MethodMetaAnnotationRule(
-    override val ruleName: String,
+    override val id: RuleId,
     val forbiddenMetaAnnotationQualifiedName: String,
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
     override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
@@ -143,7 +148,7 @@ data class MethodMetaAnnotationRule(
  * chain whose code-access siblings are all statically supported.
  */
 data class NoClassesCodeAccessRule(
-    override val ruleName: String,
+    override val id: RuleId,
     val condition: ConditionExpr,
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
     override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
@@ -155,7 +160,7 @@ data class NoClassesCodeAccessRule(
  * selector and condition facts.
  */
 data class MemberConventionRule(
-    override val ruleName: String,
+    override val id: RuleId,
     val subject: MemberSubjectKind,
     val predicate: MemberPredicateExpr,
     val condition: MemberConditionExpr,

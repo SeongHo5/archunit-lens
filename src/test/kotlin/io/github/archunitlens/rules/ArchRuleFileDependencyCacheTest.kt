@@ -358,7 +358,7 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
             assertTrue(service.discoveries().all { it.liveRule is ClassConventionRule })
 
             // A module import makes every package of the module visible on demand, and those packages are not
-            // enumerated, so only the file with the module import follows Java-wide changes.
+            // enumerated, so only the file with the module import follows Java-wide changes (and every other PSI change).
             unrelated.edit { "// touched\n$it" }
             assertEquals(1, service.recollect().parsedRuleCandidateFiles)
 

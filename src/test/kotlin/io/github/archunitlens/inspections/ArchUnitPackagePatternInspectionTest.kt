@@ -171,7 +171,7 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
     private fun warning(
         ruleName: String,
         vararg details: String,
-    ): List<String> = listOf(ArchUnitLensBundle.message("inspection.problem.message", ruleName)) + details
+    ): List<String> = listOf(ArchUnitLensBundle.message("inspection.problem.message", "ArchitectureRules.$ruleName")) + details
 
     private fun dependency(
         targetQualifiedName: String,
