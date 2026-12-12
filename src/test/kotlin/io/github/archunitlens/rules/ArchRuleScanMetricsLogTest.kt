@@ -64,7 +64,8 @@ class ArchRuleScanMetricsLogTest : BasePlatformTestCase() {
         assertEquals(DEBUG_CATEGORY, "#" + ArchRuleProjectService::class.java.name)
     }
 
-    fun testScanMetricsLineIsNotWrittenAtInfoOrAboveWithDefaultLogSettings() {
+    fun testScanMetricsLineIsNotWrittenWithDefaultLogSettings() {
+        assertFalse(categoryLogger.isLoggable(Level.FINE))
         val service = project.service<ArchRuleProjectService>()
 
         assertEquals(listOf("services_are_interfaces"), service.discoveries().map { it.ruleName })
@@ -72,11 +73,24 @@ class ArchRuleScanMetricsLogTest : BasePlatformTestCase() {
         assertEquals(listOf("services_are_interfaces"), service.discoveries().map { it.ruleName })
 
         awaitLoggedRecords()
-        assertEmpty(
-            scanCompletedRecords()
-                .filter { it.level.intValue() >= Level.INFO.intValue() }
-                .map { "${it.level}: ${it.message}" },
-        )
+        assertEmpty(scanCompletedRecords().map { "${it.level}: ${it.message}" })
+    }
+
+    fun testRestoringTheDebugLogSettingsStopsTheLine() {
+        val restore = enableDebugCategoryUntilDisposed()
+        val service = project.service<ArchRuleProjectService>()
+        service.discoveries()
+        awaitLoggedRecords()
+        assertEquals(1, scanCompletedRecords().size)
+
+        restore()
+
+        assertNull(categoryLogger.level)
+        assertFalse(categoryLogger.isLoggable(Level.FINE))
+        myFixture.addFileToProject("src/main/java/com/example/service/OrderService.java", ORDER_SERVICE)
+        service.discoveries()
+        awaitLoggedRecords()
+        assertEquals(1, scanCompletedRecords().size)
     }
 
     fun testScanMetricsLineIsWrittenAtDebugOncePerRecollectionWhenTheCategoryIsEnabled() {
@@ -103,13 +117,22 @@ class ArchRuleScanMetricsLogTest : BasePlatformTestCase() {
         }
     }
 
-    /** Enables the category the way Debug Log Settings applies its text, and restores the previous categories. */
-    private fun enableDebugCategoryUntilDisposed() {
+    /**
+     * Enables the category the way Debug Log Settings applies its text. The returned function, which also runs when
+     * the test is disposed, restores the previous categories and asserts that the category no longer logs debug, so
+     * later tests in the same JVM see the default level.
+     */
+    private fun enableDebugCategoryUntilDisposed(): () -> Unit {
         val manager = LogLevelConfigurationManager.getInstance()
         val previous = manager.getCategories()
         manager.addCategories(listOf(LogCategory(DEBUG_CATEGORY, DebugLogLevel.DEBUG)))
-        Disposer.register(testRootDisposable) { manager.setCategories(previous) }
         assertTrue(categoryLogger.isLoggable(Level.FINE))
+        val restore = {
+            manager.setCategories(previous)
+            assertFalse("Debug still enabled for $DEBUG_CATEGORY", categoryLogger.isLoggable(Level.FINE))
+        }
+        Disposer.register(testRootDisposable) { restore() }
+        return restore
     }
 
     /** Logs a marker after the records under test and waits until the background log queue has delivered it. */
