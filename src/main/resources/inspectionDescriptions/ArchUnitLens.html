@@ -91,6 +91,11 @@ When several rules report the same requirement on the same element, they share o
 the requirement once and the reason of each rule after its name, and offers navigation to each rule.
 </p>
 <p>
+A forbidden annotation or meta-annotation is reported on each annotation that carries it, and a quick fix removes it. A rename
+or removal is offered only when applying it cannot make another condition of the same rule fail, and a warning that several
+rules share offers only the fixes that every rule offers.
+</p>
+<p>
 Unsupported, custom, or ambiguous helper-based rules are retained as Rule Overview metadata when possible
 but do not produce warnings. Unsupported field/method/constructor declarations, non-literal method/constructor access schemas,
 access predicates, method references, and unsupported siblings remain metadata-only. Open the ArchUnit Lens tool window to review supported and unsupported
