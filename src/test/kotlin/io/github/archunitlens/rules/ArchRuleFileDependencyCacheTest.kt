@@ -225,6 +225,26 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertNull(service.discoveries().single().liveRule)
     }
 
+    /** The class inheritance leaves look up a String type argument while parsing, like `beAssignableTo`. */
+    fun testStringTypeTargetsOfClassInheritanceLeavesReparseWhenTheyAppearAndChange() {
+        myFixture.addFileToProject("com/example/rules/InheritanceStringTargetRules.java", testData("InheritanceStringTargetRules.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(5, service.discoveries().size)
+        assertTrue(service.discoveries().all { it.liveRule == null })
+
+        val target = myFixture.addFileToProject("com/example/targets/StringTarget.java", "package com.example.targets; public interface StringTarget {}")
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertTrue(service.discoveries().all { it.liveRule is ClassConventionRule })
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        target.edit { it.replace("interface StringTarget", "interface RenamedStringTarget") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertTrue(service.discoveries().all { it.liveRule == null })
+    }
+
     fun testDefaultPackageInterfaceTargetReparsesWhenItAppearsAndChanges() {
         myFixture.addFileToProject("InterfaceTargetRules.java", testData("InterfaceTargetRules.java"))
         val service = project.service<ArchRuleProjectService>()

@@ -26,7 +26,7 @@ kotlin {
     compilerOptions {
         // The plugin ships without a Kotlin stdlib (kotlin.stdlib.default.dependency = false) and runs on the one
         // bundled with the IDE. Keep the API version at the stdlib of the lowest supported platform (IntelliJ IDEA
-        // 2025.2 bundles kotlin-stdlib 2.2.0) and raise it only together with the intellijIdea(...) target below.
+        // 2025.3 bundles kotlin-stdlib 2.2.20) and raise it only together with the intellijIdea(...) target below.
         apiVersion = KotlinVersion.KOTLIN_2_2
     }
 }
@@ -102,7 +102,7 @@ dependencies {
     intellijPlatform {
         // The compile target; the since-build of the plugin is derived from it. -PplatformVersion=<version> replaces it
         // to run the tests on another IntelliJ IDEA release. Such a build is for tests only and is never published.
-        intellijIdea(providers.gradleProperty("platformVersion").orElse("2025.2.6.2"))
+        intellijIdea(providers.gradleProperty("platformVersion").orElse("2025.3.6.3"))
         bundledPlugin("com.intellij.java")
         javaCompiler()
         testFramework(TestFrameworkType.Platform)
@@ -180,6 +180,9 @@ val archUnitOracleBaselineJavacVersion = archUnitOracleJavacVersions.first()
 tasks.named<JavaCompile>(oracle.compileJavaTaskName) {
     // The oracle must start on the oldest javac of the matrix.
     options.release = archUnitOracleJavacVersions.min()
+    // RuleLintSuggestions relies on it: a predicate chain whose `.and(...)` resolves to the static DescribedPredicate.and
+    // compiles but drops the predicates before it.
+    options.compilerArgs.addAll(listOf("-Xlint:static", "-Werror"))
 }
 
 /**
