@@ -242,4 +242,19 @@ class IntersectionSources {
         var both = (Api & SubApi) value;
         return both::call;
     }
+
+    Object arrayClone(Object value) {
+        var all = arr((Api & SubApi) value);
+        return all.clone();
+    }
+
+    Object arrayCloneOfOneBound(Object value) {
+        var all = arr((SubApi) value);
+        return all.clone();
+    }
+
+    java.util.function.Supplier<Object> arrayCloneReference(Object value) {
+        var all = arr((Api & SubApi) value);
+        return all::clone;
+    }
 }

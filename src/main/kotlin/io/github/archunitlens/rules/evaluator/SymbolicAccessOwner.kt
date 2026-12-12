@@ -111,6 +111,7 @@ internal val SymbolicOwner.binaryNameOrNull: String?
  *   that path, which javac 17 orders by the order in which it reads the names and later javac by the names. Every
  *   qualifier whose type is not read from a declaration also counts every bound written in a cast that may reach it,
  *   because javac keeps a bound that another bound extends, such as `Api` in `(Api & SubApi)`, where the PSI drops it.
+ *   An array qualifier that such a cast may reach has no owner, because any written bound may erase its element type.
  *   The parameter of a lambda in the result of a switch expression is unknown in a file with such a cast.
  * - An unqualified access found in the current class records the current class.
  * - An unqualified static member found through an enclosing class records its declaring class; an instance
@@ -167,11 +168,9 @@ internal object SymbolicAccessOwner {
 
     private fun qualifiedOwner(qualifier: PsiExpression, declaringClass: PsiClass): SymbolicOwner {
         val siteType = qualifier.qualifierSiteType() ?: return SymbolicOwner.Unknown
-        val written = if (siteType is PsiArrayType) {
-            emptyList()
-        } else {
-            qualifier.writtenConjunctsReachingInferredType() ?: return SymbolicOwner.Unknown
-        }
+        val written = qualifier.writtenConjunctsReachingInferredType() ?: return SymbolicOwner.Unknown
+        // javac erases the element type of an array as it erases any other type, so a written bound may be its erasure.
+        if (siteType is PsiArrayType) return if (written.isEmpty()) siteOwner(siteType, declaringClass) else SymbolicOwner.Unknown
         val erasures = if (written.isEmpty()) {
             qualifier.javacErasures() ?: return siteOwner(siteType, declaringClass)
         } else {
@@ -244,8 +243,8 @@ internal object SymbolicAccessOwner {
     /**
      * True when javac reads the type of this expression from a declaration, so that no cast elsewhere decides its
      * erasure: `this` and `super`, a literal or class literal, a `new` expression, a cast, a class name, a variable
-     * with a written type (except a field whose type is a type variable, which the qualifier of the field
-     * instantiates), and a call of a method whose return type is not a type variable. Any other expression, such as
+     * with a written type (except a field whose type is a type variable or an array of one, which the qualifier of the
+     * field instantiates), and a call of a method whose return type is neither. Any other expression, such as
      * an array access, an assignment, a conditional, or a `switch`, may have a type that javac infers.
      */
     private fun PsiExpression.hasDeclaredType(): Boolean = when (this) {
@@ -266,7 +265,8 @@ internal object SymbolicAccessOwner {
         else -> false
     }
 
-    private fun PsiType.isTypeVariable(): Boolean = (this as? PsiClassType)?.resolve() is PsiTypeParameter
+    /** True for a type variable and an array of one. */
+    private fun PsiType.isTypeVariable(): Boolean = (deepComponentType as? PsiClassType)?.resolve() is PsiTypeParameter
 
     /**
      * The declared bounds of the type variable that this call of a generic method returns when javac infers it from those

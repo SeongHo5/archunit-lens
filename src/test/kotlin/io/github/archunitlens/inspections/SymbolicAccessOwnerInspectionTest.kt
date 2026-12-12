@@ -191,7 +191,8 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
      * lambda returns. The parameter of a lambda in the result of a switch expression is unknown in such a file even
      * with a written target type. A variable with a written type keeps that type, as does the parameter of a lambda
      * that a method returns. A method reference that javac compiles into a lambda, such as one with varargs, follows
-     * the same rule; a plain one names the declaring class.
+     * the same rule; a plain one names the declaring class. An array that such a cast may reach erases to an array of
+     * any of the bounds, so the owner of its `clone()` is unknown.
      */
     fun testIntersectionReceiversFollowTheOrderOfTheirSource() {
         val file = myFixture.addFileToProject("com/example/IntersectionSources.java", testData("IntersectionSources.java"))
@@ -239,7 +240,15 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
         val references = PsiTreeUtil.findChildrenOfType(file, PsiMethodReferenceExpression::class.java).map { reference ->
             PsiTreeUtil.getParentOfType(reference, PsiMethod::class.java)?.name to SymbolicAccessOwner.of(reference, reference.resolve() as? PsiMember)
         }
-        assertEquals(listOf("varargsReference" to SymbolicOwner.Unknown, "plainReference" to owner("Api")), references)
+        assertEquals(
+            listOf("varargsReference" to SymbolicOwner.Unknown, "plainReference" to owner("Api"), "arrayCloneReference" to SymbolicOwner.Unknown),
+            references,
+        )
+        val clones = PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java)
+            .filter { it.methodExpression.referenceName == "clone" }
+            .map { call -> PsiTreeUtil.getParentOfType(call, PsiMethod::class.java)?.name to SymbolicAccessOwner.of(call.methodExpression, call.resolveMethod()) }
+        val subApiArray = SymbolicOwner.Array("com.example.IntersectionSources\$SubApi", 1, primitiveElement = false)
+        assertEquals(listOf("arrayClone" to SymbolicOwner.Unknown, "arrayCloneOfOneBound" to subApiArray), clones)
     }
 
     private fun warningsIn(className: String): List<Pair<String, String>> {
