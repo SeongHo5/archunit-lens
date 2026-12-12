@@ -206,27 +206,6 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
             "resideInAnyPackage(\"..x..\", \"..y..\")" to "resideInPackages(..x.., ..y..)",
         )
 
-        const val MODIFIER_DISPLAY_ISSUE = "#179 (unified generator: #180)"
-
-        fun String.withMethodsEntryPoint(): String = if (contains('.')) this else "noMethods.$this"
-
-        val KNOWN_DIFFERENCES: Map<Pair<Source, String>, KnownDifference> = buildMap {
-            put(Source.PARSER to "noMethods.bePackagePrivate()", KnownDifference("bePackage-private", MODIFIER_DISPLAY_ISSUE))
-            put(Source.PARSER to "noMethods.notBePackagePrivate()", KnownDifference("notBePackage-private", MODIFIER_DISPLAY_ISSUE))
-            mapOf(
-                "bePrivate()" to "be private",
-                "notBePrivate()" to "notBe private",
-                "bePublic()" to "be public",
-                "notBePublic()" to "notBe public",
-                "beProtected()" to "be protected",
-                "notBeProtected()" to "notBe protected",
-                "bePackagePrivate()" to "be package-private",
-                "notBePackagePrivate()" to "notBe package-private",
-                "notBeStatic()" to "notBe static",
-                "beFinal()" to "be final",
-                "notBeFinal()" to "notBe final",
-                "noFields.beStatic()" to "be static",
-            ).forEach { (key, actual) -> put(Source.EVALUATOR to key.withMethodsEntryPoint(), KnownDifference(actual, MODIFIER_DISPLAY_ISSUE)) }
-        }
+        val KNOWN_DIFFERENCES: Map<Pair<Source, String>, KnownDifference> = emptyMap()
     }
 }
