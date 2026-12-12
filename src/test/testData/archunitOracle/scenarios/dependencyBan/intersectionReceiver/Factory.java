@@ -20,4 +20,8 @@ public class Factory {
     public static <T> T id(T value) {
         return value;
     }
+
+    public static <T> T[] arr(T value) {
+        return null;
+    }
 }

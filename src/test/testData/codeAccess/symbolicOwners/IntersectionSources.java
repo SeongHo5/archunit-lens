@@ -150,4 +150,38 @@ class IntersectionSources {
         var both = (Api & SubApi) value;
         both.call();
     }
+
+    static class ItemsBox<T> {
+        final T[] items;
+
+        @SafeVarargs
+        ItemsBox(T... items) {
+            this.items = items;
+        }
+    }
+
+    static <T> T[] arr(T value) {
+        return null;
+    }
+
+    void arrayElement(Object value) {
+        var both = (Api & SubApi) value;
+        arr(both)[0].call();
+    }
+
+    void assignment(Object value) {
+        var both = (Api & SubApi) value;
+        (both = both).call();
+    }
+
+    void arrayField(Object value) {
+        var both = (Api & SubApi) value;
+        var box = new ItemsBox<>(both);
+        box.items[0].call();
+    }
+
+    void declaredVariable(Object value) {
+        SubApi declared = (Api & SubApi) value;
+        declared.call();
+    }
 }

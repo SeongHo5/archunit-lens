@@ -15,6 +15,7 @@ import io.github.archunitlens.inspections.DependencyPath
 import io.github.archunitlens.inspections.countDependencyPathQueries
 import io.github.archunitlens.inspections.countInspectionResolutions
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
+import io.github.archunitlens.rules.evaluator.IntersectionCastWalks
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 
@@ -37,6 +38,9 @@ import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
  * - `DependencyPath` reads (`countDependencyPathQueries`): reads of class headers, field types, method signatures,
  *   annotations, enhanced `for` values, resources, `switch` selectors, and patterns that one inspection pass made
  *   before resolving them. A dependency rule adds reads on every path, and more dependency rules add none.
+ * - `walkedQualifiers`, `walkedSources` ([IntersectionCastWalks]): receivers whose type javac may infer and sources of
+ *   implicitly typed variables that were walked for casts to an intersection type. A file without such a cast has no
+ *   walks; in a file with one, each receiver and each source is walked once, however many callers ask.
  *
  * A low reparse count is only correct if reuse was safe, so after each re-collection the tests also compare the cached
  * discoveries with those of a freshly constructed service (`assertCachedDiscoveriesMatchFreshCollection`).
@@ -291,6 +295,75 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         },
     ) as PsiJavaFile
 
+    fun testInferredReceiversWalkNothingInAFileWithoutAnIntersectionCast() {
+        val target = addInferredReceiverTarget(intersectionCast = false)
+
+        countInspectionResolutions(target)
+
+        assertNull(IntersectionCastWalks.of(target))
+    }
+
+    fun testAnIntersectionCastWalksEachInferredReceiverAndSourceOnce() {
+        val target = addInferredReceiverTarget(intersectionCast = true)
+
+        countInspectionResolutions(target)
+        val walks = requireNotNull(IntersectionCastWalks.of(target))
+        val receivers = 2 * LAMBDA_STATEMENTS + 2 * VAR_STATEMENTS + 1
+        val sources = LAMBDA_STATEMENTS + VAR_STATEMENTS + 1
+        assertEquals("receivers walked", receivers, walks.walkedQualifiers)
+        assertEquals("sources walked", sources, walks.walkedSources)
+
+        countInspectionResolutions(target)
+        assertSame(walks, IntersectionCastWalks.of(target))
+        assertEquals("receivers walked after a second pass", receivers, walks.walkedQualifiers)
+        assertEquals("sources walked after a second pass", sources, walks.walkedSources)
+    }
+
+    /**
+     * A class in a package that a dependency rule and the code-access rules for `printStackTrace` apply to, so both ask
+     * for the owner of every `printStackTrace()` call. The receivers are lambda parameters, `var` variables, and, with
+     * [intersectionCast], one `var` that a cast to an intersection type initializes.
+     */
+    private fun addInferredReceiverTarget(intersectionCast: Boolean): PsiJavaFile {
+        val synthetic = myFixture.addSyntheticArchProject(THIRTY_BY_FIFTEEN)
+        val service = project.service<ArchRuleProjectService>()
+        synthetic.assertEveryRuleIsLive(service)
+        val packageName = "com.example.domain0x1"
+        assertEquals(1, service.rulesForPackage(packageName).count { it is PackageDependencyBanRule })
+        assertTrue(service.rulesForPackage(packageName).any { it is NoClassesCodeAccessRule })
+        return myFixture.addFileToProject(
+            "${packageName.replace('.', '/')}/InferredReceivers.java",
+            buildString {
+                appendLine("package $packageName;")
+                appendLine()
+                appendLine("class InferredReceivers {")
+                appendLine("    interface Item { void printStackTrace(); }")
+                appendLine("    interface Marker {}")
+                appendLine("    interface Action<T> { void run(T value); }")
+                appendLine("    interface Items<T> { void forEach(Action<T> action); }")
+                appendLine()
+                appendLine("    void run(Items<Item> items, Item item, Object value) {")
+                repeat(LAMBDA_STATEMENTS) {
+                    appendLine("        items.forEach(each -> {")
+                    appendLine("            each.printStackTrace();")
+                    appendLine("            each.printStackTrace();")
+                    appendLine("        });")
+                }
+                repeat(VAR_STATEMENTS) { index ->
+                    appendLine("        var item$index = item;")
+                    appendLine("        item$index.printStackTrace();")
+                    appendLine("        item$index.printStackTrace();")
+                }
+                if (intersectionCast) {
+                    appendLine("        var cast = (Item & Marker) value;")
+                    appendLine("        cast.printStackTrace();")
+                }
+                appendLine("    }")
+                appendLine("}")
+            },
+        ) as PsiJavaFile
+    }
+
     /**
      * The inheritance leaves look up the class their type argument names. One inspection pass looks each name up once,
      * however many classes the file holds: with N classes and M rules that name M types, M lookups, not N times M.
@@ -347,6 +420,8 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         const val LARGE_TARGET_REFERENCES = 1_000
         const val MATCHING_REFERENCES = 2
         const val DEPENDENCY_REFERENCES = 4
+        const val LAMBDA_STATEMENTS = 20
+        const val VAR_STATEMENTS = 20
 
         val THIRTY_BY_FIFTEEN = SyntheticArchProjectSpec(ruleFiles = RULE_FILES, rulesPerFile = RULES_PER_FILE)
 

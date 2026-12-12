@@ -1,5 +1,7 @@
 package io.github.archunitlens.rules.evaluator
 
+import com.intellij.openapi.roots.ProjectRootModificationTracker
+import com.intellij.openapi.util.Key
 import com.intellij.psi.CommonClassNames
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.JavaRecursiveElementWalkingVisitor
@@ -7,43 +9,52 @@ import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiArrayType
 import com.intellij.psi.PsiCapturedWildcardType
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiClassType
-import com.intellij.psi.PsiConditionalExpression
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiEllipsisType
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiExpressionList
 import com.intellij.psi.PsiField
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiForeachStatementBase
 import com.intellij.psi.PsiImportStaticStatement
 import com.intellij.psi.PsiInstanceOfExpression
 import com.intellij.psi.PsiIntersectionType
 import com.intellij.psi.PsiLambdaExpression
+import com.intellij.psi.PsiLiteralExpression
 import com.intellij.psi.PsiLocalVariable
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiMethodReferenceExpression
 import com.intellij.psi.PsiModifier
+import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiParameter
 import com.intellij.psi.PsiPatternVariable
 import com.intellij.psi.PsiPrimitiveType
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiSuperExpression
 import com.intellij.psi.PsiSwitchBlock
-import com.intellij.psi.PsiSwitchExpression
+import com.intellij.psi.PsiThisExpression
 import com.intellij.psi.PsiType
 import com.intellij.psi.PsiTypeCastExpression
 import com.intellij.psi.PsiTypeElement
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.PsiVariable
 import com.intellij.psi.infos.MethodCandidateInfo
+import com.intellij.psi.util.CachedValue
+import com.intellij.psi.util.CachedValueProvider
+import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.InheritanceUtil
+import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.PsiTypesUtil
 import com.intellij.psi.util.PsiUtil
 import com.intellij.psi.util.TypeConversionUtil
 import io.github.archunitlens.rules.jvmBinaryName
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Symbolic owner of a field access, method call, or method/constructor reference as javac records it.
@@ -92,9 +103,9 @@ internal val SymbolicOwner.binaryNameOrNull: String?
  *   parameter constrains, are ordered by `Types.closureMin`: the class first, then the interfaces with the longest
  *   supertype path to `java.lang.Object`. Any other intersection, such as one inferred from an argument, may erase to
  *   any of its bounds, so the owner is known only if every bound records the same one, as for interfaces that tie on
- *   that path, which javac 17 orders by the order in which it reads the names and later javac by the names. An inferred
- *   type also counts every bound written in a cast that may reach it, because javac keeps a bound that another bound
- *   extends, such as `Api` in `(Api & SubApi)`, where the PSI drops it.
+ *   that path, which javac 17 orders by the order in which it reads the names and later javac by the names. Every
+ *   qualifier whose type is not read from a declaration also counts every bound written in a cast that may reach it,
+ *   because javac keeps a bound that another bound extends, such as `Api` in `(Api & SubApi)`, where the PSI drops it.
  * - An unqualified access found in the current class records the current class.
  * - An unqualified static member found through an enclosing class records its declaring class; an instance
  *   member records the innermost enclosing class that has it.
@@ -149,7 +160,11 @@ internal object SymbolicAccessOwner {
 
     private fun qualifiedOwner(qualifier: PsiExpression, declaringClass: PsiClass): SymbolicOwner {
         val siteType = qualifier.qualifierSiteType() ?: return SymbolicOwner.Unknown
-        val written = if (siteType is PsiArrayType) emptyList() else qualifier.writtenConjunctsReachingInferredType()
+        val written = if (siteType is PsiArrayType) {
+            emptyList()
+        } else {
+            qualifier.writtenConjunctsReachingInferredType() ?: return SymbolicOwner.Unknown
+        }
         val erasures = if (written.isEmpty()) {
             qualifier.javacErasures() ?: return siteOwner(siteType, declaringClass)
         } else {
@@ -206,80 +221,45 @@ internal object SymbolicAccessOwner {
     }
 
     /**
-     * The conjuncts, as written, of the intersection casts whose type may reach the type of this qualifier when that type
-     * is inferred: the casts in the qualifier and in the sources of the implicitly typed variables it reads. When the PSI
-     * infers a type from such a cast, it drops a conjunct that another conjunct extends, while javac keeps every written
-     * conjunct, so any of them may be the erasure.
+     * The conjuncts, as written, of the intersection casts whose type may reach the type of this qualifier
+     * ([IntersectionCastWalks]), or null when the qualifier reads an implicitly typed variable whose source is not
+     * known. A qualifier whose type javac reads from a declaration has none. When the PSI infers a type from such a
+     * cast, it drops a conjunct that another conjunct extends, while javac keeps every written conjunct, so any of
+     * them may be the erasure.
      */
-    private fun PsiExpression.writtenConjunctsReachingInferredType(): List<PsiType> {
+    private fun PsiExpression.writtenConjunctsReachingInferredType(): List<PsiType>? {
         val qualifier = PsiUtil.skipParenthesizedExprDown(this) ?: return emptyList()
-        if (!qualifier.hasInferredType()) return emptyList()
-        val conjuncts = ArrayList<PsiType>()
-        val visited = HashSet<PsiVariable>()
-        val pending = ArrayDeque<PsiElement>(listOf(qualifier))
-        val visitor = object : JavaRecursiveElementWalkingVisitor() {
-            override fun visitTypeCastExpression(expression: PsiTypeCastExpression) {
-                super.visitTypeCastExpression(expression)
-                expression.writtenIntersection()?.let(conjuncts::addAll)
-            }
-
-            override fun visitReferenceExpression(expression: PsiReferenceExpression) {
-                super.visitReferenceExpression(expression)
-                if (expression.parent is PsiMethodCallExpression) return
-                val variable = expression.resolve() as? PsiVariable ?: return
-                if (variable.hasInferredType() && visited.add(variable)) variable.inferenceSource()?.let(pending::add)
-            }
-        }
-        while (pending.isNotEmpty()) pending.removeFirst().accept(visitor)
-        return conjuncts
+        val walks = IntersectionCastWalks.of(qualifier.containingFile ?: return emptyList()) ?: return emptyList()
+        if (qualifier.hasDeclaredType()) return emptyList()
+        return walks.writtenConjuncts(qualifier)
     }
 
     /**
-     * True when javac infers the type of this expression rather than reading it from a declaration: the result of a call
-     * or the value of a field whose declared type is a type variable, an implicitly typed variable, or a conditional or
-     * `switch` expression.
+     * True when javac reads the type of this expression from a declaration, so that no cast elsewhere decides its
+     * erasure: `this` and `super`, a literal or class literal, a `new` expression, a cast, a class name, a variable
+     * with a written type (except a field whose type is a type variable, which the qualifier of the field
+     * instantiates), and a call of a method whose return type is not a type variable. Any other expression, such as
+     * an array access, an assignment, a conditional, or a `switch`, may have a type that javac infers.
      */
-    private fun PsiExpression.hasInferredType(): Boolean = when (this) {
-        is PsiMethodCallExpression -> resolveMethod()?.returnType.isTypeVariable()
+    private fun PsiExpression.hasDeclaredType(): Boolean = when (this) {
+        is PsiThisExpression,
+        is PsiSuperExpression,
+        is PsiLiteralExpression,
+        is PsiClassObjectAccessExpression,
+        is PsiNewExpression,
+        is PsiTypeCastExpression,
+        -> true
+        is PsiMethodCallExpression -> resolveMethod()?.returnType.let { it != null && !it.isTypeVariable() }
         is PsiReferenceExpression -> when (val target = resolve()) {
-            is PsiField -> target.type.isTypeVariable()
-            is PsiVariable -> target.hasInferredType()
+            is PsiClass -> true
+            is PsiField -> !target.type.isTypeVariable()
+            is PsiVariable -> !target.hasInferredType()
             else -> false
         }
-        is PsiConditionalExpression, is PsiSwitchExpression -> true
         else -> false
     }
 
-    private fun PsiType?.isTypeVariable(): Boolean = (this as? PsiClassType)?.resolve() is PsiTypeParameter
-
-    /** True for a `var` variable and a lambda parameter without a declared type. */
-    private fun PsiVariable.hasInferredType(): Boolean = this !is PsiField && typeElement?.isInferredType != false
-
-    /** The code that an implicitly typed variable takes its type from. */
-    private fun PsiVariable.inferenceSource(): PsiElement? = when (this) {
-        is PsiLocalVariable -> initializer
-        is PsiPatternVariable -> PsiTreeUtil.getParentOfType(this, PsiInstanceOfExpression::class.java)?.operand
-            ?: PsiTreeUtil.getParentOfType(this, PsiSwitchBlock::class.java)?.expression
-        is PsiParameter -> when (val scope = declarationScope) {
-            is PsiForeachStatementBase -> scope.iteratedValue
-            is PsiLambdaExpression -> scope.outermostExpression()
-            else -> null
-        }
-        else -> null
-    }
-
-    /** The expression that contains this one and that is not itself part of an expression, such as the call a lambda is passed to. */
-    private fun PsiElement.outermostExpression(): PsiElement {
-        var outermost: PsiElement = this
-        while (outermost.parent.let { it is PsiExpression || it is PsiExpressionList }) outermost = outermost.parent
-        return outermost
-    }
-
-    /** The conjuncts of the intersection type that this expression casts to, in the written order, or null for any other expression. */
-    private fun PsiExpression.writtenIntersection(): List<PsiType>? {
-        val castType = (this as? PsiTypeCastExpression)?.castType ?: return null
-        return PsiTreeUtil.getChildrenOfTypeAsList(castType, PsiTypeElement::class.java).takeIf { it.size > 1 }?.map { it.type }
-    }
+    private fun PsiType.isTypeVariable(): Boolean = (this as? PsiClassType)?.resolve() is PsiTypeParameter
 
     /**
      * The declared bounds of the type variable that this call of a generic method returns when javac infers it from those
@@ -429,4 +409,176 @@ internal object SymbolicAccessOwner {
     }
 
     private fun PsiClass.isJavaLangObject(): Boolean = qualifiedName == CommonClassNames.JAVA_LANG_OBJECT
+}
+
+/**
+ * The casts to an intersection type that may reach the types javac infers in one file.
+ *
+ * javac infers the type of an expression from the expression itself and from the sources of the implicitly typed
+ * variables it reads: an initializer, an iterated value, an `instanceof` operand, a `switch` selector, or the
+ * expression around a lambda. All of them are in the file of the expression, so a file without a cast to an
+ * intersection type has nothing to walk, which [of] decides once per file content. In a file with such a cast, each
+ * qualifier and each source is walked once until the PSI changes; [walkedQualifiers] and [walkedSources] count the
+ * walks.
+ */
+internal class IntersectionCastWalks private constructor() {
+    /** The intersection casts in the subtree of one walked element and the sources of the variables it reads. */
+    private class Found(val casts: Set<PsiTypeCastExpression>, val sources: Set<PsiElement>, val provable: Boolean)
+
+    /** The intersection casts that reach an element through any number of sources. */
+    private class Reach(val casts: Set<PsiTypeCastExpression>, val provable: Boolean)
+
+    /** [lowestOpen] is the depth of the shallowest source that was still open, so the result of every deeper one is partial. */
+    private class PartialReach(val reach: Reach, val lowestOpen: Int)
+
+    private val found = ConcurrentHashMap<PsiElement, Found>()
+    private val reaches = ConcurrentHashMap<PsiElement, Reach>()
+    private val qualifierWalks = AtomicInteger()
+    private val sourceWalks = AtomicInteger()
+
+    val walkedQualifiers: Int
+        get() = qualifierWalks.get()
+
+    val walkedSources: Int
+        get() = sourceWalks.get()
+
+    /**
+     * The written conjuncts of the intersection casts that reach [qualifier], or null when it reads an implicitly typed
+     * variable whose source is not known.
+     */
+    fun writtenConjuncts(qualifier: PsiExpression): List<PsiType>? {
+        val reach = reach(qualifier, HashMap(), qualifierWalks).reach
+        if (!reach.provable) return null
+        return reach.casts.flatMap { it.writtenIntersection().orEmpty() }
+    }
+
+    private fun reach(element: PsiElement, open: MutableMap<PsiElement, Int>, walks: AtomicInteger): PartialReach {
+        reaches[element]?.let { return PartialReach(it, Int.MAX_VALUE) }
+        open[element]?.let { return PartialReach(Reach(emptySet(), true), it) }
+        val depth = open.size
+        open[element] = depth
+        val own = found[element] ?: walk(element).also {
+            walks.incrementAndGet()
+            found.putIfAbsent(element, it)
+        }
+        val casts = LinkedHashSet(own.casts)
+        var provable = own.provable
+        var lowestOpen = Int.MAX_VALUE
+        own.sources.forEach { source ->
+            val reached = reach(source, open, sourceWalks)
+            casts += reached.reach.casts
+            provable = provable && reached.reach.provable
+            lowestOpen = minOf(lowestOpen, reached.lowestOpen)
+        }
+        open.remove(element)
+        val reach = Reach(casts, provable)
+        if (lowestOpen < depth) return PartialReach(reach, lowestOpen)
+        reaches.putIfAbsent(element, reach)
+        return PartialReach(reach, Int.MAX_VALUE)
+    }
+
+    private fun walk(root: PsiElement): Found {
+        val casts = LinkedHashSet<PsiTypeCastExpression>()
+        val sources = LinkedHashSet<PsiElement>()
+        var provable = true
+        root.accept(object : JavaRecursiveElementWalkingVisitor() {
+            override fun visitElement(element: PsiElement) {
+                val known = if (element === root) null else found[element]
+                if (known == null) {
+                    super.visitElement(element)
+                } else {
+                    casts += known.casts
+                    sources += known.sources
+                    provable = provable && known.provable
+                }
+            }
+
+            override fun visitTypeCastExpression(expression: PsiTypeCastExpression) {
+                super.visitTypeCastExpression(expression)
+                if (expression.isIntersectionCast()) casts += expression
+            }
+
+            override fun visitReferenceExpression(expression: PsiReferenceExpression) {
+                super.visitReferenceExpression(expression)
+                if (expression.parent is PsiMethodCallExpression) return
+                val variable = expression.resolve() as? PsiVariable ?: return
+                if (!variable.hasInferredType()) return
+                val source = variable.inferenceSource()
+                if (source == null) {
+                    provable = false
+                } else if (source !== root) {
+                    sources += source
+                }
+            }
+        })
+        return Found(casts, sources, provable)
+    }
+
+    companion object {
+        private val CONTAINS_INTERSECTION_CAST = Key.create<CachedValue<Boolean>>("archUnitLens.containsIntersectionCast")
+        private val WALKS = Key.create<CachedValue<IntersectionCastWalks>>("archUnitLens.intersectionCastWalks")
+
+        /** The walks of [file], or null when it contains no cast to an intersection type. */
+        fun of(file: PsiFile): IntersectionCastWalks? {
+            val containsCast = CachedValuesManager.getCachedValue(file, CONTAINS_INTERSECTION_CAST) {
+                CachedValueProvider.Result.create(file.containsIntersectionCast(), file)
+            }
+            if (!containsCast) return null
+            // A walk resolves references, whose targets can change with any other file or with the project roots.
+            return CachedValuesManager.getCachedValue(file, WALKS) {
+                CachedValueProvider.Result.create(
+                    IntersectionCastWalks(),
+                    PsiModificationTracker.getInstance(file.project),
+                    ProjectRootModificationTracker.getInstance(file.project),
+                )
+            }
+        }
+
+        private fun PsiFile.containsIntersectionCast(): Boolean {
+            var found = false
+            accept(object : JavaRecursiveElementWalkingVisitor() {
+                override fun visitTypeCastExpression(expression: PsiTypeCastExpression) {
+                    if (expression.isIntersectionCast()) {
+                        found = true
+                        stopWalking()
+                    } else {
+                        super.visitTypeCastExpression(expression)
+                    }
+                }
+            })
+            return found
+        }
+    }
+}
+
+/** The conjuncts of the intersection type that this expression casts to, in the written order, or null for any other expression. */
+private fun PsiExpression.writtenIntersection(): List<PsiType>? {
+    val castType = (this as? PsiTypeCastExpression)?.castType ?: return null
+    return PsiTreeUtil.getChildrenOfTypeAsList(castType, PsiTypeElement::class.java).takeIf { it.size > 1 }?.map { it.type }
+}
+
+private fun PsiTypeCastExpression.isIntersectionCast(): Boolean =
+    castType?.let { PsiTreeUtil.getChildrenOfTypeAsList(it, PsiTypeElement::class.java).size > 1 } == true
+
+/** True for a `var` variable and a lambda parameter without a declared type. */
+private fun PsiVariable.hasInferredType(): Boolean = this !is PsiField && typeElement?.isInferredType != false
+
+/** The code that an implicitly typed variable takes its type from, or null when it is not known. */
+private fun PsiVariable.inferenceSource(): PsiElement? = when (this) {
+    is PsiLocalVariable -> initializer
+    is PsiPatternVariable -> PsiTreeUtil.getParentOfType(this, PsiInstanceOfExpression::class.java)?.operand
+        ?: PsiTreeUtil.getParentOfType(this, PsiSwitchBlock::class.java)?.expression
+    is PsiParameter -> when (val scope = declarationScope) {
+        is PsiForeachStatementBase -> scope.iteratedValue
+        is PsiLambdaExpression -> scope.outermostExpression()
+        else -> null
+    }
+    else -> null
+}
+
+/** The expression that contains this one and that is not itself part of an expression, such as the call a lambda is passed to. */
+private fun PsiElement.outermostExpression(): PsiElement {
+    var outermost: PsiElement = this
+    while (outermost.parent.let { it is PsiExpression || it is PsiExpressionList }) outermost = outermost.parent
+    return outermost
 }

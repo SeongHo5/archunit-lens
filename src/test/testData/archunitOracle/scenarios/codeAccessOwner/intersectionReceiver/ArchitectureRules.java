@@ -35,5 +35,7 @@ class ArchitectureRules {
     @ArchTest
     static final ArchRule no_SubApi_call = noClasses().should().callMethod(SubApi.class, "call");
     @ArchTest
+    static final ArchRule no_SubApi_sub = noClasses().should().callMethod(SubApi.class, "sub");
+    @ArchTest
     static final ArchRule no_Both_call = noClasses().should().callMethod(Both.class, "call");
 }

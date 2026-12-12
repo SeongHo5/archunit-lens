@@ -187,7 +187,8 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
      * javac keeps the written order of a cast, also of a bound that another bound extends, and the declared order of a
      * captured `?`, `? super`, or `? extends` whose declared bound is a subtype of the wildcard bound, and orders the
      * bounds of a type variable that only its bounds constrain by `glb`. An intersection inferred from an argument, for
-     * a lambda parameter, or for a `var` may erase to any of its bounds, written ones included, so its owner is unknown.
+     * a lambda parameter, or for a `var` may erase to any of its bounds, written ones included, so its owner is unknown;
+     * so may an array element or an assignment that such a type reaches. A variable with a written type keeps that type.
      */
     fun testIntersectionReceiversFollowTheOrderOfTheirSource() {
         val file = myFixture.addFileToProject("com/example/IntersectionSources.java", testData("IntersectionSources.java"))
@@ -219,6 +220,10 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
                 "redundantCastSubApiFirst" to owner("SubApi"),
                 "redundantInferred" to SymbolicOwner.Unknown,
                 "redundantThroughVar" to SymbolicOwner.Unknown,
+                "arrayElement" to SymbolicOwner.Unknown,
+                "assignment" to SymbolicOwner.Unknown,
+                "arrayField" to SymbolicOwner.Unknown,
+                "declaredVariable" to owner("SubApi"),
             ),
             calls,
         )
