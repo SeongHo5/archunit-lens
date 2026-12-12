@@ -19,6 +19,7 @@ import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
@@ -284,6 +285,64 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         val marker = statusMarkers().getValue("scope_rule")
         assertSame(AllIcons.General.InspectionsPause, marker.icon)
         assertTrue(marker.lineMarkerTooltip.orEmpty().contains(ArchUnitLensBundle.message("overview.scope.unknown")))
+    }
+
+    fun testMethodsAndUnevaluatedFieldShapesShowTheMetadataOnlyStatusWithAHintAndNoCallHighlight() {
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+        )
+        val file = myFixture.addFileToProject(
+            "src/test/java/ShapeRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                class ShapeRules {
+                    @ArchTest
+                    static final ArchRule live_rule = classes().that().resideInAPackage("..service..")
+                            .should().haveSimpleNameEndingWith("Service");
+
+                    @ArchTest
+                    static final ArchRule invalid_identifier = classes().that().resideInAPackage("shop...service")
+                            .should().haveSimpleNameEndingWith("Service");
+
+                    @ArchTest
+                    final ArchRule instance_rule = classes().that().resideInAPackage("shop...service")
+                            .should().haveSimpleNameEndingWith("Service");
+
+                    @ArchTest
+                    static void method_rule(Object classes) {
+                    }
+
+                    static void method_without_annotation(Object classes) {
+                    }
+                }
+            """.trimIndent(),
+        )
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+
+        val markers = statusMarkers()
+
+        assertEquals(setOf("live_rule", "invalid_identifier", "instance_rule", "method_rule"), markers.keys)
+        assertSame(AllIcons.General.InspectionsOK, markers.getValue("live_rule").icon)
+        listOf("invalid_identifier", "instance_rule", "method_rule").forEach { name ->
+            assertSame(name, AllIcons.General.InspectionsPause, markers.getValue(name).icon)
+        }
+        mapOf(
+            "instance_rule" to UnsupportedDeclarationShape.NOT_STATIC,
+            "method_rule" to UnsupportedDeclarationShape.ARCH_TEST_METHOD,
+        ).forEach { (name, shape) ->
+            val reason = UnsupportedReason.UnsupportedDeclaration(shape)
+            val tooltip = markers.getValue(name).lineMarkerTooltip.orEmpty()
+            assertTrue(tooltip, tooltip.contains(HtmlChunk.text(reason.label()).toString()))
+            assertTrue(tooltip, tooltip.contains(HtmlChunk.text(ArchUnitLensBundle.message("overview.hint", reason.hint().orEmpty())).toString()))
+        }
+        // Positive control: the same invalid identifier in an evaluable field is highlighted, in the instance field it is not.
+        val text = myFixture.editor.document.text
+        assertEquals(listOf(text.indexOf("resideInAPackage(\"shop...service\")")), callHighlights().map { it.startOffset })
+        assertTrue(text.lastIndexOf("resideInAPackage(\"shop...service\")") > text.indexOf("instance_rule"))
     }
 
     fun testJavaFileWithoutRuleFieldsShowsNothing() {

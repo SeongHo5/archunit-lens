@@ -7,6 +7,7 @@ import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
 
 /**
@@ -197,11 +198,17 @@ internal object ArchUnitLensRuleOverviewFormatter {
         val descriptor = discovery.descriptor
         appendLine(ArchUnitLensBundle.message("overview.rule.index", index, discovery.ruleName))
         appendLine(indented("overview.status", descriptor.supportStatus.label()))
+        (descriptor.supportStatus as? SupportStatus.Unsupported)?.reason?.hint()?.let { appendLine(indented("overview.hint", it)) }
         appendLine(indented("overview.subject", descriptor.subject.label()))
-        appendLine(indented("overview.polarity", descriptor.polarity.label()))
+        // Without a rule call chain there is no polarity, predicate, or condition to show.
+        if (descriptor.subject != SubjectKind.NotDetermined) {
+            appendLine(indented("overview.polarity", descriptor.polarity.label()))
+        }
         appendLine(indented("overview.scope", descriptor.scope.label()))
-        appendLine(indented("overview.predicate", descriptor.predicate.display()))
-        appendLine(indented("overview.condition", descriptor.condition.display()))
+        if (descriptor.subject != SubjectKind.NotDetermined) {
+            appendLine(indented("overview.predicate", descriptor.predicate.display()))
+            appendLine(indented("overview.condition", descriptor.condition.display()))
+        }
         descriptor.reason?.let { appendLine(indented("overview.reason", it)) }
         appendLine(indented("overview.source", item.sourceFileName ?: discovery.ruleName))
         if (includeDiagnostic) {

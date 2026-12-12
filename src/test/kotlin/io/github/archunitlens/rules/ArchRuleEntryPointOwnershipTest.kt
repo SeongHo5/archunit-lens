@@ -78,7 +78,7 @@ class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {
             "ArchitectureRules.java",
             testData("archrules/entryPointOwnership$fixture.java"),
         )
-        return ArchRuleSourceFinder.findInFile(file)
+        return ArchRuleSourceFinder.findInFile(file).map { it as ArchRuleSource }
     }
 
     private fun addProjectOwner(className: String, fixture: String) {
