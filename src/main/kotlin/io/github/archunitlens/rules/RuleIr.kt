@@ -411,13 +411,17 @@ data class RuleDescriptor(
  * [liveRule] stays null for unsupported shapes so current inspections keep
  * reporting only the rules they can evaluate safely.
  *
- * The rule is identified by its declaration. [executionPaths] lists the test classes that run it, in discovery order;
+ * [id] identifies the rule by its declaration. [executionPaths] lists the test classes that run it, in discovery order;
  * the scope in [descriptor] and [liveRule] is the [AnalyzeScope.union] of their scopes. Without any path the rule keeps
  * the scope of the `@AnalyzeClasses` placed directly on its class, or all packages.
  */
 data class DiscoveredArchRule(
-    val ruleName: String,
+    val id: RuleId,
     val descriptor: RuleDescriptor,
     val liveRule: LiveArchRule?,
     val executionPaths: List<ExecutionPath> = emptyList(),
-)
+) {
+    /** Name of the field or method the rule is declared in. */
+    val ruleName: String
+        get() = id.name
+}

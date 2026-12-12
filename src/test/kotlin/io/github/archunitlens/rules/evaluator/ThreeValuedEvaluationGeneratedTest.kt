@@ -13,6 +13,8 @@ import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.testing.CaseRandom
 import io.github.archunitlens.testing.GeneratedCases
@@ -160,7 +162,7 @@ class ThreeValuedEvaluationGeneratedTest : BasePlatformTestCase() {
     }
 
     private fun classRule(predicate: PredicateExpr, condition: ConditionExpr) = ClassConventionRule(
-        ruleName = "generated",
+        id = RuleId(null, RuleMemberKind.FIELD, "generated"),
         predicate = predicate,
         condition = condition,
         sourcePointer = unresolvedSourcePointer(),
@@ -185,7 +187,7 @@ class ThreeValuedEvaluationGeneratedTest : BasePlatformTestCase() {
     }
 
     private fun memberRule(predicate: MemberPredicateExpr, condition: MemberConditionExpr, polarity: RulePolarity) = MemberConventionRule(
-        ruleName = "generated",
+        id = RuleId(null, RuleMemberKind.FIELD, "generated"),
         subject = MemberSubjectKind.Methods,
         predicate = predicate,
         condition = condition,

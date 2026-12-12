@@ -31,6 +31,7 @@ import io.github.archunitlens.rules.ArchRuleDiscoverySnapshot
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.settings.ARCH_UNIT_LENS_SETTINGS_CHANGED
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsListener
@@ -342,7 +343,7 @@ internal class ArchUnitLensRuleOverviewPanel(
         return RuleOverviewSnapshot(
             currentPackage = currentPackage,
             currentFileOnly = request.currentFileOnly,
-            discoveries = discoverySnapshot.discoveries.map { it.toOverviewItem() },
+            discoveries = discoverySnapshot.discoveries.map { it.toOverviewItem() }.withShownNames(),
             metrics = discoverySnapshot.scanMetrics,
             emptyStateDiagnosis = diagnoseEmptyState(discoverySnapshot.scanMetrics),
         )
@@ -408,7 +409,8 @@ internal class ArchUnitLensRuleOverviewPanel(
         pendingRuleSelection = null
         if (selectListedRule(pending.key)) return
         ruleList.clearSelection()
-        details.text = ArchUnitLensBundle.message("toolwindow.selectRule.notListed", pending.key.ruleName) +
+        val name = latestSnapshot?.discoveries?.firstOrNull { it.selectionKey() == pending.key }?.shownName ?: pending.key.id.label
+        details.text = ArchUnitLensBundle.message("toolwindow.selectRule.notListed", name) +
             "\n\n" + latestOverviewText
         details.caretPosition = 0
     }
@@ -467,17 +469,16 @@ private class RuleOverviewRow(
 ) {
     val selectionKey: RuleOverviewSelectionKey = item.selectionKey()
 
-    override fun toString(): String = item.discovery.ruleName
+    override fun toString(): String = item.shownName
 }
 
 /**
- * Identifies the selected rule across overview rebuilds until discovered rules carry a stable identifier.
- *
- * Rules with the same name in one file (for example in nested classes) share a key; the first one is selected.
+ * Identifies the selected rule across overview rebuilds: the file that declares it and its [RuleId]. The file is part
+ * of the key because two modules can each declare a class of the same binary name with a rule of the same name.
  */
 internal data class RuleOverviewSelectionKey(
     val sourceFileUrl: String?,
-    val ruleName: String,
+    val id: RuleId,
 )
 
 /** A gutter request to select [key] once the refresh numbered [generation] or a later one completes. */
@@ -488,7 +489,7 @@ private class PendingRuleSelection(
 
 private fun RuleOverviewItem.selectionKey(): RuleOverviewSelectionKey = RuleOverviewSelectionKey(
     sourceFileUrl = sourceFileUrl,
-    ruleName = discovery.ruleName,
+    id = discovery.id,
 )
 
 private fun DiscoveredArchRule.toOverviewItem(): RuleOverviewItem {

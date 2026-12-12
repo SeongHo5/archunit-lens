@@ -16,6 +16,8 @@ import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleDescriptor
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
@@ -85,7 +87,7 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
 
         fun forbiddenConditions(pattern: String): List<String> {
             val rule = MemberConventionRule(
-                ruleName = "rule",
+                id = RuleId(null, RuleMemberKind.FIELD, "rule"),
                 subject = MemberSubjectKind.Methods,
                 predicate = MemberPredicateExpr.All,
                 condition = MemberConditionExpr.HaveNameMatching(pattern, required = false),
@@ -161,7 +163,7 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
             supportStatus = io.github.archunitlens.rules.SupportStatus.Supported,
         )
         val output = ArchUnitLensRuleOverviewFormatter.render(
-            discoveries = listOf(RuleOverviewItem(DiscoveredArchRule("rule", descriptor, liveRule = null), "Rules.java")),
+            discoveries = listOf(RuleOverviewItem(DiscoveredArchRule(RuleId(null, RuleMemberKind.FIELD, "rule"), descriptor, liveRule = null), "Rules.java")),
             metrics = ArchRuleScanMetrics(),
         )
         val prefix = ArchUnitLensBundle.message("overview.predicate", "").trim()
