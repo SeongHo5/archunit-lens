@@ -5,13 +5,13 @@ import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiEnumConstantInitializer
-import com.intellij.psi.PsiModifier
 import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ClassPosition
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.InterfaceNamingRule
@@ -39,6 +39,8 @@ internal sealed interface ClassConditionViolation {
     data class ForbiddenNamePattern(val pattern: String) : ClassConditionViolation
     data class MissingPosition(val position: ClassPosition) : ClassConditionViolation
     data class ForbiddenPosition(val position: ClassPosition) : ClassConditionViolation
+    data class MissingVisibility(val visibility: ClassVisibility) : ClassConditionViolation
+    data class ForbiddenVisibility(val visibility: ClassVisibility) : ClassConditionViolation
     data object MustBeInterface : ClassConditionViolation
     data object MustNotBeInterface : ClassConditionViolation
     data object MustBeEnum : ClassConditionViolation
@@ -213,6 +215,10 @@ object ClassSubjectEvaluator {
             ?.let { predicate.compiledPattern.matches(it) == predicate.expected }
         is PredicateExpr.HavePosition -> ClassDeclarationFacts.hasPosition(aClass, predicate.position)
             ?.let { it == predicate.expected }
+        is PredicateExpr.HaveVisibility -> ClassDeclarationFacts.hasVisibility(aClass, predicate.visibility)
+            ?.let { it == predicate.expected }
+        is PredicateExpr.HaveModifier -> ClassDeclarationFacts.hasModifier(aClass, predicate.modifier)
+            ?.let { it == predicate.expected }
         is PredicateExpr.AreInterfaces -> aClass.isInterface == predicate.expected
         is PredicateExpr.AreEnums -> aClass.archUnitIsEnum == predicate.expected
         is PredicateExpr.AreRecords -> aClass.isRecord == predicate.expected
@@ -299,6 +305,12 @@ object ClassSubjectEvaluator {
             ClassConditionViolation.MissingPosition(condition.position),
             ClassConditionViolation.ForbiddenPosition(condition.position),
         )
+        is ConditionExpr.HaveVisibility -> requirement(
+            ClassDeclarationFacts.hasVisibility(aClass, condition.visibility),
+            condition.required,
+            ClassConditionViolation.MissingVisibility(condition.visibility),
+            ClassConditionViolation.ForbiddenVisibility(condition.visibility),
+        )
         is ConditionExpr.BeInterfaces -> if (aClass.isInterface == condition.required) {
             emptyList()
         } else if (condition.required) {
@@ -320,16 +332,12 @@ object ClassSubjectEvaluator {
         } else {
             listOf(ClassConditionViolation.MustNotBeRecord)
         }
-        is ConditionExpr.HaveModifier -> {
-            val hasModifier = aClass.hasModifier(condition.modifier)
-            if (hasModifier == condition.required) {
-                emptyList()
-            } else if (condition.required) {
-                listOf(ClassConditionViolation.MissingModifier(condition.modifier))
-            } else {
-                listOf(ClassConditionViolation.ForbiddenModifier(condition.modifier))
-            }
-        }
+        is ConditionExpr.HaveModifier -> requirement(
+            ClassDeclarationFacts.hasModifier(aClass, condition.modifier),
+            condition.required,
+            ClassConditionViolation.MissingModifier(condition.modifier),
+            ClassConditionViolation.ForbiddenModifier(condition.modifier),
+        )
         is ConditionExpr.BeMetaAnnotatedWith -> {
             val isMetaAnnotated = aClass.metaAnnotationState(condition.qualifiedName) ?: return null
             if (isMetaAnnotated == condition.required) {
@@ -372,10 +380,6 @@ object ClassSubjectEvaluator {
         null -> null
         required -> emptyList()
         else -> listOf(if (required) missing else forbidden)
-    }
-
-    private fun PsiClass.hasModifier(modifier: ClassModifier): Boolean = when (modifier) {
-        ClassModifier.FINAL -> if (this is PsiAnonymousClass) isEnumConstantBody else hasModifierProperty(PsiModifier.FINAL)
     }
 
     /** ArchUnit's simple name: empty for an anonymous class, whose PSI name is `null`. */

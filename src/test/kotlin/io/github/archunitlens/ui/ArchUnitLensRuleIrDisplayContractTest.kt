@@ -7,6 +7,7 @@ import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.PredicateExpr
@@ -106,6 +107,28 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             PredicateExpr.HavePosition(ClassPosition.ANONYMOUS, false),
             PredicateExpr.HavePosition(ClassPosition.LOCAL, true),
             PredicateExpr.HavePosition(ClassPosition.LOCAL, false),
+            PredicateExpr.HaveVisibility(ClassVisibility.PUBLIC, true),
+            PredicateExpr.HaveVisibility(ClassVisibility.PUBLIC, false),
+            PredicateExpr.HaveVisibility(ClassVisibility.PROTECTED, true),
+            PredicateExpr.HaveVisibility(ClassVisibility.PROTECTED, false),
+            PredicateExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, true),
+            PredicateExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, false),
+            PredicateExpr.HaveVisibility(ClassVisibility.PRIVATE, true),
+            PredicateExpr.HaveVisibility(ClassVisibility.PRIVATE, false),
+            PredicateExpr.HaveModifier(ClassModifier.PUBLIC, true),
+            PredicateExpr.HaveModifier(ClassModifier.PUBLIC, false),
+            PredicateExpr.HaveModifier(ClassModifier.PROTECTED, true),
+            PredicateExpr.HaveModifier(ClassModifier.PROTECTED, false),
+            PredicateExpr.HaveModifier(ClassModifier.PRIVATE, true),
+            PredicateExpr.HaveModifier(ClassModifier.PRIVATE, false),
+            PredicateExpr.HaveModifier(ClassModifier.STATIC, true),
+            PredicateExpr.HaveModifier(ClassModifier.STATIC, false),
+            PredicateExpr.HaveModifier(ClassModifier.FINAL, true),
+            PredicateExpr.HaveModifier(ClassModifier.FINAL, false),
+            PredicateExpr.HaveModifier(ClassModifier.ABSTRACT, true),
+            PredicateExpr.HaveModifier(ClassModifier.ABSTRACT, false),
+            PredicateExpr.HaveModifier(ClassModifier.SYNTHETIC, true),
+            PredicateExpr.HaveModifier(ClassModifier.SYNTHETIC, false),
             PredicateExpr.AreInterfaces(true),
             PredicateExpr.AreEnums(true),
             PredicateExpr.AreRecords(true),
@@ -146,6 +169,14 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             ConditionExpr.HavePosition(ClassPosition.ANONYMOUS, false),
             ConditionExpr.HavePosition(ClassPosition.LOCAL, true),
             ConditionExpr.HavePosition(ClassPosition.LOCAL, false),
+            ConditionExpr.HaveVisibility(ClassVisibility.PUBLIC, true),
+            ConditionExpr.HaveVisibility(ClassVisibility.PUBLIC, false),
+            ConditionExpr.HaveVisibility(ClassVisibility.PROTECTED, true),
+            ConditionExpr.HaveVisibility(ClassVisibility.PROTECTED, false),
+            ConditionExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, true),
+            ConditionExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, false),
+            ConditionExpr.HaveVisibility(ClassVisibility.PRIVATE, true),
+            ConditionExpr.HaveVisibility(ClassVisibility.PRIVATE, false),
             ConditionExpr.BeInterfaces(true),
             ConditionExpr.BeEnums(true),
             ConditionExpr.BeRecords(true),

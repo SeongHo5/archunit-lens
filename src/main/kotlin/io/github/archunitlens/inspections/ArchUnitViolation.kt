@@ -7,6 +7,7 @@ import io.github.archunitlens.inspections.quickfix.AppendClassSuffixQuickFix
 import io.github.archunitlens.inspections.quickfix.GoToArchRuleQuickFix
 import io.github.archunitlens.inspections.quickfix.RemoveAnnotationQuickFix
 import io.github.archunitlens.rules.ClassPosition
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
@@ -285,6 +286,15 @@ private fun ClassPosition.message(): String = ArchUnitLensBundle.message(
     },
 )
 
+private fun ClassVisibility.message(): String = ArchUnitLensBundle.message(
+    when (this) {
+        ClassVisibility.PUBLIC -> "inspection.problem.class.visibility.public"
+        ClassVisibility.PROTECTED -> "inspection.problem.class.visibility.protected"
+        ClassVisibility.PACKAGE_PRIVATE -> "inspection.problem.class.visibility.packagePrivate"
+        ClassVisibility.PRIVATE -> "inspection.problem.class.visibility.private"
+    },
+)
+
 private fun ClassConditionViolation.message(): String = when (this) {
     is ClassConditionViolation.MissingAnnotation -> ArchUnitLensBundle.message("inspection.problem.class.missingAnnotation", qualifiedName)
     is ClassConditionViolation.ForbiddenAnnotation -> ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", qualifiedName)
@@ -306,6 +316,8 @@ private fun ClassConditionViolation.message(): String = when (this) {
     is ClassConditionViolation.ForbiddenNamePattern -> ArchUnitLensBundle.message("inspection.problem.class.forbiddenNamePattern", pattern)
     is ClassConditionViolation.MissingPosition -> ArchUnitLensBundle.message("inspection.problem.class.missingPosition", position.message())
     is ClassConditionViolation.ForbiddenPosition -> ArchUnitLensBundle.message("inspection.problem.class.forbiddenPosition", position.message())
+    is ClassConditionViolation.MissingVisibility -> ArchUnitLensBundle.message("inspection.problem.class.missingVisibility", visibility.message())
+    is ClassConditionViolation.ForbiddenVisibility -> ArchUnitLensBundle.message("inspection.problem.class.forbiddenVisibility", visibility.message())
     ClassConditionViolation.MustBeInterface -> ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")
     ClassConditionViolation.MustNotBeInterface -> ArchUnitLensBundle.message("inspection.problem.class.mustNotBeInterface")
     ClassConditionViolation.MustBeEnum -> ArchUnitLensBundle.message("inspection.problem.class.mustBeEnum")

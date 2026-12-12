@@ -6,6 +6,7 @@ import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ClassPosition
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
 
@@ -19,6 +20,9 @@ import io.github.archunitlens.rules.PredicateExpr
  */
 internal object PackageInfoFacts {
     const val SIMPLE_NAME = "package-info"
+
+    /** javac writes `ACC_INTERFACE | ACC_ABSTRACT | ACC_SYNTHETIC`, so the class is package-private. */
+    private val MODIFIERS = setOf(ClassModifier.ABSTRACT, ClassModifier.SYNTHETIC)
 
     /** Whether [statement] is the annotated package declaration of a `package-info.java` that javac compiles to a class. */
     fun isCompiledToClass(statement: PsiPackageStatement): Boolean {
@@ -43,6 +47,8 @@ internal object PackageInfoFacts {
         is PredicateExpr.HaveFullyQualifiedName -> (binaryName(packageName) == predicate.name) == predicate.expected
         is PredicateExpr.HaveNameMatching -> predicate.compiledPattern.matches(binaryName(packageName)) == predicate.expected
         is PredicateExpr.HavePosition -> (predicate.position == ClassPosition.TOP_LEVEL) == predicate.expected
+        is PredicateExpr.HaveVisibility -> (predicate.visibility == ClassVisibility.PACKAGE_PRIVATE) == predicate.expected
+        is PredicateExpr.HaveModifier -> (predicate.modifier in MODIFIERS) == predicate.expected
         is PredicateExpr.AreInterfaces -> predicate.expected
         is PredicateExpr.AreEnums -> !predicate.expected
         is PredicateExpr.AreRecords -> !predicate.expected
@@ -103,12 +109,21 @@ internal object PackageInfoFacts {
             ClassConditionViolation.MissingPosition(condition.position),
             ClassConditionViolation.ForbiddenPosition(condition.position),
         )
+        is ConditionExpr.HaveVisibility -> requirement(
+            condition.visibility == ClassVisibility.PACKAGE_PRIVATE,
+            condition.required,
+            ClassConditionViolation.MissingVisibility(condition.visibility),
+            ClassConditionViolation.ForbiddenVisibility(condition.visibility),
+        )
         is ConditionExpr.BeInterfaces -> violationUnless(condition.required, ClassConditionViolation.MustNotBeInterface)
         is ConditionExpr.BeEnums -> violationUnless(!condition.required, ClassConditionViolation.MustBeEnum)
         is ConditionExpr.BeRecords -> violationUnless(!condition.required, ClassConditionViolation.MustBeRecord)
-        is ConditionExpr.HaveModifier -> when (condition.modifier) {
-            ClassModifier.FINAL -> violationUnless(!condition.required, ClassConditionViolation.MissingModifier(condition.modifier))
-        }
+        is ConditionExpr.HaveModifier -> requirement(
+            condition.modifier in MODIFIERS,
+            condition.required,
+            ClassConditionViolation.MissingModifier(condition.modifier),
+            ClassConditionViolation.ForbiddenModifier(condition.modifier),
+        )
         is ConditionExpr.And -> {
             val left = evaluateCondition(packageName, condition.left)
             val right = evaluateCondition(packageName, condition.right)

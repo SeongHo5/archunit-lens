@@ -45,6 +45,11 @@ Declaration position leaves (<code>areTopLevelClasses</code>, <code>areNestedCla
 <code>areInnerClasses</code>, <code>areAnonymousClasses</code>, <code>areLocalClasses</code>, the matching <code>be...Classes</code> conditions,
 and their negations) follow ArchUnit: an inner class is a nested class that javac does not mark static, so local enums and
 local interfaces are inner, while records and the members of interfaces are not.
+Visibility leaves (<code>arePublic</code>, <code>areProtected</code>, <code>arePackagePrivate</code>, <code>arePrivate</code>, the matching
+<code>be...</code> conditions, and their negations) and <code>haveModifier</code>/<code>doNotHaveModifier</code>/<code>notHaveModifier</code> use the
+class modifiers that ArchUnit reads, <code>PUBLIC</code>, <code>PROTECTED</code>, <code>PRIVATE</code>, <code>STATIC</code>, <code>FINAL</code>,
+<code>ABSTRACT</code>, and <code>SYNTHETIC</code>, including those javac adds implicitly. Local and anonymous classes are package-private.
+An enum with constant bodies that implements an interface and declares no abstract method gets no warning that depends on <code>ABSTRACT</code>.
 </p>
 <p>
 Package identifiers in <code>resideInAPackage(...)</code> and <code>resideInAnyPackage(...)</code> follow ArchUnit 1.4.1

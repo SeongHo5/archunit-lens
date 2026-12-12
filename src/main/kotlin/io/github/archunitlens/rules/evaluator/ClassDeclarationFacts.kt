@@ -3,9 +3,13 @@ package io.github.archunitlens.rules.evaluator
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiDeclarationStatement
+import com.intellij.psi.PsiEnumConstant
+import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiTypeParameter
+import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.jvmBinaryName
 
 /**
@@ -65,6 +69,65 @@ internal object ClassDeclarationFacts {
         val outer = aClass.containingClass ?: return false
         return aClass.hasModifierProperty(PsiModifier.STATIC) || aClass.isInterface || aClass.isEnum || outer.isInterface
     }
+
+    /** Package-private means none of `PUBLIC`, `PROTECTED`, and `PRIVATE`, as in ArchUnit. */
+    fun hasVisibility(
+        aClass: PsiClass,
+        visibility: ClassVisibility,
+    ): Boolean? = when (visibility) {
+        ClassVisibility.PUBLIC -> hasModifier(aClass, ClassModifier.PUBLIC)
+        ClassVisibility.PROTECTED -> hasModifier(aClass, ClassModifier.PROTECTED)
+        ClassVisibility.PRIVATE -> hasModifier(aClass, ClassModifier.PRIVATE)
+        ClassVisibility.PACKAGE_PRIVATE -> {
+            val access = listOf(ClassModifier.PUBLIC, ClassModifier.PROTECTED, ClassModifier.PRIVATE).map { hasModifier(aClass, it) }
+            if (null in access) null else access.none { it == true }
+        }
+    }
+
+    /**
+     * Whether ArchUnit reports [modifier] for the class. ArchUnit reads a member class's modifiers from its `InnerClasses`
+     * entry, where javac keeps the declared access, and every other class's from the class flags, where a local or
+     * anonymous class has no access modifier.
+     */
+    fun hasModifier(
+        aClass: PsiClass,
+        modifier: ClassModifier,
+    ): Boolean? {
+        if (aClass is PsiTypeParameter) return null
+        val member = aClass !is PsiAnonymousClass && !aClass.isLocal && aClass.containingClass != null
+        return when (modifier) {
+            ClassModifier.PUBLIC -> when {
+                aClass is PsiAnonymousClass || aClass.isLocal -> false
+                member && aClass.containingClass?.isInterface == true -> true
+                else -> aClass.hasExplicitModifier(PsiModifier.PUBLIC)
+            }
+            ClassModifier.PROTECTED -> member && aClass.hasExplicitModifier(PsiModifier.PROTECTED)
+            ClassModifier.PRIVATE -> member && aClass.hasExplicitModifier(PsiModifier.PRIVATE)
+            ClassModifier.STATIC -> isStatic(aClass)
+            ClassModifier.FINAL -> if (aClass is PsiAnonymousClass) aClass is PsiEnumConstantInitializer else aClass.hasModifierProperty(PsiModifier.FINAL)
+            ClassModifier.ABSTRACT -> isAbstract(aClass)
+            ClassModifier.SYNTHETIC -> false
+        }
+    }
+
+    /**
+     * javac marks interfaces and annotations abstract, and an enum when it has an abstract method that a constant body
+     * implements. That method may also come from an implemented interface, which only resolution could tell, so an enum
+     * with constant bodies that implements an interface and declares no abstract method is unknown.
+     */
+    private fun isAbstract(aClass: PsiClass): Boolean? = when {
+        aClass is PsiAnonymousClass -> false
+        aClass.isInterface -> true
+        aClass.isEnum -> when {
+            aClass.fields.none { it is PsiEnumConstant && it.initializingClass != null } -> false
+            aClass.methods.any { it.hasModifierProperty(PsiModifier.ABSTRACT) } -> true
+            aClass.implementsList?.referenceElements.isNullOrEmpty() -> false
+            else -> null
+        }
+        else -> aClass.hasExplicitModifier(PsiModifier.ABSTRACT)
+    }
+
+    private fun PsiClass.hasExplicitModifier(modifier: String): Boolean = modifierList?.hasExplicitModifier(modifier) == true
 
     private val PsiClass.isTopLevelDeclaration: Boolean
         get() = containingClass == null && !isLocal

@@ -156,6 +156,79 @@ class ClassLeafParserTest : BasePlatformTestCase() {
         )
     }
 
+    fun testVisibilityAndModifierLeavesParseAsPredicatesAndConditions() {
+        assertParsed(
+            "arePublic()" to PredicateExpr.HaveVisibility(ClassVisibility.PUBLIC, expected = true),
+            "areNotPublic()" to PredicateExpr.HaveVisibility(ClassVisibility.PUBLIC, expected = false),
+            "areProtected()" to PredicateExpr.HaveVisibility(ClassVisibility.PROTECTED, expected = true),
+            "areNotProtected()" to PredicateExpr.HaveVisibility(ClassVisibility.PROTECTED, expected = false),
+            "arePackagePrivate()" to PredicateExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, expected = true),
+            "areNotPackagePrivate()" to PredicateExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, expected = false),
+            "arePrivate()" to PredicateExpr.HaveVisibility(ClassVisibility.PRIVATE, expected = true),
+            "areNotPrivate()" to PredicateExpr.HaveVisibility(ClassVisibility.PRIVATE, expected = false),
+            "haveModifier(JavaModifier.PUBLIC)" to PredicateExpr.HaveModifier(ClassModifier.PUBLIC, expected = true),
+            "doNotHaveModifier(JavaModifier.PUBLIC)" to PredicateExpr.HaveModifier(ClassModifier.PUBLIC, expected = false),
+            "haveModifier(JavaModifier.PROTECTED)" to PredicateExpr.HaveModifier(ClassModifier.PROTECTED, expected = true),
+            "doNotHaveModifier(JavaModifier.PROTECTED)" to PredicateExpr.HaveModifier(ClassModifier.PROTECTED, expected = false),
+            "haveModifier(JavaModifier.PRIVATE)" to PredicateExpr.HaveModifier(ClassModifier.PRIVATE, expected = true),
+            "doNotHaveModifier(JavaModifier.PRIVATE)" to PredicateExpr.HaveModifier(ClassModifier.PRIVATE, expected = false),
+            "haveModifier(JavaModifier.STATIC)" to PredicateExpr.HaveModifier(ClassModifier.STATIC, expected = true),
+            "doNotHaveModifier(JavaModifier.STATIC)" to PredicateExpr.HaveModifier(ClassModifier.STATIC, expected = false),
+            "haveModifier(JavaModifier.FINAL)" to PredicateExpr.HaveModifier(ClassModifier.FINAL, expected = true),
+            "doNotHaveModifier(JavaModifier.FINAL)" to PredicateExpr.HaveModifier(ClassModifier.FINAL, expected = false),
+            "haveModifier(JavaModifier.ABSTRACT)" to PredicateExpr.HaveModifier(ClassModifier.ABSTRACT, expected = true),
+            "doNotHaveModifier(JavaModifier.ABSTRACT)" to PredicateExpr.HaveModifier(ClassModifier.ABSTRACT, expected = false),
+            "haveModifier(JavaModifier.SYNTHETIC)" to PredicateExpr.HaveModifier(ClassModifier.SYNTHETIC, expected = true),
+            "doNotHaveModifier(JavaModifier.SYNTHETIC)" to PredicateExpr.HaveModifier(ClassModifier.SYNTHETIC, expected = false),
+        )
+        assertParsedConditions(
+            "bePublic()" to ConditionExpr.HaveVisibility(ClassVisibility.PUBLIC, required = true),
+            "notBePublic()" to ConditionExpr.HaveVisibility(ClassVisibility.PUBLIC, required = false),
+            "beProtected()" to ConditionExpr.HaveVisibility(ClassVisibility.PROTECTED, required = true),
+            "notBeProtected()" to ConditionExpr.HaveVisibility(ClassVisibility.PROTECTED, required = false),
+            "bePackagePrivate()" to ConditionExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, required = true),
+            "notBePackagePrivate()" to ConditionExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, required = false),
+            "bePrivate()" to ConditionExpr.HaveVisibility(ClassVisibility.PRIVATE, required = true),
+            "notBePrivate()" to ConditionExpr.HaveVisibility(ClassVisibility.PRIVATE, required = false),
+            "haveModifier(JavaModifier.PUBLIC)" to ConditionExpr.HaveModifier(ClassModifier.PUBLIC, required = true),
+            "notHaveModifier(JavaModifier.PUBLIC)" to ConditionExpr.HaveModifier(ClassModifier.PUBLIC, required = false),
+            "haveModifier(JavaModifier.PROTECTED)" to ConditionExpr.HaveModifier(ClassModifier.PROTECTED, required = true),
+            "notHaveModifier(JavaModifier.PROTECTED)" to ConditionExpr.HaveModifier(ClassModifier.PROTECTED, required = false),
+            "haveModifier(JavaModifier.PRIVATE)" to ConditionExpr.HaveModifier(ClassModifier.PRIVATE, required = true),
+            "notHaveModifier(JavaModifier.PRIVATE)" to ConditionExpr.HaveModifier(ClassModifier.PRIVATE, required = false),
+            "haveModifier(JavaModifier.STATIC)" to ConditionExpr.HaveModifier(ClassModifier.STATIC, required = true),
+            "notHaveModifier(JavaModifier.STATIC)" to ConditionExpr.HaveModifier(ClassModifier.STATIC, required = false),
+            "haveModifier(JavaModifier.FINAL)" to ConditionExpr.HaveModifier(ClassModifier.FINAL, required = true),
+            "notHaveModifier(JavaModifier.FINAL)" to ConditionExpr.HaveModifier(ClassModifier.FINAL, required = false),
+            "haveModifier(JavaModifier.ABSTRACT)" to ConditionExpr.HaveModifier(ClassModifier.ABSTRACT, required = true),
+            "notHaveModifier(JavaModifier.ABSTRACT)" to ConditionExpr.HaveModifier(ClassModifier.ABSTRACT, required = false),
+            "haveModifier(JavaModifier.SYNTHETIC)" to ConditionExpr.HaveModifier(ClassModifier.SYNTHETIC, required = true),
+            "notHaveModifier(JavaModifier.SYNTHETIC)" to ConditionExpr.HaveModifier(ClassModifier.SYNTHETIC, required = false),
+        )
+    }
+
+    /** ArchUnit reads only the class modifiers of `JavaModifier` for a class; the others are never present. */
+    fun testModifierLeavesRejectModifiersThatDoNotApplyToClassesAndNonConstantArguments() {
+        assertRejected(
+            "fieldModifierPredicate" to Rejected(
+                "that().doNotHaveModifier(JavaModifier.VOLATILE).should().beInterfaces()",
+                UnsupportedReason.UnsupportedArgument("doNotHaveModifier", 0, "ArchUnit JavaModifier.VOLATILE is not supported for classes"),
+            ),
+            "methodModifierCondition" to Rejected(
+                "should().haveModifier(JavaModifier.NATIVE)",
+                UnsupportedReason.UnsupportedArgument("haveModifier", 0, "ArchUnit JavaModifier.NATIVE is not supported for classes"),
+            ),
+            "string" to Rejected(
+                "that().haveModifier(\"STATIC\").should().beInterfaces()",
+                UnsupportedReason.UnsupportedArgument("haveModifier", 0, "modifier is not an enum constant"),
+            ),
+            "visibilityArgument" to Rejected(
+                "should().bePublic(\"x\")",
+                UnsupportedReason.InvalidArity("bePublic", "0", 1),
+            ),
+        )
+    }
+
     private fun assertParsed(vararg cases: Pair<String, PredicateExpr>) {
         val mismatches = cases.mapNotNull { (predicate, expected) ->
             val rule = parse("that().$predicate.should().beInterfaces()") as? ClassConventionRule

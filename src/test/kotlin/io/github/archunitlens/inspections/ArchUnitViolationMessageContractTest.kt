@@ -11,6 +11,7 @@ import io.github.archunitlens.inspections.quickfix.GoToArchRuleQuickFix
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ClassPosition
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
@@ -61,6 +62,14 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ClassConditionViolation.ForbiddenPosition(ClassPosition.ANONYMOUS),
             ClassConditionViolation.MissingPosition(ClassPosition.LOCAL),
             ClassConditionViolation.ForbiddenPosition(ClassPosition.LOCAL),
+            ClassConditionViolation.MissingVisibility(ClassVisibility.PUBLIC),
+            ClassConditionViolation.ForbiddenVisibility(ClassVisibility.PUBLIC),
+            ClassConditionViolation.MissingVisibility(ClassVisibility.PROTECTED),
+            ClassConditionViolation.ForbiddenVisibility(ClassVisibility.PROTECTED),
+            ClassConditionViolation.MissingVisibility(ClassVisibility.PACKAGE_PRIVATE),
+            ClassConditionViolation.ForbiddenVisibility(ClassVisibility.PACKAGE_PRIVATE),
+            ClassConditionViolation.MissingVisibility(ClassVisibility.PRIVATE),
+            ClassConditionViolation.ForbiddenVisibility(ClassVisibility.PRIVATE),
             ClassConditionViolation.MustBeInterface,
             ClassConditionViolation.MustNotBeInterface,
             ClassConditionViolation.MustBeEnum,

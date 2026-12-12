@@ -100,6 +100,34 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * Member classes keep their declared access, and members of interfaces are public and static. Anonymous and local
+     * classes have no access modifier. An enum with constant bodies that implements an interface and declares no abstract
+     * method may or may not be abstract, so it gets no warning from the abstract selector.
+     */
+    fun testVisibilityAndModifierLeaves() {
+        addRules("modifierRules.java", supported = 3)
+        assertEquals(
+            setOf(
+                "nested_classes_are_private: com.example.access.Access\$ProtectedStatic",
+                "nested_classes_are_private: com.example.access.Access\$Port",
+                "nested_classes_are_private: com.example.access.Access\$Port\$InPort",
+                "nested_classes_are_private: com.example.access.Access\$Kind",
+                "nested_classes_are_private: com.example.access.Access\$Plugged",
+                "nested_classes_are_private: com.example.access.Access\$Plugged\$1",
+                "nested_classes_are_private: com.example.access.Access\$Point",
+                "nested_classes_are_private: com.example.access.Access\$1",
+                "nested_classes_are_private: com.example.access.Access\$1Local",
+                "static_classes_are_final: com.example.access.Access\$ProtectedStatic",
+                "static_classes_are_final: com.example.access.Access\$Port",
+                "static_classes_are_final: com.example.access.Access\$Port\$InPort",
+                "static_classes_are_final: com.example.access.Access\$Plugged",
+                "abstract_classes_are_public: com.example.access.Access\$Port",
+            ),
+            warnings("Access.java"),
+        )
+    }
+
     private fun addRules(
         fileName: String,
         supported: Int,
@@ -129,7 +157,7 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
     }
 
     /** ClassUtil numbers a member of a local or anonymous class like a local class, which javac does not. */
-    private fun PsiClass.binaryName(): String = containingClass?.let { "${it.binaryName()}$$name" }
+    private fun PsiClass.binaryName(): String = containingClass?.takeUnless { this is PsiAnonymousClass }?.let { "${it.binaryName()}$$name" }
         ?: checkNotNull(ClassUtil.getBinaryClassName(this))
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()

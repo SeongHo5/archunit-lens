@@ -55,6 +55,12 @@ sealed interface PredicateExpr {
 
     /** `are<Position>Classes()`, or `areNot<Position>Classes()` when [expected] is `false`. */
     data class HavePosition(val position: ClassPosition, val expected: Boolean) : PredicateExpr
+
+    /** `are<Visibility>()`, or `areNot<Visibility>()` when [expected] is `false`. */
+    data class HaveVisibility(val visibility: ClassVisibility, val expected: Boolean) : PredicateExpr
+
+    /** `haveModifier(JavaModifier.X)`, or `doNotHaveModifier(JavaModifier.X)` when [expected] is `false`. */
+    data class HaveModifier(val modifier: ClassModifier, val expected: Boolean) : PredicateExpr
     data class AreInterfaces(val expected: Boolean) : PredicateExpr
     data class AreEnums(val expected: Boolean) : PredicateExpr
     data class AreRecords(val expected: Boolean) : PredicateExpr
@@ -94,6 +100,9 @@ sealed interface ConditionExpr {
 
     /** `be<Position>Classes()`, or `notBe<Position>Classes()` when [required] is `false`. */
     data class HavePosition(val position: ClassPosition, val required: Boolean) : ConditionExpr
+
+    /** `be<Visibility>()`, or `notBe<Visibility>()` when [required] is `false`. */
+    data class HaveVisibility(val visibility: ClassVisibility, val required: Boolean) : ConditionExpr
     data class BeInterfaces(val required: Boolean) : ConditionExpr
     data class BeEnums(val required: Boolean) : ConditionExpr
     data class BeRecords(val required: Boolean) : ConditionExpr
@@ -182,8 +191,26 @@ enum class ClassPosition(val dslName: String) {
     LOCAL("Local"),
 }
 
+/**
+ * The ArchUnit `JavaModifier` constants that ArchUnit 1.4.1 reads for a class (`JavaModifier.getModifiersForClass`).
+ * The other constants apply to fields or methods only and are not supported as class arguments.
+ */
 enum class ClassModifier {
+    PUBLIC,
+    PROTECTED,
+    PRIVATE,
+    STATIC,
     FINAL,
+    ABSTRACT,
+    SYNTHETIC,
+}
+
+/** ArchUnit's class visibility: package-private means none of `PUBLIC`, `PROTECTED`, and `PRIVATE`. */
+enum class ClassVisibility(val dslName: String) {
+    PUBLIC("Public"),
+    PROTECTED("Protected"),
+    PACKAGE_PRIVATE("PackagePrivate"),
+    PRIVATE("Private"),
 }
 
 /**

@@ -770,6 +770,24 @@ object ArchRuleParser {
         .flatMap { listOf(positionConditionName(it, true) to (it to true), positionConditionName(it, false) to (it to false)) }
         .toMap()
 
+    private val CLASS_VISIBILITY_PREDICATE_NAMES: Map<String, Pair<ClassVisibility, Boolean>> = ClassVisibility.entries
+        .flatMap { listOf(visibilityPredicateName(it, true) to (it to true), visibilityPredicateName(it, false) to (it to false)) }
+        .toMap()
+
+    private val CLASS_VISIBILITY_CONDITION_NAMES: Map<String, Pair<ClassVisibility, Boolean>> = ClassVisibility.entries
+        .flatMap { listOf(visibilityConditionName(it, true) to (it to true), visibilityConditionName(it, false) to (it to false)) }
+        .toMap()
+
+    internal fun visibilityPredicateName(
+        visibility: ClassVisibility,
+        expected: Boolean,
+    ): String = "${if (expected) "are" else "areNot"}${visibility.dslName}"
+
+    internal fun visibilityConditionName(
+        visibility: ClassVisibility,
+        required: Boolean,
+    ): String = "${if (required) "be" else "notBe"}${visibility.dslName}"
+
     internal fun positionPredicateName(
         position: ClassPosition,
         expected: Boolean,
@@ -787,7 +805,8 @@ object ArchRuleParser {
         "haveSimpleName", "doNotHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
         "haveSimpleNameContaining", "haveSimpleNameNotContaining",
         "haveFullyQualifiedName", "doNotHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
-    ) + CLASS_POSITION_PREDICATE_NAMES.keys
+        "haveModifier", "doNotHaveModifier",
+    ) + CLASS_POSITION_PREDICATE_NAMES.keys + CLASS_VISIBILITY_PREDICATE_NAMES.keys
 
     internal val CLASS_CONDITION_LEAF_NAMES = setOf(
         "beAnnotatedWith", "notBeAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
@@ -797,7 +816,7 @@ object ArchRuleParser {
         "haveSimpleName", "notHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
         "haveSimpleNameContaining", "haveSimpleNameNotContaining",
         "haveFullyQualifiedName", "notHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
-    ) + CLASS_POSITION_CONDITION_NAMES.keys
+    ) + CLASS_POSITION_CONDITION_NAMES.keys + CLASS_VISIBILITY_CONDITION_NAMES.keys
 
     internal val MEMBER_PREDICATE_LEAF_NAMES = setOf("areAnnotatedWith", "areMetaAnnotatedWith")
 
@@ -824,7 +843,8 @@ object ArchRuleParser {
             "bePrivate", "notBePrivate", "bePublic", "notBePublic", "beProtected", "notBeProtected",
             "bePackagePrivate", "notBePackagePrivate", "beStatic", "notBeStatic", "beFinal", "notBeFinal",
         ).forEach { put(it, ArgumentExpectation.None) }
-        (CLASS_POSITION_PREDICATE_NAMES.keys + CLASS_POSITION_CONDITION_NAMES.keys).forEach { put(it, ArgumentExpectation.None) }
+        (CLASS_POSITION_PREDICATE_NAMES.keys + CLASS_POSITION_CONDITION_NAMES.keys + CLASS_VISIBILITY_PREDICATE_NAMES.keys)
+            .forEach { put(it, ArgumentExpectation.None) }
         put("resideInAnyPackage", ArgumentExpectation.Strings(minimum = 1))
         listOf(
             "resideInAPackage",
@@ -994,7 +1014,7 @@ object ArchRuleParser {
                         }
                     }
                 }
-                "haveModifier", "notHaveModifier" -> {
+                "haveModifier", "notHaveModifier", "doNotHaveModifier" -> {
                     if (call.arguments.size != 1) {
                         UnsupportedReason.InvalidArity(call.name, "1", call.arguments.size)
                     } else {
@@ -1124,6 +1144,10 @@ object ArchRuleParser {
             ?.let { PredicateExpr.HaveNameMatching(it, expected = false) }
         in CLASS_POSITION_PREDICATE_NAMES -> CLASS_POSITION_PREDICATE_NAMES.getValue(call.name)
             .let { (position, expected) -> PredicateExpr.HavePosition(position, expected) }
+        in CLASS_VISIBILITY_PREDICATE_NAMES -> CLASS_VISIBILITY_PREDICATE_NAMES.getValue(call.name)
+            .let { (visibility, expected) -> PredicateExpr.HaveVisibility(visibility, expected) }
+        "haveModifier" -> factResolver.modifier(index).resolvedOrNull()?.let { PredicateExpr.HaveModifier(it, expected = true) }
+        "doNotHaveModifier" -> factResolver.modifier(index).resolvedOrNull()?.let { PredicateExpr.HaveModifier(it, expected = false) }
         "areInterfaces" -> PredicateExpr.AreInterfaces(expected = true)
         "areNotInterfaces" -> PredicateExpr.AreInterfaces(expected = false)
         "areEnums" -> PredicateExpr.AreEnums(expected = true)
@@ -1197,6 +1221,8 @@ object ArchRuleParser {
         "notBeEnums" -> ConditionExpr.BeEnums(required = false)
         in CLASS_POSITION_CONDITION_NAMES -> CLASS_POSITION_CONDITION_NAMES.getValue(call.name)
             .let { (position, required) -> ConditionExpr.HavePosition(position, required) }
+        in CLASS_VISIBILITY_CONDITION_NAMES -> CLASS_VISIBILITY_CONDITION_NAMES.getValue(call.name)
+            .let { (visibility, required) -> ConditionExpr.HaveVisibility(visibility, required) }
         "beRecords" -> ConditionExpr.BeRecords(required = true)
         "notBeRecords" -> ConditionExpr.BeRecords(required = false)
         "haveModifier" -> factResolver.modifier(index).resolvedOrNull()
@@ -1626,6 +1652,8 @@ object ArchRuleParser {
             "${if (expected) "haveFullyQualifiedName" else "doNotHaveFullyQualifiedName"}($name)"
         is PredicateExpr.HaveNameMatching -> "${if (expected) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
         is PredicateExpr.HavePosition -> positionPredicateName(position, expected)
+        is PredicateExpr.HaveVisibility -> visibilityPredicateName(visibility, expected)
+        is PredicateExpr.HaveModifier -> "${if (expected) "haveModifier" else "doNotHaveModifier"}(${modifier.name})"
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"

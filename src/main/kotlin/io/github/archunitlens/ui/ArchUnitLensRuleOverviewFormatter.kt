@@ -283,6 +283,8 @@ internal object ArchUnitLensRuleOverviewFormatter {
             "${if (expected) "haveFullyQualifiedName" else "doNotHaveFullyQualifiedName"}($name)"
         is PredicateExpr.HaveNameMatching -> "${if (expected) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
         is PredicateExpr.HavePosition -> ArchRuleParser.positionPredicateName(position, expected)
+        is PredicateExpr.HaveVisibility -> ArchRuleParser.visibilityPredicateName(visibility, expected)
+        is PredicateExpr.HaveModifier -> "${if (expected) "haveModifier" else "doNotHaveModifier"}(${modifier.name})"
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"
@@ -312,6 +314,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
             "${if (required) "haveFullyQualifiedName" else "notHaveFullyQualifiedName"}($name)"
         is ConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
         is ConditionExpr.HavePosition -> ArchRuleParser.positionConditionName(position, required)
+        is ConditionExpr.HaveVisibility -> ArchRuleParser.visibilityConditionName(visibility, required)
         is ConditionExpr.BeInterfaces -> if (required) "beInterfaces" else "notBeInterfaces"
         is ConditionExpr.BeEnums -> if (required) "beEnums" else "notBeEnums"
         is ConditionExpr.BeRecords -> if (required) "beRecords" else "notBeRecords"
