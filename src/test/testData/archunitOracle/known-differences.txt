@@ -31,6 +31,11 @@ nestedTypeName/nestedAnnotationName | handlers_selected_by_canonical_name | com.
 implicitMember/implicitSuperConstructorCall | no_Base_constructor | com.example.access.Child | archunit-only | #139: the implicit default constructor calls the superclass constructor
 implicitMember/anonymousClassConstructorCall | no_Thread_constructor | com.example.access.AnonymousSubclass$1 | archunit-only | #139: the anonymous class constructor calls the superclass constructor
 
+# Implicit constructors of anonymous and local classes, annotation facts of package-info (#150)
+constructCoverage/anonymousClassMember | model_constructors_are_private | com.example.model.Holder$1 | archunit-only | #263: the constructors of anonymous classes are not evaluated
+constructCoverage/localClassMember | model_constructors_are_private | com.example.model.Holder$1Step | archunit-only | #263: the default constructors of local ordinary classes are not evaluated
+constructCoverage/packageInfoClassAnnotation | model_must_not_be_Marker | com.example.model.package-info | archunit-only | #263: annotation facts of package-info are not evaluated
+
 # Constant field access (#88, #139)
 constantFieldAccess/enumConstantRead | no_Level_DEBUG | com.example.constants.Level | archunit-only | #139: the enum initializes and copies its constants in compiler-generated code
 constantFieldAccess/primitiveAndStringConstants | no_INSTANCE | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
