@@ -26,6 +26,12 @@ internal sealed interface ClassConditionViolation {
     data class OutsidePackages(val patterns: List<String>) : ClassConditionViolation
     data class MissingSuffix(val suffix: String) : ClassConditionViolation
     data class ForbiddenSuffix(val suffix: String) : ClassConditionViolation
+    data class MissingSimpleName(val name: String) : ClassConditionViolation
+    data class ForbiddenSimpleName(val name: String) : ClassConditionViolation
+    data class MissingPrefix(val prefix: String) : ClassConditionViolation
+    data class ForbiddenPrefix(val prefix: String) : ClassConditionViolation
+    data class MissingInfix(val infix: String) : ClassConditionViolation
+    data class ForbiddenInfix(val infix: String) : ClassConditionViolation
     data object MustBeInterface : ClassConditionViolation
     data object MustNotBeInterface : ClassConditionViolation
     data object MustBeEnum : ClassConditionViolation
@@ -188,6 +194,12 @@ object ClassSubjectEvaluator {
         is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
         is PredicateExpr.HaveSimpleNameEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)
         is PredicateExpr.HaveSimpleNameNotEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)?.not()
+        is PredicateExpr.HaveSimpleName -> ClassDeclarationFacts.simpleName(aClass)
+            ?.let { (it == predicate.name) == predicate.expected }
+        is PredicateExpr.HaveSimpleNameStartingWith -> ClassDeclarationFacts.simpleName(aClass)
+            ?.let { it.startsWith(predicate.prefix) == predicate.expected }
+        is PredicateExpr.HaveSimpleNameContaining -> ClassDeclarationFacts.simpleName(aClass)
+            ?.let { it.contains(predicate.infix) == predicate.expected }
         is PredicateExpr.AreInterfaces -> aClass.isInterface == predicate.expected
         is PredicateExpr.AreEnums -> aClass.archUnitIsEnum == predicate.expected
         is PredicateExpr.AreRecords -> aClass.isRecord == predicate.expected
@@ -238,6 +250,24 @@ object ClassSubjectEvaluator {
                 listOf(ClassConditionViolation.ForbiddenSuffix(condition.suffix))
             }
         }
+        is ConditionExpr.HaveSimpleName -> requirement(
+            ClassDeclarationFacts.simpleName(aClass)?.let { it == condition.name },
+            condition.required,
+            ClassConditionViolation.MissingSimpleName(condition.name),
+            ClassConditionViolation.ForbiddenSimpleName(condition.name),
+        )
+        is ConditionExpr.HaveSimpleNameStartingWith -> requirement(
+            ClassDeclarationFacts.simpleName(aClass)?.startsWith(condition.prefix),
+            condition.required,
+            ClassConditionViolation.MissingPrefix(condition.prefix),
+            ClassConditionViolation.ForbiddenPrefix(condition.prefix),
+        )
+        is ConditionExpr.HaveSimpleNameContaining -> requirement(
+            ClassDeclarationFacts.simpleName(aClass)?.contains(condition.infix),
+            condition.required,
+            ClassConditionViolation.MissingInfix(condition.infix),
+            ClassConditionViolation.ForbiddenInfix(condition.infix),
+        )
         is ConditionExpr.BeInterfaces -> if (aClass.isInterface == condition.required) {
             emptyList()
         } else if (condition.required) {
@@ -299,6 +329,18 @@ object ClassSubjectEvaluator {
         is ConditionExpr.CallConstructor,
         is ConditionExpr.Or,
         -> null
+    }
+
+    /** No violation when [actual] equals [required]; `null` when [actual] is unknown. */
+    private fun requirement(
+        actual: Boolean?,
+        required: Boolean,
+        missing: ClassConditionViolation,
+        forbidden: ClassConditionViolation,
+    ): List<ClassConditionViolation>? = when (actual) {
+        null -> null
+        required -> emptyList()
+        else -> listOf(if (required) missing else forbidden)
     }
 
     private fun PsiClass.hasModifier(modifier: ClassModifier): Boolean = when (modifier) {

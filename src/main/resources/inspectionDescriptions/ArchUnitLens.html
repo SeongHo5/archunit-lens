@@ -34,6 +34,12 @@ Compiler-synthesized members such as <code>$values()</code>, <code>$VALUES</code
 code-access <code>andShould()</code>/<code>orShould()</code> are live only when every leaf is exact, statically supported, and resolved.
 </p>
 <p>
+Class selectors and conditions on the simple name (<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>,
+<code>haveSimpleNameContaining</code>, and their negations) take one string literal and use the simple name that ArchUnit reads
+from the class file: the empty string for an anonymous class. A top-level class whose name contains <code>$</code> is not reported,
+because ArchUnit derives its simple name from the binary name.
+</p>
+<p>
 Package identifiers in <code>resideInAPackage(...)</code> and <code>resideInAnyPackage(...)</code> follow ArchUnit 1.4.1
 <code>PackageMatcher</code>, including <code>*</code>, inner <code>..</code>, <code>(*)</code>/<code>(**)</code> capture groups,
 and <code>[a|b]</code> alternations. Identifiers that ArchUnit rejects when the rule is created keep the whole rule metadata-only.

@@ -55,6 +55,7 @@ The initial live-warning subset includes:
 - forbidden annotations
 - annotation exclusivity
 - static class conventions for positive/negative annotations and literal meta-annotations, single/any package patterns (including safe private static-final literal package arrays), suffix/not-suffix, interface/non-interface, enum/non-enum, record/non-record, and `JavaModifier.FINAL` checks
+- class selectors and conditions on the simple name (`haveSimpleName`, `haveSimpleNameStartingWith`, `haveSimpleNameContaining`, and their negations), with the simple name that ArchUnit reads from the class file: empty for anonymous classes; a top-level class whose name contains `$` gets no warning
 - left-associative class predicate `and()` / `or()` and independent `andShould()` conditions when every leaf is statically supported
 - QueryMapper-style interface rules with resolvable `beAssignableTo(...)`
 - literal class and method meta-annotation rules, including direct and transitively composed annotations retained in class files (CLASS/RUNTIME or default CLASS; SOURCE edges are excluded)

@@ -1,0 +1,85 @@
+package io.github.archunitlens.inspections
+
+import com.intellij.openapi.components.service
+import com.intellij.psi.PsiAnonymousClass
+import com.intellij.psi.PsiClass
+import com.intellij.psi.util.ClassUtil
+import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
+import java.nio.file.Path
+
+/**
+ * Warnings of the class predicate and condition leaves. Each no-warning assertion has a positive control: a warning of
+ * the same rule in the same file.
+ */
+class ClassLeafInspectionTest : BasePlatformTestCase() {
+    override fun setUp() {
+        super.setUp()
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addArchUnitJavaModifierDeclaration()
+        myFixture.enableInspections(ArchUnitLensInspection())
+    }
+
+    /**
+     * An anonymous class has the empty simple name. A top-level class whose name holds `$` gets no warning: ArchUnit cuts
+     * its simple name at the last `$` of the binary name, which the declaration does not determine.
+     */
+    fun testSimpleNameLeaves() {
+        addRules("simpleNameRules.java", supported = 3)
+        assertEquals(
+            setOf(
+                "names_start_with_Order: com.example.names.OrderService\$1",
+                "names_start_with_Order: com.example.names.OrderService\$Helper",
+                "names_start_with_Order: com.example.names.OrderService\$Servlet",
+                "names_are_not_Helper: com.example.names.OrderService\$Helper",
+                "servlets_contain_Service: com.example.names.OrderService\$Servlet",
+            ),
+            warnings("OrderService.java"),
+        )
+        assertEquals(
+            setOf(
+                "names_start_with_Order: com.example.names.Order\$Legacy\$Helper",
+                "names_are_not_Helper: com.example.names.Order\$Legacy\$Helper",
+            ),
+            warnings("Order\$Legacy.java"),
+        )
+    }
+
+    private fun addRules(
+        fileName: String,
+        supported: Int,
+    ) {
+        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("archrules/classLeaves/$fileName"))
+        val discoveries = project.service<ArchRuleProjectService>().discoveries()
+        assertEquals(discoveries.toString(), supported, discoveries.count { it.liveRule != null })
+    }
+
+    /** Each warning as `rule: binary name of the class it is reported on`. */
+    private fun warnings(fileName: String): Set<String> {
+        val text = testData("javaSources/classLeaves/$fileName")
+        val packagePath = Regex("""^package ([\w.]+);""", RegexOption.MULTILINE).find(text)!!.groupValues[1].replace('.', '/')
+        val file = myFixture.addFileToProject("src/main/java/$packagePath/$fileName", text)
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
+        return myFixture.doHighlighting()
+            .filter { it.description?.startsWith(prefix) == true }
+            .mapTo(mutableSetOf()) { info ->
+                val rule = info.description!!.lineSequence().first().removePrefix(prefix)
+                val element = checkNotNull(myFixture.file.findElementAt(info.startOffset))
+                val owner = generateSequence(PsiTreeUtil.getParentOfType(element, PsiClass::class.java, false)) {
+                    PsiTreeUtil.getParentOfType(it, PsiClass::class.java, true)
+                }.first { it !is PsiAnonymousClass || !PsiTreeUtil.isAncestor(it.argumentList, element, false) }
+                "$rule: ${owner.binaryName()}"
+            }
+    }
+
+    /** ClassUtil numbers a member of a local or anonymous class like a local class, which javac does not. */
+    private fun PsiClass.binaryName(): String = containingClass?.let { "${it.binaryName()}$$name" }
+        ?: checkNotNull(ClassUtil.getBinaryClassName(this))
+
+    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
+}

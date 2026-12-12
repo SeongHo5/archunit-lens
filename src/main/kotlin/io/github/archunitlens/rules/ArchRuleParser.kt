@@ -764,6 +764,8 @@ object ArchRuleParser {
         "areAnnotatedWith", "areNotAnnotatedWith", "areMetaAnnotatedWith", "areNotMetaAnnotatedWith",
         "resideInAPackage", "resideInAnyPackage", "haveSimpleNameEndingWith", "haveSimpleNameNotEndingWith",
         "areInterfaces", "areNotInterfaces", "areEnums", "areNotEnums", "areRecords", "areNotRecords",
+        "haveSimpleName", "doNotHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
+        "haveSimpleNameContaining", "haveSimpleNameNotContaining",
     )
 
     internal val CLASS_CONDITION_LEAF_NAMES = setOf(
@@ -771,6 +773,8 @@ object ArchRuleParser {
         "resideInAPackage", "resideInAnyPackage", "haveSimpleNameEndingWith", "haveSimpleNameNotEndingWith",
         "beInterfaces", "notBeInterfaces", "beEnums", "notBeEnums", "beRecords", "notBeRecords",
         "haveModifier", "notHaveModifier", "beAssignableTo",
+        "haveSimpleName", "notHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
+        "haveSimpleNameContaining", "haveSimpleNameNotContaining",
     )
 
     internal val MEMBER_PREDICATE_LEAF_NAMES = setOf("areAnnotatedWith", "areMetaAnnotatedWith")
@@ -807,6 +811,13 @@ object ArchRuleParser {
             "notHaveName",
             "haveNameMatching",
             "notHaveNameMatching",
+            "haveSimpleName",
+            "doNotHaveSimpleName",
+            "notHaveSimpleName",
+            "haveSimpleNameStartingWith",
+            "haveSimpleNameNotStartingWith",
+            "haveSimpleNameContaining",
+            "haveSimpleNameNotContaining",
         ).forEach { put(it, ArgumentExpectation.Strings(exact = 1)) }
         listOf(
             "areAnnotatedWith", "areNotAnnotatedWith", "beAnnotatedWith", "notBeAnnotatedWith",
@@ -1066,6 +1077,16 @@ object ArchRuleParser {
         "resideInAnyPackage" -> resolvedPackagePatterns(factResolver)?.let(PredicateExpr::ResideInPackages)
         "haveSimpleNameEndingWith" -> call.stringArgs.singleOrNull()?.let(PredicateExpr::HaveSimpleNameEndingWith)
         "haveSimpleNameNotEndingWith" -> call.stringArgs.singleOrNull()?.let(PredicateExpr::HaveSimpleNameNotEndingWith)
+        "haveSimpleName" -> call.stringArgs.singleOrNull()?.let { PredicateExpr.HaveSimpleName(it, expected = true) }
+        "doNotHaveSimpleName" -> call.stringArgs.singleOrNull()?.let { PredicateExpr.HaveSimpleName(it, expected = false) }
+        "haveSimpleNameStartingWith" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveSimpleNameStartingWith(it, expected = true) }
+        "haveSimpleNameNotStartingWith" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveSimpleNameStartingWith(it, expected = false) }
+        "haveSimpleNameContaining" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveSimpleNameContaining(it, expected = true) }
+        "haveSimpleNameNotContaining" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveSimpleNameContaining(it, expected = false) }
         "areInterfaces" -> PredicateExpr.AreInterfaces(expected = true)
         "areNotInterfaces" -> PredicateExpr.AreInterfaces(expected = false)
         "areEnums" -> PredicateExpr.AreEnums(expected = true)
@@ -1115,6 +1136,16 @@ object ArchRuleParser {
         "haveSimpleNameNotEndingWith" -> call.stringArgs.singleOrNull()?.let {
             ConditionExpr.HaveSimpleNameEndingWith(it, required = false)
         }
+        "haveSimpleName" -> call.stringArgs.singleOrNull()?.let { ConditionExpr.HaveSimpleName(it, required = true) }
+        "notHaveSimpleName" -> call.stringArgs.singleOrNull()?.let { ConditionExpr.HaveSimpleName(it, required = false) }
+        "haveSimpleNameStartingWith" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveSimpleNameStartingWith(it, required = true) }
+        "haveSimpleNameNotStartingWith" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveSimpleNameStartingWith(it, required = false) }
+        "haveSimpleNameContaining" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveSimpleNameContaining(it, required = true) }
+        "haveSimpleNameNotContaining" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveSimpleNameContaining(it, required = false) }
         "beInterfaces" -> ConditionExpr.BeInterfaces(required = true)
         "notBeInterfaces" -> ConditionExpr.BeInterfaces(required = false)
         "beEnums" -> ConditionExpr.BeEnums(required = true)
@@ -1530,6 +1561,11 @@ object ArchRuleParser {
         is PredicateExpr.ResideInPackages -> "resideInPackages(${patterns.joinToString()})"
         is PredicateExpr.HaveSimpleNameEndingWith -> "haveSimpleNameEndingWith($suffix)"
         is PredicateExpr.HaveSimpleNameNotEndingWith -> "haveSimpleNameNotEndingWith($suffix)"
+        is PredicateExpr.HaveSimpleName -> "${if (expected) "haveSimpleName" else "doNotHaveSimpleName"}($name)"
+        is PredicateExpr.HaveSimpleNameStartingWith ->
+            "${if (expected) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
+        is PredicateExpr.HaveSimpleNameContaining ->
+            "${if (expected) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"

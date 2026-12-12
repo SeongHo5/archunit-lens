@@ -36,6 +36,9 @@ internal object PackageInfoFacts {
         is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
         is PredicateExpr.HaveSimpleNameEndingWith -> SIMPLE_NAME.endsWith(predicate.suffix)
         is PredicateExpr.HaveSimpleNameNotEndingWith -> !SIMPLE_NAME.endsWith(predicate.suffix)
+        is PredicateExpr.HaveSimpleName -> (SIMPLE_NAME == predicate.name) == predicate.expected
+        is PredicateExpr.HaveSimpleNameStartingWith -> SIMPLE_NAME.startsWith(predicate.prefix) == predicate.expected
+        is PredicateExpr.HaveSimpleNameContaining -> SIMPLE_NAME.contains(predicate.infix) == predicate.expected
         is PredicateExpr.AreInterfaces -> predicate.expected
         is PredicateExpr.AreEnums -> !predicate.expected
         is PredicateExpr.AreRecords -> !predicate.expected
@@ -60,6 +63,24 @@ internal object PackageInfoFacts {
             condition.required -> listOf(ClassConditionViolation.MissingSuffix(condition.suffix))
             else -> listOf(ClassConditionViolation.ForbiddenSuffix(condition.suffix))
         }
+        is ConditionExpr.HaveSimpleName -> requirement(
+            SIMPLE_NAME == condition.name,
+            condition.required,
+            ClassConditionViolation.MissingSimpleName(condition.name),
+            ClassConditionViolation.ForbiddenSimpleName(condition.name),
+        )
+        is ConditionExpr.HaveSimpleNameStartingWith -> requirement(
+            SIMPLE_NAME.startsWith(condition.prefix),
+            condition.required,
+            ClassConditionViolation.MissingPrefix(condition.prefix),
+            ClassConditionViolation.ForbiddenPrefix(condition.prefix),
+        )
+        is ConditionExpr.HaveSimpleNameContaining -> requirement(
+            SIMPLE_NAME.contains(condition.infix),
+            condition.required,
+            ClassConditionViolation.MissingInfix(condition.infix),
+            ClassConditionViolation.ForbiddenInfix(condition.infix),
+        )
         is ConditionExpr.BeInterfaces -> violationUnless(condition.required, ClassConditionViolation.MustNotBeInterface)
         is ConditionExpr.BeEnums -> violationUnless(!condition.required, ClassConditionViolation.MustBeEnum)
         is ConditionExpr.BeRecords -> violationUnless(!condition.required, ClassConditionViolation.MustBeRecord)
@@ -80,6 +101,16 @@ internal object PackageInfoFacts {
         is ConditionExpr.CallConstructor,
         is ConditionExpr.Or,
         -> null
+    }
+
+    private fun requirement(
+        actual: Boolean,
+        required: Boolean,
+        missing: ClassConditionViolation,
+        forbidden: ClassConditionViolation,
+    ): List<ClassConditionViolation> = when (actual) {
+        required -> emptyList()
+        else -> listOf(if (required) missing else forbidden)
     }
 
     private fun violationUnless(satisfied: Boolean, violation: ClassConditionViolation): List<ClassConditionViolation> = if (satisfied) emptyList() else listOf(violation)

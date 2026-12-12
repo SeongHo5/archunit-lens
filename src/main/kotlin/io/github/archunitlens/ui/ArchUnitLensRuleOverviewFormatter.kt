@@ -273,6 +273,11 @@ internal object ArchUnitLensRuleOverviewFormatter {
         is PredicateExpr.ResideInPackages -> "resideInPackages(${patterns.joinToString()})"
         is PredicateExpr.HaveSimpleNameEndingWith -> "haveSimpleNameEndingWith($suffix)"
         is PredicateExpr.HaveSimpleNameNotEndingWith -> "haveSimpleNameNotEndingWith($suffix)"
+        is PredicateExpr.HaveSimpleName -> "${if (expected) "haveSimpleName" else "doNotHaveSimpleName"}($name)"
+        is PredicateExpr.HaveSimpleNameStartingWith ->
+            "${if (expected) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
+        is PredicateExpr.HaveSimpleNameContaining ->
+            "${if (expected) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"
@@ -293,6 +298,11 @@ internal object ArchUnitLensRuleOverviewFormatter {
         } else {
             "haveSimpleNameNotEndingWith($suffix)"
         }
+        is ConditionExpr.HaveSimpleName -> "${if (required) "haveSimpleName" else "notHaveSimpleName"}($name)"
+        is ConditionExpr.HaveSimpleNameStartingWith ->
+            "${if (required) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
+        is ConditionExpr.HaveSimpleNameContaining ->
+            "${if (required) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
         is ConditionExpr.BeInterfaces -> if (required) "beInterfaces" else "notBeInterfaces"
         is ConditionExpr.BeEnums -> if (required) "beEnums" else "notBeEnums"
         is ConditionExpr.BeRecords -> if (required) "beRecords" else "notBeRecords"

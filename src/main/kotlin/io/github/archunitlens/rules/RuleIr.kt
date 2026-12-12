@@ -35,6 +35,15 @@ sealed interface PredicateExpr {
     }
     data class HaveSimpleNameEndingWith(val suffix: String) : PredicateExpr
     data class HaveSimpleNameNotEndingWith(val suffix: String) : PredicateExpr
+
+    /** `haveSimpleName(name)`, or `doNotHaveSimpleName(name)` when [expected] is `false`. */
+    data class HaveSimpleName(val name: String, val expected: Boolean) : PredicateExpr
+
+    /** `haveSimpleNameStartingWith(prefix)`, or `haveSimpleNameNotStartingWith(prefix)` when [expected] is `false`. */
+    data class HaveSimpleNameStartingWith(val prefix: String, val expected: Boolean) : PredicateExpr
+
+    /** `haveSimpleNameContaining(infix)`, or `haveSimpleNameNotContaining(infix)` when [expected] is `false`. */
+    data class HaveSimpleNameContaining(val infix: String, val expected: Boolean) : PredicateExpr
     data class AreInterfaces(val expected: Boolean) : PredicateExpr
     data class AreEnums(val expected: Boolean) : PredicateExpr
     data class AreRecords(val expected: Boolean) : PredicateExpr
@@ -54,6 +63,15 @@ sealed interface ConditionExpr {
         internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
     }
     data class HaveSimpleNameEndingWith(val suffix: String, val required: Boolean) : ConditionExpr
+
+    /** `haveSimpleName(name)`, or `notHaveSimpleName(name)` when [required] is `false`. */
+    data class HaveSimpleName(val name: String, val required: Boolean) : ConditionExpr
+
+    /** `haveSimpleNameStartingWith(prefix)`, or `haveSimpleNameNotStartingWith(prefix)` when [required] is `false`. */
+    data class HaveSimpleNameStartingWith(val prefix: String, val required: Boolean) : ConditionExpr
+
+    /** `haveSimpleNameContaining(infix)`, or `haveSimpleNameNotContaining(infix)` when [required] is `false`. */
+    data class HaveSimpleNameContaining(val infix: String, val required: Boolean) : ConditionExpr
     data class BeInterfaces(val required: Boolean) : ConditionExpr
     data class BeEnums(val required: Boolean) : ConditionExpr
     data class BeRecords(val required: Boolean) : ConditionExpr
