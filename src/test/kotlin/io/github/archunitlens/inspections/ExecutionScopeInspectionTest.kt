@@ -6,7 +6,9 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.CompiledClass
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.addCompiledLibrary
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
@@ -162,6 +164,20 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         assertWarnedPackages("c08f_control_rule", "ev.target.b")
     }
 
+    fun testJunit4RunnerClassSkippedThroughAnInterfaceOrAnInheritedAnnotationIsLeftOut() {
+        addCase("D03Junit4ClassIgnoreTests")
+
+        // The JUnit 4 runner reads only an @ArchIgnore written on the class and runs these rules; the plugin applies the
+        // JUnit 5 lookup to both runners, which can only leave rules out.
+        assertWarnedPackages("d03a_own_rule")
+        assertWarnedPackages("d03d_own_rule")
+        assertWarnedPackages("d03f_lib_rule")
+        assertWarnedPackages("d03g_lib_rule")
+        // Positive controls: runner classes that nothing skips.
+        assertWarnedPackages("d03_control_rule", "ev.target.a")
+        assertWarnedPackages("d03f_control_rule", "ev.target.b")
+    }
+
     fun testUnknownScopeAddsNoPackageToTheUnion() {
         addCase("C06UnionTests")
 
@@ -260,6 +276,52 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         }
     }
 
+    fun testRuleInheritedByTestClassesWithTheSameBinaryNameRunsWithTheScopeOfEach() {
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
+        myFixture.addFileToProject("ev/base/SharedBaseRules.java", SHARED_BASE_RULES)
+        myFixture.addFileToProject("ev/dup/ArchitectureTest.java", testClassExtending("ev.dup", "ArchitectureTest", "ev.target.a"))
+        myFixture.addFileToProject("ev/tests/UniqueTest.java", testClassExtending("ev.tests", "UniqueTest", "ev.target.a"))
+        assertWarnedPackages("shared_base_rule", "ev.target.a")
+
+        myFixture.withContentRoot(module, "second-module-src", ContentRootKind.PRODUCTION_SOURCE) { root ->
+            VfsTestUtil.createFile(root, "ev/dup/ArchitectureTest.java", testClassExtending("ev.dup", "ArchitectureTest", "ev.target.b"))
+            // Each of the two classes runs the inherited rule with its own scope; ev.target.c stays unwarned.
+            assertWarnedPackages("shared_base_rule", "ev.target.a", "ev.target.b")
+        }
+    }
+
+    fun testMemberOfACompiledSuperclassHidesTheSameNameMemberOfAnInterface() {
+        module.addCompiledLibrary(
+            testRootDisposable,
+            "hiding-library",
+            listOf(
+                CompiledClass("ev/lib/CompiledBase", archTestRuleFields = listOf("hidden_rule")),
+                CompiledClass("ev/lib/CompiledMid", superName = "ev/lib/CompiledBase"),
+            ),
+        )
+        myFixture.addFileToProject("ev/tests/HidingRules.java", HIDING_RULES)
+
+        // ArchUnit collects CompiledBase.hidden_rule before HidingRules.hidden_rule through HidingTest, so only
+        // InterfaceOnlyTest runs the interface member.
+        assertWarnedPackages("hidden_rule", "ev.target.b")
+        // Positive control: the other member of the interface runs through both test classes.
+        assertWarnedPackages("visible_rule", "ev.target.a", "ev.target.b")
+    }
+
+    private fun testClassExtending(
+        packageName: String,
+        simpleName: String,
+        scope: String,
+    ): String = """
+        package $packageName;
+
+        import com.tngtech.archunit.junit.AnalyzeClasses;
+
+        @AnalyzeClasses(packages = "$scope")
+        public class $simpleName extends ev.base.SharedBaseRules {
+        }
+    """.trimIndent()
+
     private fun duplicatedTestClass(packageName: String): String = """
         package ev.dup;
 
@@ -306,6 +368,44 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
     private fun testData(path: String): String = Path.of("src/test/testData/executionScope/$path").toFile().readText()
 
     private companion object {
+        val SHARED_BASE_RULES = """
+            package ev.base;
+
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.lang.ArchRule;
+
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+            public class SharedBaseRules {
+                @ArchTest
+                static final ArchRule shared_base_rule = classes().should().beInterfaces();
+            }
+        """.trimIndent()
+        val HIDING_RULES = """
+            package ev.tests;
+
+            import com.tngtech.archunit.junit.AnalyzeClasses;
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.lang.ArchRule;
+
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+            public interface HidingRules {
+                @ArchTest
+                ArchRule hidden_rule = classes().should().beInterfaces();
+
+                @ArchTest
+                ArchRule visible_rule = classes().should().beEnums();
+
+                @AnalyzeClasses(packages = "ev.target.a")
+                class HidingTest extends ev.lib.CompiledMid implements HidingRules {
+                }
+
+                @AnalyzeClasses(packages = "ev.target.b")
+                class InterfaceOnlyTest implements HidingRules {
+                }
+            }
+        """.trimIndent()
         val TARGET_PACKAGES = listOf("ev.target.a", "ev.target.b", "ev.target.c")
         val NO_PATH_RULES = listOf(
             "c10_unreferenced_rule",

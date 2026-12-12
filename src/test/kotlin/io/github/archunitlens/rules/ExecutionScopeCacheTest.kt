@@ -6,8 +6,11 @@ import com.intellij.psi.PsiFile
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.CompiledClass
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.addCompiledLibrary
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.removeCompiledLibrary
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
 import java.nio.file.Path
@@ -224,6 +227,86 @@ class ExecutionScopeCacheTest : BasePlatformTestCase() {
         assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
     }
 
+    fun testArchIgnoreToggledOnAnInheritedAnnotationDeclaredInAnotherFile() {
+        val skip = addJava(
+            "InheritedSkip",
+            """
+            @Retention(RetentionPolicy.RUNTIME)
+            @java.lang.annotation.Inherited
+            /* ignore */
+            public @interface InheritedSkip {
+            }
+            """,
+        )
+        addJava(
+            "SkippedBase",
+            """
+            @InheritedSkip
+            public abstract class SkippedBase extends BaseRules {
+            }
+            """,
+        )
+        addJava(
+            "SubTest",
+            """
+            @AnalyzeClasses(packages = "ev.target.a")
+            public class SubTest extends SkippedBase {
+            }
+            """,
+        )
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+
+        skip.editText { it.replace("/* ignore */", "@ArchIgnore") }
+        assertTrue(service.discoveries().none { it.ruleName == "base_rule" })
+        assertCachedDiscoveriesMatchFreshCollection(project)
+
+        skip.editText { it.replace("@ArchIgnore", "/* ignore */") }
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+    }
+
+    fun testLibraryWithACompiledSuperclassAddedAndRemoved() {
+        addJava(
+            "HidingRules",
+            """
+            public interface HidingRules {
+                @ArchTest
+                ArchRule hidden_rule = classes().should().beInterfaces();
+            }
+            """,
+        )
+        addJava(
+            "HidingTest",
+            """
+            @AnalyzeClasses(packages = "ev.target.a")
+            public class HidingTest extends ev.lib.CompiledMid implements HidingRules {
+            }
+            """,
+        )
+        addJava(
+            "InterfaceOnlyTest",
+            """
+            @AnalyzeClasses(packages = "ev.target.b")
+            public class InterfaceOnlyTest implements HidingRules {
+            }
+            """,
+        )
+        assertPackages("hidden_rule", "ev.target.a", "ev.target.b")
+
+        // The compiled superclass of HidingTest declares a member of the same name, which hides the interface member.
+        val library = module.addCompiledLibrary(
+            testRootDisposable,
+            "hiding-library",
+            listOf(
+                CompiledClass("ev/lib/CompiledBase", archTestRuleFields = listOf("hidden_rule")),
+                CompiledClass("ev/lib/CompiledMid", superName = "ev/lib/CompiledBase"),
+            ),
+        )
+        assertPackages("hidden_rule", "ev.target.b")
+
+        module.removeCompiledLibrary(library)
+        assertPackages("hidden_rule", "ev.target.a", "ev.target.b")
+    }
+
     fun testScanExclusionChangedForTheTestClass() {
         val state = service<ArchUnitLensSettings>().state
         state.excludedPathFragments = ""
@@ -267,12 +350,26 @@ class ExecutionScopeCacheTest : BasePlatformTestCase() {
                 "ev/tests/SubTest.java",
                 "$HEADER\n@AnalyzeClasses(packages = \"ev.target.b\")\npublic class SubTest extends BaseRules {\n}\n",
             )
-            assertScope(AnalyzeScope.All)
-            assertEquals(emptyList<ExecutionPath>(), service.discovery("base_rule").executionPaths)
+            // Each of the two classes runs the inherited rule with its own scope.
+            val discovery = service.discovery("base_rule")
+            assertEquals(setOf("ev.target.a", "ev.target.b"), (discovery.descriptor.scope as AnalyzeScope.Packages).packageNames.toSet())
+            assertEquals(discovery.descriptor.scope, discovery.liveRule?.analyzeScope)
+            assertEquals(listOf("ev.tests.SubTest", "ev.tests.SubTest"), discovery.executionPaths.map { it.runnableClass })
+            assertCachedDiscoveriesMatchFreshCollection(project)
 
             VfsTestUtil.deleteFile(duplicate)
             assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
         }
+    }
+
+    private fun assertPackages(
+        ruleName: String,
+        vararg expected: String,
+    ) {
+        val discovery = service.discovery(ruleName)
+        assertEquals(expected.toSet(), (discovery.descriptor.scope as AnalyzeScope.Packages).packageNames.toSet())
+        assertEquals(discovery.descriptor.scope, discovery.liveRule?.analyzeScope)
+        assertCachedDiscoveriesMatchFreshCollection(project)
     }
 
     private fun assertScope(expected: AnalyzeScope) {
@@ -311,6 +408,7 @@ class ExecutionScopeCacheTest : BasePlatformTestCase() {
             "com/tngtech/archunit/junit/ArchIgnore.java" to "ArchIgnore.java",
             "java/lang/annotation/Retention.java" to "Retention.java",
             "java/lang/annotation/RetentionPolicy.java" to "RetentionPolicy.java",
+            "java/lang/annotation/Inherited.java" to "Inherited.java",
         )
     }
 }

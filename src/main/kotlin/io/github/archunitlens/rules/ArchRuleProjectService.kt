@@ -160,16 +160,16 @@ class ArchRuleProjectService(private val project: Project) {
             val contentStamp = file.viewProvider.modificationStamp
             val cached = cachedRuleFiles[virtualFile.path]?.revalidated(contentStamp, psiManager, environment)
             when {
-                cached != null -> PendingRuleFile(virtualFile.path, file, cached, sources = null)
+                cached != null -> PendingRuleFile(virtualFile.path, virtualFile.url, file, cached, sources = null)
                 !ArchRuleSourceFinder.mayContainArchRuleSources(file) ->
-                    PendingRuleFile(virtualFile.path, file, CachedRuleFile(contentStamp, dependencies = null), sources = null)
-                else -> PendingRuleFile(virtualFile.path, file, cached = null, sources = ArchRuleSourceFinder.findInFile(file))
+                    PendingRuleFile(virtualFile.path, virtualFile.url, file, CachedRuleFile(contentStamp, dependencies = null), sources = null)
+                else -> PendingRuleFile(virtualFile.path, virtualFile.url, file, cached = null, sources = ArchRuleSourceFinder.findInFile(file))
             }
         }
         val executionGraph = CachedExecutionGraph.current(
             project = project,
             cached = cachedExecutionGraph,
-            ruleClassNames = pendingFiles.flatMap { it.declaringClassNames() },
+            ruleClasses = pendingFiles.flatMap { it.declaringClasses() },
             environment = environment,
             searchSettings = settingsFingerprint,
             isDiscoverable = { file ->
@@ -184,10 +184,10 @@ class ArchRuleProjectService(private val project: Project) {
         pendingFiles.forEach { pending ->
             val cached = pending.cached
             val ruleFile = when {
-                pending.sources != null -> parseRuleFile(pending.file, pending.sources, graph, environment).also { parsedCandidateFileCount++ }
+                pending.sources != null -> parseRuleFile(pending, pending.sources, graph, environment).also { parsedCandidateFileCount++ }
                 cached == null || !cached.isCandidate -> cached
                 cached.effectiveScopes == cached.members.map { graph.effectiveScopeOf(it) } -> cached.withExecutionPaths(graph)
-                else -> parseRuleFile(pending.file, ArchRuleSourceFinder.findInFile(pending.file), graph, environment)
+                else -> parseRuleFile(pending, ArchRuleSourceFinder.findInFile(pending.file), graph, environment)
                     .also { parsedCandidateFileCount++ }
             } ?: return@forEach
             nextRuleFiles[pending.cacheKey] = ruleFile
@@ -235,14 +235,14 @@ class ArchRuleProjectService(private val project: Project) {
         )
     }
 
-    /** Parses [sources] of [file] with the effective scope of each member, leaving out the members [graph] ignores. */
+    /** Parses [sources] of [pending] with the effective scope of each member, leaving out the members [graph] ignores. */
     private fun parseRuleFile(
-        file: PsiJavaFile,
+        pending: PendingRuleFile,
         sources: List<ArchTestSource>,
         graph: ExecutionGraphResult,
         environment: ArchRuleFileEnvironment,
     ): CachedRuleFile {
-        val members = sources.map(::RuleMemberIdentity)
+        val members = sources.map { RuleMemberIdentity(it, pending.fileUrl) }
         val effectiveScopes = members.map { graph.effectiveScopeOf(it) }
         val discoveries = ArrayList<DiscoveredArchRule>()
         val discoveryMembers = ArrayList<Int>()
@@ -253,8 +253,8 @@ class ArchRuleProjectService(private val project: Project) {
             discoveryMembers += index
         }
         return CachedRuleFile(
-            contentStamp = file.viewProvider.modificationStamp,
-            dependencies = ArchRuleFileDependencies.collect(file, sources, environment),
+            contentStamp = pending.file.viewProvider.modificationStamp,
+            dependencies = ArchRuleFileDependencies.collect(pending.file, sources, environment),
             members = members,
             effectiveScopes = effectiveScopes,
             discoveries = discoveries,
@@ -453,11 +453,12 @@ private class CachedRuleFile(
 /** A candidate file of one collection: a reusable [cached] entry, or the [sources] found in it to be parsed. */
 private class PendingRuleFile(
     val cacheKey: String,
+    val fileUrl: String,
     val file: PsiJavaFile,
     val cached: CachedRuleFile?,
     val sources: List<ArchTestSource>?,
 ) {
-    fun declaringClassNames(): List<String> = sources?.mapNotNull { it.declaringClassName }
+    fun declaringClasses(): List<ClassRef> = sources?.mapNotNull { source -> source.declaringClassName?.let { ClassRef(it, fileUrl) } }
         ?: cached?.members?.mapNotNull { it.key?.declaringClass }.orEmpty()
 }
 
@@ -467,8 +468,8 @@ private data class RuleMemberIdentity(
     val declaringClassIgnored: Boolean,
     val declaredScope: AnalyzeScope,
 ) {
-    constructor(source: ArchTestSource) : this(
-        key = source.declaringClassName?.let { RuleMemberKey(it, source.memberKind, source.ruleName) },
+    constructor(source: ArchTestSource, fileUrl: String) : this(
+        key = source.declaringClassName?.let { RuleMemberKey(ClassRef(it, fileUrl), source.memberKind, source.ruleName) },
         declaringClassIgnored = source.declaringClassIgnored,
         declaredScope = source.analyzeScope,
     )

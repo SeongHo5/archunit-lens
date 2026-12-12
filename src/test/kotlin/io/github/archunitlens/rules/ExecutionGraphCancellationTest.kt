@@ -27,7 +27,7 @@ class ExecutionGraphCancellationTest : BasePlatformTestCase() {
     }
 
     /** `Runner` includes `Library0`, which includes `Library1`, and so on; every library declares `rule`. */
-    private val chain: Map<String, ClassFacts> = buildMap {
+    private val chain: Map<ClassRef, ClassFacts> = buildMap {
         put(RUNNER, classFacts(RUNNER, inclusion = library(0), annotations = listOf(ANALYZE_CLASSES)))
         for (index in 0 until DEPTH) {
             val next = library(index + 1).takeIf { index + 1 < DEPTH }
@@ -36,12 +36,12 @@ class ExecutionGraphCancellationTest : BasePlatformTestCase() {
     }
 
     private fun classFacts(
-        name: String,
-        inclusion: String?,
+        ref: ClassRef,
+        inclusion: ClassRef?,
         rule: String? = null,
         annotations: List<AnnotationFact> = emptyList(),
     ) = ClassFacts(
-        binaryName = name,
+        ref = ref,
         packageName = "ev",
         isInterface = false,
         superclass = null,
@@ -56,10 +56,10 @@ class ExecutionGraphCancellationTest : BasePlatformTestCase() {
         runsWithArchUnitRunner = false,
     )
 
-    private fun library(index: Int) = "ev.Library$index"
+    private fun library(index: Int) = ClassRef("ev.Library$index", "temp:///src/ev/Library$index.java")
 
     private companion object {
-        const val RUNNER = "ev.Runner"
+        val RUNNER = ClassRef("ev.Runner", "temp:///src/ev/Runner.java")
         const val DEPTH = 5
         const val CANCEL_AT = 2
         val ANALYZE_CLASSES = AnnotationFact(
