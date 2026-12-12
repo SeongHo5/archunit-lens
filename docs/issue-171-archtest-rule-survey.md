@@ -2,7 +2,7 @@
 
 ## Decision
 
-**ORDER THE RULE-COVERAGE WORK BY MEASURED REACH.** The survey classified 2,370 rules from 146 public Java repositories. ArchUnit Lens evaluates 37 of them today (1.6%). The recommended order is #177, #167, FEAT-14 (new issue), #165, #156, FEAT-22 (new issue, inline factories only), #159, #160, #173, #169. In the classifier model, these ten steps make 1,130 rules (47.7%) parseable. #166 and #168 come after them.
+**ORDER THE RULE-COVERAGE WORK BY MEASURED REACH.** The survey classified 2,370 rules from 146 public Java repositories. ArchUnit Lens evaluates 37 of them today (1.6%). The recommended order is #177, #167, FEAT-14 (new issue), #165, #156, FEAT-22 (new issue, inline factories only), #159, #160, evaluation of `@ArchTest` fields that are not `static final` (new issue), #169. In the classifier model, these ten steps make 1,130 rules (47.7%) parseable. #166 and #168 come after them.
 
 | Item | Decision | Short reason |
 | --- | --- | --- |
@@ -20,7 +20,7 @@
 
 All numbers are for the primary sample (2,370 rules, 146 repositories) unless stated otherwise.
 
-1. **Half of all rules are outside the current discovery target.** `@ArchTest static final` fields hold 1,203 rules (50.8%). Another 594 rules (25.1%, 52 repositories) are checked inside `@Test` methods, 161 (6.8%) sit in `@ArchTest` methods, and 207 (8.7%) come from methods that return an `ArchRule`. The real parser discovered 1,174 rules (49.5%).
+1. **Half of all rules are declared in a form that Lens does not evaluate.** `@ArchTest static final` fields hold 1,203 rules (50.8%). Another 594 rules (25.1%, 52 repositories) are checked inside `@Test` methods, 161 (6.8%) sit in `@ArchTest` methods, and 207 (8.7%) come from methods that return an `ArchRule`. On commit `7699a24`, before #173, the real parser discovered 1,174 rules (49.5%). Since #173, it also lists `@ArchTest` methods and the `@ArchTest` fields it cannot evaluate, with a reason, but does not evaluate them.
 2. **`importOptions` is the largest single blocker.** 870 rules (36.7%, 67 repositories) belong to an `@AnalyzeClasses` whose `importOptions` lists only ArchUnit built-in options. `DoNotIncludeTests` alone appears in 72 of 146 repositories (49.3%). Among the discovered rules, 833 (71.0%) are metadata-only for the import-scope reason. In the classifier model, #177 alone makes 121 rules live (23 repositories).
 3. **Dependency rules are the most common rule kind.** `dependOnClassesThat` appears in 599 rules (25.3%) and in 90 repositories (61.6%). Of the 810 rules with an outgoing dependency condition, the model places 543 outside the shape that is live today. #167 is the second step of the greedy order and adds 230 rules.
 4. **Custom code sets a ceiling.** 612 rules (25.8%, 95 repositories) pass a custom `ArchCondition` or `DescribedPredicate` (anonymous classes, lambdas, user helpers). No planned issue makes them evaluable.
@@ -76,11 +76,13 @@ A blocker model then maps every rule to the reasons it cannot be live today, usi
 
 A throwaway light-fixture test ran the real discovery and parser of ArchUnit Lens over the primary sample, one repository at a time. Its fixture had the JDK, the ArchUnit 1.4.1 JAR, and the `archunit-junit5-api` JAR. Empty stub declarations stood in for project types that the rule files import. Some multi-module repositories have files with the same qualified name, and these were loaded in separate rounds. The test is not committed; [Reproducing the survey](#reproducing-the-survey) explains how to run it again.
 
+The measurement ran on commit `7699a24`, before #173 was merged (`5c8528f`). Since #173, three groups are listed in the Rule Overview with a declaration reason and stay unevaluated: the 54 undiscovered `static final` fields with a predefined-constant or reference initializer, the 136 fields that are not `static final`, and the 161 `@ArchTest` methods. This changes only the discovery numbers below. It does not change the live count or the model comparison, because #173 evaluates nothing new.
+
 ### Checks
 
 - **Hand check.** 36 rules were drawn at random in two draws of 18 (seeds 171 and 1711). Each rule's source was compared with every recorded attribute. No attribute was wrong, so the observed error rate is 0 of 36. With 36 checks, an error rate below about 8% cannot be ruled out (rule of three, 95%). The draws included the uncertain helper verdicts: anonymous `ArchCondition`, `DescribedPredicate.describe` with a lambda, an unresolved constant from a file outside the sample, and a helper that wraps a predicate in an anonymous class. All four were classified correctly.
 - **Recall check.** The comments-removed text has 2,560 `.should(` and layer entry calls. The classifier reported 2,576 chains. No file has fewer chains than text occurrences, and the 10 files with more contain chains assembled in helpers.
-- **Model versus plugin.** Among the discovered rules, the model and the plugin agree on 335 rules without a scope blocker: 37 live and 298 not live. They disagree on 6, where the plugin could not resolve a type outside the sample. For the other 784 discovered rules, the model reports an `importOptions` or other scope blocker, and the plugin reports the import-scope reason. That reason hides the chain verdict, so those rules cannot be compared on the chain. The plugin did not discover 54 `@ArchTest static final` rules. All 54 are initialized from a predefined constant (27) or from another rule (27), which the parser does not follow.
+- **Model versus plugin.** Among the discovered rules, the model and the plugin agree on 335 rules without a scope blocker: 37 live and 298 not live. They disagree on 6, where the plugin could not resolve a type outside the sample. For the other 784 discovered rules, the model reports an `importOptions` or other scope blocker, and the plugin reports the import-scope reason. That reason hides the chain verdict, so those rules cannot be compared on the chain. The plugin did not discover 54 `@ArchTest static final` rules. All 54 are initialized from a predefined constant (27) or from another rule (27), which the parser does not follow. Since #173, these are listed with the reason "rule initializer is a reference to another field or constant".
 
 ## Frequency tables
 
@@ -326,7 +328,7 @@ The blocker model gives each rule every reason it cannot be live today. 43 rules
 | `@ArchTest` method | FEAT-14 | 161 | 6.8% | 26 | 0 | 0 |
 | dynamic argument (parameter, variable, method result) | none | 153 | 6.5% | 42 | 3 | 2 |
 | user-defined `importOptions` | none (user code) | 137 | 5.8% | 13 | 4 | 2 |
-| `@ArchTest` field that is not `static final` | #173 | 136 | 5.7% | 18 | 10 | 3 |
+| `@ArchTest` field that is not `static final` | none (new issue proposed; #173 only lists these fields) | 136 | 5.7% | 18 | 10 | 3 |
 | member selector leaf | #166 | 125 | 5.3% | 58 | 0 | 0 |
 | method call that returns a rule | none | 108 | 4.6% | 14 | 0 | 0 |
 | predefined constant | #169 | 75 | 3.2% | 24 | 12 | 3 |
@@ -353,10 +355,10 @@ The greedy order below picks, at each step, the issue that makes the most additi
 | 6 | FEAT-22 (inline factories) | 71 | 24 | 878 | 37.0% |
 | 7 | #159 | 77 | 35 | 955 | 40.3% |
 | 8 | #160 | 65 | 19 | 1020 | 43.0% |
-| 9 | #173 | 54 | 11 | 1074 | 45.3% |
+| 9 | evaluate `@ArchTest` fields that are not `static final` (new issue) | 54 | 11 | 1074 | 45.3% |
 | 10 | #169 | 56 | 18 | 1130 | 47.7% |
 
-Plugin verdicts for the 1,174 discovered rules:
+Plugin verdicts for the 1,174 rules discovered on commit `7699a24`, before #173:
 
 | Verdict or unsupported reason | Rules | Share of discovered | Repos |
 | --- | --- | --- | --- |
@@ -469,7 +471,13 @@ The premise of FEAT-22, that a considerable share of helpers uses only built-in 
 - **Local part.** `notDependOnEachOther()` is the only condition that can be checked locally. It covers 11 rules in 6 repositories.
 - **Prerequisite.** A cycle check needs a project-wide dependency graph, which no issue provides yet (IDEA-03 in #168).
 
-Reconsider FEAT-11 when such a graph exists. Until then, #173 should list slices rules with a dedicated reason.
+Reconsider FEAT-11 when such a graph exists. What `main` shows today depends on how the slices rule is declared:
+
+- In an `@ArchTest static final ArchRule` field, it is listed as metadata-only with "Unsupported ArchUnit entry point: slices", or with the import-scope reason, which is reported first.
+- In a field declared as `SliceRule`, it is listed with "@ArchTest field is declared as a subtype of ArchRule".
+- Inside a plain test method, it is not listed.
+
+A reason that names the slices family is still open and belongs to #161.
 
 ### FEAT-12 `FreezingArchRule`: deferred
 
@@ -485,7 +493,7 @@ Reconsider FEAT-11 when such a graph exists. Until then, #173 should list slices
 
 Proposed issue:
 
-- **Title:** Discover and evaluate rules that are checked in plain JUnit tests and `@ArchTest` methods
+- **Title:** Evaluate rules checked in plain JUnit tests and `@ArchTest` methods
 - **Scope:**
   - Discover `ArchRule` chains that end in `check(classes)`, or that are assigned to a local variable that is then checked, inside methods annotated with `@Test` or `@ArchTest`.
   - Derive the scope from a `ClassFileImporter` in the same method or class: `importPackages` with literal or constant arguments, built-in `withImportOption` (shared with #177), and `importClasses` with class literals. Otherwise keep the scope unknown and the rule metadata-only.
@@ -609,7 +617,7 @@ The primary sample has no `modules()` rule and no `ArchitectureMetrics` use. Pla
 - **Opinion:** keep P3, but reorder the catalog.
 - **Data:**
   - 75 predefined-constant rules in 24 repositories (16.4%).
-  - None of them are discovered today: 27 `@ArchTest` constants were not discovered. 4 more, written as `CONSTANT.because(...)`, end as `UnsupportedEntryPoint(because)`.
+  - None of them are evaluated. On commit `7699a24`, 27 `@ArchTest` constants were not discovered at all. Since #173, they are listed with the reason "rule initializer is a reference to another field or constant". 4 more, written as `CONSTANT.because(...)`, end as `UnsupportedEntryPoint(because)`.
   - By repositories: `NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING` (16), `NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS` (14), `NO_CLASSES_SHOULD_USE_JODATIME` (10), `NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS` (9), `NO_CLASSES_SHOULD_USE_FIELD_INJECTION` (6).
 - **Recommendation:** phase 1 should include the logging, streams, and Joda-Time constants alongside field injection. Inference: they map onto dependency and code-access shapes that #167 and #160 will add.
 
@@ -621,9 +629,29 @@ Already done; the data confirms it was worth doing. `because(...)` is in 729 rul
 
 - **Rules checked in plain tests and `@ArchTest` methods** (781 rules together). Covered by the FEAT-14 issue proposed above.
 - **Inline built-in factory objects** (187 rules). Covered by the FEAT-22 issue proposed above.
-- **Custom predicates and conditions** (612 rules, 95 repositories). They cannot be evaluated statically without interpreting user code, which the current principle rules out. No implementation issue is proposed. #161 and #173 should give them a dedicated, grouped reason in the Rule Overview, because they are the largest permanent group of metadata-only rules.
+- **Custom predicates and conditions** (612 rules, 95 repositories). They cannot be evaluated statically without interpreting user code, which the current principle rules out. No implementation issue is proposed. On `main`, they are listed as metadata-only with "helper-backed custom ArchCondition is not supported" or the catch-all "Unsupported or ambiguous ArchUnit rule chain". The catch-all also covers other shapes: in the measurement, 40 and 144 discovered rules had these reasons. A reason that names custom code is still open and belongs to #161, because these rules are the largest permanent group of metadata-only rules.
 - **Rules built in non-`@ArchTest` fields and rule-returning methods** (248 rules, 26 repositories), and **method calls that return a rule at the declaration** (108 rules, 14 repositories). These are reached through helpers. No issue covers following a helper to the chain it returns. They are recorded here as a later candidate, with no new issue, because almost all of them also have other blockers: only 6 rules have no other blocker.
 - **Incoming dependency conditions** (30 rules, 10 repositories). These are excluded from #167 on purpose, and their reach is small. No new issue.
+- **`@ArchTest` fields that are not `static final`** (136 rules, 18 repositories). The fields fall into three shapes:
+  - `static` but not `final`: 50 rules, 7 repositories
+  - `final` but not `static`: 46 rules, 9 repositories
+  - neither: 40 rules, 4 repositories
+
+  #173 lists these fields with a reason but does not evaluate them, and its scope excludes live evaluation. In the greedy order, this step adds 54 rules (11 repositories), about as many as #169 (56) and #160 (65) at their steps. A third new issue is proposed; see [Evaluating fields that are not static final](#evaluating-fields-that-are-not-static-final).
+
+### Evaluating fields that are not static final
+
+ArchUnit runs these fields. archunit-junit reads a non-static field from a new instance of the declaring class, and it reads the field value when it discovers the tests. Lens can therefore read such a field statically when the value it reads cannot differ from the initializer:
+
+- A `final` field with an initializer cannot hold another value. This covers 46 rules in 9 repositories.
+- A field that is not `final` can be reassigned before ArchUnit reads it, for example in a static initializer or a constructor. A static reading is safe only when the field has no write other than its initializer, and the search that proves this covers every place that can write the field: the declaring class for a `private` field, otherwise the field's use scope.
+
+Proposed issue:
+
+- **Title:** Evaluate `@ArchTest` rule fields that are not `static final` when the initializer fixes their value
+- **Scope:** Parse and evaluate `@ArchTest` fields declared as `ArchRule` whose initializer is a rule call chain and that are `final` but not `static`. In a second step, also evaluate fields that are not `final` when a write-reference search finds no write other than the initializer.
+- **Unknown cases:** When the search cannot complete, or the field may be written elsewhere, keep the current listed, not-evaluated reason; that produces no warning.
+- **Evidence for verdicts:** Expected verdicts come from ArchUnit runs, for example the oracle, on instance and non-final fields.
 
 ## Limits of the method
 
@@ -638,7 +666,7 @@ Already done; the data confirms it was worth doing. `because(...)` is in 729 rul
 
 ## Reproducing the survey
 
-The scripts and the downloaded sample are not committed: the sample is third-party code, and the scripts are one-off tools. The parent issue keeps a record of where they are. Steps:
+The scripts and the downloaded sample are not committed: the sample is third-party code, and the scripts are one-off tools. The scripts are attached to issue #171 as comments. Each one takes its inputs and outputs as arguments, and the measurement test reads its inputs from system properties or environment variables. The sample is not attached. `fetch.py` downloads it again from the selection. Steps:
 
 1. `search.py`: code searches, cached per page.
 2. `repos.py`: repository metadata through GraphQL.
@@ -657,7 +685,7 @@ To rerun the plugin measurement after the parser changes:
 
 1. Copy `SurveyParserMeasurementTest.kt` to `src/test/kotlin/io/github/archunitlens/rules/`.
 2. Set `SURVEY_SAMPLE`, `SURVEY_STUBS`, `SURVEY_OUT`, and `SURVEY_JUNIT_API_JAR` (the path of `archunit-junit5-api-1.4.1.jar`). The matching `survey.*` system properties work as well.
-3. Run `./gradlew test --tests '*SurveyParserMeasurementTest' --rerun`.
+3. Run `./gradlew test --tests '*SurveyParserMeasurementTest' --rerun`. The APIs it calls are unchanged on `5c8528f`. Since #173, its output also contains the listed, not-evaluated declarations with an `UnsupportedDeclaration` reason.
 4. Run `analyze.py` with the new output, then delete the copied test.
 
 ## Appendix A: primary repositories
