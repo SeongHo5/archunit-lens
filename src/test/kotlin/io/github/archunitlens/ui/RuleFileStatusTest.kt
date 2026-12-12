@@ -8,6 +8,7 @@ import com.intellij.icons.AllIcons
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
+import com.intellij.openapi.editor.impl.DocumentMarkupModel
 import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
@@ -18,6 +19,8 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
@@ -427,7 +430,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
 
         statusMarkers().forEach { (ruleName, marker) ->
             val key = (marker.navigationHandler as ShowRuleInOverviewNavigationHandler).key
-            assertEquals(RuleOverviewSelectionKey(file.url, ruleName), key)
+            assertEquals(RuleOverviewSelectionKey(file.url, RuleId("ArchitectureRules", RuleMemberKind.FIELD, ruleName)), key)
             assertEquals(file, discoveries.getValue(ruleName).descriptor.sourcePointer.virtualFile)
         }
     }
@@ -446,7 +449,9 @@ class RuleFileStatusTest : BasePlatformTestCase() {
 
     private fun statusMarkers(): Map<String, LineMarkerInfo<*>> {
         myFixture.doHighlighting()
-        return DaemonCodeAnalyzerImpl.getLineMarkers(myFixture.editor.document, project)
+        // The markup model instead of DaemonCodeAnalyzerImpl.getLineMarkers, which IntelliJ IDEA 2026.3 removed.
+        return DocumentMarkupModel.forDocument(myFixture.editor.document, project, true).allHighlighters
+            .mapNotNull { (it.gutterIconRenderer as? LineMarkerInfo.LineMarkerGutterIconRenderer<*>)?.lineMarkerInfo }
             .filter { it.navigationHandler is ShowRuleInOverviewNavigationHandler }
             .associateBy { it.element!!.text }
     }

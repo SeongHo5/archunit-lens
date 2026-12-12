@@ -13,6 +13,8 @@ import com.intellij.psi.PsiRecursiveElementVisitor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.unresolvedSourcePointer
@@ -84,7 +86,7 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
     fun testViolationMessageKeepsMarkersInRuleNameReasonAndPattern() {
         val element = highlightedElement()
         val rule = ClassNameSuffixRule(
-            ruleName = "rule#ref",
+            id = RuleId(null, RuleMemberKind.FIELD, "rule#ref"),
             sourcePackagePattern = "..p..",
             requiredSuffix = "Suffix#loc",
             sourcePointer = unresolvedSourcePointer(),
@@ -126,12 +128,12 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
         val expectedByHighlightedText = mapOf(
-            "Unresolved" to message(
+            "Unresolved" to ruleFileMessage(
                 "services_end_with_service",
                 ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Service"),
                 ArchUnitLensBundle.message("inspection.problem.reason", "see adr.md#references and #loc"),
             ),
-            "value" to message(
+            "value" to ruleFileMessage(
                 "no_fields_match_marker_pattern",
                 ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", "haveNameMatching(value(#ref)?)"),
             ),
@@ -174,10 +176,12 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
         return file.classes.single().nameIdentifier!!
     }
 
-    private fun archUnitHighlights(): List<HighlightInfo> = myFixture.doHighlighting()
-        .filter { it.description?.startsWith(ArchUnitLensBundle.message("inspection.problem.message", "")) == true }
+    private fun archUnitHighlights(): List<HighlightInfo> = myFixture.doHighlighting().archUnitLensWarnings()
 
     private fun highlightedText(highlight: HighlightInfo): String = myFixture.file.text.substring(highlight.startOffset, highlight.endOffset)
+
+    /** [message] of a rule declared in the `ArchitectureRules` fixture class. */
+    private fun ruleFileMessage(ruleName: String, vararg lines: String): String = message("ArchitectureRules.$ruleName", *lines)
 
     private fun message(ruleName: String, vararg lines: String): String = listOf(
         ArchUnitLensBundle.message("inspection.problem.message", ruleName),

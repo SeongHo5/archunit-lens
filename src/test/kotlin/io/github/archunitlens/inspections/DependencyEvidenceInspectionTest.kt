@@ -250,10 +250,11 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
     }
 
     /** Warnings of the file in document order, as the highlighted range and the message. */
-    private fun warnings(): List<Pair<IntRange, String>> = myFixture.doHighlighting()
-        .filter { it.description?.startsWith(ArchUnitLensBundle.message("inspection.problem.message", "")) == true }
-        .sortedBy { it.startOffset }
-        .map { IntRange(it.startOffset, it.endOffset - 1) to it.description.orEmpty() }
+    private fun warnings(): List<Pair<IntRange, String>> {
+        val warnings = myFixture.doHighlighting().archUnitLensWarnings()
+        assertOneWarningPerElementAndRequirement(warnings)
+        return warnings.sortedBy { it.startOffset }.map { IntRange(it.startOffset, it.endOffset - 1) to it.description.orEmpty() }
+    }
 
     /**
      * The range of the element that a warning in [context] must highlight: the last identifier, `new` keyword, or
@@ -274,7 +275,7 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         rule: String = DOMAIN_RULE,
         pattern: String = "..infrastructure..",
     ): String = listOf(
-        ArchUnitLensBundle.message("inspection.problem.message", rule),
+        ArchUnitLensBundle.message("inspection.problem.message", "ArchitectureRules.$rule"),
         ArchUnitLensBundle.message(
             "inspection.problem.dependency",
             ArchUnitLensBundle.message("inspection.problem.dependency.$kind"),

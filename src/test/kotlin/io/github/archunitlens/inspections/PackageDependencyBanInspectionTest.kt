@@ -147,12 +147,7 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    private fun archUnitWarnings(): List<String> {
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
-        return myFixture.doHighlighting().orEmpty().mapNotNull { info ->
-            info.description?.takeIf { it.startsWith(prefix) }
-        }
-    }
+    private fun archUnitWarnings(): List<String> = myFixture.doHighlighting().orEmpty().archUnitLensWarnings().mapNotNull { it.description }
 
     private fun testData(path: String): String = Path
         .of("src/test/testData", path)

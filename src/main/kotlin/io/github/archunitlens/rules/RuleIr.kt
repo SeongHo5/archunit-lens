@@ -151,6 +151,40 @@ sealed interface ConditionExpr {
 }
 
 /**
+ * The condition a class satisfies exactly when it does not satisfy this one: every leaf flips its requirement and
+ * `And` and `Or` swap. `null` when a leaf has no negation as a class fact: an unparsed [ConditionExpr.Leaf], or an
+ * access leaf, which is evaluated per access rather than per class.
+ */
+internal fun ConditionExpr.negated(): ConditionExpr? = when (this) {
+    is ConditionExpr.Leaf,
+    is ConditionExpr.AccessField,
+    is ConditionExpr.CallMethod,
+    is ConditionExpr.CallConstructor,
+    -> null
+    is ConditionExpr.BeAnnotatedWith -> copy(required = !required)
+    is ConditionExpr.ResideInPackages -> ConditionExpr.ResideOutsideOfPackages(patterns)
+    is ConditionExpr.ResideOutsideOfPackages -> ConditionExpr.ResideInPackages(patterns)
+    is ConditionExpr.HaveSimpleNameEndingWith -> copy(required = !required)
+    is ConditionExpr.HaveSimpleName -> copy(required = !required)
+    is ConditionExpr.HaveSimpleNameStartingWith -> copy(required = !required)
+    is ConditionExpr.HaveSimpleNameContaining -> copy(required = !required)
+    is ConditionExpr.HaveFullyQualifiedName -> copy(required = !required)
+    is ConditionExpr.HaveNameMatching -> copy(required = !required)
+    is ConditionExpr.HavePosition -> copy(required = !required)
+    is ConditionExpr.HaveVisibility -> copy(required = !required)
+    is ConditionExpr.BeInterfaces -> copy(required = !required)
+    is ConditionExpr.BeEnums -> copy(required = !required)
+    is ConditionExpr.BeRecords -> copy(required = !required)
+    is ConditionExpr.HaveModifier -> copy(required = !required)
+    is ConditionExpr.BeMetaAnnotatedWith -> copy(required = !required)
+    is ConditionExpr.BeAssignableTo -> copy(required = !required)
+    is ConditionExpr.BeAssignableFrom -> copy(required = !required)
+    is ConditionExpr.Implement -> copy(required = !required)
+    is ConditionExpr.And -> ConditionExpr.Or(left.negated() ?: return null, right.negated() ?: return null)
+    is ConditionExpr.Or -> ConditionExpr.And(left.negated() ?: return null, right.negated() ?: return null)
+}
+
+/**
  * Statically evaluable selector facts for positive method and constructor subjects.
  */
 sealed interface MemberPredicateExpr {
@@ -377,13 +411,17 @@ data class RuleDescriptor(
  * [liveRule] stays null for unsupported shapes so current inspections keep
  * reporting only the rules they can evaluate safely.
  *
- * The rule is identified by its declaration. [executionPaths] lists the test classes that run it, in discovery order;
+ * [id] identifies the rule by its declaration. [executionPaths] lists the test classes that run it, in discovery order;
  * the scope in [descriptor] and [liveRule] is the [AnalyzeScope.union] of their scopes. Without any path the rule keeps
  * the scope of the `@AnalyzeClasses` placed directly on its class, or all packages.
  */
 data class DiscoveredArchRule(
-    val ruleName: String,
+    val id: RuleId,
     val descriptor: RuleDescriptor,
     val liveRule: LiveArchRule?,
     val executionPaths: List<ExecutionPath> = emptyList(),
-)
+) {
+    /** Name of the field or method the rule is declared in. */
+    val ruleName: String
+        get() = id.name
+}

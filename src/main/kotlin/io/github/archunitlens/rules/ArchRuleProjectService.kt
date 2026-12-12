@@ -149,6 +149,7 @@ class ArchRuleProjectService(private val project: Project) {
         val projectFileIndex = ProjectFileIndex.getInstance(project)
         val scanExclusions = ScanExclusions.parse(settingsFingerprint)
         val environment = ArchRuleFileEnvironment.capture(project)
+        val classLookups = ClassPresenceLookups(project)
         var indexedJavaCandidateFileCount = 0
         var candidateFileCount = 0
         var parsedCandidateFileCount = 0
@@ -158,7 +159,7 @@ class ArchRuleProjectService(private val project: Project) {
             val file = psiManager.findFile(virtualFile) as? PsiJavaFile ?: return@mapNotNull null
             indexedJavaCandidateFileCount++
             val contentStamp = file.viewProvider.modificationStamp
-            val cached = cachedRuleFiles[virtualFile.path]?.revalidated(contentStamp, psiManager, environment)
+            val cached = cachedRuleFiles[virtualFile.path]?.revalidated(contentStamp, psiManager, environment, classLookups)
             when {
                 cached != null -> PendingRuleFile(virtualFile.path, file, cached, sources = null)
                 !ArchRuleSourceFinder.mayContainArchRuleSources(file) ->
@@ -171,6 +172,7 @@ class ArchRuleProjectService(private val project: Project) {
             cached = cachedExecutionGraph,
             ruleClassNames = pendingFiles.flatMap { it.declaringClassNames() },
             environment = environment,
+            classLookups = classLookups,
             searchSettings = settingsFingerprint,
             isDiscoverable = { file ->
                 !projectFileIndex.isInLibrary(file) &&
@@ -428,10 +430,11 @@ private class CachedRuleFile(
         currentContentStamp: Long,
         psiManager: PsiManager,
         environment: ArchRuleFileEnvironment,
+        classLookups: ClassPresenceLookups,
     ): CachedRuleFile? {
         if (contentStamp != currentContentStamp) return null
         val current = dependencies ?: return this
-        val revalidated = current.revalidate(psiManager, environment) ?: return null
+        val revalidated = current.revalidate(psiManager, environment, classLookups) ?: return null
         return if (revalidated === current) this else copy(dependencies = revalidated)
     }
 
@@ -457,18 +460,18 @@ private class PendingRuleFile(
     val cached: CachedRuleFile?,
     val sources: List<ArchTestSource>?,
 ) {
-    fun declaringClassNames(): List<String> = sources?.mapNotNull { it.declaringClassName }
-        ?: cached?.members?.mapNotNull { it.key?.declaringClass }.orEmpty()
+    fun declaringClassNames(): List<String> = sources?.mapNotNull { it.id.declaringClass }
+        ?: cached?.members?.mapNotNull { it.id.declaringClass }.orEmpty()
 }
 
 /** What the execution graph needs of one found `@ArchTest` member, without PSI. */
 private data class RuleMemberIdentity(
-    val key: RuleMemberKey?,
+    val id: RuleId,
     val declaringClassIgnored: Boolean,
     val declaredScope: AnalyzeScope,
 ) {
     constructor(source: ArchTestSource) : this(
-        key = source.declaringClassName?.let { RuleMemberKey(it, source.memberKind, source.ruleName) },
+        id = source.id,
         declaringClassIgnored = source.declaringClassIgnored,
         declaredScope = source.analyzeScope,
     )
@@ -482,11 +485,11 @@ private data class RuleMemberIdentity(
 private fun ExecutionGraphResult.effectiveScopeOf(member: RuleMemberIdentity): AnalyzeScope? {
     val paths = pathsOf(member)
     if (paths.isNotEmpty()) return AnalyzeScope.union(paths.map(ExecutionPath::scope))
-    val ignored = member.declaringClassIgnored || (member.key != null && member.key in ignoredKeys)
+    val ignored = member.declaringClassIgnored || member.id in ignoredKeys
     return if (ignored) null else member.declaredScope
 }
 
-private fun ExecutionGraphResult.pathsOf(member: RuleMemberIdentity): List<ExecutionPath> = member.key?.let { paths[it] }.orEmpty()
+private fun ExecutionGraphResult.pathsOf(member: RuleMemberIdentity): List<ExecutionPath> = paths[member.id].orEmpty()
 
 private val LOG = Logger.getInstance(ArchRuleProjectService::class.java)
 
@@ -501,8 +504,8 @@ private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyz
         is PackageDependencyBanRule -> compiledSourcePackagePatterns.any { it.matches(packageName) }
         is ClassNameSuffixRule -> compiledSourcePackagePattern.matches(packageName)
         is ForbiddenAnnotationRule -> compiledSourcePackagePattern.matches(packageName)
+        is ClassConventionRule -> predicate.mayMatchPackage(packageName)
         is AnnotationExclusivityRule,
-        is ClassConventionRule,
         is InterfaceNamingRule,
         is ClassMetaAnnotationRule,
         is MethodMetaAnnotationRule,
@@ -510,3 +513,15 @@ private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyz
         is MemberConventionRule,
         -> true
     }
+
+/**
+ * Whether the selector can select a class of [packageName], judged only by what its package leaves prove: a
+ * conjunction restricts by each conjunct, a disjunction only when both sides restrict, and every other leaf, including
+ * `resideOutsideOfPackage(s)`, selects any package.
+ */
+private fun PredicateExpr.mayMatchPackage(packageName: String): Boolean = when (this) {
+    is PredicateExpr.ResideInPackages -> compiledPatterns.any { it.matches(packageName) }
+    is PredicateExpr.And -> left.mayMatchPackage(packageName) && right.mayMatchPackage(packageName)
+    is PredicateExpr.Or -> left.mayMatchPackage(packageName) || right.mayMatchPackage(packageName)
+    else -> true
+}

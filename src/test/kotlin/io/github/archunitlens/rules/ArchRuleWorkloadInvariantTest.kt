@@ -12,6 +12,7 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.DependencyPath
+import io.github.archunitlens.inspections.ResolutionCounts
 import io.github.archunitlens.inspections.countDependencyPathQueries
 import io.github.archunitlens.inspections.countInspectionResolutions
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
@@ -155,6 +156,8 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
                 MATCHING_REFERENCES * synthetic.ruleCount(SyntheticRuleKind.CODE_ACCESS),
                 counts.methodCallProblems,
             )
+            // Every code-access rule forbids the same call, so each call gets one warning that names all of them.
+            assertEquals("${target.name} warnings on the resolved calls", MATCHING_REFERENCES, counts.methodCallWarnings)
             assertTrue("${target.name} resolved $counts, expected at most $MATCHING_REFERENCES", counts.total <= MATCHING_REFERENCES)
         }
     }
@@ -177,7 +180,8 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         val countsOfOneRule = countInspectionResolutions(oneRule)
         val countsOfThreeRules = countInspectionResolutions(threeRules)
 
-        assertEquals(countsOfOneRule.copy(methodCallProblems = 0, problems = 0), countsOfThreeRules.copy(methodCallProblems = 0, problems = 0))
+        val withoutProblems = { counts: ResolutionCounts -> counts.copy(methodCallProblems = 0, methodCallWarnings = 0, problems = 0) }
+        assertEquals(withoutProblems(countsOfOneRule), withoutProblems(countsOfThreeRules))
         assertEquals(DEPENDENCY_REFERENCES * 3, countsOfOneRule.problems)
         assertEquals(DEPENDENCY_REFERENCES * 3 * 3, countsOfThreeRules.problems)
         val calls = PsiTreeUtil.findChildrenOfType(threeRules, PsiMethodCallExpression::class.java)

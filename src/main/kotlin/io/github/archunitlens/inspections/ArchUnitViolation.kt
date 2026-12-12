@@ -6,13 +6,16 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.quickfix.AppendClassSuffixQuickFix
 import io.github.archunitlens.inspections.quickfix.GoToArchRuleQuickFix
 import io.github.archunitlens.inspections.quickfix.RemoveAnnotationQuickFix
+import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
+import io.github.archunitlens.rules.effectiveCondition
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
+import io.github.archunitlens.rules.shownRuleNames
 
 /**
  * Semantic reason why a supported ArchUnit rule was violated.
@@ -31,9 +34,14 @@ internal sealed interface ArchUnitViolation {
         val category: DependencyCategory,
     ) : ArchUnitViolation
 
+    /**
+     * [canAppendSuffix] states that the reported class's name with [requiredSuffix] appended is a Java identifier at the
+     * class's language level; the rename quick fix is offered only then.
+     */
     data class MissingClassNameSuffix(
         override val rule: LiveArchRule,
         val requiredSuffix: String,
+        val canAppendSuffix: Boolean = false,
     ) : ArchUnitViolation
 
     /**
@@ -56,9 +64,17 @@ internal sealed interface ArchUnitViolation {
         val assignableToQualifiedName: String,
     ) : ArchUnitViolation
 
+    /**
+     * [removableAnnotation] is the annotation the warning is reported on when removing it alone resolves [detail];
+     * the removal quick fix is offered for it unless another condition of the rule requires an annotation.
+     * [canAppendSuffix] states, for a [ClassConditionViolation.MissingSuffix], that the reported class's name with the
+     * suffix appended is a Java identifier at the class's language level.
+     */
     data class ClassConvention(
         override val rule: LiveArchRule,
         val detail: ClassConditionViolation,
+        val removableAnnotation: String? = null,
+        val canAppendSuffix: Boolean = false,
     ) : ArchUnitViolation
 
     data class ForbiddenFieldAccess(
@@ -76,9 +92,14 @@ internal sealed interface ArchUnitViolation {
         val condition: ConditionExpr.CallConstructor,
     ) : ArchUnitViolation
 
+    /**
+     * [removableAnnotation] is the annotation the warning is reported on when the rule forbids only that annotation, so
+     * removing it resolves [detail]; the removal quick fix is offered for it.
+     */
     data class MemberConvention(
         override val rule: LiveArchRule,
         val detail: MemberConditionViolation,
+        val removableAnnotation: String? = null,
     ) : ArchUnitViolation
 
     /**
@@ -108,30 +129,95 @@ internal sealed interface ViolationTarget {
     data class ImplicitMember(val signature: String) : ViolationTarget
 }
 
+/** The name under which warnings and their quick fixes show [this] rule, see [io.github.archunitlens.rules.RuleId.label]. */
+internal val LiveArchRule.label: String
+    get() = id.label
+
 /**
- * Builds quick fixes from condition semantics. A missing suffix offers the rename only when [acceptsAppendedSuffix]
- * accepts the suffix for the reported class, so a caller that cannot tell gets navigation only.
+ * Builds quick fixes from condition semantics: the fixes that correct the violation, then the navigation to the rule. A
+ * missing suffix offers the rename only when the violation states that the suffix can be appended, so a violation built
+ * without that fact gets navigation only.
  */
-internal fun ArchUnitViolation.quickFixes(acceptsAppendedSuffix: (String) -> Boolean = { false }): Array<LocalQuickFix> = when (this) {
-    is ArchUnitViolation.ForbiddenDependency -> navigationFixes()
-    is ArchUnitViolation.MissingClassNameSuffix -> suffixFixes(requiredSuffix, acceptsAppendedSuffix)
-    is ArchUnitViolation.ForbiddenAnnotation -> arrayOf(
-        RemoveAnnotationQuickFix(annotationName),
-        GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer),
-    )
-    is ArchUnitViolation.MissingInterface -> navigationFixes()
-    is ArchUnitViolation.MissingAssignableType -> navigationFixes()
-    is ArchUnitViolation.ClassConvention -> when (detail) {
-        is ClassConditionViolation.MissingSuffix -> suffixFixes(detail.suffix, acceptsAppendedSuffix)
-        else -> navigationFixes()
-    }
-    is ArchUnitViolation.ForbiddenFieldAccess -> navigationFixes()
-    is ArchUnitViolation.ForbiddenMethodCall -> navigationFixes()
-    is ArchUnitViolation.ForbiddenConstructorCall -> navigationFixes()
-    is ArchUnitViolation.MemberConvention -> navigationFixes()
-    // A rename or annotation removal on the reported element would change a different declaration.
-    is ArchUnitViolation.UndeclaredTarget -> navigationFixes()
+internal fun ArchUnitViolation.quickFixes(): Array<LocalQuickFix> = (correctiveFixes() + navigationFix()).toTypedArray()
+
+/**
+ * Quick fixes of one warning that reports the same detail on the same element for every violation in [this]: with a
+ * single rule those of [ArchUnitViolation.quickFixes]; with several, each corrective fix that every violation offers,
+ * once, then the navigation to every rule in the order of [problemMessage].
+ */
+internal fun List<ArchUnitViolation>.quickFixes(): Array<LocalQuickFix> {
+    val rules = reportedRules()
+    if (rules.size == 1) return first().quickFixes()
+    val fixesPerViolation = map { it.correctiveFixes().map(::FixIdentity) }
+    val sharedFixes = fixesPerViolation.first().distinct().filter { fix -> fixesPerViolation.all { fix in it } }
+    return (sharedFixes.map { it.fix } + rules.map { (rule, name) -> GoToArchRuleQuickFix(name, rule.sourcePointer) }).toTypedArray()
 }
+
+/** Quick fixes of the same type and text change the code in the same way. */
+private class FixIdentity(val fix: LocalQuickFix) {
+    private val key = fix.javaClass to fix.name
+
+    override fun equals(other: Any?): Boolean = other is FixIdentity && other.key == key
+
+    override fun hashCode(): Int = key.hashCode()
+}
+
+/**
+ * Fixes that change the code so that this violation is gone. A fix of a convention rule is derived from the condition
+ * that failed, and only when applying it cannot make another condition of the same rule fail.
+ */
+private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (this) {
+    is ArchUnitViolation.MissingClassNameSuffix -> listOfNotNull(AppendClassSuffixQuickFix(requiredSuffix).takeIf { canAppendSuffix })
+    is ArchUnitViolation.ForbiddenAnnotation -> listOf(RemoveAnnotationQuickFix(annotationName))
+    is ArchUnitViolation.ClassConvention -> classConventionFixes()
+    is ArchUnitViolation.MemberConvention -> listOfNotNull(removableAnnotation?.let(::RemoveAnnotationQuickFix))
+    is ArchUnitViolation.ForbiddenDependency,
+    is ArchUnitViolation.MissingInterface,
+    is ArchUnitViolation.MissingAssignableType,
+    is ArchUnitViolation.ForbiddenFieldAccess,
+    is ArchUnitViolation.ForbiddenMethodCall,
+    is ArchUnitViolation.ForbiddenConstructorCall,
+    -> emptyList()
+    // A rename or annotation removal on the reported element would change a different declaration.
+    is ArchUnitViolation.UndeclaredTarget -> emptyList()
+}
+
+private fun ArchUnitViolation.ClassConvention.classConventionFixes(): List<LocalQuickFix> {
+    val leaves = (rule as? ClassConventionRule)?.effectiveCondition?.leaves() ?: return emptyList()
+    return when (detail) {
+        is ClassConditionViolation.MissingSuffix -> listOfNotNull(
+            AppendClassSuffixQuickFix(detail.suffix).takeIf { canAppendSuffix && leaves.none { it.readsNameOtherThan(detail.suffix) } },
+        )
+        is ClassConditionViolation.ForbiddenAnnotation,
+        is ClassConditionViolation.ForbiddenMetaAnnotation,
+        -> listOfNotNull(
+            removableAnnotation?.takeIf { leaves.none { it.requiresAnnotation() } }?.let(::RemoveAnnotationQuickFix),
+        )
+        else -> emptyList()
+    }
+}
+
+private fun ConditionExpr.leaves(): List<ConditionExpr> = when (this) {
+    is ConditionExpr.And -> left.leaves() + right.leaves()
+    is ConditionExpr.Or -> left.leaves() + right.leaves()
+    else -> listOf(this)
+}
+
+/** Whether appending [suffix] to the simple name may change the verdict of this leaf other than by satisfying it. */
+private fun ConditionExpr.readsNameOtherThan(suffix: String): Boolean = when (this) {
+    is ConditionExpr.HaveSimpleNameEndingWith -> !(required && this.suffix == suffix)
+    is ConditionExpr.HaveSimpleName,
+    is ConditionExpr.HaveSimpleNameStartingWith,
+    is ConditionExpr.HaveSimpleNameContaining,
+    is ConditionExpr.HaveFullyQualifiedName,
+    is ConditionExpr.HaveNameMatching,
+    -> true
+    else -> false
+}
+
+/** A leaf that requires an annotation may be satisfied by the annotation a removal would delete. */
+private fun ConditionExpr.requiresAnnotation(): Boolean = (this is ConditionExpr.BeAnnotatedWith && required) ||
+    (this is ConditionExpr.BeMetaAnnotatedWith && required)
 
 /**
  * Element and requirement a [ArchUnitViolation.ForbiddenAnnotation] reports.
@@ -150,11 +236,46 @@ internal enum class ForbiddenAnnotationKind {
 @InspectionMessage
 internal fun ArchUnitViolation.problemMessage(): String = literalProblemDescriptionTemplate(
     listOfNotNull(
-        ArchUnitLensBundle.message("inspection.problem.message", rule.ruleName),
+        ArchUnitLensBundle.message("inspection.problem.message", rule.label),
         detailMessage(),
         rule.reason?.let { ArchUnitLensBundle.message("inspection.problem.reason", it) },
     ).joinToString(separator = "\n"),
 )
+
+/**
+ * Description of one warning for the violations in [this], which all report the same [detailMessage] on the same
+ * element: with a single rule that of [ArchUnitViolation.problemMessage]; with several, a line that names every rule,
+ * the detail once, and the reason of each rule that has one, named after its rule.
+ */
+@InspectionMessage
+internal fun List<ArchUnitViolation>.problemMessage(): String {
+    val rules = reportedRules()
+    if (rules.size == 1) return first().problemMessage()
+    val lines = listOf(
+        ArchUnitLensBundle.message("inspection.problem.message.multiple", rules.joinToString { it.name }),
+        first().detailMessage(),
+    ) + rules.mapNotNull { (rule, name) -> rule.reason?.let { ArchUnitLensBundle.message("inspection.problem.reason.named", name, it) } }
+    return literalProblemDescriptionTemplate(lines.joinToString(separator = "\n"))
+}
+
+/** One rule of a warning that names several rules, with the name the warning shows it under. */
+private data class ReportedRule(val rule: LiveArchRule, val name: String)
+
+/**
+ * The distinct rules of [this], each named by [shownRuleNames] among them, ordered by that name and then by where they
+ * are declared, so the order is stable.
+ */
+private fun List<ArchUnitViolation>.reportedRules(): List<ReportedRule> {
+    val rules = map { it.rule }.distinct()
+    val names = shownRuleNames(rules.map { it.id })
+    return rules.map { ReportedRule(it, names.getValue(it.id)) }.sortedWith(
+        compareBy<ReportedRule>(
+            { it.name },
+            { it.rule.sourcePointer.virtualFile?.path.orEmpty() },
+            { it.rule.sourcePointer.range?.startOffset ?: -1 },
+        ),
+    )
+}
 
 /**
  * Escapes the renderer markers in [text] so that `ProblemDescriptorUtil.renderDescriptionMessage` renders it
@@ -202,17 +323,10 @@ private val RENDERER_TAGS = listOf("<code>", "</code>", "<xml-code>")
 private fun startsRendererTag(text: String, index: Int): Boolean = RENDERER_TAGS.any { text.startsWith(it, index) } ||
     (index == 0 && text.startsWith("<html>", ignoreCase = true))
 
-private fun ArchUnitViolation.navigationFixes(): Array<LocalQuickFix> = arrayOf(
-    GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer),
-)
+private fun ArchUnitViolation.navigationFix(): LocalQuickFix = GoToArchRuleQuickFix(rule.label, rule.sourcePointer)
 
-private fun ArchUnitViolation.suffixFixes(suffix: String, acceptsAppendedSuffix: (String) -> Boolean): Array<LocalQuickFix> = if (acceptsAppendedSuffix(suffix)) {
-    arrayOf(AppendClassSuffixQuickFix(suffix), GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer))
-} else {
-    navigationFixes()
-}
-
-private fun ArchUnitViolation.detailMessage(): String = when (this) {
+/** The requirement that [this] violates, without the rule; violations of several rules with the same detail are reported together. */
+internal fun ArchUnitViolation.detailMessage(): String = when (this) {
     is ArchUnitViolation.ForbiddenDependency -> ArchUnitLensBundle.message(
         "inspection.problem.dependency",
         category.label(),

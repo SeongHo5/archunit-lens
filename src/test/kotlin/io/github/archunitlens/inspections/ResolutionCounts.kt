@@ -37,7 +37,8 @@ import java.util.function.Consumer
 
 /**
  * Resolution calls that one inspection pass over a file made, the problems it registered on method calls, and all
- * problems it registered.
+ * problems it registered: [methodCallProblems] and [problems] count each rule of a shared warning, [methodCallWarnings]
+ * the warnings themselves.
  *
  * Without a dependency rule for the file, the inspection only needs to resolve the references whose name can match a
  * code-access rule, so these counts depend on the rules and not on how many unrelated references the file holds. With
@@ -49,6 +50,7 @@ internal data class ResolutionCounts(
     val methodResolves: Int,
     val constructorResolves: Int,
     val methodCallProblems: Int,
+    val methodCallWarnings: Int,
     val problems: Int,
 ) {
     val total: Int get() = fieldResolves + methodResolves + constructorResolves
@@ -103,8 +105,11 @@ internal fun countInspectionResolutions(file: PsiJavaFile): ResolutionCounts {
     calls.forEach(visitor::visitMethodCallExpression)
     constructions.forEach(visitor::visitNewExpression)
 
-    val methodCallProblems = holder.results.count { it.psiElement?.parent?.parent is PsiMethodCallExpression }
-    return ResolutionCounts(fieldResolves, methodResolves, constructorResolves, methodCallProblems, holder.results.size)
+    // A warning that several rules share counts once per rule, as a warning per rule did before rules shared warnings.
+    val methodCallResults = holder.results.filter { it.psiElement?.parent?.parent is PsiMethodCallExpression }
+    val methodCallProblems = methodCallResults.sumOf { violatedRuleNames(it.descriptionTemplate).orEmpty().size }
+    val problems = holder.results.sumOf { violatedRuleNames(it.descriptionTemplate).orEmpty().size }
+    return ResolutionCounts(fieldResolves, methodResolves, constructorResolves, methodCallProblems, methodCallResults.size, problems)
 }
 
 /** The parts of a file, other than references, calls, and constructions, that dependency rules resolve. */

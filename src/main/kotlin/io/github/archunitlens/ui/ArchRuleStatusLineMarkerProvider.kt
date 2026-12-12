@@ -50,7 +50,7 @@ class ArchRuleStatusLineMarkerProvider : LineMarkerProviderDescriptor() {
             ProgressManager.checkCanceled()
             val discovery = RuleFileStatus.discoveryFor(member) ?: continue
             val fileUrl = member.containingFile.virtualFile?.url ?: continue
-            result += statusMarker(identifier, discovery, RuleOverviewSelectionKey(fileUrl, discovery.ruleName))
+            result += statusMarker(identifier, discovery, RuleOverviewSelectionKey(fileUrl, discovery.id))
         }
     }
 }

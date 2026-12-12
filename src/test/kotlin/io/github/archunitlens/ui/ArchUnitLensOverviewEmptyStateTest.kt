@@ -9,6 +9,7 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.components.JBList
 import com.intellij.util.ui.UIUtil
@@ -64,6 +65,9 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
 
             val libraryRoot = compileArchRuleLibrary()
             ModuleRootModificationUtil.addModuleLibrary(module, "archunit-stub", listOf(libraryRoot.url), emptyList())
+            // The new library is scanned and indexed asynchronously; until then the project can still be in smart
+            // mode, and a lookup by name finds nothing (issue #306). PsiTestUtil.addLibrary waits the same way.
+            IndexingTestUtil.waitUntilIndexesAreReady(project)
             refresh(panel)
 
             assertTrue(ProjectFileIndex.getInstance(project).isInLibrary(requireNotNull(libraryRoot.findFileByRelativePath("com/tngtech/archunit/lang/ArchRule.class"))))

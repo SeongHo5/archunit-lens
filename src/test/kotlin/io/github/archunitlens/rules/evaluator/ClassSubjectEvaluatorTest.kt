@@ -12,12 +12,18 @@ import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.InterfaceNamingRule
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
+import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
+import io.github.archunitlens.unresolvedSourcePointer
 
 class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -498,6 +504,95 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             ClassConditionViolation.ForbiddenMetaAnnotation("com.example.Transactional"),
         )
     }
+
+    fun testNegativeRuleReportsTheClassesThatSatisfyItsCondition() {
+        addAnnotation("Forbidden")
+        val annotatedService = addJavaClass(
+            "src/test/java/com/example/negative/AnnotatedService.java",
+            "package com.example.negative; @com.example.Forbidden class AnnotatedService {}",
+        )
+        val annotatedHandler = addJavaClass(
+            "src/test/java/com/example/negative/AnnotatedHandler.java",
+            "package com.example.negative; @com.example.Forbidden class AnnotatedHandler {}",
+        )
+        val plainService = addJavaClass(
+            "src/test/java/com/example/negative/PlainService.java",
+            "package com.example.negative; class PlainService {}",
+        )
+        val annotated = ConditionExpr.BeAnnotatedWith("com.example.Forbidden", required = true)
+        val service = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true)
+        val forbiddenAnnotation = ClassConditionViolation.ForbiddenAnnotation("com.example.Forbidden")
+        val forbiddenSuffix = ClassConditionViolation.ForbiddenSuffix("Service")
+
+        val single = negativeRule(annotated)
+        assertEquals(listOf(forbiddenAnnotation), negativeViolations(single, annotatedService))
+        assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(single, plainService))
+
+        // noClasses().should().a().orShould().b() forbids every class that satisfies either condition.
+        val either = negativeRule(ConditionExpr.Or(annotated, service))
+        assertEquals(listOf(forbiddenAnnotation, forbiddenSuffix), negativeViolations(either, annotatedService))
+        assertEquals(listOf(forbiddenAnnotation), negativeViolations(either, annotatedHandler))
+        assertEquals(listOf(forbiddenSuffix), negativeViolations(either, plainService))
+
+        // noClasses().should().a().andShould().b() forbids only the classes that satisfy both conditions.
+        val both = negativeRule(ConditionExpr.And(annotated, service))
+        assertEquals(listOf(forbiddenAnnotation, forbiddenSuffix), negativeViolations(both, annotatedService))
+        assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(both, annotatedHandler))
+        assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(both, plainService))
+
+        // An access leaf is evaluated per access, so the class evaluator has nothing to report for it.
+        val access = negativeRule(ConditionExpr.Or(annotated, ConditionExpr.CallMethod("com.example.Util", "reset", emptyList())))
+        assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(access, annotatedService))
+    }
+
+    /**
+     * `@Missing` does not resolve but may be `com.example.Missing`, so whether a class is annotated with it is unknown.
+     * A conjunction is still violated by a conjunct that is definitely violated, and a disjunction is satisfied by a
+     * disjunct that is definitely satisfied; otherwise an unknown conjunct or disjunct leaves the class without verdict.
+     */
+    fun testUnknownConjunctOrDisjunctKeepsTheDefiniteVerdictOfTheOtherSide() {
+        val order = addJavaClass(
+            "src/test/java/com/example/unknown/Order.java",
+            "package com.example.unknown; @Missing class Order {}",
+        )
+        val orderService = addJavaClass(
+            "src/test/java/com/example/unknown/OrderService.java",
+            "package com.example.unknown; @Missing class OrderService {}",
+        )
+        val unknownAnnotation = ConditionExpr.BeAnnotatedWith("com.example.Missing", required = false)
+        val service = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true)
+        val missingSuffix = ClassConditionViolation.MissingSuffix("Service")
+
+        val conjunction = positiveRule(ConditionExpr.And(unknownAnnotation, service))
+        assertEquals(listOf(missingSuffix), ClassSubjectEvaluator.violations(conjunction, order, "com.example.unknown"))
+        assertEquals(emptyList<ClassConditionViolation>(), ClassSubjectEvaluator.violations(conjunction, orderService, "com.example.unknown"))
+
+        val disjunction = positiveRule(ConditionExpr.Or(unknownAnnotation, service))
+        assertEquals(emptyList<ClassConditionViolation>(), ClassSubjectEvaluator.violations(disjunction, order, "com.example.unknown"))
+        assertEquals(emptyList<ClassConditionViolation>(), ClassSubjectEvaluator.violations(disjunction, orderService, "com.example.unknown"))
+        val definite = positiveRule(ConditionExpr.Or(ConditionExpr.BeInterfaces(required = true), service))
+        assertEquals(
+            listOf(ClassConditionViolation.MustBeInterface, missingSuffix),
+            ClassSubjectEvaluator.violations(definite, order, "com.example.unknown"),
+        )
+    }
+
+    private fun positiveRule(condition: ConditionExpr) = ClassConventionRule(
+        id = RuleId(null, RuleMemberKind.FIELD, "classes"),
+        predicate = PredicateExpr.All,
+        condition = condition,
+        sourcePointer = unresolvedSourcePointer(),
+    )
+
+    private fun negativeRule(condition: ConditionExpr) = ClassConventionRule(
+        id = RuleId(null, RuleMemberKind.FIELD, "no_classes"),
+        predicate = PredicateExpr.All,
+        condition = condition,
+        sourcePointer = unresolvedSourcePointer(),
+        polarity = RulePolarity.NEGATIVE,
+    )
+
+    private fun negativeViolations(rule: ClassConventionRule, aClass: PsiClass): List<ClassConditionViolation> = ClassSubjectEvaluator.violations(rule, aClass, "com.example.negative")
 
     private fun assertCondition(
         condition: String,

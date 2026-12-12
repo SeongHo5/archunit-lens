@@ -12,6 +12,8 @@ import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleDescriptor
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
@@ -227,7 +229,7 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
 
     private fun renderedLine(descriptor: RuleDescriptor, labelKey: String): String {
         val output = ArchUnitLensRuleOverviewFormatter.render(
-            discoveries = listOf(RuleOverviewItem(DiscoveredArchRule("rule", descriptor, liveRule = null), "Rules.java")),
+            discoveries = listOf(RuleOverviewItem(DiscoveredArchRule(RuleId(null, RuleMemberKind.FIELD, "rule"), descriptor, liveRule = null), "Rules.java")),
             metrics = ArchRuleScanMetrics(),
         )
         val labelPrefix = ArchUnitLensBundle.message("overview.$labelKey", "").trim()

@@ -5,7 +5,7 @@ Thanks for helping improve ArchUnit Lens. The plugin is intentionally conservati
 ## Development environment
 
 - Use JDK 21 for local builds and tests, matching the repository's CI baseline and configured Kotlin toolchain.
-- `JAVA_HOME` selects the JDK that launches Gradle. The Kotlin Gradle plugin uses the configured JDK 21 toolchain for compilation and tests; keeping both on JDK 21 matches CI and avoids relying on a separate local toolchain installation.
+- `JAVA_HOME` selects the JDK that launches Gradle. The Kotlin Gradle plugin compiles with the configured JDK 21 toolchain, and the tests run on the JetBrains Runtime bundled with the IntelliJ IDEA release they run against; keeping `JAVA_HOME` and the toolchain on JDK 21 matches CI and avoids relying on a separate local toolchain installation.
 - Use the Gradle wrapper from the repository root.
 
 ```powershell
@@ -18,6 +18,29 @@ $env:JAVA_HOME='C:\Program Files\Java\jdk-21'
 ```
 
 On Unix-like shells, use the same task names with `./gradlew`.
+
+### Other IntelliJ Platform versions
+
+The build compiles and tests against the compile target, the `intellijIdea(...)` version in `build.gradle.kts`, and derives the `since-build` of the plugin from it (see the [compatibility policy](docs/compatibility-policy.md)). The `platformVersion` property replaces the compile target with another IntelliJ IDEA release to run the tests on it. The `since-build` then follows that release, so such a build is for tests only: `signPlugin` and `publishPlugin` refuse it. The bytecode level stays the same: the compiler stays on the JDK 21 toolchain, and the tests run on the JetBrains Runtime bundled with the selected release.
+
+```powershell
+.\gradlew.bat test "-PplatformVersion=2026.3.1"
+```
+
+Each release is downloaded once into the Gradle cache and takes several GB there.
+
+### Continuous integration
+
+| Workflow | When | What |
+| --- | --- | --- |
+| `CI`, job `Gradle verification` | every pull request and push to `main` | `ktlintCheck`, `check`, `buildPlugin`, `verifyPluginStructure` on the compile target |
+| `Plugin Verification` | pushes to `main`, tags, and pull requests that change the build or the plugin descriptor | `buildPlugin` and `verifyPlugin` on the `recommended()` IDE selection |
+| `Scheduled Checks` | every Monday and on demand | `test` on the other supported release lines, `verifyPlugin`, and the `testIdePerformance` smoke on the compile target |
+| `ArchUnit DSL Comparison` | every Monday and on demand | `compareArchUnitDsl` against the latest ArchUnit release |
+
+The release lines that `Scheduled Checks` tests are the `platform-version` list of its `platform-tests` job in `.github/workflows/scheduled-checks.yml`: one IntelliJ IDEA release, the latest patch, for every supported release line above the compile target. The [compatibility policy](docs/compatibility-policy.md#verification) says when that list changes. A pull request is tested on the compile target only, because another release line could otherwise fail it without any change of its own; to test a branch on the other release lines, start `Scheduled Checks` on that branch from the Actions tab. A failed `Scheduled Checks` run opens an issue titled "[Infrastructure] Scheduled Checks failed", or comments on it while it is open; close the issue once the failure is resolved. The run keeps the test reports of each release, the Plugin Verifier reports, and the performance smoke artifacts, including its `idea.log`, for 90 days.
+
+Maven Central answers too many requests with HTTP 429, and Gradle then fails the build even when a later repository has the artifact. The content filter of `mavenCentral()` in `settings.gradle.kts` therefore keeps Maven Central out of the lookups of IntelliJ Platform coordinates, which only the IntelliJ Platform repositories serve. The Gradle jobs of `CI`, `Plugin Verification`, `Scheduled Checks`, and `Publish Plugin` download their dependencies first, in a step that runs `./gradlew resolveDependencies` through `.github/scripts/retry.sh` and is repeated up to twice, after 60 and then 120 seconds; the steps after it find their dependencies in the Gradle cache, and a failed test or check is never repeated.
 
 ## Rule-support policy
 

@@ -32,6 +32,17 @@ class ArchitectureRules {
             .should().haveSimpleNameEndingWith("Service");
     @ArchTest static final ArchRule convention_without_package_selector = classes().that().areInterfaces()
             .should().haveSimpleNameEndingWith("Api");
+    @ArchTest static final ArchRule convention_package_selectors_and = classes().that().resideInAPackage("..svc..")
+            .and().resideInAPackage("..impl..")
+            .should().haveSimpleNameEndingWith("Service");
+    @ArchTest static final ArchRule convention_package_selectors_or = classes().that().resideInAPackage("..svc..")
+            .or().resideInAPackage("..app..")
+            .should().haveSimpleNameEndingWith("Service");
+    @ArchTest static final ArchRule convention_or_without_package_selector = classes().that().resideInAPackage("..svc..")
+            .or().areInterfaces()
+            .should().haveSimpleNameEndingWith("Service");
+    @ArchTest static final ArchRule convention_outside_package_selector = classes().that().resideOutsideOfPackage("..svc..")
+            .should().haveSimpleNameEndingWith("Service");
     @ArchTest static final ArchRule unsupported_package_selector = classes().that().resideInAPackage("..svc..")
             .should().haveSimpleNameEndingWith(SUFFIX);
 }

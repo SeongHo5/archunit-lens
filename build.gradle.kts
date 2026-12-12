@@ -100,7 +100,10 @@ dependencies {
 
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
-        intellijIdea("2025.3.6.3")
+        // The compile target; the since-build of the plugin is derived from it. -PplatformVersion=<version> replaces it
+        // to run the tests on another IntelliJ IDEA release. Such a build is for tests only: signPlugin and
+        // publishPlugin below refuse it.
+        intellijIdea(providers.gradleProperty("platformVersion").orElse("2025.3.6.3"))
         bundledPlugin("com.intellij.java")
         javaCompiler()
         testFramework(TestFrameworkType.Platform)
@@ -326,6 +329,39 @@ tasks.named<TestIdePerformanceTask>("testIdePerformance") {
 }
 
 /**
+ * Downloads the dependencies of every configuration of the project, and the IDE that the tests run on with it,
+ * without running a task that uses them; -PresolvePluginVerifierIdes=true adds the IDEs that verifyPlugin checks. The
+ * workflows run it in a step of its own that is repeated when an artifact repository rate-limits the download, so the
+ * step running the tests or Plugin Verifier needs no download and a failed test is never repeated.
+ */
+tasks.register("resolveDependencies") {
+    description = "Downloads the dependencies of all configurations, and optionally the Plugin Verifier IDEs."
+    notCompatibleWithConfigurationCache("Resolves the configurations of the project at execution time.")
+    // Leaves out the IDEs of verifyPlugin, which only the jobs that run Plugin Verifier download.
+    val resolvable = configurations.matching { it.isCanBeResolved && !it.name.startsWith("intellijPluginVerifierIdes") }
+    val pluginVerifierIdes = tasks.named<VerifyPluginTask>("verifyPlugin").map { it.ides }
+    val withPluginVerifierIdes = providers.gradleProperty("resolvePluginVerifierIdes").map(String::toBoolean)
+    doLast {
+        resolvable.forEach { it.incoming.files.files }
+        if (withPluginVerifierIdes.getOrElse(false)) pluginVerifierIdes.get().files
+    }
+}
+
+tasks.named<SignPluginTask>("signPlugin") {
+    val platformVersion = providers.gradleProperty("platformVersion")
+    // The since-build of a signed plugin must come from the default compile target, not from platformVersion.
+    doFirst {
+        platformVersion.orNull?.let {
+            throw GradleException(
+                "signPlugin refuses a build with -PplatformVersion=$it, which replaces the compile target " +
+                    "and the since-build. Remove the platformVersion property (command line, " +
+                    "ORG_GRADLE_PROJECT_platformVersion, or gradle.properties) and build again.",
+            )
+        }
+    }
+}
+
+/**
  * Always publishes the archive produced by signPlugin and fails before the upload when it is missing.
  *
  * By default the IntelliJ Platform Gradle Plugin publishes the signed archive only when signPlugin
@@ -336,7 +372,16 @@ tasks.named<TestIdePerformanceTask>("testIdePerformance") {
 tasks.named<PublishPluginTask>("publishPlugin") {
     val signedArchive = tasks.named<SignPluginTask>("signPlugin").flatMap { it.signedArchiveFile }
     archiveFiles.setFrom(signedArchive)
+    val platformVersion = providers.gradleProperty("platformVersion")
     doFirst {
+        // The since-build of a published plugin must come from the default compile target, not from platformVersion.
+        platformVersion.orNull?.let {
+            throw GradleException(
+                "publishPlugin refuses a build with -PplatformVersion=$it, which replaces the compile target " +
+                    "and the since-build. Remove the platformVersion property (command line, " +
+                    "ORG_GRADLE_PROJECT_platformVersion, or gradle.properties) and build again.",
+            )
+        }
         val signed = signedArchive.get().asFile
         if (!signed.isFile) {
             throw GradleException(

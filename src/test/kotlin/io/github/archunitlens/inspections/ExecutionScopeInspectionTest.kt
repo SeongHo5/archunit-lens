@@ -222,9 +222,8 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
     ): Set<String> = TARGET_PACKAGES.filter { packageName ->
         val simpleName = packageName.substringAfterLast('.').uppercase() + "1"
         myFixture.configureFromTempProjectFile("${packageName.replace('.', '/')}/$simpleName.java")
-        myFixture.doHighlighting().mapNotNull { it.description }.any { description ->
-            description.lines().first() == ArchUnitLensBundle.message("inspection.problem.message", ruleName) &&
-                (detail == null || description.contains(detail))
+        myFixture.doHighlighting().archUnitLensWarningsByRule().any { (rule, warning) ->
+            rule == ruleName && (detail == null || warning.description.orEmpty().contains(detail))
         }
     }.toSet()
 

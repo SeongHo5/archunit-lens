@@ -40,6 +40,7 @@ IF changing the `intellijIdea(...)` target or `pluginVerification`:
 IF raising `since-build`:
 
 - Raise the `intellijIdea(...)` target to the latest patch of the new release line.
+- Remove the release lines up to the new `since-build` from the `platform-version` matrix in `.github/workflows/scheduled-checks.yml`.
 - Set the Kotlin `apiVersion` to the standard library bundled with the new release line.
 - Replace every deprecated call whose comment names the new release line or an older one.
 - Update the supported IntelliJ IDEA version in `README.md` and `README.ko.md`.

@@ -25,6 +25,8 @@ import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.unresolvedSourcePointer
@@ -49,7 +51,7 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
 
     fun testOnlyAMissingSuffixOffersTheRenameAheadOfTheNavigation() {
         val rule = ClassConventionRule(
-            ruleName = "rule_name",
+            id = RuleId(null, RuleMemberKind.FIELD, "rule_name"),
             predicate = PredicateExpr.All,
             condition = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true),
             sourcePointer = unresolvedSourcePointer(),
@@ -95,7 +97,7 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
         assertSamplesCoverSealedLeaves(ClassConditionViolation::class.java, details)
 
         details.forEach { detail ->
-            val fixes = ArchUnitViolation.ClassConvention(rule, detail).quickFixes { true }
+            val fixes = ArchUnitViolation.ClassConvention(rule, detail, canAppendSuffix = true).quickFixes()
             if (detail is ClassConditionViolation.MissingSuffix) {
                 assertEquals(detail.toString(), 2, fixes.size)
                 assertTrue(detail.toString(), fixes[0] is AppendClassSuffixQuickFix)
@@ -106,10 +108,13 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
             }
         }
         val missingSuffix = ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Service"))
-        assertTrue(missingSuffix.quickFixes { false }.single() is GoToArchRuleQuickFix)
+        assertTrue(missingSuffix.copy(canAppendSuffix = false).quickFixes().single() is GoToArchRuleQuickFix)
         assertTrue(missingSuffix.quickFixes().single() is GoToArchRuleQuickFix)
-        val anonymous = ArchUnitViolation.UndeclaredTarget(missingSuffix, ViolationTarget.AnonymousClass("Runnable", "com.example.A"))
-        assertTrue(anonymous.quickFixes { true }.single() is GoToArchRuleQuickFix)
+        val anonymous = ArchUnitViolation.UndeclaredTarget(
+            missingSuffix.copy(canAppendSuffix = true),
+            ViolationTarget.AnonymousClass("Runnable", "com.example.A"),
+        )
+        assertTrue(anonymous.quickFixes().single() is GoToArchRuleQuickFix)
     }
 
     fun testAnnotationSelectorRuleOffersRenameThatAppliesAndUndoes() {
@@ -279,7 +284,7 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
 
     private fun appendSuffixFixPrefix(): String = appendServiceSuffixFixText().substringBefore("'")
 
-    private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", ruleName)
+    private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", "ArchitectureRules.$ruleName")
 
     private fun testData(path: String): String = Path
         .of("src/test/testData", path)

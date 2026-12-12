@@ -60,12 +60,10 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
         myFixture.configureByText("DomainClasses.java", testData("javaSources/declarationAnnotations/DomainClasses.java"))
 
         val expected = listOf(
-            ArchUnitLensBundle.message("inspection.problem.message", "no_foos"),
+            ArchUnitLensBundle.message("inspection.problem.message", "ArchitectureRules.no_foos"),
             ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.decl.Foos"),
         ).joinToString(separator = "\n")
-        val descriptions = myFixture.doHighlighting()
-            .mapNotNull { it.description }
-            .filter { it.startsWith(ArchUnitLensBundle.message("inspection.problem.message", "")) }
+        val descriptions = myFixture.doHighlighting().archUnitLensWarnings().mapNotNull { it.description }
         assertEquals(listOf(expected, expected), descriptions)
     }
 
@@ -76,7 +74,7 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
         assertEquals(
             setOf(
                 "require_source_only: RequiredCandidate on RequiredCandidate",
-                "forbid_runtime_kept: RequiredCandidate on RequiredCandidate",
+                "forbid_runtime_kept: @com.example.decl.RuntimeKept on RequiredCandidate",
             ),
             warnings(),
         )
@@ -88,10 +86,10 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
 
         assertEquals(
             setOf(
-                "no_runtime_kept_fields: runtimeField on runtimeField",
-                "no_field_and_type_use_fields: fieldAndTypeUseField on fieldAndTypeUseField",
-                "no_runtime_kept_methods: runtimeMethod on runtimeMethod",
-                "no_declaration_and_type_use_methods: declarationAndTypeUseMethod on declarationAndTypeUseMethod",
+                "no_runtime_kept_fields: @com.example.decl.RuntimeKept on runtimeField",
+                "no_field_and_type_use_fields: @com.example.decl.FieldAndTypeUse on fieldAndTypeUseField",
+                "no_runtime_kept_methods: @com.example.decl.RuntimeKept on runtimeMethod",
+                "no_declaration_and_type_use_methods: @com.example.decl.DeclarationAndTypeUse on declarationAndTypeUseMethod",
             ),
             warnings(),
         )
@@ -107,9 +105,8 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
 
     /** Each warning as `rule: highlighted text on enclosing member or class`, sorted, keeping duplicates. */
     private fun warningList(): List<String> = myFixture.doHighlighting()
-        .filter { it.description?.startsWith(ArchUnitLensBundle.message("inspection.problem.message", "")) == true }
-        .map { info ->
-            val rule = info.description!!.lineSequence().first().removePrefix(ArchUnitLensBundle.message("inspection.problem.message", ""))
+        .archUnitLensWarningsByRule()
+        .map { (rule, info) ->
             val element = myFixture.file.findElementAt(info.startOffset)
             val owner = PsiTreeUtil.getParentOfType(element, PsiMember::class.java)
             "$rule: ${myFixture.file.text.substring(info.startOffset, info.endOffset)} on ${owner?.name}"
