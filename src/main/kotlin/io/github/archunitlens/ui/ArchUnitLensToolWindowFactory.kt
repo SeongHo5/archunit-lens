@@ -424,10 +424,6 @@ internal class ArchUnitLensRuleOverviewPanel(
     }
 }
 
-internal fun currentJavaPackage(project: Project): String? = readAction {
-    packageNameForJavaFile(project, FileEditorManager.getInstance(project).selectedFiles.firstOrNull())
-}
-
 private fun packageNameForJavaFile(
     project: Project,
     selectedFile: VirtualFile?,
