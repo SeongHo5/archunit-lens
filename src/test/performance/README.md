@@ -14,6 +14,11 @@ TeamCity metric, and exits the IDE. The gate is intentionally coarse-grained: th
 complete within `180s` so the task detects startup/indexing regressions without turning a local
 smoke check into a tight benchmark.
 
+`testIdePerformance` starts the IDE unattended. Besides the data sharing consent and the privacy notice, which the
+IntelliJ Platform Gradle Plugin turns off, the task configuration in `build.gradle.kts` turns off the trust dialog of
+the opened project, the AI Assistant privacy notice, the Marketplace EULA, and the onboarding of new users; any of them
+would otherwise wait for an answer before the script runs.
+
 ## What the smoke test measures
 
 - The metric is the uptime of the IDE JVM when `PerformanceSmokeMetrics.report` runs, not the duration of discovery.
@@ -39,10 +44,16 @@ smoke check into a tight benchmark.
 ## Where it runs
 
 The `Scheduled Checks` workflow (`.github/workflows/scheduled-checks.yml`) runs the smoke every Monday and on demand,
-on the compile target and inside `xvfb-run`, because the IDE needs a display on the Linux runner. It keeps
-`build/reports/testIdePerformance`, with the `idea.log` of the run, as the `performance-smoke` artifact for 90 days. A
-failed run opens or updates the "[Infrastructure] Scheduled Checks failed" issue. Each run is a single sample on a
-shared runner, so compare the metric across runs only for large changes.
+on the compile target and on the virtual display `:99` of `Xvfb`, because the IDE needs a display on the Linux runner.
+`.github/scripts/run-performance-smoke.sh` gives the run 8 minutes. When the smoke has not finished by then, the script
+stops the IDE and fails the step, and first keeps the state of the IDE in `build/reports/testIdePerformance/diagnostics`:
+the process list (`processes.txt`), a thread dump of the IDE (`thread-dump-<pid>.txt`), a screenshot of the display
+(`screen.png`), and the logs of the IDE sandbox (`sandbox/`, with its `idea.log` and any `threadDumps-*`). The workflow
+keeps `build/reports/testIdePerformance`, with the `idea.log` of the run under `smoke/`, as the `performance-smoke`
+artifact for 90 days, and uploads it whether the run passed, failed, or ran out of time. A failed run, including a job
+that ran into its timeout, opens or updates the "[Infrastructure] Scheduled Checks failed" issue; a run that a person
+cancelled does not. Each run is a single sample on a shared runner, so compare the metric across runs only for large
+changes.
 
 ## Workload regressions
 
