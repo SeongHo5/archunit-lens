@@ -13,6 +13,8 @@ import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.nio.file.Path
 
 /**
@@ -25,6 +27,8 @@ import java.nio.file.Path
 class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("ArchTest.java"))
     }
@@ -103,6 +107,51 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertEquals(rulesWithRoot(7, "noClasses"), service.metadataOnlyRuleNames())
     }
 
+    fun testDeclaredTypeSupertypeEditReparsesRuleFileAndChangesTheUnsupportedShape() {
+        val base = myFixture.addFileToProject(
+            "com/example/types/RuleBase.java",
+            "package com.example.types;\n\npublic interface RuleBase extends com.tngtech.archunit.lang.ArchRule {}\n",
+        )
+        myFixture.addFileToProject("com/example/types/CustomRule.java", "package com.example.types; public interface CustomRule extends RuleBase {}")
+        myFixture.addFileToProject(
+            "com/example/rules/CustomTypeRules.java",
+            """
+                package com.example.rules;
+
+                import com.example.types.CustomRule;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                class CustomTypeRules {
+                    @ArchTest
+                    static final CustomRule custom = classes().should().haveSimpleNameEndingWith("Service");
+
+                    @ArchTest
+                    static final ArchRule live = classes().that().resideInAPackage("..service..")
+                            .should().haveSimpleNameEndingWith("Service");
+                }
+            """.trimIndent(),
+        )
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE, service.declarationShape("custom"))
+        assertNotNull(service.discovery("live").liveRule)
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        // The declared type stays the same; only a supertype two levels up changes.
+        base.edit { it.replace(" extends com.tngtech.archunit.lang.ArchRule", "") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(UnsupportedDeclarationShape.NOT_AN_ARCH_RULE_TYPE, service.declarationShape("custom"))
+
+        base.edit { it.replace("interface RuleBase", "interface RuleBase extends com.tngtech.archunit.lang.ArchRule") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE, service.declarationShape("custom"))
+        assertNotNull(service.discovery("live").liveRule)
+    }
+
     fun testSamePackageClassRenamedToShadowOnDemandImportReparsesRuleFile() {
         myFixture.addFileToProject("com/example/lib/Base.java", "package com.example.lib; public class Base {}")
         myFixture.addFileToProject("com/example/rules/ShadowedTargetRules.java", testData("ShadowedTargetRules.java"))
@@ -174,6 +223,46 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         target.edit { it.replace("class StringTarget", "class RenamedStringTarget") }
         assertEquals(1, service.recollect().parsedRuleCandidateFiles)
         assertNull(service.discoveries().single().liveRule)
+    }
+
+    fun testDefaultPackageInterfaceTargetReparsesWhenItAppearsAndChanges() {
+        myFixture.addFileToProject("InterfaceTargetRules.java", testData("InterfaceTargetRules.java"))
+        val service = project.service<ArchRuleProjectService>()
+        assertNull(service.discoveries().single().liveRule)
+
+        val target = myFixture.addFileToProject("Target.java", "public interface Target {}")
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNotNull(service.discoveries().single().liveRule)
+
+        target.edit { it.replace("interface Target", "interface RenamedTarget") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNull(service.discoveries().single().liveRule)
+    }
+
+    fun testNestedBinaryTargetTracksTheOuterFileWithoutReparsingOnUnrelatedEdits() {
+        myFixture.addFileToProject(
+            "com/example/rules/StringTargetRules.java",
+            testData("StringTargetRules.java").replace("targets.StringTarget", "targets.Outer\$Nested"),
+        )
+        val outer = myFixture.addFileToProject("com/example/targets/Outer.java", testData("Outer.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertNotNull(service.discoveries().single().liveRule)
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        outer.edit { it.replace("class Nested", "class Renamed") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNull(service.discoveries().single().liveRule)
+    }
+
+    fun testBinaryLookupPreservesDollarIdentifiersAndIgnoresNumberedClasses() {
+        val file = myFixture.addFileToProject("com/example/targets/Outer.java", testData("Outer.java"))
+        fun lookup(name: String) = findClassByBinaryName(project, "com.example.targets.$name", file.resolveScope)?.jvmBinaryName
+        assertEquals("com.example.targets.Outer\$Part\$42", lookup("Outer\$Part\$42"))
+        assertEquals("com.example.targets.Outer\$Nested", lookup("Outer\$Nested"))
+        assertNull(lookup("Outer.Nested"))
+        assertNull(lookup("Outer\$9999999999999"))
     }
 
     fun testExternalConstantEditsReparseAnalyzeClassesScope() {
@@ -456,12 +545,9 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
 
         DumbModeTestUtils.runInDumbModeSynchronously(project) {
             target.edit { it.replace("class DumbTarget", "class RenamedDumbTarget") }
-            assertTrue(service.discovery("assignable_to_dumb_target").liveRule is ClassConventionRule)
-            assertEquals(ArchRuleIndexingStatus.INDEXING, service.scanMetrics().indexingStatus)
         }
 
         val metrics = service.recollect()
-        assertEquals(ArchRuleIndexingStatus.SMART, metrics.indexingStatus)
         assertEquals("every rule file is revalidated after indexing", 2, metrics.parsedRuleCandidateFiles)
         assertEquals(listOf("assignable_to_dumb_target"), service.metadataOnlyRuleNames())
     }
@@ -633,6 +719,11 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     }
 
     private fun ArchRuleProjectService.discovery(ruleName: String): DiscoveredArchRule = discoveries().single { it.ruleName == ruleName }
+
+    private fun ArchRuleProjectService.declarationShape(ruleName: String): UnsupportedDeclarationShape? {
+        val status = discovery(ruleName).descriptor.supportStatus as? SupportStatus.Unsupported ?: return null
+        return (status.reason as UnsupportedReason.UnsupportedDeclaration).shape
+    }
 
     private fun ArchRuleProjectService.metadataOnlyRuleNames(): List<String> = discoveries()
         .filter { it.liveRule == null }

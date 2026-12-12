@@ -5,7 +5,6 @@ import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiCaseLabelElementList
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiCompiledElement
-import com.intellij.psi.PsiEllipsisType
 import com.intellij.psi.PsiEnumConstant
 import com.intellij.psi.PsiErrorElement
 import com.intellij.psi.PsiField
@@ -26,6 +25,8 @@ import com.intellij.psi.util.PsiUtil
 import com.intellij.psi.util.TypeConversionUtil
 import com.intellij.util.JavaPsiConstructorUtil
 import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.erasedJvmTypeName
+import io.github.archunitlens.rules.jvmBinaryName
 
 /**
  * True when [this] reads [field] as a constant variable, which javac inlines so no field access reaches the class file.
@@ -79,7 +80,7 @@ internal object ExactCodeAccessEvaluator {
         if (reference.isInlinedConstantRead(field)) return null
         // Case labels are compiled into a synthetic switch-map class and annotation values are not accesses.
         if (reference.isCaseLabelOrAnnotationValue()) return null
-        val ownerQualifiedName = SymbolicAccessOwner.of(reference, field).qualifiedNameOrNull ?: return null
+        val ownerQualifiedName = SymbolicAccessOwner.of(reference, field).binaryNameOrNull ?: return null
         return ResolvedFieldAccess(ownerQualifiedName, field.name)
     }
 
@@ -94,7 +95,7 @@ internal object ExactCodeAccessEvaluator {
 
     fun resolveMethodCall(call: PsiMethodCallExpression): ResolvedMethodCall? {
         val method = call.resolveMethod()?.takeUnless(PsiMethod::isConstructor) ?: return null
-        val ownerQualifiedName = SymbolicAccessOwner.of(call.methodExpression, method).qualifiedNameOrNull ?: return null
+        val ownerQualifiedName = SymbolicAccessOwner.of(call.methodExpression, method).binaryNameOrNull ?: return null
         return ResolvedMethodCall(
             ownerQualifiedName = ownerQualifiedName,
             methodName = method.name,
@@ -106,7 +107,7 @@ internal object ExactCodeAccessEvaluator {
         if (expression.anonymousClass != null) return null
         val constructor = expression.resolveConstructor()
         if (constructor != null) {
-            val ownerQualifiedName = expression.type?.erasureText() ?: return null
+            val ownerQualifiedName = expression.type?.erasedJvmTypeName() ?: return null
             val targetClass = constructor.containingClass ?: return null
             if (PsiUtil.isInnerClass(targetClass) && !targetClass.canInstantiateAt(expression)) return null
             val parameterTypes = targetClass.constructorParameterTypeQualifiedNames(constructor) ?: return null
@@ -121,9 +122,9 @@ internal object ExactCodeAccessEvaluator {
         val constructor = call.resolveMethod()?.takeIf(PsiMethod::isConstructor)
         if (constructor == null) return call.resolveImplicitDefaultSuperConstructor(referenceName)
         val ownerQualifiedName = if (referenceName == "this") {
-            PsiTreeUtil.getParentOfType(call, PsiClass::class.java)?.qualifiedName
+            PsiTreeUtil.getParentOfType(call, PsiClass::class.java)?.jvmBinaryName
         } else {
-            constructor.containingClass?.qualifiedName
+            constructor.containingClass?.jvmBinaryName
         } ?: return null
         val targetClass = constructor.containingClass ?: return null
         if (referenceName == "super" && !targetClass.hasValidSuperEnclosingInstance(call)) return null
@@ -148,7 +149,7 @@ internal object ExactCodeAccessEvaluator {
         val targetClass = classResult.element as? PsiClass ?: return null
         if (!targetClass.hasImplicitDefaultConstructor() || !targetClass.canInstantiateAt(this)) return null
         val parameterTypes = targetClass.constructorParameterTypeQualifiedNames() ?: return null
-        return ResolvedConstructorCall(targetClass.qualifiedName ?: return null, parameterTypes)
+        return ResolvedConstructorCall(targetClass.jvmBinaryName ?: return null, parameterTypes)
     }
 
     private fun PsiMethodCallExpression.resolveImplicitDefaultSuperConstructor(
@@ -165,7 +166,7 @@ internal object ExactCodeAccessEvaluator {
         val targetClass = sourceClass.accessibleDirectSuperClass() ?: return null
         if (!targetClass.hasImplicitDefaultConstructor() || !targetClass.hasValidSuperEnclosingInstance(this)) return null
         val parameterTypes = targetClass.constructorParameterTypeQualifiedNames() ?: return null
-        return ResolvedConstructorCall(targetClass.qualifiedName ?: return null, parameterTypes)
+        return ResolvedConstructorCall(targetClass.jvmBinaryName ?: return null, parameterTypes)
     }
 
     private fun com.intellij.psi.PsiCall.hasEmptyCompleteArgumentList(): Boolean {
@@ -203,12 +204,12 @@ internal object ExactCodeAccessEvaluator {
     }
 
     private fun PsiClass.constructorParameterTypeQualifiedNames(constructor: PsiMethod? = null): List<String>? {
-        if (qualifiedName == null) return null
+        if (jvmBinaryName == null) return null
         val sourceParameters = constructor?.rawParameterTypeQualifiedNames().orEmpty()
         if (!PsiUtil.isInnerClass(this)) return sourceParameters
         // Compiled PSI may hide or expose synthetic parameters; source alone cannot prove that shape.
         if (this is PsiCompiledElement || containingFile !is PsiJavaFile) return null
-        val enclosingType = containingClass?.qualifiedName ?: return null
+        val enclosingType = containingClass?.jvmBinaryName ?: return null
         return listOf(enclosingType) + sourceParameters
     }
 
@@ -223,11 +224,6 @@ internal object ExactCodeAccessEvaluator {
     }
 
     private fun PsiMethod.rawParameterTypeQualifiedNames(): List<String> = parameterList.parameters.map { parameter ->
-        parameter.type.erasureText()
-    }
-
-    private fun PsiType.erasureText(): String {
-        val arrayType = (this as? PsiEllipsisType)?.toArrayType() ?: this
-        return TypeConversionUtil.erasure(arrayType).canonicalText
+        parameter.type.erasedJvmTypeName()
     }
 }

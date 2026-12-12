@@ -13,6 +13,7 @@ import io.github.archunitlens.rules.RuleDescriptor
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.unresolvedSourcePointer
 
@@ -33,6 +34,7 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             SubjectKind.Methods,
             SubjectKind.CustomTransformer("custom description"),
             SubjectKind.CustomTransformer(null),
+            SubjectKind.NotDetermined,
         )
         assertSamplesCoverSealedLeaves(SubjectKind::class.java, subjects)
 
@@ -49,7 +51,7 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             UnsupportedReason.UnsupportedArgument("method", 0, "kind"),
             UnsupportedReason.UnresolvedSymbol("method", "symbol"),
             UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
-        )
+        ) + UnsupportedDeclarationShape.entries.map(UnsupportedReason::UnsupportedDeclaration)
         assertSamplesCoverSealedLeaves(UnsupportedReason::class.java, reasons)
 
         assertDistinctDisplayedLines(reasons, "status") { descriptor(supportStatus = SupportStatus.Unsupported(it)) }

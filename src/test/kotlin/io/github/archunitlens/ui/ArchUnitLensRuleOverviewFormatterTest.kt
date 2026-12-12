@@ -9,11 +9,13 @@ import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.nio.file.Path
 
 class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
     }
 
@@ -387,6 +389,52 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertEmpty(search("HaveSimpleNameEndingWith(suffix="))
     }
 
+    fun testSearchSkipsThePlaceholdersOfAnEntryWithoutARuleCallChain() {
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/com/example/MixedRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                class MixedRules {
+                    @ArchTest
+                    static void method_rule(Object classes) {}
+
+                    // A chain without should() shows the condition "unknown".
+                    @ArchTest
+                    final ArchRule instance_rule = classes().that().areInterfaces();
+                }
+            """.trimIndent(),
+        )
+        val items = project.service<ArchRuleProjectService>().discoveries().toOverviewItems("MixedRules.java")
+        fun search(query: String): List<String> = ArchUnitLensRuleOverviewFormatter
+            .filteredDiscoveries(items, RuleOverviewFilter(searchQuery = query))
+            .map { it.discovery.ruleName }
+        val methodDetails = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = items.filter { it.discovery.ruleName == "method_rule" },
+            metrics = ArchRuleScanMetrics(),
+            filter = RuleOverviewFilter(showDiagnostics = false),
+        )
+
+        assertEquals(listOf("instance_rule", "method_rule"), search("").sorted())
+        assertTrue(methodDetails.contains(ArchUnitLensBundle.message("overview.subject.notDetermined")))
+        assertFalse(methodDetails.contains("unknown", ignoreCase = true))
+        val instanceDetails = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = items.filter { it.discovery.ruleName == "instance_rule" },
+            metrics = ArchRuleScanMetrics(),
+            filter = RuleOverviewFilter(showDiagnostics = false),
+        )
+        assertTrue(instanceDetails.contains(ArchUnitLensBundle.message("overview.condition", "unknown")))
+        assertEquals(listOf("instance_rule"), search("unknown"))
+        assertEquals(listOf("method_rule"), search(ArchUnitLensBundle.message("overview.unsupported.declaration.archTestMethod")))
+        assertEquals(listOf("method_rule"), search(ArchUnitLensBundle.message("overview.hint.declaration.archTestMethod")))
+    }
+
     private fun structuredPredicateRule(
         className: String,
         ruleName: String,
@@ -413,7 +461,6 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         )
         val service = project.service<ArchRuleProjectService>()
         val state = service<ArchUnitLensSettings>().state
-        val original = state.excludedPathFragments
         val excludedLine = ArchUnitLensBundle.message("overview.scan.excluded", 1, 0, 1)
         val excludedLinePrefix = ArchUnitLensBundle.message("overview.scan.excluded", "", "", "").substringBefore(':')
         fun render(showDiagnostics: Boolean = true): List<String> = ArchUnitLensRuleOverviewFormatter.render(
@@ -421,22 +468,18 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
             metrics = service.scanMetrics(),
             filter = RuleOverviewFilter(showDiagnostics = showDiagnostics),
         ).lines()
-        try {
-            state.excludedPathFragments = "generated"
-            val excludedOutput = render()
-            assertEquals(listOf("kept_rule"), service.discoveries().map { it.ruleName })
-            assertEquals(1, excludedOutput.count { it == excludedLine })
-            assertEquals(excludedOutput.indexOfFirst { it.startsWith(scanLabelPrefix()) } + 1, excludedOutput.indexOf(excludedLine))
-            assertFalse(render(showDiagnostics = false).any { it.startsWith(excludedLinePrefix) })
+        state.excludedPathFragments = "generated"
+        val excludedOutput = render()
+        assertEquals(listOf("kept_rule"), service.discoveries().map { it.ruleName })
+        assertEquals(1, excludedOutput.count { it == excludedLine })
+        assertEquals(excludedOutput.indexOfFirst { it.startsWith(scanLabelPrefix()) } + 1, excludedOutput.indexOf(excludedLine))
+        assertFalse(render(showDiagnostics = false).any { it.startsWith(excludedLinePrefix) })
 
-            state.excludedPathFragments = ""
-            val unexcludedOutput = render()
-            assertEquals(listOf("excluded_rule", "kept_rule"), service.discoveries().map { it.ruleName }.sorted())
-            assertTrue(unexcludedOutput.any { it.startsWith(scanLabelPrefix()) })
-            assertFalse(unexcludedOutput.any { it.startsWith(excludedLinePrefix) })
-        } finally {
-            state.excludedPathFragments = original
-        }
+        state.excludedPathFragments = ""
+        val unexcludedOutput = render()
+        assertEquals(listOf("excluded_rule", "kept_rule"), service.discoveries().map { it.ruleName }.sorted())
+        assertTrue(unexcludedOutput.any { it.startsWith(scanLabelPrefix()) })
+        assertFalse(unexcludedOutput.any { it.startsWith(excludedLinePrefix) })
     }
 
     fun testEmptyCurrentPackageResultReportsProjectTotalInsteadOfNotDiscovered() {
@@ -506,6 +549,22 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
             ArchUnitLensBundle.message("overview.empty.cause.formMismatch", 2),
         )
         assertEquals(causes.joinToString("\n", postfix = "\n"), output.substring(output.indexOf(causes.first())))
+    }
+
+    fun testEmptyStateNamesCandidatesIgnoredOutsideSourceRootsOnlyWhenThereAreSome() {
+        val causeLine = ArchUnitLensBundle.message("overview.empty.cause.outsideSourceRoot", 2)
+        fun renderEmpty(ignored: Int) = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = emptyList(),
+            metrics = ArchRuleScanMetrics(ignoredOutsideSourceRootFiles = ignored),
+            filter = RuleOverviewFilter(showDiagnostics = false),
+            emptyStateDiagnosis = RuleOverviewEmptyStateDiagnosis(archUnitOnClasspath = true),
+        )
+
+        val withIgnored = renderEmpty(ignored = 2)
+        assertEquals(1, withIgnored.lines().count { it == causeLine.lines().first() })
+        assertTrue(withIgnored.contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
+        assertTrue(withIgnored.contains(causeLine))
+        assertFalse(renderEmpty(ignored = 0).contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
     }
 
     private fun controllerSuffixRule(

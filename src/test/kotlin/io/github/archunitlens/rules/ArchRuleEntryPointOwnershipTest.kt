@@ -78,7 +78,7 @@ class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {
             "ArchitectureRules.java",
             testData("archrules/entryPointOwnership$fixture.java"),
         )
-        return ArchRuleSourceFinder.findInFile(file)
+        return ArchRuleSourceFinder.findInFile(file).map { it as ArchRuleSource }
     }
 
     private fun addProjectOwner(className: String, fixture: String) {
@@ -92,7 +92,7 @@ class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {
         val discovery = ArchRuleParser.discover(source) ?: error("Expected retained metadata")
         assertNull(discovery.liveRule)
         assertEquals(
-            SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint(RawCallExtractor.from(source.initializer).first().name)),
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint(RawCallExtractor.callsWithSource(source.initializer).first().first.name)),
             discovery.descriptor.supportStatus,
         )
     }

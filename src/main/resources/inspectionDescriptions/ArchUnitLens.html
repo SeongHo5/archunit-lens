@@ -5,9 +5,11 @@ Reports violations for the conservative ArchUnit rule subset that ArchUnit Lens 
 ArchUnit tests remain the final authority; this inspection is early editor feedback only.
 Verdicts that are known to differ from ArchUnit are listed in
 <a href="https://github.com/SeongHo5/archunit-lens/blob/main/docs/rule-support-matrix.md#known-differences-from-archunit">Known differences from ArchUnit</a>.
-Rules with the resolved ArchUnit <code>@ArchIgnore</code> annotation on their field or declaring test class
+Rules with the resolved ArchUnit <code>@ArchIgnore</code> annotation on their field, method, or declaring test class
 are excluded from live warnings and Rule Overview. Removing the annotation restores discovery after PSI refresh;
 unrelated annotations with the same name do not disable rules.
+Only Java files under production or test source roots are rule sources and inspected files; Java files elsewhere in the project
+(for example templates in resource directories) are ignored because ArchUnit analyzes compiled classes only.
 </p>
 <p>
 Live rules require a uniquely resolved static entry-point declaration owned by
@@ -64,6 +66,17 @@ Unsupported, custom, or ambiguous helper-based rules are retained as Rule Overvi
 but do not produce warnings. Unsupported field/method/constructor declarations, non-literal method/constructor access schemas,
 access predicates, method references, and unsupported siblings remain metadata-only. Open the ArchUnit Lens tool window to review supported and unsupported
 discovered rules, scopes, reasons, unsupported reasons, and scan metrics.
+</p>
+<p>
+While the IDE is indexing (dumb mode), ArchUnit Lens does not evaluate rules and does not refresh the Rule Overview.
+Warnings shown before indexing are not updated until indexing finishes.
+</p>
+<p>
+Only <code>static final</code> fields declared as <code>ArchRule</code> whose initializer is a rule call chain are evaluated.
+Every other <code>@ArchTest</code> field or method whose annotation resolves to ArchUnit's <code>@ArchTest</code>, such as an <code>@ArchTest</code> method, an <code>@ArchTest ArchTests</code> inclusion,
+a field that is not <code>static</code> or not <code>final</code>, a field declared as a subtype of <code>ArchRule</code>, or a field whose
+initializer is a reference, a cast, or a conditional expression, is listed in the Rule Overview with a reason that names its shape,
+but is not evaluated and never produces a warning.
 </p>
 </body>
 </html>

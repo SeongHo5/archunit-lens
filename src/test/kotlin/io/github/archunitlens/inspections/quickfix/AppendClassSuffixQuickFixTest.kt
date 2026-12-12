@@ -17,6 +17,7 @@ import com.intellij.testFramework.replaceService
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 
 class AppendClassSuffixQuickFixTest : BasePlatformTestCase() {
     override fun getTestDataPath(): String = "src/test/testData"
@@ -49,7 +50,7 @@ class AppendClassSuffixQuickFixTest : BasePlatformTestCase() {
             ApplicationManager.getApplication().runReadAction<IntentionPreviewInfo?> {
                 fix.generatePreview(project, myFixture.editor, myFixture.file)
             }
-        }.get()
+        }.get(10, TimeUnit.SECONDS)
 
         assertEquals(IntentionPreviewInfo.EMPTY, preview)
         assertNull(AppendClassSuffixQuickFix("Service").getFileModifierForPreview(myFixture.file))

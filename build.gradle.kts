@@ -15,10 +15,11 @@ plugins {
     id("org.jlleitschuh.gradle.ktlint")
 }
 
-group = "io.github.archunitlens"
+/** The JDK the plugin builds with, which is also the javac of the oracle baseline. */
+val pluginJavaVersion = 21
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(pluginJavaVersion)
 
     compilerOptions {
         // The plugin ships without a Kotlin stdlib (kotlin.stdlib.default.dependency = false) and runs on the one
@@ -28,12 +29,28 @@ kotlin {
     }
 }
 
-val archUnitReferenceVersion = providers.gradleProperty("archUnit.reference.version")
-val archUnitReferenceSources by configurations.creating {
+val archUnitReferenceSources: NamedDomainObjectProvider<Configuration> = configurations.register("archUnitReferenceSources") {
     description = "ArchUnit source JAR for local DSL reference only; not used on plugin compile/runtime classpaths."
     isCanBeConsumed = false
     isCanBeResolved = true
     isTransitive = false
+}
+// Selects the version that compareArchUnitDsl compares with the reference version; the latest stable release when absent.
+val archUnitComparedVersion = providers.gradleProperty("archUnitCompareVersion")
+val archUnitDslPinned: NamedDomainObjectProvider<Configuration> = configurations.register("archUnitDslPinned") {
+    description = "ArchUnit JAR of the reference version, read by compareArchUnitDsl only."
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val archUnitDslCompared: NamedDomainObjectProvider<Configuration> = configurations.register("archUnitDslCompared") {
+    description = "ArchUnit JAR that compareArchUnitDsl compares with the reference version; read by that task only."
+    isCanBeConsumed = false
+    isTransitive = false
+    if (!archUnitComparedVersion.isPresent) {
+        resolutionStrategy.componentSelection.all {
+            if (!Regex("""\d+(\.\d+)*""").matches(candidate.version)) reject("not a stable release")
+        }
+    }
 }
 
 /**
@@ -43,18 +60,28 @@ val archUnitReferenceSources by configurations.creating {
  */
 val oracle: SourceSet = sourceSets.create("oracle")
 
-tasks.named<ProcessResources>(oracle.processResourcesTaskName) {
-    // The IntelliJ Platform Gradle Plugin copies the patched plugin.xml into META-INF of every ProcessResources
-    // task. Exclude patterns match source paths, and that copy has the source path plugin.xml.
-    exclude("**/plugin.xml")
+/** Unit tests of the oracle programs that run without ArchUnit, the IntelliJ Platform, and the network. */
+val oracleTest: SourceSet = sourceSets.create("oracleTest")
+
+listOf(oracle, oracleTest).forEach { sourceSet ->
+    tasks.named<ProcessResources>(sourceSet.processResourcesTaskName) {
+        // The IntelliJ Platform Gradle Plugin copies the patched plugin.xml into META-INF of every ProcessResources
+        // task. Exclude patterns match source paths, and that copy has the source path plugin.xml.
+        exclude("**/plugin.xml")
+    }
 }
 
 dependencies {
-    archUnitReferenceSources("com.tngtech.archunit:archunit:${archUnitReferenceVersion.get()}:sources@jar")
+    archUnitReferenceSources(variantOf(libs.archunit) { classifier("sources") })
     // Brings the SLF4J API transitively; approved for the oracle source set only (issue #143).
-    "oracleImplementation"("com.tngtech.archunit:archunit:${archUnitReferenceVersion.get()}")
+    "oracleImplementation"(libs.archunit)
+    "oracleTestImplementation"(oracle.output)
+    "oracleTestImplementation"(libs.junit)
 
-    testImplementation("junit:junit:4.13.2")
+    archUnitDslPinned(libs.archunit)
+    archUnitDslCompared("${libs.archunit.get().module}:${archUnitComparedVersion.getOrElse("+")}")
+
+    testImplementation(libs.junit)
 
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
@@ -73,19 +100,46 @@ tasks.register<Copy>("unpackArchUnitReferenceSources") {
     group = "documentation"
     description = "Unpack ArchUnit source reference into build/reference-sources/archunit/<version>."
 
-    from({ archUnitReferenceSources.files.map { zipTree(it) } })
+    from({ archUnitReferenceSources.get().files.map { zipTree(it) } })
     include(
         "com/tngtech/archunit/lang/syntax/**",
         "com/tngtech/archunit/lang/conditions/**",
         "com/tngtech/archunit/lang/ArchRule*.java",
     )
-    into(layout.buildDirectory.dir("reference-sources/archunit/${archUnitReferenceVersion.get()}"))
+    into(layout.buildDirectory.dir("reference-sources/archunit/${libs.versions.archunit.get()}"))
+}
+
+tasks.register<JavaExec>("compareArchUnitDsl") {
+    group = "verification"
+    description = "Compare the public DSL surface of the ArchUnit reference version with -ParchUnitCompareVersion=<version> " +
+        "or the latest stable release in build/reports/archunit-dsl/comparison.md."
+
+    val pinnedJar: FileCollection = files(archUnitDslPinned)
+    val comparedJar: FileCollection = files(archUnitDslCompared)
+    val report = layout.buildDirectory.file("reports/archunit-dsl/comparison.md")
+    // The classes alone: the resources of the oracle source set depend on the patched plugin.xml, which would make
+    // the task download the IntelliJ Platform.
+    classpath = files(oracle.java.classesDirectory)
+    mainClass = "io.github.archunitlens.oracle.ArchUnitDslSurface"
+    inputs.files(pinnedJar).withPropertyName("pinnedJar").withPathSensitivity(PathSensitivity.NONE)
+    inputs.files(comparedJar).withPropertyName("comparedJar").withPathSensitivity(PathSensitivity.NONE)
+    outputs.file(report).withPropertyName("report")
+    argumentProviders.add(
+        CommandLineArgumentProvider { listOf(pinnedJar.singleFile.path, comparedJar.singleFile.path, report.get().asFile.path) },
+    )
+}
+
+val oracleTestTask = tasks.register<Test>("oracleTest") {
+    group = "verification"
+    description = "Run the unit tests of the oracle programs."
+    testClassesDirs = oracleTest.output.classesDirs
+    classpath = oracleTest.runtimeClasspath
 }
 
 val archUnitOracleCorpus = layout.projectDirectory.dir("src/test/testData/archunitOracle")
 
 /** The javac versions the oracle compiles the corpus with. The first is the baseline of the differential test. */
-val archUnitOracleJavacVersions = listOf(21, 17, 25)
+val archUnitOracleJavacVersions = listOf(pluginJavaVersion, 17, 25)
 val archUnitOracleBaselineJavacVersion = archUnitOracleJavacVersions.first()
 
 tasks.named<JavaCompile>(oracle.compileJavaTaskName) {
@@ -160,9 +214,11 @@ tasks.test {
     jvmArgumentProviders.add(
         ArchUnitOracleVerdicts(verdictFiles, archUnitOracleBaselineJavacVersion, objects.fileCollection().from(verdictFiles.values)),
     )
+    val archUnitGroup = libs.archunit.get().module.group
+    val archUnitName = libs.archunit.get().module.name
     val archUnitJar = configurations.named(oracle.runtimeClasspathConfigurationName).map { oracleRuntime ->
         oracleRuntime.incoming.artifactView {
-            componentFilter { id -> id is ModuleComponentIdentifier && id.group == "com.tngtech.archunit" && id.module == "archunit" }
+            componentFilter { id -> id is ModuleComponentIdentifier && id.group == archUnitGroup && id.module == archUnitName }
         }.files
     }
     jvmArgumentProviders.add(ArchUnitOracleLibrary(objects.fileCollection().from(archUnitJar)))
@@ -176,7 +232,8 @@ val verifyArchUnitOracleIsolation = tasks.register("verifyArchUnitOracleIsolatio
     group = "verification"
     description = "Fail when ArchUnit or SLF4J reaches a plugin compile, runtime, or test classpath."
 
-    val oracleOnlyGroups = setOf("com.tngtech.archunit", "org.slf4j")
+    val oracleOnlyGroups = setOf(libs.archunit.get().module.group, "org.slf4j")
+    val archUnitJarName = Regex("""${Regex.escape(libs.archunit.get().module.name)}-\d.*\.jar""")
     val pluginClasspaths = listOf("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath")
         .associateWith { name -> configurations.named(name).flatMap { it.incoming.resolutionResult.rootComponent } }
     // Files added to a source set or test task classpath directly never show up in a dependency graph, so they
@@ -199,6 +256,12 @@ val verifyArchUnitOracleIsolation = tasks.register("verifyArchUnitOracleIsolatio
             "Oracle classpath entries must stay off the plugin and test source set classpaths and the test task " +
                 "classpath: ${leakedFiles.map { it.name }}"
         }
+        // compareArchUnitDsl resolves an ArchUnit version that is not on the oracle classpath. Its JAR is recognized by
+        // name, because resolving the latest release here would make check depend on the network.
+        val archUnitJars = (pluginFiles.files + testTaskFiles.files).filter { archUnitJarName.matches(it.name) }
+        check(archUnitJars.isEmpty()) {
+            "ArchUnit JARs must stay off the plugin and test classpaths: ${archUnitJars.map { it.name }}"
+        }
         pluginClasspaths.forEach { (name, root) ->
             val pending = ArrayDeque(listOf(root.get()))
             val seen = mutableSetOf<ResolvedComponentResult>()
@@ -215,7 +278,7 @@ val verifyArchUnitOracleIsolation = tasks.register("verifyArchUnitOracleIsolatio
 }
 
 tasks.check {
-    dependsOn(verifyArchUnitOracleIsolation)
+    dependsOn(oracleTestTask, verifyArchUnitOracleIsolation)
 }
 
 val testIdePerformanceArtifacts = layout.buildDirectory.dir("reports/testIdePerformance")

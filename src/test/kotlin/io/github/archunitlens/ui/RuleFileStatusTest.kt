@@ -12,41 +12,34 @@ import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiJavaFile
+import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
 import io.github.archunitlens.settings.ArchUnitLensSettings
-import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.markContentRoot
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import io.github.archunitlens.testing.withContentRoot
 import java.nio.file.Path
 import javax.swing.JCheckBox
 import javax.swing.JPanel
 
 class RuleFileStatusTest : BasePlatformTestCase() {
-    private lateinit var originalSettings: ArchUnitLensSettingsState
-
     override fun setUp() {
         super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("src/test/java/com/example/Resolved.java", "package com.example; public @interface Resolved {}")
-        val settings = service<ArchUnitLensSettings>()
-        originalSettings = settings.state
-        settings.loadState(ArchUnitLensSettingsState())
-    }
-
-    override fun tearDown() {
-        try {
-            service<ArchUnitLensSettings>().loadState(originalSettings)
-        } catch (error: Throwable) {
-            addSuppressedException(error)
-        } finally {
-            super.tearDown()
-        }
     }
 
     fun testFixtureRulesHaveTheSupportStatusTheOtherTestsRelyOn() {
@@ -282,6 +275,64 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         assertTrue(marker.lineMarkerTooltip.orEmpty().contains(ArchUnitLensBundle.message("overview.scope.unknown")))
     }
 
+    fun testMethodsAndUnevaluatedFieldShapesShowTheMetadataOnlyStatusWithAHintAndNoCallHighlight() {
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+        )
+        val file = myFixture.addFileToProject(
+            "src/test/java/ShapeRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                class ShapeRules {
+                    @ArchTest
+                    static final ArchRule live_rule = classes().that().resideInAPackage("..service..")
+                            .should().haveSimpleNameEndingWith("Service");
+
+                    @ArchTest
+                    static final ArchRule invalid_identifier = classes().that().resideInAPackage("shop...service")
+                            .should().haveSimpleNameEndingWith("Service");
+
+                    @ArchTest
+                    final ArchRule instance_rule = classes().that().resideInAPackage("shop...service")
+                            .should().haveSimpleNameEndingWith("Service");
+
+                    @ArchTest
+                    static void method_rule(Object classes) {
+                    }
+
+                    static void method_without_annotation(Object classes) {
+                    }
+                }
+            """.trimIndent(),
+        )
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+
+        val markers = statusMarkers()
+
+        assertEquals(setOf("live_rule", "invalid_identifier", "instance_rule", "method_rule"), markers.keys)
+        assertSame(AllIcons.General.InspectionsOK, markers.getValue("live_rule").icon)
+        listOf("invalid_identifier", "instance_rule", "method_rule").forEach { name ->
+            assertSame(name, AllIcons.General.InspectionsPause, markers.getValue(name).icon)
+        }
+        mapOf(
+            "instance_rule" to UnsupportedDeclarationShape.NOT_STATIC,
+            "method_rule" to UnsupportedDeclarationShape.ARCH_TEST_METHOD,
+        ).forEach { (name, shape) ->
+            val reason = UnsupportedReason.UnsupportedDeclaration(shape)
+            val tooltip = markers.getValue(name).lineMarkerTooltip.orEmpty()
+            assertTrue(tooltip, tooltip.contains(HtmlChunk.text(reason.label()).toString()))
+            assertTrue(tooltip, tooltip.contains(HtmlChunk.text(ArchUnitLensBundle.message("overview.hint", reason.hint().orEmpty())).toString()))
+        }
+        // Positive control: the same invalid identifier in an evaluable field is highlighted, in the instance field it is not.
+        val text = myFixture.editor.document.text
+        assertEquals(listOf(text.indexOf("resideInAPackage(\"shop...service\")")), callHighlights().map { it.startOffset })
+        assertTrue(text.lastIndexOf("resideInAPackage(\"shop...service\")") > text.indexOf("instance_rule"))
+    }
+
     fun testJavaFileWithoutRuleFieldsShowsNothing() {
         myFixture.addFileToProject("src/main/java/com/example/service/PlainService.java", testData("ruleFileStatus/PlainService.java"))
             .also { myFixture.configureFromExistingVirtualFile(it.virtualFile) }
@@ -304,6 +355,29 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         service<ArchUnitLensSettings>().update { it.excludedPathFragments = "" }
         assertEquals(RULE_FIELDS, statusMarkers().size)
         assertEquals(CALL_HIGHLIGHTS, callHighlights().size)
+    }
+
+    fun testRuleStatusFollowsJavaSourceRootMarkingWithoutEditingTheRuleFile() {
+        myFixture.withContentRoot(module, "rule-file-status-content", ContentRootKind.CONTENT) { root ->
+            val ruleFile = VfsTestUtil.createFile(root, "ArchitectureRules.java", testData("ruleFileStatus/ArchitectureRules.java"))
+
+            fun statusFor(fieldName: String): DiscoveredArchRule? {
+                val file = psiManager.findFile(ruleFile) as PsiJavaFile
+                val field = file.classes.single().fields.single { it.name == fieldName }
+                return RuleFileStatus.discoveryFor(field)
+            }
+
+            assertNull(statusFor("live_rule"))
+            assertNull(statusFor("invalid_arity"))
+
+            module.markContentRoot(root, ContentRootKind.TEST_SOURCE)
+            assertNotNull(statusFor("live_rule")?.liveRule)
+            assertEquals(UnsupportedReason.InvalidArity("constructors", "0", 1), statusFor("invalid_arity")?.let(::reasonOf))
+
+            module.markContentRoot(root, ContentRootKind.PRODUCTION_RESOURCE)
+            assertNull(statusFor("live_rule"))
+            assertNull(statusFor("invalid_arity"))
+        }
     }
 
     fun testSettingTurnsIconsAndHighlightsOffAndOnWithoutSourceEdit() {

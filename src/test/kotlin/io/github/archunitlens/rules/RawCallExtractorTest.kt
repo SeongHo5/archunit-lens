@@ -2,6 +2,7 @@ package io.github.archunitlens.rules
 
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiLocalVariable
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 
@@ -130,9 +131,48 @@ class RawCallExtractorTest : BasePlatformTestCase() {
         )
     }
 
+    fun testResolvesNestedClassLiteralsToBinaryNamesAndLocalClassesToNull() {
+        myFixture.addFileToProject(
+            "com/example/shared/Outer.java",
+            "package com.example.shared; public class Outer { public static class Nested {} }",
+        )
+        val calls = extractCalls(
+            """
+                import com.example.shared.Outer;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+                class ArchitectureRules {
+                    Object rule = noClasses().should().callMethod(Outer.class, "m", Outer.Nested.class, Outer.Nested[].class);
+                }
+            """.trimIndent(),
+        )
+        assertEquals(
+            listOf("com.example.shared.Outer", "com.example.shared.Outer\$Nested", "com.example.shared.Outer\$Nested[]"),
+            calls.last().arguments.filterIsInstance<RawArgument.ClassLiteral>().map { it.resolvedQualifiedName },
+        )
+
+        val file = myFixture.configureByText(
+            "LocalRules.java",
+            """
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+                class LocalRules {
+                    void define() {
+                        class Local {}
+                        Object rule = noClasses().should().callMethod(Local.class, "m");
+                    }
+                }
+            """.trimIndent(),
+        )
+        val initializer = PsiTreeUtil.findChildrenOfType(file, PsiLocalVariable::class.java).single { it.name == "rule" }.initializer
+        val localLiteral = RawCallExtractor.callsWithSource(checkNotNull(initializer)).map { it.first }.last().arguments.first() as RawArgument.ClassLiteral
+        assertEquals("Local", localLiteral.canonicalName)
+        assertNull(localLiteral.resolvedQualifiedName)
+    }
+
     private fun extractCalls(code: String): List<RawCall> {
         val file = myFixture.configureByText("ArchitectureRules.java", code)
-        return RawCallExtractor.from(file.assignmentInitializer())
+        return RawCallExtractor.callsWithSource(file.assignmentInitializer()).map { it.first }
     }
 
     private fun PsiFile.assignmentInitializer() = PsiTreeUtil.findChildrenOfType(this, PsiField::class.java)

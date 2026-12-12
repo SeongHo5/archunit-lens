@@ -13,6 +13,7 @@ import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiModifierList
 import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.PsiReferenceExpression
+import io.github.archunitlens.rules.jvmBinaryName
 
 private const val RETENTION_ANNOTATION = "java.lang.annotation.Retention"
 private const val RETENTION_POLICY = "java.lang.annotation.RetentionPolicy"
@@ -45,13 +46,13 @@ internal sealed interface DeclarationAnnotation {
     data class Undetermined(override val sources: List<PsiAnnotation>) : DeclarationAnnotation
 }
 
-/** Whether this entry is recorded as [qualifiedName]; `null` when that cannot be determined. */
-internal fun DeclarationAnnotation.matches(qualifiedName: String): Boolean? = when (this) {
-    is DeclarationAnnotation.Stored -> type.qualifiedName?.let { it == qualifiedName }
+/** Whether this entry is recorded as the JVM binary name [binaryName]; `null` when that cannot be determined. */
+internal fun DeclarationAnnotation.matches(binaryName: String): Boolean? = when (this) {
+    is DeclarationAnnotation.Stored -> type.jvmBinaryName?.let { it == binaryName }
     is DeclarationAnnotation.NotStored -> false
     // Java has no import aliases, so a single unresolved annotation can be the target only under the target's simple
     // name. A repeated one may be recorded as a container whose name is unknown, so it can be any target.
-    is DeclarationAnnotation.UnresolvedType -> if (sources.size > 1 || sources.any { it.mayName(qualifiedName) }) null else false
+    is DeclarationAnnotation.UnresolvedType -> if (sources.size > 1 || sources.any { it.mayName(binaryName) }) null else false
     is DeclarationAnnotation.Undetermined -> null
 }
 

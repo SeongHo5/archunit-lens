@@ -1,6 +1,5 @@
 package io.github.archunitlens.rules
 
-import com.intellij.openapi.project.DumbService
 import com.intellij.psi.PsiArrayAccessExpression
 import com.intellij.psi.PsiArrayInitializerExpression
 import com.intellij.psi.PsiArrayType
@@ -41,9 +40,6 @@ internal class StaticClassFactResolver(
     private val sourceCalls = callsWithSource.map { it.second }
 
     fun packagePatterns(callIndex: Int): StaticArgumentResult<List<String>> {
-        if (DumbService.isDumb(sourceCalls[callIndex].project)) {
-            return StaticArgumentResult.Unsupported("indexing mode")
-        }
         val call = sourceCalls[callIndex]
         val arguments = call.argumentList.expressions
         if (arguments.size != 1) {
@@ -74,9 +70,6 @@ internal class StaticClassFactResolver(
     }
 
     fun modifier(callIndex: Int): StaticArgumentResult<ClassModifier> {
-        if (DumbService.isDumb(sourceCalls[callIndex].project)) {
-            return StaticArgumentResult.Unsupported("indexing mode")
-        }
         val expression = sourceCalls[callIndex].argumentList.expressions.singleOrNull()?.unwrapped()
             ?: return StaticArgumentResult.Unsupported("modifier must be one enum constant")
         val reference = expression as? PsiReferenceExpression

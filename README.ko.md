@@ -64,7 +64,9 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 - ArchUnit과 같이 javac가 언어 명세에 따라 생성하는 멤버와 클래스도 평가합니다: 암묵적 기본 생성자, enum의 `values()`/`valueOf(String)`와 private 생성자, record의 canonical 생성자, accessor, component field, `equals`/`hashCode`/`toString`, 익명 클래스(단순 이름이 빈 문자열), 애너테이션이 붙은 패키지의 `package-info`. warning은 record header 또는 component, 타입 이름, 익명 클래스의 기반 타입, `package` 선언의 패키지 이름에 표시하고 대상을 함께 알려 줍니다. `$values()`, `$VALUES`, `this$0`, lambda 메서드처럼 컴파일러가 합성하는 멤버는 평가하지 않습니다
 - literal/Java 상수 `packages`와 해석 가능한 `packagesOf` class literal의 `@AnalyzeClasses` package scope, 두 배열이 비어 있으면 annotation을 붙인 클래스의 package
 - 순서와 개수에 관계없이 rule 끝에 붙은 `.because(...)`, `.as(...)`, `.allowEmptyShould(...)` 호출. 이 호출은 warning 대상을 바꾸지 않습니다. `because` reason은 literal이나 컴파일 타임 상수 식이면 표시하고, 상수가 아니면 reason 없이 live rule로 유지합니다. ArchUnit의 최종 rule 설명과 같이 `.as(...)`는 설명 전체를 바꾸므로 마지막 `.as(...)` 뒤의 `because`만 reason으로 표시합니다. modifier 뒤에 다른 호출이 이어지면 rule 전체를 metadata로만 보존합니다.
-- rule field 또는 해당 field를 선언한 test class의 실제 ArchUnit `@ArchIgnore`는 해당 rule을 live warning과 Rule Overview에서 제외합니다. 이름만 같은 다른 annotation은 rule을 비활성화하지 않으며, annotation을 제거하면 PSI 갱신 후 다시 발견합니다.
+- rule field나 method 또는 이를 선언한 test class의 실제 ArchUnit `@ArchIgnore`는 해당 rule을 live warning과 Rule Overview에서 제외합니다. 이름만 같은 다른 annotation은 rule을 비활성화하지 않으며, annotation을 제거하면 PSI 갱신 후 다시 발견합니다.
+
+스캔하는 Java source 파일에서 annotation이 ArchUnit의 `com.tngtech.archunit.junit.ArchTest`로 resolve되는 field와 method는 모두 발견하지만, 평가하는 것은 initializer가 rule call chain인 `static final` `ArchRule` field뿐입니다. ArchUnit은 실행하지만 ArchUnit Lens가 평가하지 않는 나머지 선언은 Rule Overview에 미지원으로 표시만 되며, 어떤 형태인지 알려 주는 reason과 힌트가 함께 나옵니다. `@ArchTest` method, `@ArchTest ArchTests` field(rule library 포함. 포함 관계는 따라가지 않으므로 포함된 class의 member는 그 class가 프로젝트의 Java source에 있고 제외되지 않았을 때만 표시됩니다), `static`이나 `final`이 아닌 field, `ArchRule`의 하위 타입(`ClassesShouldConjunction` 등)이나 `ArchRule`이 아닌 타입으로 선언된 field, initializer가 없거나 참조(`GeneralCodingRules` 상수 등)이거나 cast 또는 조건 연산식으로 감싸져 있거나 call chain이 아닌 field가 여기에 해당합니다. 이 선언들은 editor warning을 만들지 않습니다. 여러 형태에 해당하면 method, `ArchTests` field, 다른 타입, `static` 아님, `final` 아님, `ArchRule` 하위 타입, initializer 순서에서 처음 해당하는 형태를 reason으로 표시합니다. annotation이 ArchUnit의 `@ArchTest`로 resolve되지 않으면(예: `archunit-junit` 누락) 지금처럼 그 annotation이 붙은 `static final ArchRule` field는 읽지만 다른 항목은 추가하지 않습니다.
 
 `resideInAPackage(...)` / `resideInAnyPackage(...)`의 package identifier는 ArchUnit 1.4.1 `PackageMatcher`와 같은 의미로 해석합니다. `..service.*`, `com.example.(*)..`, `..[api|web]..`처럼 `*`, 중간의 `..`, `(*)` / `(**)` capture group, `[a|b]` alternation을 사용할 수 있습니다. ArchUnit이 rule 생성 시점에 거부하는 identifier가 있으면 rule 전체를 metadata로만 보존하고 Rule Overview에 `invalid package identifier` reason을 표시합니다.
 
@@ -72,7 +74,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 ## Rule Overview
 
-오른쪽 tool window bar에서 **ArchUnit Lens**를 열면 발견된 rule을 확인할 수 있습니다. overview에는 지원/미지원 rule field filter, 검색, source navigation, 현재 파일 기준 보기, subject/unsupported reason grouping, reason, scan metrics, package cache metrics, indexing/stale fallback 진단이 표시됩니다. scan exclusion 때문에 건너뛴 indexed candidate 파일이 있으면 스캔 진단(**진단**을 선택했을 때 표시)에 그 수를 generated source root의 파일과 제외 디렉터리의 파일로 나누어 한 줄 더 표시하며, `ArchUnit Lens scan completed` 로그에도 같은 수를 기록합니다.
+오른쪽 tool window bar에서 **ArchUnit Lens**를 열면 발견된 rule을 확인할 수 있습니다. overview에는 지원/미지원 `@ArchTest` field와 method filter, 검색, source navigation, 현재 파일 기준 보기, subject/unsupported reason grouping, reason, scan metrics, package cache metrics가 표시됩니다. scan exclusion 때문에 건너뛴 indexed candidate 파일이 있으면 스캔 진단(**진단**을 선택했을 때 표시)에 그 수를 generated source root의 파일과 제외 디렉터리의 파일로 나누어 한 줄 더 표시하며, `ArchUnit Lens scan completed` 로그에도 같은 수를 기록합니다. ArchUnit은 컴파일된 클래스만 분석하므로, 프로덕션 또는 테스트 Java source root 아래의 Java 파일만 rule source와 inspection 대상이 됩니다. resource 디렉터리의 템플릿이나 source root가 아닌 테스트 데이터 디렉터리처럼 그 밖에 있는 rule candidate는 무시하며, 스캔 진단에 그 수를 한 줄 더 표시합니다. 스캔은 제외 설정을 적용하기 전에 source root 밖의 후보를 무시 수에 집계합니다. 제외 디렉터리에 있는 후보도 source root 밖에 있으면 무시 수에 포함됩니다. 경고가 보이지 않으면 해당 디렉터리가 source root로 표시되어 있는지 확인하세요.
 
 검색은 상세 화면에 표시된 그대로의 rule 이름, 대상, polarity, scope, 대상 조건, 위반 조건, 이유, 지원 상태, rule 파일 이름을 대상으로 합니다. 그래서 상세 화면에서 복사한 `resideInPackages(..svc..)` 같은 조건으로 해당 rule을 찾을 수 있습니다. 검색어와 **지원**, **미지원**, **진단** filter를 바꾸면 다시 스캔하지 않고 마지막 스캔 결과를 다시 거릅니다. tool window가 보이는 동안에는 Java 소스를 수정하면 **새로고침** 없이 잠시 후 목록과 상세 내용에 반영되고, 숨겨져 있는 동안 수정한 내용은 다시 표시될 때 반영됩니다. 선택한 rule은 갱신과 filter 변경 후에도 선택된 상태로 남으며, 선택한 rule이 목록에서 사라졌을 때만 첫 번째 rule을 선택합니다.
 
@@ -82,7 +84,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 ### Rule 파일의 rule 상태
 
-rule을 선언한 Java 파일에서는 발견된 `@ArchTest static final ArchRule` field 이름 옆 gutter에 아이콘이 표시됩니다. live rule에는 초록색 체크(`InspectionsOK`), metadata-only rule에는 일시정지 아이콘(`InspectionsPause`)이 붙습니다. live rule은 편집 중 warning을 보고할 수 있지만, [설정](#설정)에서 해당 rule family를 끄면 보고하지 않습니다. tooltip에는 Rule Overview와 같은 상태, subject, scope 줄이 unsupported reason을 포함해 표시되고, 아이콘을 클릭하면 Rule Overview가 열리고 해당 rule을 선택합니다. 현재 overview 필터나 검색어 때문에 목록에 없으면 대신 상세 영역에 그 사실을 표시합니다. reason이 ArchUnit Lens가 평가할 수 없는 호출을 가리키고(인자 수 불일치, 지원하지 않는 인자, resolve할 수 없는 symbol) rule chain에서 그 reason에 맞는 호출이 정확히 하나이면, 그 호출의 method 이름부터 닫는 괄호까지에 reason을 담은 information 수준 highlight도 붙습니다. 지원하지 않거나 모호한 rule chain 같은 포괄적인 reason이나 맞는 호출이 없거나 둘 이상인 reason은 field에만 표시합니다. `@ArchTest`가 없는 field, scan exclusion으로 건너뛰는 rule 파일, rule field가 없는 Java 파일에는 아무것도 표시하지 않습니다. 상태는 열린 rule 파일만으로 계산하며 편집하면 갱신됩니다. [설정](#설정)의 **Rule 파일에 평가 상태와 미지원 호출 표시**로 끌 수 있고, 아이콘만 숨기려면 **Settings | Editor | General | Gutter Icons**를 사용합니다.
+rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이름 옆 gutter에 아이콘이 표시됩니다. live rule에는 초록색 체크(`InspectionsOK`), metadata-only rule에는 일시정지 아이콘(`InspectionsPause`)이 붙습니다. live rule은 편집 중 warning을 보고할 수 있지만, [설정](#설정)에서 해당 rule family를 끄면 보고하지 않습니다. tooltip에는 Rule Overview와 같은 상태, subject, scope 줄이 unsupported reason을 포함해 표시되고, 평가하지 않는 선언 형태이면 힌트도 표시되며, 아이콘을 클릭하면 Rule Overview가 열리고 해당 rule을 선택합니다. 현재 overview 필터나 검색어 때문에 목록에 없으면 대신 상세 영역에 그 사실을 표시합니다. reason이 ArchUnit Lens가 평가할 수 없는 호출을 가리키고(인자 수 불일치, 지원하지 않는 인자, resolve할 수 없는 symbol) rule chain에서 그 reason에 맞는 호출이 정확히 하나이면, 그 호출의 method 이름부터 닫는 괄호까지에 reason을 담은 information 수준 highlight도 붙습니다. 지원하지 않거나 모호한 rule chain 같은 포괄적인 reason이나 맞는 호출이 없거나 둘 이상인 reason은 field에만 표시합니다. Java source root 밖에 있거나 스캔에서 제외된 rule 파일에는 아이콘과 highlight가 표시되지 않습니다. 아이콘은 스캔에서 발견한 `@ArchTest` field와 method에만, 호출 highlight는 평가 대상 선언인 field에만 표시됩니다. 상태는 열린 rule 파일만으로 계산하며 편집하면 갱신됩니다. [설정](#설정)의 **Rule 파일에 평가 상태와 미지원 호출 표시**로 끌 수 있고, 아이콘만 숨기려면 **Settings | Editor | General | Gutter Icons**를 사용합니다.
 
 ## Quick Fix
 
@@ -100,7 +102,7 @@ dependency 위반은 navigation/explanation 중심입니다. 플러그인은 imp
 ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하지 않습니다. 현재 다음에는 live warning을 만들지 않습니다.
 
 - custom `ArchCondition`, `DescribedPredicate`, helper method, rule-side lambda
-- method-style `@ArchTest` rule
+- method-style `@ArchTest` rule, `@ArchTest ArchTests` 포함, initializer가 rule call chain인 `static final ArchRule` field가 아닌 `@ArchTest` field(Rule Overview에 표시만 함)
 - Kotlin ArchUnit rule parsing 또는 Kotlin target-source inspection
 - resolved referenced class가 없는 unused wildcard import statement
 - resolve되지 않는 dependency reference. resolve 실패는 의도적으로 warning을 만들지 않습니다.
@@ -108,6 +110,8 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 - 문서화된 positive/negative declaration subset 밖의 임의 member rule
 - exact code-access subset 밖의 positive/class condition `orShould()`(bounded negative `noFields()`/`noMethods()` condition tree는 지원)
 - custom, dynamic, lambda를 포함한 helper-backed, unresolved 또는 그 밖의 미지원 sibling이 하나라도 포함된 condition tree
+
+IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가하지 않고, rule 파일에 rule 상태를 표시하지 않으며, Rule Overview도 새로 고치지 않습니다. 이때 IDE는 Rule Overview 내용을 가립니다. 인덱싱 전에 표시된 warning은 인덱싱 중에는 갱신되지 않습니다. 인덱싱이 끝나면 IDE가 inspection을 다시 실행하고, 인덱싱 중에 요청된 Rule Overview 새로 고침도 그때 실행됩니다.
 
 ## 설정
 
@@ -117,7 +121,7 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 
 - 플러그인 버전: `0.3.3`
 - Gradle toolchain과 GitHub Actions CI: JDK 21 사용
-- ArchUnit reference source는 `gradle.properties`의 `archUnit.reference.version`으로 고정하고 로컬 DSL 분석용으로만 풀어둡니다. ArchUnit은 플러그인 compile/runtime classpath에 올라가지 않습니다.
+- ArchUnit reference source는 `gradle/libs.versions.toml`의 `archunit` 버전으로 고정하고 로컬 DSL 분석용으로만 풀어둡니다. ArchUnit은 플러그인 compile/runtime classpath에 올라가지 않습니다.
 
 ```sh
 ./gradlew runIde
@@ -139,8 +143,8 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 
 warning이 뜨지 않는다면 다음을 확인하세요.
 
-1. rule이 `@ArchTest static final ArchRule` field인지 확인합니다.
+1. rule이 initializer가 rule call chain인 `@ArchTest static final ArchRule` field인지 확인합니다. 다른 선언 형태이면 Rule Overview가 그 형태를 알려 줍니다.
 2. `@AnalyzeClasses(packages = ...)`가 있다면 현재 Java 파일 package가 scope 안인지 확인합니다.
 3. [support matrix](docs/rule-support-matrix.md)에서 rule 형태를 확인합니다.
-4. rule 파일에서 rule field의 gutter 아이콘을 확인하거나([Rule 파일의 rule 상태](#rule-파일의-rule-상태) 참고), **ArchUnit Lens** tool window에서 unsupported metadata, scan metrics, 스캔에서 제외된 candidate 파일 수를 확인합니다([설정](#설정) 참고). rule은 프로젝트 index로 찾으므로 rule 파일을 열어 둘 필요가 없습니다. 발견된 rule이 없으면 overview가 ArchUnit이 프로젝트 library에 없는 경우, 스캔 제외로 건너뛴 candidate, `static final ArchRule` field가 없는 `@ArchTest` 파일 같은 가능한 원인을 보여 줍니다. **현재 파일만**을 켠 상태에서 "이 package에 적용되는 rule이 없습니다"가 보이면 rule은 프로젝트의 다른 곳에 있다는 뜻입니다.
+4. rule field의 gutter 아이콘을 확인하거나([Rule 파일의 rule 상태](#rule-파일의-rule-상태) 참고), **ArchUnit Lens** tool window에서 unsupported metadata, scan metrics, 스캔 제외 설정이나 source root 밖에 있어서 건너뛴 후보를 확인합니다([설정](#설정) 참고). rule은 프로젝트 index로 찾으므로 rule 파일을 열어 둘 필요가 없습니다. 발견된 rule이 없으면 overview에서 ArchUnit 라이브러리 누락, 스캔 중 건너뛴 후보, `ArchTest`를 언급하지만 표시할 수 있는 `@ArchTest` member가 없는 파일(예: annotation이 ArchUnit의 것으로 resolve되지 않는 경우) 등 가능한 원인을 확인할 수 있습니다. **현재 파일만**을 켠 상태에서 "이 package에 적용되는 rule이 없습니다"가 보이면 rule은 프로젝트의 다른 곳에 있다는 뜻입니다.
 5. `runIde`에서는 IDE log에서 `ArchUnit Lens scan completed`를 검색합니다.

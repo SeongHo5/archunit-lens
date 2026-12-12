@@ -12,12 +12,21 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.xmlb.SkipDefaultsSerializationFilter
 import com.intellij.util.xmlb.XmlSerializer
 import io.github.archunitlens.rules.ScanExclusions
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.awt.Component
 import java.awt.Container
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.JTextField
 
 class ArchUnitLensSettingsTest : BasePlatformTestCase() {
+    private val settings: ArchUnitLensSettings get() = service()
+
+    override fun setUp() {
+        super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+    }
+
     fun testApplicationSettingsStorageDisablesRoaming() {
         val state = ArchUnitLensSettings::class.java.getAnnotation(State::class.java)
 
@@ -62,149 +71,131 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
     }
 
     fun testStoredLegacyExclusionDefaultMigratesToCurrentDefault() {
-        withRestoredSettings { settings ->
-            settings.loadState(storedState("""<option name="excludedPathFragments" value="build/generated,generated" />"""))
+        settings.loadState(storedState("""<option name="excludedPathFragments" value="build/generated,generated" />"""))
 
-            assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, settings.state.excludedPathFragments)
-            assertNull(persistedExcludedPathFragments(settings.state))
+        assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, settings.state.excludedPathFragments)
+        assertNull(persistedExcludedPathFragments(settings.state))
 
-            settings.loadState(storedState("""<option name="excludedPathFragments" value="build/generated,generated,gen" />"""))
+        settings.loadState(storedState("""<option name="excludedPathFragments" value="build/generated,generated,gen" />"""))
 
-            assertEquals("build/generated,generated,gen", settings.state.excludedPathFragments)
-            assertEquals("build/generated,generated,gen", persistedExcludedPathFragments(settings.state))
-        }
+        assertEquals("build/generated,generated,gen", settings.state.excludedPathFragments)
+        assertEquals("build/generated,generated,gen", persistedExcludedPathFragments(settings.state))
     }
 
     fun testStorageWithoutExclusionValueLoadsCurrentDefault() {
-        withRestoredSettings { settings ->
-            // Settings saved while the legacy default was active omit the exclusion option, like any default value.
-            settings.loadState(storedState("""<option name="metricsLoggingEnabled" value="false" />"""))
+        // Settings saved while the legacy default was active omit the exclusion option, like any default value.
+        settings.loadState(storedState("""<option name="metricsLoggingEnabled" value="false" />"""))
 
-            assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, settings.state.excludedPathFragments)
-            assertFalse(settings.state.metricsLoggingEnabled)
-        }
+        assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, settings.state.excludedPathFragments)
+        assertFalse(settings.state.metricsLoggingEnabled)
     }
 
     fun testStoredCustomExclusionIsKeptAndMatchedByDirectorySegment() {
-        withRestoredSettings { settings ->
-            settings.loadState(storedState("""<option name="excludedPathFragments" value="build/generated,gen" />"""))
+        settings.loadState(storedState("""<option name="excludedPathFragments" value="build/generated,gen" />"""))
 
-            assertEquals("build/generated,gen", settings.state.excludedPathFragments)
-            assertEquals("build/generated,gen", persistedExcludedPathFragments(settings.state))
-            val exclusions = ScanExclusions.parse(settings.state.excludedPathFragments)
-            assertTrue(exclusions.excludes(listOf("module", "build", "generated", "sources")))
-            assertTrue(exclusions.excludes(listOf("src", "gen", "com")))
-            assertFalse(exclusions.excludes(listOf("src", "generated", "com")))
-            assertFalse(exclusions.excludes(listOf("src", "gen-src", "com")))
-        }
+        assertEquals("build/generated,gen", settings.state.excludedPathFragments)
+        assertEquals("build/generated,gen", persistedExcludedPathFragments(settings.state))
+        val exclusions = ScanExclusions.parse(settings.state.excludedPathFragments)
+        assertTrue(exclusions.excludes(listOf("module", "build", "generated", "sources")))
+        assertTrue(exclusions.excludes(listOf("src", "gen", "com")))
+        assertFalse(exclusions.excludes(listOf("src", "generated", "com")))
+        assertFalse(exclusions.excludes(listOf("src", "gen-src", "com")))
     }
 
     fun testApplyWithSurroundingWhitespaceInExclusionPathsLeavesConfigurableUnmodified() {
-        withRestoredSettings { settings ->
-            settings.loadState(ArchUnitLensSettingsState())
-            val configurable = ArchUnitLensConfigurable()
-            val field = configurable.createComponent().exclusionPathsField()
-            try {
-                field.text = "generated,gen"
-                assertTrue(configurable.isModified())
+        settings.loadState(ArchUnitLensSettingsState())
+        val configurable = ArchUnitLensConfigurable()
+        val field = configurable.createComponent().exclusionPathsField()
+        try {
+            field.text = "generated,gen"
+            assertTrue(configurable.isModified())
 
-                field.text = "  generated,gen \t"
-                assertTrue(configurable.isModified())
-                configurable.apply()
+            field.text = "  generated,gen \t"
+            assertTrue(configurable.isModified())
+            configurable.apply()
 
-                assertEquals("generated,gen", settings.state.excludedPathFragments)
-                assertFalse(configurable.isModified())
+            assertEquals("generated,gen", settings.state.excludedPathFragments)
+            assertFalse(configurable.isModified())
 
-                field.text = "generated,gen  "
-                assertFalse(configurable.isModified())
-            } finally {
-                configurable.disposeUIResources()
-            }
+            field.text = "generated,gen  "
+            assertFalse(configurable.isModified())
+        } finally {
+            configurable.disposeUIResources()
         }
     }
 
     fun testLoadStateWithDifferentInspectionPreferencePublishesSettingsChanged() {
-        withRestoredSettings { settings ->
-            settings.loadState(ArchUnitLensSettingsState())
-            val published = subscribeToSettingsChanges()
+        settings.loadState(ArchUnitLensSettingsState())
+        val published = subscribeToSettingsChanges()
 
-            settings.loadState(ArchUnitLensSettingsState().also { it.dependencyRulesEnabled = false })
+        settings.loadState(ArchUnitLensSettingsState().also { it.dependencyRulesEnabled = false })
 
-            assertEquals(1, published.get())
-            assertFalse(settings.state.dependencyRulesEnabled)
-        }
+        assertEquals(1, published.get())
+        assertFalse(settings.state.dependencyRulesEnabled)
     }
 
     fun testLoadStateWithDifferentExclusionOrOverviewPreferencePublishesSettingsChanged() {
-        withRestoredSettings { settings ->
-            settings.loadState(ArchUnitLensSettingsState())
-            val published = subscribeToSettingsChanges()
+        settings.loadState(ArchUnitLensSettingsState())
+        val published = subscribeToSettingsChanges()
 
-            settings.loadState(ArchUnitLensSettingsState().also { it.excludedPathFragments = "gen" })
-            assertEquals(1, published.get())
+        settings.loadState(ArchUnitLensSettingsState().also { it.excludedPathFragments = "gen" })
+        assertEquals(1, published.get())
 
-            settings.loadState(
-                ArchUnitLensSettingsState().also {
-                    it.excludedPathFragments = "gen"
-                    it.showDiagnosticsInOverview = false
-                },
-            )
-            assertEquals(2, published.get())
-        }
+        settings.loadState(
+            ArchUnitLensSettingsState().also {
+                it.excludedPathFragments = "gen"
+                it.showDiagnosticsInOverview = false
+            },
+        )
+        assertEquals(2, published.get())
     }
 
     fun testLoadStateWithEqualStateDoesNotPublishSettingsChanged() {
-        withRestoredSettings { settings ->
-            settings.loadState(ArchUnitLensSettingsState().also { it.annotationRulesEnabled = false })
-            val published = subscribeToSettingsChanges()
+        settings.loadState(ArchUnitLensSettingsState().also { it.annotationRulesEnabled = false })
+        val published = subscribeToSettingsChanges()
 
-            settings.loadState(ArchUnitLensSettingsState().also { it.annotationRulesEnabled = false })
-            assertEquals(0, published.get())
+        settings.loadState(ArchUnitLensSettingsState().also { it.annotationRulesEnabled = false })
+        assertEquals(0, published.get())
 
-            settings.loadState(
-                ArchUnitLensSettingsState().also {
-                    it.annotationRulesEnabled = false
-                    it.dependencyRulesEnabled = false
-                },
-            )
-            assertEquals(1, published.get())
-        }
+        settings.loadState(
+            ArchUnitLensSettingsState().also {
+                it.annotationRulesEnabled = false
+                it.dependencyRulesEnabled = false
+            },
+        )
+        assertEquals(1, published.get())
     }
 
     fun testLoadStateWithOnlyMetricsLoggingChangeDoesNotPublishSettingsChanged() {
-        withRestoredSettings { settings ->
-            settings.loadState(ArchUnitLensSettingsState())
-            val published = subscribeToSettingsChanges()
+        settings.loadState(ArchUnitLensSettingsState())
+        val published = subscribeToSettingsChanges()
 
-            settings.loadState(ArchUnitLensSettingsState().also { it.metricsLoggingEnabled = false })
-            assertEquals(0, published.get())
+        settings.loadState(ArchUnitLensSettingsState().also { it.metricsLoggingEnabled = false })
+        assertEquals(0, published.get())
 
-            settings.loadState(ArchUnitLensSettingsState().also { it.interfaceRulesEnabled = false })
-            assertEquals(1, published.get())
-        }
+        settings.loadState(ArchUnitLensSettingsState().also { it.interfaceRulesEnabled = false })
+        assertEquals(1, published.get())
     }
 
     fun testRuleFileStatusChangeRestartsEditorAnalysisWithoutPublishingSettingsChanged() {
-        withRestoredSettings { settings ->
-            settings.loadState(ArchUnitLensSettingsState())
-            myFixture.configureByText("Plain.java", "class Plain {}")
-            myFixture.doHighlighting()
-            val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
-            assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
-            val published = subscribeToSettingsChanges()
+        settings.loadState(ArchUnitLensSettingsState())
+        myFixture.configureByText("Plain.java", "class Plain {}")
+        myFixture.doHighlighting()
+        val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
+        assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
+        val published = subscribeToSettingsChanges()
 
-            settings.loadState(ArchUnitLensSettingsState().also { it.metricsLoggingEnabled = false })
-            assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
+        settings.loadState(ArchUnitLensSettingsState().also { it.metricsLoggingEnabled = false })
+        assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
 
-            settings.loadState(ArchUnitLensSettingsState().also { it.showRuleStatusInRuleFiles = false })
-            assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
-            assertEquals(0, published.get())
+        settings.loadState(ArchUnitLensSettingsState().also { it.showRuleStatusInRuleFiles = false })
+        assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+        assertEquals(0, published.get())
 
-            myFixture.doHighlighting()
-            settings.update { it.showRuleStatusInRuleFiles = true }
-            assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
-            assertEquals(0, published.get())
-        }
+        myFixture.doHighlighting()
+        settings.update { it.showRuleStatusInRuleFiles = true }
+        assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+        assertEquals(0, published.get())
     }
 
     fun testLoadStateBeforeInitializationDoesNotPublishSettingsChanged() {
@@ -223,29 +214,25 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
     }
 
     fun testLoadStateTrimsStoredExclusionPaths() {
-        withRestoredSettings { settings ->
-            settings.loadState(storedState("""<option name="excludedPathFragments" value="  gen,src " />"""))
+        settings.loadState(storedState("""<option name="excludedPathFragments" value="  gen,src " />"""))
 
-            assertEquals("gen,src", settings.state.excludedPathFragments)
-        }
+        assertEquals("gen,src", settings.state.excludedPathFragments)
     }
 
     fun testLoadStateOffTheEdtPublishesOnTheEdt() {
-        withRestoredSettings { settings ->
-            settings.loadState(ArchUnitLensSettingsState())
-            val threads = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
-            ApplicationManager.getApplication().messageBus.connect(testRootDisposable).subscribe(
-                ARCH_UNIT_LENS_SETTINGS_CHANGED,
-                ArchUnitLensSettingsListener { threads += ApplicationManager.getApplication().isDispatchThread },
-            )
+        settings.loadState(ArchUnitLensSettingsState())
+        val threads = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        ApplicationManager.getApplication().messageBus.connect(testRootDisposable).subscribe(
+            ARCH_UNIT_LENS_SETTINGS_CHANGED,
+            ArchUnitLensSettingsListener { threads += ApplicationManager.getApplication().isDispatchThread },
+        )
 
-            ApplicationManager.getApplication().executeOnPooledThread {
-                settings.loadState(ArchUnitLensSettingsState().also { it.classNamingRulesEnabled = false })
-            }.get()
-            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        ApplicationManager.getApplication().executeOnPooledThread {
+            settings.loadState(ArchUnitLensSettingsState().also { it.classNamingRulesEnabled = false })
+        }.get(10, TimeUnit.SECONDS)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
 
-            assertEquals(listOf(true), threads.toList())
-        }
+        assertEquals(listOf(true), threads.toList())
     }
 
     private fun subscribeToSettingsChanges(): AtomicInteger {
@@ -260,16 +247,6 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
     private fun Component.exclusionPathsField(): JTextField = allComponents().filterIsInstance<JTextField>().single()
 
     private fun Component.allComponents(): List<Component> = listOf(this) + ((this as? Container)?.components?.flatMap { it.allComponents() } ?: emptyList())
-
-    private fun withRestoredSettings(action: (ArchUnitLensSettings) -> Unit) {
-        val settings = service<ArchUnitLensSettings>()
-        val original = settings.state
-        try {
-            action(settings)
-        } finally {
-            settings.loadState(original)
-        }
-    }
 
     /** Deserializes the component element of `archUnitLens.xml` the way the platform does before calling `loadState`. */
     private fun storedState(options: String): ArchUnitLensSettingsState = XmlSerializer.deserialize(

@@ -1,6 +1,5 @@
 package io.github.archunitlens.rules.evaluator
 
-import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
@@ -18,6 +17,8 @@ import io.github.archunitlens.rules.InterfaceNamingRule
 import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.findClassByBinaryName
+import io.github.archunitlens.rules.jvmBinaryName
 
 internal sealed interface ClassConditionViolation {
     data class MissingAnnotation(val qualifiedName: String) : ClassConditionViolation
@@ -63,22 +64,6 @@ object ClassSubjectEvaluator {
         packageName: String,
     ): List<ClassConditionViolation> = evaluateCondition(aClass, packageName, rule.condition).orEmpty()
 
-    fun appliesToPackage(
-        rule: PackageDependencyBanRule,
-        packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) &&
-        rule.compiledSourcePackagePatterns.any { it.matches(packageName) }
-
-    fun appliesToPackage(
-        rule: ClassNameSuffixRule,
-        packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) && rule.compiledSourcePackagePattern.matches(packageName)
-
-    fun appliesToPackage(
-        rule: ForbiddenAnnotationRule,
-        packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) && rule.compiledSourcePackagePattern.matches(packageName)
-
     fun matchedForbiddenDependencyPattern(
         rule: PackageDependencyBanRule,
         targetPackageName: String,
@@ -95,8 +80,8 @@ object ClassSubjectEvaluator {
         aClass: PsiClass,
         rule: InterfaceNamingRule,
     ): Boolean {
-        if (aClass.qualifiedName == rule.assignableToQualifiedName) return false
-        val targetClass = JavaPsiFacade.getInstance(aClass.project).findClass(rule.assignableToQualifiedName, aClass.resolveScope)
+        if (aClass.jvmBinaryName == rule.assignableToQualifiedName) return false
+        val targetClass = findClassByBinaryName(aClass.project, rule.assignableToQualifiedName, aClass.resolveScope)
             ?: return false
         return isAssignableTo(aClass, targetClass) == false
     }
@@ -161,15 +146,15 @@ object ClassSubjectEvaluator {
         is PredicateExpr.AreAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)
         is PredicateExpr.AreNotAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)?.not()
         is PredicateExpr.AreAssignableTo -> {
-            val target = JavaPsiFacade.getInstance(aClass.project).findClass(predicate.qualifiedName, aClass.resolveScope)
+            val target = findClassByBinaryName(aClass.project, predicate.qualifiedName, aClass.resolveScope)
                 ?: return null
             (aClass == target || aClass.isInheritor(target, true)) == predicate.expected
         }
         is PredicateExpr.Implement -> {
             val target = aClass.implementsListTypes
                 .mapNotNull(PsiClassType::resolve)
-                .firstOrNull { it.qualifiedName == predicate.qualifiedName }
-                ?: JavaPsiFacade.getInstance(aClass.project).findClass(predicate.qualifiedName, aClass.resolveScope)
+                .firstOrNull { it.jvmBinaryName == predicate.qualifiedName }
+                ?: findClassByBinaryName(aClass.project, predicate.qualifiedName, aClass.resolveScope)
                     ?.takeIf { it.isInterface } ?: return null
             val implementsTarget = !aClass.isInterface &&
                 (
@@ -279,9 +264,9 @@ object ClassSubjectEvaluator {
             }
         }
         is ConditionExpr.BeAssignableTo -> {
-            val targetClass = JavaPsiFacade.getInstance(aClass.project).findClass(condition.qualifiedName, aClass.resolveScope)
+            val targetClass = findClassByBinaryName(aClass.project, condition.qualifiedName, aClass.resolveScope)
                 ?: return null
-            val assignable = aClass.qualifiedName == condition.qualifiedName || (isAssignableTo(aClass, targetClass) ?: return null)
+            val assignable = aClass.jvmBinaryName == condition.qualifiedName || (isAssignableTo(aClass, targetClass) ?: return null)
             if (assignable) {
                 emptyList()
             } else {

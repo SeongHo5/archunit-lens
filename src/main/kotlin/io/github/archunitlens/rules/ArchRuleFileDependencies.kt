@@ -69,10 +69,13 @@ internal data class ArchRuleFileEnvironment(
  *
  * Besides the rule file itself, the result depends on the content of every project Java source file that a
  * consulted name resolved into: `@ArchTest`, `@ArchIgnore`, and `@AnalyzeClasses` declarations,
- * `ArchRule` field types, entry-point owners, class-literal targets, constants and the constants their
- * initializers use, qualified string type lookups, the supertypes searched for inherited members, and
- * static-import owners. Compiled library classes change only with the project roots. Dumb-mode
- * transitions invalidate results that may have been computed while indexes were incomplete.
+ * the declared types of `@ArchTest` fields and their supertypes, entry-point owners, class-literal targets, constants
+ * and the constants their initializers use, binary string type lookups, the supertypes searched for inherited members, and
+ * static-import owners. Compiled library classes change only with the project roots. Results are computed only
+ * in smart mode, but smart mode does not mean the indexes are complete: after a root change, files of a new
+ * library are indexed later, and a class that did not resolve before becomes resolvable without any further Java
+ * or root change. The [DumbService] modification count, which advances with every indexing run and every scan
+ * for unindexed files, therefore invalidates the results.
  *
  * A name resolved through an on-demand or implicit `java.lang` import is shadowed by a class with the same
  * simple name that appears in the referencing file's package or in another on-demand imported package, so
@@ -142,7 +145,7 @@ internal class ArchRuleFileDependencies private constructor(
         @RequiresReadLock
         fun collect(
             file: PsiJavaFile,
-            sources: List<ArchRuleSource>,
+            sources: List<ArchTestSource>,
             environment: ArchRuleFileEnvironment,
         ): ArchRuleFileDependencies {
             val collector = DependencyCollector(file)
@@ -189,17 +192,30 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
     var dependsOnAllPsiChanges = false
         private set
 
-    fun collect(sources: List<ArchRuleSource>) {
+    fun collect(sources: List<ArchTestSource>) {
         PsiTreeUtil.findChildrenOfType(ruleFile, PsiAnnotation::class.java).forEach(::trackDiscoveryAnnotation)
-        PsiTreeUtil.findChildrenOfType(ruleFile, PsiField::class.java).forEach { field ->
-            field.typeElement?.innermostComponentReferenceElement
-                ?.takeIf { it.referenceName == ARCH_RULE_NAME }
-                ?.let(::trackTypeReference)
+        PsiTreeUtil.findChildrenOfType(ruleFile, PsiField::class.java)
+            .filter { field -> field.modifierList?.annotations?.any { it.nameReferenceElement?.referenceName == ARCH_TEST_NAME } == true }
+            .forEach(::trackDeclaredType)
+        sources.forEach { source ->
+            when (source) {
+                is ArchRuleSource -> trackInitializer(source.initializer)
+                is UnsupportedArchTestSource -> source.initializer?.let(::trackInitializer)
+            }
         }
-        sources.forEach { trackInitializer(it.initializer) }
         while (pendingSuperReferences.isNotEmpty()) {
             trackTypeReference(pendingSuperReferences.removeFirst())
         }
+    }
+
+    /**
+     * [ArchRuleSourceFinder] tells `ArchRule`, its subtypes, `ArchTests`, and other types apart by the resolved class
+     * hierarchy of an `@ArchTest` field's declared type.
+     */
+    private fun trackDeclaredType(field: PsiField) {
+        val reference = field.typeElement?.innermostComponentReferenceElement ?: return
+        trackTypeReference(reference)
+        (reference.resolve() as? PsiClass)?.let(::trackHierarchy)
     }
 
     /** `@ArchTest`, `@ArchIgnore`, and `@AnalyzeClasses` are recognized by resolved identity; other names cannot match. */
@@ -234,7 +250,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
             .forEach { call ->
                 call.argumentList.expressions.forEach { argument ->
                     val literal = argument.unwrapped() as? PsiLiteralExpression ?: return@forEach
-                    trackQualifiedTypeLookup(literal.value as? String, initializer)
+                    trackBinaryTypeLookup(literal.value as? String, initializer)
                 }
             }
     }
@@ -243,12 +259,12 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
         literal.operand.innermostComponentReferenceElement?.let(::trackTypeReference)
     }
 
-    private fun trackQualifiedTypeLookup(
-        qualifiedName: String?,
+    private fun trackBinaryTypeLookup(
+        binaryName: String?,
         context: PsiElement,
     ) {
-        if (qualifiedName == null || '.' !in qualifiedName) return
-        val found = JavaPsiFacade.getInstance(context.project).findClass(qualifiedName, context.resolveScope)
+        if (binaryName.isNullOrEmpty()) return
+        val found = findClassByBinaryName(context.project, binaryName, context.resolveScope)
         if (found == null) dependsOnJavaChanges = true else trackDeclaration(found)
     }
 
@@ -459,10 +475,10 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
     private inline fun <reified T : PsiElement> PsiElement.selfAndDescendants(): Collection<T> = PsiTreeUtil.findChildrenOfAnyType(this, false, T::class.java)
 }
 
-private const val ARCH_RULE_NAME = "ArchRule"
+private const val ARCH_TEST_NAME = "ArchTest"
 private const val JAVA_LANG_PACKAGE = "java.lang"
 private const val ANALYZE_CLASSES_NAME = "AnalyzeClasses"
-private val DISCOVERY_ANNOTATION_NAMES = setOf("ArchTest", "ArchIgnore", ANALYZE_CLASSES_NAME)
+private val DISCOVERY_ANNOTATION_NAMES = setOf(ARCH_TEST_NAME, "ArchIgnore", ANALYZE_CLASSES_NAME)
 
 /** DSL methods whose dotted String arguments [ArchRuleParser] may look up as qualified class names. */
 private val TYPE_NAME_ARGUMENT_METHODS = setOf(

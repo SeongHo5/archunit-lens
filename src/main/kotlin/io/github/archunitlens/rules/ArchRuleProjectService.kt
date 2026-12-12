@@ -5,7 +5,6 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.Logger
-import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.roots.ProjectRootModificationTracker
@@ -28,6 +27,11 @@ import java.util.concurrent.atomic.AtomicReference
  * ordinary Java files to PSI during rule discovery. Only likely `@ArchTest`
  * files are inspected further, and a rule file is parsed again only when its
  * content or an input recorded in [ArchRuleFileDependencies] changed.
+ *
+ * Discovery needs the indexes, so it must run in smart mode. Its callers, the inspection and the Rule Overview
+ * refresh, are not dumb-aware, so the platform does not run them while the IDE indexes, and the inspection returns
+ * an empty visitor at its entry when it is called during indexing anyway. A call during indexing returns the cached
+ * snapshot while it is current and can throw `IndexNotReadyException` when it is stale.
  */
 @Service(Service.Level.PROJECT)
 class ArchRuleProjectService(private val project: Project) {
@@ -82,35 +86,19 @@ class ArchRuleProjectService(private val project: Project) {
                 return cachedSnapshot
             }
 
-            val nextSnapshot = if (DumbService.isDumb(project)) {
-                val clearedSnapshot = cachedSnapshot.clearPackageLookupCache(currentModificationCount)
-                clearedSnapshot.copy(
-                    scanMetrics = clearedSnapshot.scanMetrics.withPackageLookupMetrics(
-                        indexingStatus = ArchRuleIndexingStatus.INDEXING,
-                        staleCacheFallback = cachedSnapshot.modificationCount >= 0,
-                    ),
-                ).also { snapshot ->
-                    logMetrics {
-                        "ArchUnit Lens scan deferred during indexing: " +
-                            "staleCacheFallback=${snapshot.scanMetrics.staleCacheFallback}, " +
-                            "cachedRules=${snapshot.discoveries.size}"
-                    }
-                }
-            } else {
-                val discoveryResult = collectDiscoveries(
-                    cachedRuleFiles = cachedSnapshot.ruleFiles,
-                    scanExclusions = ScanExclusions.parse(settingsFingerprint),
-                )
-                ArchRuleCacheSnapshot(
-                    modificationCount = currentModificationCount,
-                    projectRootModificationCount = currentProjectRootModificationCount,
-                    discoverySettingsFingerprint = settingsFingerprint,
-                    discoveries = discoveryResult.discoveries,
-                    ruleFiles = discoveryResult.ruleFiles,
-                    packageLookupModificationCount = currentModificationCount,
-                    scanMetrics = discoveryResult.scanMetrics,
-                )
-            }
+            val discoveryResult = collectDiscoveries(
+                cachedRuleFiles = cachedSnapshot.ruleFiles,
+                scanExclusions = ScanExclusions.parse(settingsFingerprint),
+            )
+            val nextSnapshot = ArchRuleCacheSnapshot(
+                modificationCount = currentModificationCount,
+                projectRootModificationCount = currentProjectRootModificationCount,
+                discoverySettingsFingerprint = settingsFingerprint,
+                discoveries = discoveryResult.discoveries,
+                ruleFiles = discoveryResult.ruleFiles,
+                packageLookupModificationCount = currentModificationCount,
+                scanMetrics = discoveryResult.scanMetrics,
+            )
             if (cache.compareAndSet(cachedSnapshot, nextSnapshot)) {
                 return nextSnapshot
             }
@@ -185,23 +173,21 @@ class ArchRuleProjectService(private val project: Project) {
             supportedRules = rules.count { it.liveRule != null },
             unsupportedRules = rules.count { it.liveRule == null },
             durationMs = durationMs,
-            indexingStatus = ArchRuleIndexingStatus.SMART,
-            staleCacheFallback = false,
             excludedGeneratedSourceFiles = candidates.excludedGeneratedSourceFiles,
             excludedDirectoryFiles = candidates.excludedDirectoryFiles,
+            ignoredOutsideSourceRootFiles = candidates.ignoredOutsideSourceRootFiles,
         )
         logMetrics {
             "ArchUnit Lens scan completed: indexedJavaCandidateFiles=${scanMetrics.indexedJavaCandidateFiles}, " +
                 "excludedCandidateFiles=${scanMetrics.excludedCandidateFiles}, " +
                 "excludedGeneratedSourceFiles=${scanMetrics.excludedGeneratedSourceFiles}, " +
                 "excludedDirectoryFiles=${scanMetrics.excludedDirectoryFiles}, " +
+                "ignoredOutsideSourceRootFiles=${scanMetrics.ignoredOutsideSourceRootFiles}, " +
                 "archRuleCandidateFiles=${scanMetrics.archRuleCandidateFiles}, " +
                 "parsedRuleCandidateFiles=${scanMetrics.parsedRuleCandidateFiles}, " +
                 "archRuleSources=${scanMetrics.archRuleSources}, " +
                 "supportedRules=${scanMetrics.supportedRules}, " +
                 "unsupportedRules=${scanMetrics.unsupportedRules}, " +
-                "indexingStatus=${scanMetrics.indexingStatus}, " +
-                "staleCacheFallback=${scanMetrics.staleCacheFallback}, " +
                 "durationMs=${scanMetrics.durationMs}"
         }
         return ArchRuleDiscoveryResult(
@@ -236,6 +222,7 @@ class ArchRuleProjectService(private val project: Project) {
         val files = linkedSetOf<VirtualFile>()
         var excludedGeneratedSourceFiles = 0
         var excludedDirectoryFiles = 0
+        var ignoredOutsideSourceRootFiles = 0
         PsiSearchHelper.getInstance(project).processCandidateFilesForText(
             GlobalSearchScope.projectScope(project),
             UsageSearchContext.IN_CODE,
@@ -243,15 +230,24 @@ class ArchRuleProjectService(private val project: Project) {
             ARCH_TEST_WORD,
         ) { file ->
             if (file.fileType == JavaFileType.INSTANCE && !projectFileIndex.isInLibrary(file)) {
-                when (scanExclusions.exclusionReason(file, projectFileIndex)) {
-                    null -> files += file
-                    ScanExclusionReason.GENERATED_SOURCE_ROOT -> excludedGeneratedSourceFiles++
-                    ScanExclusionReason.EXCLUDED_DIRECTORY -> excludedDirectoryFiles++
+                if (!projectFileIndex.isInJavaSourceRoot(file)) {
+                    ignoredOutsideSourceRootFiles++
+                } else {
+                    when (scanExclusions.exclusionReason(file, projectFileIndex)) {
+                        null -> files += file
+                        ScanExclusionReason.GENERATED_SOURCE_ROOT -> excludedGeneratedSourceFiles++
+                        ScanExclusionReason.EXCLUDED_DIRECTORY -> excludedDirectoryFiles++
+                    }
                 }
             }
             true
         }
-        return IndexedRuleCandidates(files, excludedGeneratedSourceFiles, excludedDirectoryFiles)
+        return IndexedRuleCandidates(
+            files,
+            excludedGeneratedSourceFiles,
+            excludedDirectoryFiles,
+            ignoredOutsideSourceRootFiles,
+        )
     }
 
     private fun discoverySettingsFingerprint(): String = service<ArchUnitLensSettings>()
@@ -282,6 +278,7 @@ private data class IndexedRuleCandidates(
     val files: Set<VirtualFile>,
     val excludedGeneratedSourceFiles: Int,
     val excludedDirectoryFiles: Int,
+    val ignoredOutsideSourceRootFiles: Int,
 )
 
 private data class ArchRuleDiscoveryResult(
@@ -314,14 +311,10 @@ private fun ArchRuleScanMetrics.withPackageLookupMetrics(
     packageLookupCacheEntries: Int = this.packageLookupCacheEntries,
     packageLookupCacheHits: Int = this.packageLookupCacheHits,
     packageLookupCacheMisses: Int = this.packageLookupCacheMisses,
-    indexingStatus: ArchRuleIndexingStatus = this.indexingStatus,
-    staleCacheFallback: Boolean = this.staleCacheFallback,
 ): ArchRuleScanMetrics = copy(
     packageLookupCacheEntries = packageLookupCacheEntries,
     packageLookupCacheHits = packageLookupCacheHits,
     packageLookupCacheMisses = packageLookupCacheMisses,
-    indexingStatus = indexingStatus,
-    staleCacheFallback = staleCacheFallback,
 )
 
 private fun ArchRuleCacheSnapshot.toDiscoverySnapshot(
@@ -342,19 +335,14 @@ internal data class ArchRuleScanMetrics(
     val packageLookupCacheEntries: Int = 0,
     val packageLookupCacheHits: Int = 0,
     val packageLookupCacheMisses: Int = 0,
-    val indexingStatus: ArchRuleIndexingStatus = ArchRuleIndexingStatus.SMART,
-    val staleCacheFallback: Boolean = false,
     val excludedGeneratedSourceFiles: Int = 0,
     val excludedDirectoryFiles: Int = 0,
+    /** Indexed Java candidates that the last scan ignored because they lie outside every Java source root. */
+    val ignoredOutsideSourceRootFiles: Int = 0,
 ) {
     /** Indexed Java candidates that the last scan skipped because of a scan exclusion. */
     val excludedCandidateFiles: Int
         get() = excludedGeneratedSourceFiles + excludedDirectoryFiles
-}
-
-internal enum class ArchRuleIndexingStatus {
-    SMART,
-    INDEXING,
 }
 
 /**
