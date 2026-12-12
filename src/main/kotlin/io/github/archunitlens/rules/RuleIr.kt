@@ -200,10 +200,6 @@ sealed interface MemberSubjectKind {
 }
 
 /**
- * Class-level ArchUnit modifier facts that Java PSI can prove without loading
- * bytecode-only metadata or interpreting user code.
- */
-/**
  * Where a class is declared, as ArchUnit 1.4.1 derives it from the class file: a nested class has an enclosing class
  * (a member, local, or anonymous class), a member class has an `InnerClasses` entry naming its outer class, and an inner
  * class is a nested class without the `STATIC` modifier. [dslName] is the part of the DSL method name, as in
@@ -220,7 +216,8 @@ enum class ClassPosition(val dslName: String) {
 
 /**
  * The ArchUnit `JavaModifier` constants that ArchUnit 1.4.1 reads for a class (`JavaModifier.getModifiersForClass`).
- * The other constants apply to fields or methods only and are not supported as class arguments.
+ * The other constants apply to fields or methods only and are not supported as class arguments. Lens derives these
+ * class-level facts from Java PSI without loading bytecode-only metadata or interpreting user code.
  */
 enum class ClassModifier {
     PUBLIC,
