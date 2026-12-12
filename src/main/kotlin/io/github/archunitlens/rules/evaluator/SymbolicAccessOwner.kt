@@ -69,7 +69,11 @@ internal val SymbolicOwner.binaryNameOrNull: String?
  * Field accesses and method calls port javac's `Gen.binaryQualifier` and `Lower.access`:
  * - A qualified access records the erased static type of the qualifier, or the class named by a type qualifier.
  *   A qualifier of an intersection type, also through type variables, records the declaring class unless the
- *   erasure, which is the first bound, is a subtype of it.
+ *   erasure, which is the first bound, is a subtype of it. The first bound of a type variable is the first bound it
+ *   declares. javac orders an intersection it computes, such as the bound of a captured wildcard, by
+ *   `Types.closureMin`: the class first, then the interfaces with the longest supertype path to `java.lang.Object`.
+ *   When interfaces tie on that path and would record different owners, the owner is unknown, because javac 17
+ *   breaks the tie by the order in which it reads the names and later javac by the names.
  * - An unqualified access found in the current class records the current class.
  * - An unqualified static member found through an enclosing class records its declaring class; an instance
  *   member records the innermost enclosing class that has it.
@@ -124,31 +128,67 @@ internal object SymbolicAccessOwner {
 
     private fun qualifiedOwner(qualifier: PsiExpression, declaringClass: PsiClass): SymbolicOwner {
         val siteType = qualifier.qualifierSiteType() ?: return SymbolicOwner.Unknown
-        if (qualifier.type?.isIntersectionAfterTypeVariables() == true) {
-            val firstBound = PsiUtil.resolveClassInClassTypeOnly(siteType) ?: return SymbolicOwner.Unknown
+        val bounds = qualifier.type?.intersectionAfterTypeVariables() ?: return siteOwner(siteType, declaringClass)
+        val owners = bounds.javacFirstBounds()?.mapTo(HashSet()) { firstBound ->
             // javac (TransTypes.visitSelect) casts such a qualifier to the declaring class when its erasure is not one.
-            if (!InheritanceUtil.isInheritorOrSelf(firstBound, declaringClass, true)) return declaringClass.owner()
+            if (InheritanceUtil.isInheritorOrSelf(firstBound, declaringClass, true)) {
+                binaryQualifier(firstBound, declaringClass)
+            } else {
+                declaringClass.owner()
+            }
         }
-        return siteOwner(siteType, declaringClass)
+        return owners?.singleOrNull() ?: SymbolicOwner.Unknown
     }
 
-    /** Whether this type, with type variables replaced by their bounds, is an intersection type, as javac's `skipTypeVars` sees it. */
-    private fun PsiType.isIntersectionAfterTypeVariables(): Boolean {
+    /** The bounds of an intersection type, in the order a type variable declares them or in the order the PSI computed them. */
+    private class IntersectionBounds(val bounds: List<PsiType>, val declared: Boolean)
+
+    /** The bounds of this type, with type variables replaced by their bounds, when it is an intersection type as javac's `skipTypeVars` sees it. */
+    private fun PsiType.intersectionAfterTypeVariables(): IntersectionBounds? {
         var type: PsiType = this
         val seen = HashSet<PsiTypeParameter>()
         while (true) {
-            when {
-                type is PsiIntersectionType -> return true
-                type is PsiCapturedWildcardType -> type = type.upperBound
+            when (type) {
+                is PsiIntersectionType -> return IntersectionBounds(type.conjuncts.toList(), declared = false)
+                is PsiCapturedWildcardType -> type = type.upperBound
                 else -> {
-                    val typeParameter = (type as? PsiClassType)?.resolve() as? PsiTypeParameter ?: return false
-                    if (!seen.add(typeParameter)) return false
+                    val typeParameter = (type as? PsiClassType)?.resolve() as? PsiTypeParameter ?: return null
+                    if (!seen.add(typeParameter)) return null
                     val bounds = typeParameter.extendsListTypes
-                    if (bounds.size > 1) return true
-                    type = bounds.singleOrNull() ?: return false
+                    if (bounds.size > 1) return IntersectionBounds(bounds.toList(), declared = true)
+                    type = bounds.singleOrNull() ?: return null
                 }
             }
         }
+    }
+
+    /**
+     * The classes of the bounds that javac may erase this intersection to: one, or the interfaces that tie in javac's
+     * order; null when unknown. The PSI puts the bound of a captured wildcard before the bounds of the type parameter,
+     * so a computed intersection is ordered as `Types.closureMin` orders it.
+     */
+    private fun IntersectionBounds.javacFirstBounds(): List<PsiClass>? {
+        if (declared) return PsiUtil.resolveClassInClassTypeOnly(bounds.first())?.let(::listOf)
+        val classes = bounds.map { bound -> PsiUtil.resolveClassInClassTypeOnly(bound)?.takeUnless { it is PsiTypeParameter } ?: return null }
+        val minimal = classes.filterNot { bound -> bound.isJavaLangObject() || classes.any { it != bound && it.isInheritor(bound, true) } }
+        minimal.firstOrNull { !it.isInterface }?.let { return listOf(it) }
+        val ranks = HashMap<PsiClass, Int>()
+        val ranked = minimal.associateWith { it.javacRank(ranks, HashSet()) ?: return null }
+        val highest = ranked.values.maxOrNull() ?: return null
+        return ranked.filterValues { it == highest }.keys.toList()
+    }
+
+    /** javac's `Types.rank`: the length of the longest supertype path to `java.lang.Object`, or null when a supertype does not resolve. */
+    private fun PsiClass.javacRank(ranks: MutableMap<PsiClass, Int>, visiting: MutableSet<PsiClass>): Int? {
+        if (isJavaLangObject()) return 0
+        ranks[this]?.let { return it }
+        if (!visiting.add(this)) return null
+        var longest = 0
+        for (superType in superTypes) {
+            longest = maxOf(longest, superType.resolve()?.javacRank(ranks, visiting) ?: return null)
+        }
+        visiting.remove(this)
+        return (longest + 1).also { ranks[this] = it }
     }
 
     private fun siteOwner(siteType: PsiType, declaringClass: PsiClass): SymbolicOwner {

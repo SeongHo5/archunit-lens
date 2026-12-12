@@ -2,6 +2,7 @@ package io.github.archunitlens.inspections
 
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiMethodReferenceExpression
 import com.intellij.psi.PsiReferenceExpression
@@ -156,6 +157,30 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
         )
         val field = PsiTreeUtil.findChildrenOfType(file, PsiReferenceExpression::class.java).single { it.text == "value.NAMES" }
         assertEquals(port, SymbolicAccessOwner.of(field, field.resolve() as? PsiMember))
+    }
+
+    fun testCapturedWildcardReceiversRecordTheBoundJavacErasesTo() {
+        val file = myFixture.addFileToProject("com/example/CapturedReceivers.java", testData("CapturedReceivers.java"))
+        fun owner(name: String) = SymbolicOwner.Type("com.example.CapturedReceivers\$$name")
+        val accesses = PsiTreeUtil.findChildrenOfType(file, PsiReferenceExpression::class.java)
+            .filter { it.qualifierExpression?.text == "box.get()" }
+            .map { reference ->
+                val method = PsiTreeUtil.getParentOfType(reference, PsiMethod::class.java)?.name
+                "$method: ${reference.referenceName}" to SymbolicAccessOwner.of(reference, reference.resolve() as? PsiMember)
+            }
+        assertEquals(
+            listOf(
+                "classFromTypeParameter: run" to owner("RootBase"),
+                "classFromTypeParameter: count" to owner("RootBase"),
+                "classFromWildcard: run" to owner("RootBase"),
+                "interfacesWithLongerPathFromTypeParameter: call" to owner("SubApi"),
+                "interfacesWithLongerPathFromWildcard: call" to owner("SubApi"),
+                "firstBoundWithoutTheMember: call" to owner("Api"),
+                "interfacesOnPathsOfTheSameLength: call" to SymbolicOwner.Unknown,
+                "neitherTiedInterfaceHasTheMember: lone" to owner("Lone"),
+            ),
+            accesses,
+        )
     }
 
     private fun warningsIn(className: String): List<Pair<String, String>> {
