@@ -13,7 +13,6 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.rules.AnalyzeScope
@@ -228,12 +227,10 @@ class RealLibraryInspectionTest : BasePlatformTestCase() {
 
     /** Each warning as `rule on enclosing member or class`, sorted, keeping duplicates. */
     private fun warnings(): List<String> {
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
         val file = myFixture.file
         return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(prefix) == true }
-            .map { info ->
-                val rule = info.description!!.lineSequence().first().removePrefix(prefix)
+            .archUnitLensWarningsByRule()
+            .map { (rule, info) ->
                 val owner = PsiTreeUtil.getParentOfType(file.findElementAt(info.startOffset), PsiMember::class.java)
                 "$rule on ${owner?.name}"
             }

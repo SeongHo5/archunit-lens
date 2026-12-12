@@ -4,7 +4,6 @@ import com.intellij.openapi.components.service
 import com.intellij.psi.PsiClass
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import java.nio.file.Path
@@ -62,11 +61,9 @@ class UnresolvedFactsInspectionTest : BasePlatformTestCase() {
     /** Each warning as `rule: enclosing class`. */
     private fun warnings(fileName: String): Set<String> {
         myFixture.configureByText(fileName, testData("javaSources/unresolvedFacts/$fileName"))
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
         return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(prefix) == true }
-            .mapTo(mutableSetOf()) { info ->
-                val rule = info.description!!.lineSequence().first().removePrefix(prefix)
+            .archUnitLensWarningsByRule()
+            .mapTo(mutableSetOf()) { (rule, info) ->
                 val owner = PsiTreeUtil.getParentOfType(myFixture.file.findElementAt(info.startOffset), PsiClass::class.java)
                 "$rule: ${owner?.name}"
             }

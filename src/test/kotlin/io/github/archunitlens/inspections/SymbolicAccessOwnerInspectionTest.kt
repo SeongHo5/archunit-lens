@@ -8,7 +8,6 @@ import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.SymbolicAccessOwner
@@ -141,15 +140,14 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
 
     private fun warningsIn(className: String): List<Pair<String, String>> {
         myFixture.configureFromTempProjectFile("com/example/$className.java")
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
         val document = myFixture.editor.document
         return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(prefix) == true }
-            .sortedWith(compareBy({ it.startOffset }, { it.description }))
-            .map { warning ->
+            .archUnitLensWarningsByRule()
+            .sortedWith(compareBy({ it.second.startOffset }, { it.second.description }))
+            .map { (rule, warning) ->
                 val line = document.getLineNumber(warning.startOffset)
                 val lineText = document.getText(TextRange(document.getLineStartOffset(line), document.getLineEndOffset(line)))
-                lineText.trim() to warning.description.orEmpty().removePrefix(prefix).substringBefore('\n')
+                lineText.trim() to rule
             }
     }
 

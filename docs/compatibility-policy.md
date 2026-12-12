@@ -22,9 +22,9 @@ The release lines are those of IntelliJ IDEA. Other IntelliJ-based IDEs that bun
 
 ## Build targets
 
-- Compile target: the latest patch of the `since-build` release line.
+- Compile target: the latest patch of the `since-build` release line. A build that replaces it with the `platformVersion` property runs tests only and cannot be signed or published, because `signPlugin` and `publishPlugin` refuse it.
 - Kotlin `apiVersion`: the Kotlin standard library bundled with the `since-build` release line, because the plugin ships without its own.
-- JDK: 21 for builds, tests, and Plugin Verifier.
+- JDK: 21 runs Gradle, compiles the plugin, and runs Plugin Verifier. The tests run on the JetBrains Runtime bundled with the IntelliJ IDEA release under test.
 
 ## IntelliJ Platform API usage
 
@@ -40,11 +40,11 @@ The release lines are those of IntelliJ IDEA. Other IntelliJ-based IDEs that bun
 
 ## Verification
 
-`./gradlew verifyPlugin` runs Plugin Verifier on the IDE builds that the `recommended()` set of the IntelliJ Platform Gradle Plugin selects: one recent build of every release line from `since-build`, pre-release builds included. The release workflow runs it before publishing, and the Plugin Verification workflow runs it for every push to `main`.
+`./gradlew verifyPlugin` runs Plugin Verifier on the IDE builds that the `recommended()` set of the IntelliJ Platform Gradle Plugin selects: one recent build of every release line from `since-build`, pre-release builds included. The release workflow runs it before publishing, the Plugin Verification workflow runs it for every push to `main`, and the Scheduled Checks workflow runs it every week, so new IDE builds are verified without a change in the repository.
 
 The build fails on compatibility problems and on usages of internal, override-only, non-extendable, scheduled-for-removal, or experimental API. Deprecated API usages are reported without failing the build; each one must meet the deprecated API rule above.
 
-Tests run on the compile target only. The other release lines are covered by the static checks of Plugin Verifier.
+Tests run on the compile target for every pull request and push to `main`, and on the latest patch of every other supported release line in the weekly Scheduled Checks workflow. Those releases are the `platform-version` list in `.github/workflows/scheduled-checks.yml`, one release per line: a release line is added when it ships, its version is raised when a patch of the line ships, and the lines up to a raised `since-build` are removed. Pre-release builds are covered by the static checks of Plugin Verifier only.
 
 ## Ending support
 
