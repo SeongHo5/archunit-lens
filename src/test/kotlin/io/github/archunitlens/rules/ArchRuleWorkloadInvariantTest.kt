@@ -7,6 +7,8 @@ import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.inspections.DependencyPath
+import io.github.archunitlens.inspections.countDependencyPathQueries
 import io.github.archunitlens.inspections.countInspectionResolutions
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
@@ -27,6 +29,9 @@ import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
  *   dependency rule their sum is bounded by the number of references that can match a rule, not by the size of the
  *   file or of the rule set. In a package with dependency rules every element is resolved at most once, and the
  *   counts do not grow with the number of dependency rules that apply.
+ * - `DependencyPath` reads (`countDependencyPathQueries`): reads of class headers, field types, method signatures,
+ *   annotations, enhanced `for` values, resources, `switch` selectors, and patterns that one inspection pass made
+ *   before resolving them. A dependency rule adds reads on every path, and more dependency rules add none.
  *
  * A low reparse count is only correct if reuse was safe, so after each re-collection the tests also compare the cached
  * discoveries with those of a freshly constructed service (`assertCachedDiscoveriesMatchFreshCollection`).
@@ -173,7 +178,84 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         assertEquals(calls.size, countsOfThreeRules.methodResolves)
         assertEquals(constructions.size, countsOfThreeRules.constructorResolves)
         assertEquals(references.size, countsOfThreeRules.fieldResolves)
+
+        addDeclarationDependencies(targetPackage)
+        val noRule = "com.example.nodependency"
+        assertEquals(0, service.rulesForPackage(noRule).count { it is PackageDependencyBanRule })
+        val readsWithoutRule = countDependencyPathQueries(addDeclarationTarget(noRule))
+        val readsOfOneRule = countDependencyPathQueries(addDeclarationTarget(oneRule.packageName))
+        val readsOfThreeRules = countDependencyPathQueries(addDeclarationTarget(threeRules.packageName))
+
+        DependencyPath.entries.forEach { path ->
+            assertTrue(
+                "$path is not read for a dependency rule: $readsOfOneRule without a rule $readsWithoutRule",
+                readsOfOneRule.getValue(path) > readsWithoutRule.getValue(path),
+            )
+        }
+        assertEquals(readsOfOneRule, readsOfThreeRules)
     }
+
+    /**
+     * Adds to [packageName] the types that `Declarations` depends on through its header, members, annotations with a
+     * default, and generated calls, and the `java.lang` and `java.util` types those calls need without a JDK.
+     */
+    private fun addDeclarationDependencies(packageName: String) {
+        val directory = packageName.replace('.', '/')
+        mapOf(
+            "java/lang/AutoCloseable.java" to "package java.lang; public interface AutoCloseable { void close() throws Exception; }",
+            "java/lang/Iterable.java" to "package java.lang; public interface Iterable<T> { java.util.Iterator<T> iterator(); }",
+            "java/util/Iterator.java" to "package java.util; public interface Iterator<E> { boolean hasNext(); E next(); }",
+            "$directory/DependencyBase.java" to "package $packageName; public class DependencyBase {}",
+            "$directory/DependencyContract.java" to "package $packageName; public interface DependencyContract {}",
+            "$directory/DependencyFailure.java" to "package $packageName; public class DependencyFailure extends Throwable {}",
+            "$directory/DependencyMark.java" to "package $packageName; public @interface DependencyMark { Class<?> origin() default Dependency.class; }",
+            "$directory/DependencyKind.java" to "package $packageName; public enum DependencyKind { FIRST }",
+            "$directory/DependencyItems.java" to
+                "package $packageName; public class DependencyItems implements Iterable<String> { public java.util.Iterator<String> iterator() { return null; } }",
+            "$directory/DependencyResource.java" to "package $packageName; public class DependencyResource implements AutoCloseable { public void close() {} }",
+            "$directory/DependencyRecord.java" to "package $packageName; public record DependencyRecord(Object value) {}",
+        ).forEach { (path, text) -> myFixture.addFileToProject(path, text) }
+    }
+
+    /** A class that depends on the types of [addDeclarationDependencies] through every path of `DependencyPath`. */
+    private fun addDeclarationTarget(packageName: String): PsiJavaFile = myFixture.addFileToProject(
+        "${packageName.replace('.', '/')}/Declarations.java",
+        """
+        package $packageName;
+
+        import com.example.infra0x1.infra0x6.infra1x1.Dependency;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyBase;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyContract;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyFailure;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyItems;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyKind;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyMark;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyRecord;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyResource;
+
+        @DependencyMark
+        class Declarations<T extends Dependency> extends DependencyBase implements DependencyContract {
+            @DependencyMark
+            DependencyKind kind;
+
+            @DependencyMark
+            Dependency convert(DependencyItems items, Object value) throws DependencyFailure {
+                for (String item : items) {
+                }
+                try (DependencyResource resource = new DependencyResource()) {
+                }
+                switch (kind) {
+                    case FIRST:
+                        break;
+                }
+                if (value instanceof DependencyRecord(Dependency inner)) {
+                    return inner;
+                }
+                return null;
+            }
+        }
+        """.trimIndent(),
+    ) as PsiJavaFile
 
     /** A class that calls, constructs, and reads [DEPENDENCY_REFERENCES] times from `Dependency`, among unrelated code. */
     private fun addDependencyTarget(packageName: String): PsiJavaFile = myFixture.addFileToProject(
