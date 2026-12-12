@@ -1,20 +1,19 @@
 package io.github.archunitlens.inspections
 
-import com.intellij.openapi.projectRoots.JavaSdk
-import com.intellij.openapi.projectRoots.Sdk
 import com.intellij.psi.PsiEnumConstant
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import java.nio.file.Path
 
 /** Issue #137: enum constants are never inlined, so exact `accessField` rules must still see their reads. */
 class EnumConstantFieldAccessInspectionTest : BasePlatformTestCase() {
-    override fun getProjectDescriptor(): LightProjectDescriptor = enumJdkDescriptor
+    override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
 
     override fun setUp() {
         super.setUp()
@@ -76,8 +75,4 @@ class EnumConstantFieldAccessInspectionTest : BasePlatformTestCase() {
         .of("src/test/testData/codeAccess/enumConstants", name)
         .toFile()
         .readText()
-}
-
-private val enumJdkDescriptor = object : LightProjectDescriptor() {
-    override fun getSdk(): Sdk = JavaSdk.getInstance().createJdk("Enum constant JDK", System.getProperty("java.home"), false)
 }

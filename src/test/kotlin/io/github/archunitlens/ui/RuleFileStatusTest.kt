@@ -1,0 +1,416 @@
+package io.github.archunitlens.ui
+
+import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
+import com.intellij.codeInsight.daemon.LineMarkerInfo
+import com.intellij.codeInsight.daemon.impl.DaemonCodeAnalyzerImpl
+import com.intellij.codeInsight.daemon.impl.HighlightInfo
+import com.intellij.icons.AllIcons
+import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.components.service
+import com.intellij.openapi.util.text.HtmlChunk
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiJavaFile
+import com.intellij.testFramework.VfsTestUtil
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.ArchRuleParser
+import io.github.archunitlens.rules.ArchRuleSourceFinder
+import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedReason
+import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.settings.ArchUnitLensConfigurable
+import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.markContentRoot
+import io.github.archunitlens.testing.withContentRoot
+import java.nio.file.Path
+import javax.swing.JCheckBox
+import javax.swing.JPanel
+
+class RuleFileStatusTest : BasePlatformTestCase() {
+    private lateinit var originalSettings: ArchUnitLensSettingsState
+
+    override fun setUp() {
+        super.setUp()
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("src/test/java/com/example/Resolved.java", "package com.example; public @interface Resolved {}")
+        val settings = service<ArchUnitLensSettings>()
+        originalSettings = settings.state
+        settings.loadState(ArchUnitLensSettingsState())
+    }
+
+    override fun tearDown() {
+        try {
+            service<ArchUnitLensSettings>().loadState(originalSettings)
+        } catch (error: Throwable) {
+            addSuppressedException(error)
+        } finally {
+            super.tearDown()
+        }
+    }
+
+    fun testFixtureRulesHaveTheSupportStatusTheOtherTestsRelyOn() {
+        configureRuleFile()
+        val discoveries = discoveries()
+
+        assertNotNull(discoveries.getValue("live_rule").liveRule)
+        assertEquals(UnsupportedReason.InvalidArity("constructors", "0", 1), reasonOf(discoveries.getValue("invalid_arity")))
+        assertEquals(
+            "resideInAPackage" to 0,
+            (reasonOf(discoveries.getValue("unsupported_argument_first_call")) as UnsupportedReason.UnsupportedArgument)
+                .let { it.methodName to it.position },
+        )
+        assertEquals(
+            "resideInAnyPackage" to 1,
+            (reasonOf(discoveries.getValue("unsupported_argument_later_call")) as UnsupportedReason.UnsupportedArgument)
+                .let { it.methodName to it.position },
+        )
+        assertEquals(
+            UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "com.example.missing.Forbidden"),
+            reasonOf(discoveries.getValue("unresolved_symbol")),
+        )
+        assertEquals(
+            UnsupportedReason.UnsupportedArgument("resideInAPackage", 0, "dynamic reference"),
+            reasonOf(discoveries.getValue("dynamic_second_call")),
+        )
+        assertEquals(
+            "resideInAPackage" to 0,
+            (reasonOf(discoveries.getValue("invalid_identifier_second_call")) as UnsupportedReason.UnsupportedArgument)
+                .let { it.methodName to it.position },
+        )
+        assertTrue(reasonOf(discoveries.getValue("invalid_identifier_second_call")).toString().contains("infra...structure"))
+        assertEquals(
+            UnsupportedReason.UnresolvedSymbol("areAnnotatedWith", "com.example.missing.Missing"),
+            reasonOf(discoveries.getValue("duplicate_name_unresolved")),
+        )
+        assertEquals(UnsupportedReason.UnsupportedOrAmbiguousRuleChain, reasonOf(discoveries.getValue("catch_all")))
+        assertFalse(discoveries.containsKey("not_annotated"))
+    }
+
+    fun testLiveAndMetadataOnlyRuleFieldsGetDistinctGutterIconsAndNonRuleFieldsNone() {
+        configureRuleFile()
+
+        val markers = statusMarkers()
+
+        assertEquals(
+            setOf(
+                "live_rule",
+                "invalid_arity",
+                "unsupported_argument_first_call",
+                "unsupported_argument_later_call",
+                "unresolved_symbol",
+                "dynamic_second_call",
+                "invalid_identifier_second_call",
+                "duplicate_name_unresolved",
+                "catch_all",
+            ),
+            markers.keys,
+        )
+        assertSame(AllIcons.General.InspectionsOK, markers.getValue("live_rule").icon)
+        markers.filterKeys { it != "live_rule" }.values.forEach { marker ->
+            assertSame(AllIcons.General.InspectionsPause, marker.icon)
+        }
+        assertNotSame(AllIcons.General.InspectionsOK, AllIcons.General.InspectionsPause)
+    }
+
+    fun testTooltipRepeatsRuleOverviewStatusSubjectAndScope() {
+        configureRuleFile()
+        val discoveries = discoveries()
+        val markers = statusMarkers()
+
+        listOf("live_rule", "invalid_arity", "unresolved_symbol", "catch_all").forEach { ruleName ->
+            val discovery = discoveries.getValue(ruleName)
+            val overviewLines = ArchUnitLensRuleOverviewFormatter.renderDetails(RuleOverviewItem(discovery, null), null)
+                .lines()
+                .map { it.trim() }
+            val tooltip = markers.getValue(ruleName).lineMarkerTooltip.orEmpty()
+            val statusLine = overviewLines.single { it.startsWith(ArchUnitLensBundle.message("overview.status", "")) }
+            listOf(
+                statusLine,
+                overviewLines.single { it.startsWith(ArchUnitLensBundle.message("overview.subject", "")) },
+                overviewLines.single { it.startsWith(ArchUnitLensBundle.message("overview.scope", "")) },
+            ).forEach { line ->
+                assertTrue("$ruleName tooltip lacks '$line': $tooltip", tooltip.contains(HtmlChunk.text(line).toString()))
+            }
+            val reason = (discovery.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason
+            if (reason == null) {
+                assertTrue(tooltip.contains(ArchUnitLensBundle.message("ruleFile.marker.live")))
+            } else {
+                assertTrue(statusLine.endsWith(reason.label()))
+                assertTrue(tooltip.contains(HtmlChunk.text(reason.label()).toString()))
+                assertTrue(tooltip.contains(HtmlChunk.text(ArchUnitLensBundle.message("ruleFile.marker.metadataOnly")).toString()))
+            }
+        }
+    }
+
+    fun testInformationHighlightCoversTheCallNamedByTheReason() {
+        configureRuleFile()
+        val discoveries = discoveries()
+        val text = myFixture.file.text
+
+        val highlights = callHighlights().associateBy { text.substring(it.startOffset, it.endOffset) }
+
+        assertEquals(
+            setOf(
+                "constructors(\"..util..\")",
+                "resideInAPackage(\"shop...service\")",
+                "resideInAnyPackage(\"..infrastructure..\", \"shop.[infrastructure]\")",
+                "beAnnotatedWith(com.example.missing.Forbidden.class)",
+                "resideInAPackage(INFRA)",
+                "resideInAPackage(\"infra...structure\")",
+                "areAnnotatedWith(com.example.missing.Missing.class)",
+            ),
+            highlights.keys,
+        )
+        // The same failing call text also appears later in the non-rule field, which must stay unmarked.
+        assertEquals(text.indexOf("resideInAPackage(\"shop...service\")"), highlights.getValue("resideInAPackage(\"shop...service\")").startOffset)
+        assertTrue(text.lastIndexOf("resideInAPackage(\"shop...service\")") > text.indexOf("not_annotated"))
+        mapOf(
+            "constructors(\"..util..\")" to "invalid_arity",
+            "resideInAPackage(\"shop...service\")" to "unsupported_argument_first_call",
+            "resideInAnyPackage(\"..infrastructure..\", \"shop.[infrastructure]\")" to "unsupported_argument_later_call",
+            "beAnnotatedWith(com.example.missing.Forbidden.class)" to "unresolved_symbol",
+            "resideInAPackage(INFRA)" to "dynamic_second_call",
+            "resideInAPackage(\"infra...structure\")" to "invalid_identifier_second_call",
+            "areAnnotatedWith(com.example.missing.Missing.class)" to "duplicate_name_unresolved",
+        ).forEach { (call, ruleName) ->
+            val highlight = highlights.getValue(call)
+            assertEquals(HighlightSeverity.INFORMATION, highlight.severity)
+            assertEquals(
+                ArchUnitLensBundle.message("ruleFile.call.unevaluated", reasonOf(discoveries.getValue(ruleName))!!.label()),
+                highlight.description,
+            )
+        }
+    }
+
+    fun testUnevaluatedCallChoosesOnlyTheSingleCallThatMatchesTheReason() {
+        myFixture.configureByText(
+            "ArchitectureRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                class ArchitectureRules {
+                    @ArchTest static final ArchRule rule = classes().that().resideInAPackage("..a..").and().resideInAPackage(DYNAMIC)
+                            .and().resideInAnyPackage("..b..").and().resideInAnyPackage(helper())
+                            .and().areMetaAnnotatedWith("com.example.missing.T").should().beInterfaces();
+                    @ArchTest static final ArchRule twice = classes().that().resideInAPackage(ONE).or().resideInAPackage(TWO)
+                            .should().beInterfaces();
+                    @ArchTest static final ArchRule mixed = classes().that().resideInAnyPackage(GOOD)
+                            .and().resideInAnyPackage("..b..", OTHER).should().beInterfaces();
+                }
+            """.trimIndent(),
+        )
+        val fields = (myFixture.file as PsiJavaFile).classes.single().fields.associateBy { it.name }
+
+        fun callText(
+            fieldName: String,
+            reason: UnsupportedReason,
+        ): String? = RuleFileStatus.unevaluatedCall(fields.getValue(fieldName), reason)?.let {
+            myFixture.file.text.substring(it.nameAndArgumentsRange().startOffset, it.nameAndArgumentsRange().endOffset)
+        }
+
+        // Reproduced by the call itself: the earlier valid call with the same name is skipped.
+        assertEquals(
+            "resideInAPackage(DYNAMIC)",
+            callText("rule", UnsupportedReason.UnsupportedArgument("resideInAPackage", 0, "dynamic reference")),
+        )
+        // Derived from a resolved constant: matched by the non-literal argument at the reported position.
+        assertEquals(
+            "resideInAnyPackage(helper())",
+            callText("rule", UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 0, "package list is not a field reference")),
+        )
+        // Derived from a type lookup: matched by the argument that spells the symbol.
+        assertEquals(
+            "areMetaAnnotatedWith(\"com.example.missing.T\")",
+            callText("rule", UnsupportedReason.UnresolvedSymbol("areMetaAnnotatedWith", "com.example.missing.T")),
+        )
+        assertNull(callText("rule", UnsupportedReason.UnresolvedSymbol("resideInAPackage", "com.example.missing.T")))
+        assertNull(callText("rule", UnsupportedReason.InvalidArity("resideInAPackage", "1", 2)))
+        assertNull(callText("rule", UnsupportedReason.UnsupportedOrAmbiguousRuleChain))
+        assertNull(callText("rule", UnsupportedReason.UnsupportedEntryPoint("classes")))
+        // The constant path reports argument 0 for any failing argument, so both calls with a non-literal match.
+        assertNull(callText("mixed", UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 0, "package list must be the only argument")))
+        // Both calls reproduce the reason, so neither is marked.
+        assertNull(callText("twice", UnsupportedReason.UnsupportedArgument("resideInAPackage", 0, "dynamic reference")))
+    }
+
+    fun testEditingTheRuleFileToAValidIdentifierMakesTheRuleLiveAndRemovesTheHighlight() {
+        configureRuleFile()
+        assertSame(AllIcons.General.InspectionsPause, statusMarkers().getValue("unsupported_argument_first_call").icon)
+        assertTrue(highlightedCalls().contains("resideInAPackage(\"shop...service\")"))
+        val document = myFixture.editor.document
+        val start = document.text.indexOf("\"shop...service\"")
+
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.replaceString(start, start + "\"shop...service\"".length, "\"shop..service\"")
+            PsiDocumentManager.getInstance(project).commitDocument(document)
+        }
+
+        assertSame(AllIcons.General.InspectionsOK, statusMarkers().getValue("unsupported_argument_first_call").icon)
+        assertFalse(highlightedCalls().any { it.startsWith("resideInAPackage(\"shop") })
+    }
+
+    fun testAddingTheMissingClassInAnotherFileResolvesTheUnresolvedSymbol() {
+        configureRuleFile()
+        assertSame(AllIcons.General.InspectionsPause, statusMarkers().getValue("unresolved_symbol").icon)
+        assertTrue(highlightedCalls().contains("beAnnotatedWith(com.example.missing.Forbidden.class)"))
+
+        myFixture.addFileToProject(
+            "src/test/java/com/example/missing/Forbidden.java",
+            "package com.example.missing; public @interface Forbidden {}",
+        )
+
+        assertSame(AllIcons.General.InspectionsOK, statusMarkers().getValue("unresolved_symbol").icon)
+        assertFalse(highlightedCalls().contains("beAnnotatedWith(com.example.missing.Forbidden.class)"))
+    }
+
+    fun testChangingAConstantInAnotherFileChangesTheRuleStatus() {
+        myFixture.addFileToProject("java/lang/String.java", testData("archrules/analyzeScopeString.java"))
+        val constants = myFixture.addFileToProject("com/rules/ScopeConstants.java", testData("archrules/analyzeScopeConstants.java"))
+        val rules = myFixture.addFileToProject("com/rules/ArchitectureRules.java", testData("archrules/analyzeScopeExternalConstant.java"))
+        myFixture.configureFromExistingVirtualFile(rules.virtualFile)
+        assertSame(AllIcons.General.InspectionsOK, statusMarkers().getValue("scope_rule").icon)
+
+        val document = PsiDocumentManager.getInstance(project).getDocument(constants) ?: error("Expected constants document")
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.setText(testData("archrules/analyzeScopeConstants.java").replace("\"com.allowed\"", "null"))
+            PsiDocumentManager.getInstance(project).commitDocument(document)
+        }
+
+        val marker = statusMarkers().getValue("scope_rule")
+        assertSame(AllIcons.General.InspectionsPause, marker.icon)
+        assertTrue(marker.lineMarkerTooltip.orEmpty().contains(ArchUnitLensBundle.message("overview.scope.unknown")))
+    }
+
+    fun testJavaFileWithoutRuleFieldsShowsNothing() {
+        myFixture.addFileToProject("src/main/java/com/example/service/PlainService.java", testData("ruleFileStatus/PlainService.java"))
+            .also { myFixture.configureFromExistingVirtualFile(it.virtualFile) }
+
+        assertTrue(statusMarkers().isEmpty())
+        assertTrue(callHighlights().isEmpty())
+
+        configureRuleFile()
+        assertFalse(statusMarkers().isEmpty())
+        assertFalse(callHighlights().isEmpty())
+    }
+
+    fun testScanExcludedRuleFileShowsNothingUntilTheExclusionIsRemoved() {
+        val file = myFixture.addFileToProject("src/test/java/generated/ArchitectureRules.java", testData("ruleFileStatus/ArchitectureRules.java"))
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+
+        assertTrue(statusMarkers().isEmpty())
+        assertTrue(callHighlights().isEmpty())
+
+        service<ArchUnitLensSettings>().update { it.excludedPathFragments = "" }
+        assertEquals(RULE_FIELDS, statusMarkers().size)
+        assertEquals(CALL_HIGHLIGHTS, callHighlights().size)
+    }
+
+    fun testRuleStatusFollowsJavaSourceRootMarkingWithoutEditingTheRuleFile() {
+        myFixture.withContentRoot(module, "rule-file-status-content", ContentRootKind.CONTENT) { root ->
+            val ruleFile = VfsTestUtil.createFile(root, "ArchitectureRules.java", testData("ruleFileStatus/ArchitectureRules.java"))
+
+            fun statusFor(fieldName: String): DiscoveredArchRule? {
+                val file = psiManager.findFile(ruleFile) as PsiJavaFile
+                val field = file.classes.single().fields.single { it.name == fieldName }
+                return RuleFileStatus.discoveryFor(field)
+            }
+
+            assertNull(statusFor("live_rule"))
+            assertNull(statusFor("invalid_arity"))
+
+            module.markContentRoot(root, ContentRootKind.TEST_SOURCE)
+            assertNotNull(statusFor("live_rule")?.liveRule)
+            assertEquals(UnsupportedReason.InvalidArity("constructors", "0", 1), statusFor("invalid_arity")?.let(::reasonOf))
+
+            module.markContentRoot(root, ContentRootKind.PRODUCTION_RESOURCE)
+            assertNull(statusFor("live_rule"))
+            assertNull(statusFor("invalid_arity"))
+        }
+    }
+
+    fun testSettingTurnsIconsAndHighlightsOffAndOnWithoutSourceEdit() {
+        configureRuleFile()
+        val configurable = ArchUnitLensConfigurable()
+        try {
+            assertEquals(RULE_FIELDS, statusMarkers().size)
+            assertEquals(CALL_HIGHLIGHTS, callHighlights().size)
+            val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
+            assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
+            val sourceStamp = myFixture.file.modificationStamp
+            val component = configurable.createComponent() as JPanel
+            val ruleFileStatus = component.components.filterIsInstance<JCheckBox>().single {
+                it.text == ArchUnitLensBundle.message("settings.ruleFiles.showStatus")
+            }
+            assertTrue(ruleFileStatus.isSelected)
+
+            ruleFileStatus.isSelected = false
+            assertTrue(configurable.isModified)
+            configurable.apply()
+
+            assertFalse(service<ArchUnitLensSettings>().state.showRuleStatusInRuleFiles)
+            assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+            assertTrue(statusMarkers().isEmpty())
+            assertTrue(callHighlights().isEmpty())
+            assertEquals(sourceStamp, myFixture.file.modificationStamp)
+
+            ruleFileStatus.isSelected = true
+            configurable.apply()
+
+            assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+            assertEquals(RULE_FIELDS, statusMarkers().size)
+            assertEquals(CALL_HIGHLIGHTS, callHighlights().size)
+        } finally {
+            configurable.disposeUIResources()
+        }
+    }
+
+    fun testGutterIconNavigationTargetsTheRuleInTheOverview() {
+        val file = configureRuleFile()
+        val discoveries = discoveries()
+
+        statusMarkers().forEach { (ruleName, marker) ->
+            val key = (marker.navigationHandler as ShowRuleInOverviewNavigationHandler).key
+            assertEquals(RuleOverviewSelectionKey(file.url, ruleName), key)
+            assertEquals(file, discoveries.getValue(ruleName).descriptor.sourcePointer.virtualFile)
+        }
+    }
+
+    private fun configureRuleFile(): VirtualFile {
+        val file = myFixture.addFileToProject("src/test/java/ArchitectureRules.java", testData("ruleFileStatus/ArchitectureRules.java"))
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        return file.virtualFile
+    }
+
+    private fun discoveries(): Map<String, DiscoveredArchRule> = ArchRuleSourceFinder.findInFile(myFixture.file)
+        .mapNotNull(ArchRuleParser::discover)
+        .associateBy { it.ruleName }
+
+    private fun reasonOf(discovery: DiscoveredArchRule): UnsupportedReason? = (discovery.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason
+
+    private fun statusMarkers(): Map<String, LineMarkerInfo<*>> {
+        myFixture.doHighlighting()
+        return DaemonCodeAnalyzerImpl.getLineMarkers(myFixture.editor.document, project)
+            .filter { it.navigationHandler is ShowRuleInOverviewNavigationHandler }
+            .associateBy { it.element!!.text }
+    }
+
+    private fun callHighlights(): List<HighlightInfo> {
+        val prefix = ArchUnitLensBundle.message("ruleFile.call.unevaluated", "")
+        return myFixture.doHighlighting().filter { it.description?.startsWith(prefix) == true }
+    }
+
+    private fun highlightedCalls(): List<String> {
+        val text = myFixture.editor.document.text
+        return callHighlights().map { text.substring(it.startOffset, it.endOffset) }
+    }
+
+    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
+}
+
+private const val RULE_FIELDS = 9
+private const val CALL_HIGHLIGHTS = 7

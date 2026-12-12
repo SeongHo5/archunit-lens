@@ -1,16 +1,13 @@
 package io.github.archunitlens.ui
 
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleIndexingStatus
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
-import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
-import io.github.archunitlens.rules.UnsupportedReason
 
 /**
  * User-selected filters for the rule overview surface.
@@ -80,6 +77,11 @@ internal object ArchUnitLensRuleOverviewFormatter {
                         metrics.excludedGeneratedSourceFiles,
                         metrics.excludedDirectoryFiles,
                     ),
+                )
+            }
+            if (metrics.ignoredOutsideSourceRootFiles > 0) {
+                appendLine(
+                    ArchUnitLensBundle.message("overview.scan.outsideSourceRoot", metrics.ignoredOutsideSourceRootFiles),
                 )
             }
         }
@@ -156,6 +158,9 @@ internal object ArchUnitLensRuleOverviewFormatter {
                         metrics.excludedDirectoryFiles,
                     ),
                 )
+            }
+            if (metrics.ignoredOutsideSourceRootFiles > 0) {
+                add(ArchUnitLensBundle.message("overview.empty.cause.outsideSourceRoot", metrics.ignoredOutsideSourceRootFiles))
             }
             if (metrics.indexedJavaCandidateFiles > 0 && metrics.archRuleSources == 0) {
                 add(ArchUnitLensBundle.message("overview.empty.cause.formMismatch", metrics.indexedJavaCandidateFiles))
@@ -241,31 +246,6 @@ internal object ArchUnitLensRuleOverviewFormatter {
         is SupportStatus.Unsupported -> status.reason.label()
     }
 
-    private fun SupportStatus.label(): String = when (this) {
-        SupportStatus.Supported -> ArchUnitLensBundle.message("overview.status.supported")
-        is SupportStatus.Unsupported -> ArchUnitLensBundle.message("overview.status.unsupported", reason.label())
-    }
-
-    private fun SubjectKind.label(): String = when (this) {
-        SubjectKind.Classes -> ArchUnitLensBundle.message("overview.subject.classes")
-        SubjectKind.SingleClass -> ArchUnitLensBundle.message("overview.subject.singleClass")
-        SubjectKind.Members -> ArchUnitLensBundle.message("overview.subject.members")
-        SubjectKind.Fields -> ArchUnitLensBundle.message("overview.subject.fields")
-        SubjectKind.CodeUnits -> ArchUnitLensBundle.message("overview.subject.codeUnits")
-        SubjectKind.Constructors -> ArchUnitLensBundle.message("overview.subject.constructors")
-        SubjectKind.Methods -> ArchUnitLensBundle.message("overview.subject.methods")
-        is SubjectKind.CustomTransformer -> ArchUnitLensBundle.message(
-            "overview.subject.custom",
-            description ?: ArchUnitLensBundle.message("overview.subject.unknown"),
-        )
-    }
-
-    private fun AnalyzeScope.label(): String = when (this) {
-        AnalyzeScope.All -> ArchUnitLensBundle.message("overview.scope.all")
-        AnalyzeScope.Unknown -> ArchUnitLensBundle.message("overview.scope.unknown")
-        is AnalyzeScope.Packages -> ArchUnitLensBundle.message("overview.scope.packages", packageNames.joinToString(separator = ","))
-    }
-
     private fun RulePolarity.label(): String = when (this) {
         RulePolarity.POSITIVE -> ArchUnitLensBundle.message("overview.polarity.positive")
         RulePolarity.NEGATIVE -> ArchUnitLensBundle.message("overview.polarity.negative")
@@ -280,37 +260,6 @@ internal object ArchUnitLensRuleOverviewFormatter {
         ArchUnitLensBundle.message("overview.boolean.yes")
     } else {
         ArchUnitLensBundle.message("overview.boolean.no")
-    }
-
-    private fun UnsupportedReason.label(): String = when (this) {
-        UnsupportedReason.UnsupportedMultiPackageRuleShape -> ArchUnitLensBundle.message(
-            "overview.unsupported.multiPackageRuleShape",
-        )
-        UnsupportedReason.CustomOrMetaAnnotationPredicates -> ArchUnitLensBundle.message(
-            "overview.unsupported.customOrMetaAnnotationPredicates",
-        )
-        UnsupportedReason.HelperBackedCustomCondition -> ArchUnitLensBundle.message(
-            "overview.unsupported.helperBackedCustomCondition",
-        )
-        is UnsupportedReason.UnsupportedEntryPoint -> ArchUnitLensBundle.message("overview.unsupported.entryPoint", entryPoint)
-        is UnsupportedReason.InvalidArity -> ArchUnitLensBundle.message(
-            "overview.unsupported.invalidArity",
-            methodName,
-            expected,
-            actual,
-        )
-        is UnsupportedReason.UnsupportedArgument -> ArchUnitLensBundle.message(
-            "overview.unsupported.argument",
-            methodName,
-            position + 1,
-            kind,
-        )
-        is UnsupportedReason.UnresolvedSymbol -> ArchUnitLensBundle.message(
-            "overview.unsupported.unresolved",
-            methodName,
-            symbol,
-        )
-        UnsupportedReason.UnsupportedOrAmbiguousRuleChain -> ArchUnitLensBundle.message("overview.unsupported.ambiguous")
     }
 
     private fun PredicateExpr.display(): String = when (this) {

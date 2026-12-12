@@ -7,6 +7,7 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import java.nio.file.Path
 
@@ -201,10 +202,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
     }
 
     fun testFormatsSupportedStaticClassFacts() {
-        myFixture.addFileToProject(
-            "src/test/java/com/tngtech/archunit/core/domain/JavaModifier.java",
-            "package com.tngtech.archunit.core.domain; public enum JavaModifier { FINAL }",
-        )
+        myFixture.addArchUnitJavaModifierDeclaration()
         myFixture.addFileToProject(
             "src/test/java/com/example/Transactional.java",
             "package com.example; public @interface Transactional {}",
@@ -508,6 +506,22 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
             ArchUnitLensBundle.message("overview.empty.cause.formMismatch", 2),
         )
         assertEquals(causes.joinToString("\n", postfix = "\n"), output.substring(output.indexOf(causes.first())))
+    }
+
+    fun testEmptyStateNamesCandidatesIgnoredOutsideSourceRootsOnlyWhenThereAreSome() {
+        val causeLine = ArchUnitLensBundle.message("overview.empty.cause.outsideSourceRoot", 2)
+        fun renderEmpty(ignored: Int) = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = emptyList(),
+            metrics = ArchRuleScanMetrics(ignoredOutsideSourceRootFiles = ignored),
+            filter = RuleOverviewFilter(showDiagnostics = false),
+            emptyStateDiagnosis = RuleOverviewEmptyStateDiagnosis(archUnitOnClasspath = true),
+        )
+
+        val withIgnored = renderEmpty(ignored = 2)
+        assertEquals(1, withIgnored.lines().count { it == causeLine.lines().first() })
+        assertTrue(withIgnored.contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
+        assertTrue(withIgnored.contains(causeLine))
+        assertFalse(renderEmpty(ignored = 0).contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
     }
 
     private fun controllerSuffixRule(

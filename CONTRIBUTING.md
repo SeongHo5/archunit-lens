@@ -58,6 +58,13 @@ A leaf is one supported ArchUnit DSL method, such as `haveSimpleNameEndingWith` 
 - Java fixture inputs belong in `src/test/testData`; move high-value inline snippets there when changing a scenario.
 - Name tests after the rule or quick fix behavior they protect.
 - Add parser/package tests for rule interpretation changes and inspection fixture tests for editor behavior.
+- Most fixtures use minimal source stubs (`addArchUnitEntryPointDeclarations`, `addArchUnitJavaModifierDeclaration`) that mirror ArchUnit 1.4.1 only as far as a test needs. Add stub files at the path their package declaration implies (`addJavaFileAtPackagePath`, or `com/tngtech/...` relative to the light fixture's `src` root), not under `src/test/java/...`.
+
+### Real-library fixtures
+
+`RealLibraryInspectionTest` runs against compiled classes: the JDK of the test run (`RealJdkProjectDescriptor`) and the real ArchUnit JAR as a PSI library root (`RealJdkAndArchUnitProjectDescriptor`). Use it for paths that only compiled PSI reaches, such as library enum constants, retention and meta-annotations of compiled annotations, `@SuppressWarnings` resolution, and the real signatures of `ArchRuleDefinition`; keep fast scenario tests on stubs. Fixture inputs are under `src/test/testData/realLibrary`.
+
+The JAR is the artifact that the `oracle` configuration already resolves. The `test` task passes its path in the system property `archunitlens.oracle.archunitJar`, as a declared input, and the fixture attaches it as a library root. It must never be added to the test classpath, and no other library may be attached this way; `verifyArchUnitOracleIsolation` also checks the `test` task classpath. The `archunit-junit` artifacts are not available, so such fixtures declare `@ArchTest` and `@AnalyzeClasses` as source stubs (`src/test/testData/realLibrary/junit`).
 
 ## ArchUnit oracle scenarios
 
