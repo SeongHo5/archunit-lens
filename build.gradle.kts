@@ -1,6 +1,7 @@
 @file:Suppress("UnstableApiUsage")
 
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.intellij.platform.gradle.performanceTest.ProfilerName
 import org.jetbrains.intellij.platform.gradle.tasks.PublishPluginTask
@@ -18,14 +19,38 @@ plugins {
 /** The JDK the plugin builds with, which is also the javac of the oracle baseline. */
 val pluginJavaVersion = 21
 
+/**
+ * The IntelliJ IDEA release the plugin compiles and runs its tests against. The default is the lowest supported
+ * platform; `-PplatformVersion=<version>` selects another release, which CI uses to test on the latest stable one.
+ * The selected release does not change the bytecode level or the `since-build` of the plugin.
+ */
+val platformVersion: Provider<String> = providers.gradleProperty("platformVersion").orElse("2025.2.6.2")
+
 kotlin {
     jvmToolchain(pluginJavaVersion)
 
     compilerOptions {
         // The plugin ships without a Kotlin stdlib (kotlin.stdlib.default.dependency = false) and runs on the one
         // bundled with the IDE. Keep the API version at the stdlib of the lowest supported platform (IntelliJ IDEA
-        // 2025.2 bundles kotlin-stdlib 2.2.0) and raise it only together with the intellijIdea(...) target below.
+        // 2025.2 bundles kotlin-stdlib 2.2.0) and raise it only together with the default platformVersion above and
+        // the since-build below.
         apiVersion = KotlinVersion.KOTLIN_2_2
+    }
+}
+
+intellijPlatform {
+    pluginConfiguration {
+        ideaVersion {
+            // The lowest supported platform, stated explicitly: the IntelliJ Platform Gradle Plugin would otherwise
+            // derive it from platformVersion.
+            sinceBuild = "252"
+        }
+    }
+    pluginVerification {
+        ides {
+            // Replaces the default recommended() selection with a single IntelliJ IDEA release when set.
+            providers.gradleProperty("pluginVerifierIdeVersion").orNull?.let { create(IntelliJPlatformType.IntellijIdea, it) }
+        }
     }
 }
 
@@ -85,7 +110,7 @@ dependencies {
 
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
-        intellijIdea("2025.2.6.2")
+        intellijIdea(platformVersion)
         bundledPlugin("com.intellij.java")
         javaCompiler()
         testFramework(TestFrameworkType.Platform)
