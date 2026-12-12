@@ -174,8 +174,7 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
         return file.classes.single().nameIdentifier!!
     }
 
-    private fun archUnitHighlights(): List<HighlightInfo> = myFixture.doHighlighting()
-        .filter { it.description?.startsWith(ArchUnitLensBundle.message("inspection.problem.message", "")) == true }
+    private fun archUnitHighlights(): List<HighlightInfo> = myFixture.doHighlighting().archUnitLensWarnings()
 
     private fun highlightedText(highlight: HighlightInfo): String = myFixture.file.text.substring(highlight.startOffset, highlight.endOffset)
 

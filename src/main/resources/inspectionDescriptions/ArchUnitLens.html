@@ -97,6 +97,17 @@ rule text, <code>as(...)</code> replaces the description, so only <code>because<
 provide the reason. A modifier followed by any other call keeps the whole rule metadata-only.
 </p>
 <p>
+When several rules report the same requirement on the same element, they share one warning that names every rule, shows
+the requirement once and the reason of each rule after its name, and offers navigation to each rule.
+</p>
+<p>
+A forbidden annotation or meta-annotation of a <code>classes()</code> rule, or of a <code>noFields()</code>/<code>noMethods()</code>
+rule whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
+quick fix can remove it. Other warnings, such as those of a member rule with more than one condition, stay on the name. A rename
+or removal is offered only when applying it cannot make another condition of the same rule fail, and a warning that several
+rules share offers only the fixes that every rule offers.
+</p>
+<p>
 Unsupported, custom, or ambiguous helper-based rules are retained as Rule Overview metadata when possible
 but do not produce warnings. Unsupported field/method/constructor declarations, non-literal method/constructor access schemas,
 access predicates, method references, and unsupported siblings remain metadata-only. Open the ArchUnit Lens tool window to review supported and unsupported

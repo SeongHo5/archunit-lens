@@ -1,8 +1,9 @@
 # IntelliJ performance smoke test
 
-Run the smoke test with:
+Run the smoke test with the command below. The task requires its artifacts directory to exist before it starts.
 
 ```shell
+mkdir -p build/reports/testIdePerformance
 ./gradlew testIdePerformance
 ```
 
@@ -32,8 +33,16 @@ smoke check into a tight benchmark.
 - Whether the rules are live. `smoke-java-project` has no `.idea` or `.iml` (they are ignored by Git) and no ArchUnit
   library, so entry points such as `classes()` do not resolve and the rules stay metadata-only.
 - Re-collection after an edit, inspection of target files, and any other work after the first discovery.
-- Any build or CI result. `testIdePerformance` starts a real IDE and is not part of `./gradlew check` or the CI
-  workflow; run it by hand.
+- Any pull request result. `testIdePerformance` starts a real IDE and is not part of `./gradlew check` or the `CI`
+  workflow.
+
+## Where it runs
+
+The `Scheduled Checks` workflow (`.github/workflows/scheduled-checks.yml`) runs the smoke every Monday and on demand,
+on the compile target and inside `xvfb-run`, because the IDE needs a display on the Linux runner. It keeps
+`build/reports/testIdePerformance`, with the `idea.log` of the run, as the `performance-smoke` artifact for 90 days. A
+failed run opens or updates the "[Infrastructure] Scheduled Checks failed" issue. Each run is a single sample on a
+shared runner, so compare the metric across runs only for large changes.
 
 ## Workload regressions
 

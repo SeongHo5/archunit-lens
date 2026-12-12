@@ -1590,6 +1590,7 @@ object ArchRuleParser {
             condition = condition,
             reason = reason,
             supportStatus = SupportStatus.Supported,
+            polarity = polarity,
         )
         is PackageDependencyBanRule -> RuleDescriptor(
             subject = SubjectKind.Classes,

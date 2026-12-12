@@ -140,6 +140,8 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
                 MATCHING_REFERENCES * synthetic.ruleCount(SyntheticRuleKind.CODE_ACCESS),
                 counts.methodCallProblems,
             )
+            // Every code-access rule forbids the same call, so each call gets one warning that names all of them.
+            assertEquals("${target.name} warnings on the resolved calls", MATCHING_REFERENCES, counts.methodCallWarnings)
             assertTrue("${target.name} resolved $counts, expected at most $MATCHING_REFERENCES", counts.total <= MATCHING_REFERENCES)
         }
     }

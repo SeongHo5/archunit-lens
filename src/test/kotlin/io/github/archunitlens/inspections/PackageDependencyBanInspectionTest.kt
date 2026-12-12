@@ -12,7 +12,6 @@ import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.PackageDependencyBanRule
@@ -149,12 +148,7 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    private fun archUnitWarnings(): List<String> {
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
-        return myFixture.doHighlighting().orEmpty().mapNotNull { info ->
-            info.description?.takeIf { it.startsWith(prefix) }
-        }
-    }
+    private fun archUnitWarnings(): List<String> = myFixture.doHighlighting().orEmpty().archUnitLensWarnings().mapNotNull { it.description }
 
     private fun testData(path: String): String = Path
         .of("src/test/testData", path)

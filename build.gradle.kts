@@ -100,7 +100,10 @@ dependencies {
 
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
-        intellijIdea("2025.3.6.3")
+        // The compile target; the since-build of the plugin is derived from it. -PplatformVersion=<version> replaces it
+        // to run the tests on another IntelliJ IDEA release. Such a build is for tests only: signPlugin and
+        // publishPlugin below refuse it.
+        intellijIdea(providers.gradleProperty("platformVersion").orElse("2025.3.6.3"))
         bundledPlugin("com.intellij.java")
         javaCompiler()
         testFramework(TestFrameworkType.Platform)
@@ -325,6 +328,20 @@ tasks.named<TestIdePerformanceTask>("testIdePerformance") {
     profilerName.set(ProfilerName.ASYNC)
 }
 
+tasks.named<SignPluginTask>("signPlugin") {
+    val platformVersion = providers.gradleProperty("platformVersion")
+    // The since-build of a signed plugin must come from the default compile target, not from platformVersion.
+    doFirst {
+        platformVersion.orNull?.let {
+            throw GradleException(
+                "signPlugin refuses a build with -PplatformVersion=$it, which replaces the compile target " +
+                    "and the since-build. Remove the platformVersion property (command line, " +
+                    "ORG_GRADLE_PROJECT_platformVersion, or gradle.properties) and build again.",
+            )
+        }
+    }
+}
+
 /**
  * Always publishes the archive produced by signPlugin and fails before the upload when it is missing.
  *
@@ -336,7 +353,16 @@ tasks.named<TestIdePerformanceTask>("testIdePerformance") {
 tasks.named<PublishPluginTask>("publishPlugin") {
     val signedArchive = tasks.named<SignPluginTask>("signPlugin").flatMap { it.signedArchiveFile }
     archiveFiles.setFrom(signedArchive)
+    val platformVersion = providers.gradleProperty("platformVersion")
     doFirst {
+        // The since-build of a published plugin must come from the default compile target, not from platformVersion.
+        platformVersion.orNull?.let {
+            throw GradleException(
+                "publishPlugin refuses a build with -PplatformVersion=$it, which replaces the compile target " +
+                    "and the since-build. Remove the platformVersion property (command line, " +
+                    "ORG_GRADLE_PROJECT_platformVersion, or gradle.properties) and build again.",
+            )
+        }
         val signed = signedArchive.get().asFile
         if (!signed.isFile) {
             throw GradleException(
