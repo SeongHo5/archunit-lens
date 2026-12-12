@@ -33,6 +33,12 @@ codeAccessOwner/innerClassConstructor | no_Objects_requireNonNull | com.example.
 dependencyBan/intersectionMethodReference | domain_must_not_depend_on_infrastructure | com.example.domain.IntersectionMethodReference | true | true | false | 17,21
 dependencyBan/intersectionMethodReference | domain_must_not_depend_on_infrastructure | com.example.domain.PlainBoundMethodReference | true | true | true | 17,21,25
 
+# javac 21 merges a record pattern case with a following case of the same record type whose component matches
+# every value, which leaves no instanceof of the first case's component; javac 25 keeps that check. ArchUnit
+# Lens stays silent for nested patterns next to a case of the same record type. javac 17 has no record
+# patterns in switch. (#133, #142)
+dependencyBan/recordPatternSwitch | domain_must_not_depend_on_infrastructure | com.example.domain.UnconditionalNeighbor | - | false | true | 21
+
 # Controls: the owner of an unqualified static call through an enclosing class or a static import is the
 # same in every version.
 codeAccessOwner/inheritedStaticInInnerClass | no_Base_staticMethod | com.example.access.InheritedStaticInInnerClass$Inner | true | true | true | 17,21,25

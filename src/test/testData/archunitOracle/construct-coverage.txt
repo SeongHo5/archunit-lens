@@ -73,7 +73,7 @@ cell | record | className | constructCoverage/recordName
 cell | record | classAnnotation | constructCoverage/recordClassAnnotation
 cell | record | member | implicitMember/recordCanonicalConstructor, implicitMember/recordComponentFields, constructCoverage/recordAccessorMember, constructCoverage/recordCompactConstructorMember
 cell | record | codeAccess | constructCoverage/recordCodeAccess
-cell | record | dependency | constructCoverage/recordDependency, dependencyBan/annotationTargets
+cell | record | dependency | constructCoverage/recordDependency, dependencyBan/annotationTargets, dependencyBan/recordPatternSwitch
 
 cell | enum | className | constructCoverage/enumName
 cell | enum | classAnnotation | constructCoverage/enumClassAnnotation

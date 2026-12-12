@@ -147,6 +147,14 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    fun testNestedPatternsOfMergedSwitchCasesStaySilentUnlikeThoseOfASingleCase() {
+        withLanguageLevel(LanguageLevel.JDK_21) {
+            configure("MergedCases.java")
+
+            assertEquals(listOf(highlightIn("Wrapper(Infra single)") to dependency("instanceofCheck", INFRA)), warnings())
+        }
+    }
+
     fun testAClassDoesNotDependOnItselfButOnItsArrayTypeAndFromItsNestedClasses() {
         configure("SelfReference.java")
 
@@ -260,6 +268,7 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "@First" to "First",
             "@Mark\n    @Mark" to "Mark",
             "@Mark\n    void repeated" to "Mark",
+            "Wrapper(Infra single)" to "Infra",
         )
     }
 }

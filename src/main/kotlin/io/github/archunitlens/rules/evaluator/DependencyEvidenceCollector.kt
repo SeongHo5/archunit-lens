@@ -8,6 +8,7 @@ import com.intellij.psi.PsiAnnotationMethod
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiArrayInitializerMemberValue
 import com.intellij.psi.PsiArrayType
+import com.intellij.psi.PsiCaseLabelElementList
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiClassOwner
@@ -28,6 +29,7 @@ import com.intellij.psi.PsiMethodReferenceExpression
 import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiPackageStatement
+import com.intellij.psi.PsiPattern
 import com.intellij.psi.PsiPrimitiveType
 import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiReferenceExpression
@@ -245,7 +247,7 @@ internal class DependencyEvidenceCollector(
         val typeElement = pattern.typeElement
         val anchor = typeElement.innermostComponentReferenceElement ?: typeElement
         val targets = erasedTargets(typeElement.type)
-        if (pattern.parent is PsiInstanceOfExpression || pattern.parent is PsiDeconstructionList) {
+        if (pattern.parent is PsiInstanceOfExpression || (pattern.parent is PsiDeconstructionList && !pattern.isInMergedSwitchCase())) {
             targets.forEach { emit(origin, it, DependencyCategory.INSTANCEOF_CHECK, anchor) }
         }
         if (pattern.deconstructionList.deconstructionComponents.isNotEmpty()) {
@@ -255,7 +257,7 @@ internal class DependencyEvidenceCollector(
 
     /** A nested type pattern checks the component value with `instanceof` unless it matches every value of the component type. */
     override fun visitTypeTestPattern(pattern: PsiTypeTestPattern) {
-        if (pattern.parent !is PsiDeconstructionList) return
+        if (pattern.parent !is PsiDeconstructionList || pattern.isInMergedSwitchCase()) return
         val typeElement = pattern.checkType ?: return
         val patternType = typeElement.type
         if (patternType is PsiPrimitiveType) return
@@ -462,6 +464,32 @@ private fun PsiElement.codeOrigin(): PsiClass? {
     }
     return candidate
 }
+
+/**
+ * True for a pattern nested in the record pattern of a `switch` case that javac may merge with a neighboring case.
+ *
+ * javac (`TransPatterns.processCases`) merges consecutive cases whose labels are record patterns of the same record
+ * type into one case that matches the components with a nested `typeSwitch`, so the nested patterns leave no
+ * `instanceof` in the class file. Whether a nested check survives the merge depends on the shapes of the merged
+ * patterns and differs between javac versions, so every nested pattern of a case next to a record pattern case of
+ * the same type counts as merged.
+ */
+private fun PsiPattern.isInMergedSwitchCase(): Boolean {
+    val topLevel = generateSequence(parent) { it.parent }
+        .takeWhile { it is PsiDeconstructionList || it is PsiDeconstructionPattern }
+        .filterIsInstance<PsiDeconstructionPattern>()
+        .lastOrNull() ?: return false
+    val label = (topLevel.parent as? PsiCaseLabelElementList)?.parent as? PsiSwitchLabelStatementBase ?: return false
+    val recordClass = topLevel.recordClass() ?: return true
+    val labels = label.enclosingSwitchBlock?.body?.statements.orEmpty().filterIsInstance<PsiSwitchLabelStatementBase>()
+    val index = labels.indexOf(label)
+    return listOfNotNull(labels.getOrNull(index - 1), labels.getOrNull(index + 1)).any { neighbor ->
+        val element = neighbor.caseLabelElementList?.elements?.singleOrNull() as? PsiDeconstructionPattern
+        element?.recordClass()?.let { it == recordClass } ?: (element != null)
+    }
+}
+
+private fun PsiDeconstructionPattern.recordClass(): PsiClass? = PsiUtil.resolveClassInClassTypeOnly(typeElement.type)
 
 /**
  * True inside an annotation or the default value of an annotation member, which the class file holds as constants

@@ -31,6 +31,9 @@ public class Holder {
         return new InfraSupport.Items();
     }
 
+    public record Wrapper(Object value) {
+    }
+
     @Retention(RetentionPolicy.RUNTIME)
     public @interface Described {
         Class<?> type() default Object.class;
