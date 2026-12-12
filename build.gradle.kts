@@ -8,6 +8,7 @@ import org.jetbrains.intellij.platform.gradle.tasks.SignPluginTask
 import org.jetbrains.intellij.platform.gradle.tasks.TestIdePerformanceTask
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -28,6 +29,19 @@ kotlin {
         // 2025.2 bundles kotlin-stdlib 2.2.0) and raise it only together with the intellijIdea(...) target below.
         apiVersion = KotlinVersion.KOTLIN_2_2
     }
+}
+
+// Issue #291: with the configuration cache, the Kotlin compile tasks get no classpath snapshot for the directories on
+// their classpath, such as build/classes/kotlin/main for compileTestKotlin. The IntelliJ Platform Gradle Plugin
+// registers the artifact type "directory" with attributes of its own, the configuration cache keeps the snapshot
+// transform only for that attribute set, and a classpath directory, which carries the artifact type alone, then
+// matches nothing and is dropped. Without this input, a change of the main classes left the build cache key and the
+// up-to-date check of compileTestKotlin unchanged. ClasspathNormalizer hashes the full class files, so a changed
+// inline function body or const value also counts; the ABI-only CompileClasspathNormalizer would miss both.
+tasks.withType<KotlinCompile>().configureEach {
+    inputs.files(libraries.filter { it.isDirectory })
+        .withPropertyName("classpathDirectories")
+        .withNormalizer(ClasspathNormalizer::class)
 }
 
 val archUnitReferenceSources: NamedDomainObjectProvider<Configuration> = configurations.register("archUnitReferenceSources") {
@@ -164,6 +178,9 @@ val archUnitOracleBaselineJavacVersion = archUnitOracleJavacVersions.first()
 tasks.named<JavaCompile>(oracle.compileJavaTaskName) {
     // The oracle must start on the oldest javac of the matrix.
     options.release = archUnitOracleJavacVersions.min()
+    // RuleLintSuggestions relies on it: a predicate chain whose `.and(...)` resolves to the static DescribedPredicate.and
+    // compiles but drops the predicates before it.
+    options.compilerArgs.addAll(listOf("-Xlint:static", "-Werror"))
 }
 
 /**

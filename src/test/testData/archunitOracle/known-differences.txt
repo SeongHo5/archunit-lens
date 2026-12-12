@@ -49,3 +49,13 @@ exactHandler/interfaceNamingMultiRule | Repositories_are_Auditable_interfaces | 
 exactHandler/annotationExclusivityMultiRule | Aggregate_must_not_be_Transient | com.example.domain.Order | archunit-only | #158: the exact handler reports only the first matching annotation-exclusivity rule per annotation
 exactHandler/classMetaAnnotationMultiRule | interfaces_must_not_be_Experimental | com.example.api.BothApi | archunit-only | #158: the exact handler reports only the first matching meta-annotation rule per annotation
 exactHandler/methodMetaAnnotationMultiRule | interface_methods_must_not_be_Experimental | com.example.api.BothApi | archunit-only | #158: the exact handler reports only the first matching meta-annotation rule per annotation
+
+# Class name leaves (#165)
+simpleName/topLevelDollarName | legacy_names_start_with_Order | com.example.legacy.Order$Legacy | archunit-only | #165: ArchUnit cuts the simple name of a top-level class at the last '$' of its binary name, so Lens leaves it unknown
+fullName/binaryNames | Line_has_the_binary_name_of_the_member | com.example.fullname.Order$1Line | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so Lens leaves their binary name and the names of classes inside them unknown
+fullName/binaryNames | names_are_capitalized_member_chains | com.example.fullname.Order$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so Lens leaves their binary name and the names of classes inside them unknown
+fullName/binaryNames | names_are_capitalized_member_chains | com.example.fullname.Order$1Line | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so Lens leaves their binary name and the names of classes inside them unknown
+fullName/binaryNames | names_are_capitalized_member_chains | com.example.fullname.Order$1Line$Part | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so Lens leaves their binary name and the names of classes inside them unknown
+
+# Class modifier leaves (#165)
+visibilityModifier/classFileModifiers | abstract_classes_are_interfaces | com.example.modifiers.Modifiers$EnumImplementingInterface | archunit-only | #165: javac marks an enum with constant bodies abstract when an interface method stays unimplemented, which only resolution could tell, so Lens leaves ABSTRACT unknown

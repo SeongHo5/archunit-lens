@@ -1,15 +1,20 @@
 package io.github.archunitlens.rules
 
+import com.intellij.codeInspection.InspectionManager
+import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
+import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.DependencyPath
 import io.github.archunitlens.inspections.countDependencyPathQueries
 import io.github.archunitlens.inspections.countInspectionResolutions
+import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 
@@ -286,7 +291,55 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         },
     ) as PsiJavaFile
 
+    /**
+     * The inheritance leaves look up the class their type argument names. One inspection pass looks each name up once,
+     * however many classes the file holds: with N classes and M rules that name M types, M lookups, not N times M.
+     */
+    fun testOneInspectionPassLooksUpEachInheritanceTargetOnce() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        INHERITANCE_TARGETS.forEach { name ->
+            myFixture.addFileToProject("com/example/targets/$name.java", "package com.example.targets; public interface $name {}")
+        }
+        myFixture.addFileToProject(
+            "com/example/rules/InheritanceRules.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                class InheritanceRules {
+                    @ArchTest static final ArchRule a = classes().that().areAssignableTo("com.example.targets.T1").should().haveSimpleNameEndingWith("X");
+                    @ArchTest static final ArchRule b = classes().that().resideInAPackage("..work..").should().notBeAssignableTo("com.example.targets.T2");
+                    @ArchTest static final ArchRule c = classes().that().resideInAPackage("..work..").should().beAssignableFrom("com.example.targets.T3");
+                    @ArchTest static final ArchRule d = classes().that().resideInAPackage("..work..").should().implement("com.example.targets.T4");
+                }
+            """.trimIndent(),
+        )
+        val work = myFixture.addFileToProject(
+            "com/example/work/Work.java",
+            "package com.example.work;\n" + (1..WORK_CLASSES).joinToString("\n") { "class Work$it {}" },
+        ) as PsiJavaFile
+        val discoveries = project.service<ArchRuleProjectService>().discoveries()
+        assertEquals(INHERITANCE_TARGETS.size, discoveries.count { it.liveRule != null })
+
+        var lookups = 0
+        val session = ClassHierarchySession { project, binaryName, scope ->
+            lookups++
+            findClassByBinaryName(project, binaryName, scope)
+        }
+        val holder = ProblemsHolder(InspectionManager.getInstance(project), work, false)
+        val visitor = ArchUnitLensInspection().buildVisitor(holder, session) as JavaElementVisitor
+        work.classes.forEach(visitor::visitClass)
+
+        assertEquals("every class misses implement(T4) and beAssignableFrom(T3)", 2 * WORK_CLASSES, holder.resultCount)
+        assertEquals("one lookup per named type", INHERITANCE_TARGETS.size, lookups)
+    }
+
     private companion object {
+        const val WORK_CLASSES = 12
+        val INHERITANCE_TARGETS = listOf("T1", "T2", "T3", "T4")
+
         const val RULE_FILES = 30
         const val RULES_PER_FILE = 15
         const val UNRELATED_DIRECTORY = "unrelated-directory-without-java-files"
