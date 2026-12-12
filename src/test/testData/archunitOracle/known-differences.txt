@@ -24,16 +24,16 @@ dependencyBan/recordPatternSwitch | domain_must_not_depend_on_infrastructure | c
 # Package dependency bans: code that javac compiles away although the source names a type (#284)
 dependencyBan/constantConditionBranch | domain_must_not_depend_on_infrastructure | com.example.domain.ConstantConditionBranch | lens-only | #284: javac drops the branch of an if statement whose condition is a constant false, with the call in it
 
-# Exact access owners: the order of an intersection that javac infers is not proven (#133)
-codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.AssignedVarCall | archunit-only | #133: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
-codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.InferredArrayCall | archunit-only | #133: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
-codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.InferredArrayVarCall | archunit-only | #133: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
-codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ItemsFieldCall | archunit-only | #133: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
-codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ItemsFieldVarCall | archunit-only | #133: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
-codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.LambdaArgumentCall | archunit-only | #133: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
-codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.RedundantInferredCall | archunit-only | #133: javac keeps the written order of the cast that infers the receiver type, which the PSI does not prove, so the owner stays unknown
-codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ReturnLambdaCall | archunit-only | #133: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
-codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ReturnLambdaVarCall | archunit-only | #133: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
+# Exact access owners: the order of an intersection that javac infers is not proven (#324)
+codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.AssignedVarCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
+codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.InferredArrayCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
+codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.InferredArrayVarCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
+codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ItemsFieldCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
+codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ItemsFieldVarCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
+codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.LambdaArgumentCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
+codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.RedundantInferredCall | archunit-only | #324: javac keeps the written order of the cast that infers the receiver type, which the PSI does not prove, so the owner stays unknown
+codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ReturnLambdaCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
+codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ReturnLambdaVarCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
 
 # Implicit members (#138, #139)
 implicitMember/implicitSuperConstructorCall | no_Base_constructor | com.example.access.Child | archunit-only | #139: the implicit default constructor calls the superclass constructor
