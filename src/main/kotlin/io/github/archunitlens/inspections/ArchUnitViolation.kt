@@ -123,19 +123,21 @@ internal val LiveArchRule.label: String
     get() = ruleName
 
 /**
- * Builds quick fixes from condition semantics: the fixes that correct the violation, then the navigation to the rule.
+ * Builds quick fixes from condition semantics: the fixes that correct the violation, then the navigation to the rule. A
+ * missing suffix offers the rename only when [acceptsAppendedSuffix] accepts the suffix for the reported class, so a
+ * caller that cannot tell gets navigation only.
  */
-internal fun ArchUnitViolation.quickFixes(): Array<LocalQuickFix> = (correctiveFixes() + navigationFix()).toTypedArray()
+internal fun ArchUnitViolation.quickFixes(acceptsAppendedSuffix: (String) -> Boolean = { false }): Array<LocalQuickFix> = (correctiveFixes(acceptsAppendedSuffix) + navigationFix()).toTypedArray()
 
 /**
  * Quick fixes of one warning that reports the same detail on the same element for every violation in [this]: with a
  * single rule those of [ArchUnitViolation.quickFixes]; with several, each corrective fix that every violation offers,
  * once, then the navigation to every rule in the order of [problemMessage].
  */
-internal fun List<ArchUnitViolation>.quickFixes(): Array<LocalQuickFix> {
+internal fun List<ArchUnitViolation>.quickFixes(acceptsAppendedSuffix: (String) -> Boolean = { false }): Array<LocalQuickFix> {
     val rules = reportedRules()
-    if (rules.size == 1) return first().quickFixes()
-    val fixesPerViolation = map { it.correctiveFixes().map(::FixIdentity) }
+    if (rules.size == 1) return first().quickFixes(acceptsAppendedSuffix)
+    val fixesPerViolation = map { it.correctiveFixes(acceptsAppendedSuffix).map(::FixIdentity) }
     val sharedFixes = fixesPerViolation.first().distinct().filter { fix -> fixesPerViolation.all { fix in it } }
     return (sharedFixes.map { it.fix } + rules.map { GoToArchRuleQuickFix(it.label, it.sourcePointer) }).toTypedArray()
 }
@@ -153,10 +155,10 @@ private class FixIdentity(val fix: LocalQuickFix) {
  * Fixes that change the code so that this violation is gone. A fix of a convention rule is derived from the condition
  * that failed, and only when applying it cannot make another condition of the same rule fail.
  */
-private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (this) {
-    is ArchUnitViolation.MissingClassNameSuffix -> listOf(AppendClassSuffixQuickFix(requiredSuffix))
+private fun ArchUnitViolation.correctiveFixes(acceptsAppendedSuffix: (String) -> Boolean): List<LocalQuickFix> = when (this) {
+    is ArchUnitViolation.MissingClassNameSuffix -> listOfNotNull(appendSuffixFix(requiredSuffix, acceptsAppendedSuffix))
     is ArchUnitViolation.ForbiddenAnnotation -> listOf(RemoveAnnotationQuickFix(annotationName))
-    is ArchUnitViolation.ClassConvention -> classConventionFixes()
+    is ArchUnitViolation.ClassConvention -> classConventionFixes(acceptsAppendedSuffix)
     is ArchUnitViolation.MemberConvention -> listOfNotNull(removableAnnotation?.let(::RemoveAnnotationQuickFix))
     is ArchUnitViolation.ForbiddenDependency,
     is ArchUnitViolation.MissingInterface,
@@ -169,11 +171,16 @@ private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (thi
     is ArchUnitViolation.UndeclaredTarget -> emptyList()
 }
 
-private fun ArchUnitViolation.ClassConvention.classConventionFixes(): List<LocalQuickFix> {
+/** The rename, unless [acceptsAppendedSuffix] rejects [suffix], such as `-Impl`, which would not leave a Java identifier. */
+private fun appendSuffixFix(suffix: String, acceptsAppendedSuffix: (String) -> Boolean): LocalQuickFix? = AppendClassSuffixQuickFix(suffix).takeIf {
+    acceptsAppendedSuffix(suffix)
+}
+
+private fun ArchUnitViolation.ClassConvention.classConventionFixes(acceptsAppendedSuffix: (String) -> Boolean): List<LocalQuickFix> {
     val leaves = (rule as? ClassConventionRule)?.effectiveCondition?.leaves() ?: return emptyList()
     return when (detail) {
         is ClassConditionViolation.MissingSuffix -> listOfNotNull(
-            AppendClassSuffixQuickFix(detail.suffix).takeIf { leaves.none { it.readsNameOtherThan(detail.suffix) } },
+            appendSuffixFix(detail.suffix, acceptsAppendedSuffix)?.takeIf { leaves.none { it.readsNameOtherThan(detail.suffix) } },
         )
         is ClassConditionViolation.ForbiddenAnnotation,
         is ClassConditionViolation.ForbiddenMetaAnnotation,

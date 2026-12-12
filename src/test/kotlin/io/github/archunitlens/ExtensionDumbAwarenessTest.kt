@@ -8,6 +8,7 @@ import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.wm.ToolWindowEP
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.inspections.ArchUnitLensInspection
+import io.github.archunitlens.inspections.ArchUnitLensRuleLintInspection
 import io.github.archunitlens.ui.ARCH_UNIT_LENS_TOOL_WINDOW_ID
 import io.github.archunitlens.ui.ArchRuleStatusLineMarkerProvider
 import io.github.archunitlens.ui.ArchRuleUnevaluatedCallAnnotator
@@ -23,6 +24,10 @@ class ExtensionDumbAwarenessTest : BasePlatformTestCase() {
             .single { it.shortName == "ArchUnitLens" }
             .instantiateTool()
         assertTrue(inspection is ArchUnitLensInspection)
+        val ruleLint = LocalInspectionEP.LOCAL_INSPECTION.extensionList
+            .single { it.shortName == "ArchUnitLensRuleLint" }
+            .instantiateTool()
+        assertTrue(ruleLint is ArchUnitLensRuleLintInspection)
         val lineMarkerProvider = LineMarkerProviders.getInstance().allForLanguage(JavaLanguage.INSTANCE)
             .filterIsInstance<ArchRuleStatusLineMarkerProvider>()
             .single()
@@ -33,7 +38,7 @@ class ExtensionDumbAwarenessTest : BasePlatformTestCase() {
         val toolWindowFactory = toolWindowEp.getToolWindowFactory(toolWindowEp.pluginDescriptor)
         assertTrue(toolWindowFactory is ArchUnitLensToolWindowFactory)
 
-        listOf(inspection, lineMarkerProvider, annotator, toolWindowFactory).forEach { extension ->
+        listOf(inspection, ruleLint, lineMarkerProvider, annotator, toolWindowFactory).forEach { extension ->
             assertFalse(
                 "${extension.javaClass.name} must not be DumbAware: it runs index-backed rule discovery and has no " +
                     "path for indexing, so the platform must keep it out of dumb mode",

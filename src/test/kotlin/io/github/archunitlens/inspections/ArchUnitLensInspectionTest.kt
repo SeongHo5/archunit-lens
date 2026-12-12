@@ -630,7 +630,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             analyzeScope = AnalyzeScope.All,
         )
 
-        val suffixFixes = ArchUnitViolation.MissingClassNameSuffix(suffixRule, "Controller").quickFixes()
+        val suffixFixes = ArchUnitViolation.MissingClassNameSuffix(suffixRule, "Controller").quickFixes { true }
         assertTrue(suffixFixes.first().name.contains(appendControllerSuffixFixText()))
         assertTrue(suffixFixes.last() is LowPriorityAction)
         assertTrue(suffixFixes.last().name.contains(goToRuleFixText("sample_rule")))
@@ -3046,6 +3046,47 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(
             listOf("plain", "exposed", "utility"),
             warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) },
+        )
+    }
+
+    fun testForbiddenMemberModifierWarningNamesTheDslMethod() {
+        addArchitectureRules(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
+                class ArchitectureRules {
+                    @ArchTest static final ArchRule no_package_private_methods = noMethods().should().bePackagePrivate();
+                    @ArchTest static final ArchRule no_non_final_fields = noFields().should().notBeFinal();
+                }
+            """.trimIndent(),
+        )
+        myFixture.configureByText(
+            "Candidate.java",
+            """
+                package com.example;
+                public class Candidate {
+                    private final String fixed = "";
+                    String mutable;
+                    void internal() {}
+                    public void exposed() {}
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(
+                problemMessage(
+                    "no_non_final_fields",
+                    ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", "notBeFinal"),
+                ),
+                problemMessage(
+                    "no_package_private_methods",
+                    ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", "bePackagePrivate"),
+                ),
+            ),
+            warningDescriptions(),
         )
     }
 

@@ -90,12 +90,26 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이름 옆 gutter에 아이콘이 표시됩니다. live rule에는 초록색 체크(`InspectionsOK`), metadata-only rule에는 일시정지 아이콘(`InspectionsPause`)이 붙습니다. live rule은 편집 중 warning을 보고할 수 있지만, [설정](#설정)에서 해당 rule family를 끄면 보고하지 않습니다. tooltip에는 Rule Overview와 같은 상태, subject, scope 줄이 unsupported reason을 포함해 표시되고, 평가하지 않는 선언 형태이면 힌트도 표시되며, 아이콘을 클릭하면 Rule Overview가 열리고 해당 rule을 선택합니다. 현재 overview 필터나 검색어 때문에 목록에 없으면 대신 상세 영역에 그 사실을 표시합니다. reason이 ArchUnit Lens가 평가할 수 없는 호출을 가리키고(인자 수 불일치, 지원하지 않는 인자, resolve할 수 없는 symbol) rule chain에서 그 reason에 맞는 호출이 정확히 하나이면, 그 호출의 method 이름부터 닫는 괄호까지에 reason을 담은 information 수준 highlight도 붙습니다. 지원하지 않거나 모호한 rule chain 같은 포괄적인 reason이나 맞는 호출이 없거나 둘 이상인 reason은 field에만 표시합니다. Java source root 밖에 있거나 스캔에서 제외된 rule 파일에는 아이콘과 highlight가 표시되지 않습니다. 아이콘은 스캔에서 발견한 `@ArchTest` field와 method에만, 호출 highlight는 평가 대상 선언인 field에만 표시됩니다. 상태는 열린 rule 파일만으로 계산하며 편집하면 갱신됩니다. [설정](#설정)의 **Rule 파일에 평가 상태와 미지원 호출 표시**로 끌 수 있고, 아이콘만 숨기려면 **Settings | Editor | General | Gutter Icons**를 사용합니다.
 
+### Rule 파일의 rule 결함
+
+두 번째 inspection인 **ArchUnit rule 결함**(Settings | Editor | Inspections | 아키텍처)은 발견된 `@ArchTest` field의 initializer에서 rule 자체의 결함을 보고합니다. 대상 코드는 평가하지 않고 **ArchUnit Lens** inspection과 독립적이므로 둘 중 하나만 끌 수 있습니다. resolve된 코드로 증명할 수 있는 것만 보고합니다. 호출이 ArchUnit 메서드로 resolve되어야 하고, literal이나 compile-time 상수가 아닌 인자, resolve되지 않는 타입, resolve되지 않는 retention은 보고하지 않습니다. Error는 ArchUnit이 rule을 만들거나 평가할 때 거부한다는 뜻이고, warning은 rule은 실행되지만 지정한 대상과 일치할 수 없다는 뜻입니다. 각 검사의 수준은 고정되어 있으며 inspection profile을 따르지 않습니다.
+
+- Error: `resideInAPackage(...)` 등 package identifier를 받는 자리에 ArchUnit이 거부하는 identifier(`"com...service"`, `"com.(..)"` 등)를 쓴 경우
+- Error: `areAnnotatedWith`/`beAnnotatedWith`, 그 부정형, meta-annotation 형태에 `@Retention(SOURCE)` annotation을 class literal로 쓴 경우. ArchUnit이 rule을 만들 때 거부합니다. Warning: 같은 annotation을 이름으로 쓴 경우. Rule이 찾지 못합니다.
+- Warning: ArchUnit이 binary name(`com.example.Outer$Nested`)으로 비교하는 자리에 중첩 타입을 점 표기(`"com.example.Outer.Nested"`)로 쓴 경우. Quick fix가 binary name으로 바꿉니다.
+- Weak warning: `callMethod`, `accessField`, `getField`, `setField`에 정확히 지정한 owner가 final이 아니고 하위 타입이 있는 경우. ArchUnit은 receiver의 정적 타입을 owner로 기록하므로 하위 타입을 통한 접근을 놓칩니다. 메시지에 이를 포함하면서 owner만 넓히는 형태가 표시됩니다. 예를 들어 `JavaCall.Predicates.target`을 쓰는 `callMethodWhere(target(rawParameterTypes(...)).and(target(owner(assignableTo(...)))).and(target(name(...))))`는 rule의 parameter type을 그대로 유지합니다. `java.lang.Object`만 선언한 메서드는 javac가 그 호출의 owner를 `Object`로 기록하므로 보고하지 않습니다.
+
+`static final`이 아닌 `@ArchTest` field는 올바른 ArchUnit 코드이므로 rule 결함이 아닙니다. Rule 파일의 gutter 아이콘이 ArchUnit Lens가 평가하지 않는다는 사실을 reason, 힌트와 함께 보여 줍니다([Rule 파일의 rule 상태](#rule-파일의-rule-상태) 참고). Lint는 그 field의 rule도 검사합니다.
+
+검사별 대상 메서드와 한계는 [support matrix](docs/rule-support-matrix.md#rule-lint)에 정리되어 있습니다.
+
 ## Quick Fix
 
 모든 warning에는 **Go to ArchUnit rule**이 붙습니다. 여러 rule이 같은 요소에서 같은 요구 사항 위반을 보고하면 `여러 ArchUnit rule 위반: a, b` 형태의 warning 하나로 합칩니다. 이 warning은 요구 사항을 한 번만 보여 주고, 각 rule의 `because` reason은 rule 이름과 함께 표시하며, rule마다 **Go to ArchUnit rule**을 붙입니다. 일부 위반에는 직접 수정 action도 붙습니다.
 
-- class suffix 누락(`classes()` rule의 `haveSimpleNameEndingWith(...)` 포함) -> 필요한 suffix를 붙이도록 class 이름 변경
+- class suffix 누락 -> 필요한 suffix를 붙이도록 class 이름 변경. annotation이나 `and()` selector, `andShould()` 조건을 쓰는 class convention을 포함해 실패한 조건이 `haveSimpleNameEndingWith(...)`인 모든 rule에 붙습니다. 한 rule에서 여러 조건이 실패하면 suffix warning에만 이름 변경이 붙습니다. `-Impl`처럼 붙이면 Java identifier가 되지 않는 suffix에는 navigation만 붙습니다. 이름을 바꾼 뒤 다른 rule은 확인하지 않으므로, 새 이름이 다른 rule을 어기면 그 rule이 평소처럼 warning을 표시합니다.
 - forbidden annotation, `classes()` rule의 `notBeAnnotatedWith(...)`/`notBeMetaAnnotatedWith(...)`, 조건이 `beAnnotatedWith(...)`나 `beMetaAnnotatedWith(...)` 하나뿐인 `noFields()`/`noMethods()` rule 위반 -> 금지된 annotation을 지니는 annotation마다 warning을 표시하고, fix는 그 annotation을 제거
+- rule에 중첩 타입을 점 표기로 쓴 경우(rule 결함 inspection) -> 문자열을 binary name으로 변경
 
 fix를 적용해도 같은 rule의 다른 조건이 실패하지 않을 때만 fix를 제공합니다. 클래스 이름을 다른 방식으로도 검사하는 rule에는 이름 변경을, annotation을 요구하는 조건이 있는 rule에는 제거를 제공하지 않습니다. 조건이 둘 이상이면 금지된 annotation을 지니는 annotation이 하나뿐일 때만 제거할 수 있습니다. 여러 rule이 함께 쓰는 warning은 모든 rule이 제공하는 fix만 제공합니다.
 

@@ -99,7 +99,10 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf(setOf(goTo("no_marked_or_static_methods"))), compound.map { it.fixes })
     }
 
-    /** A violation built without the reported annotation offers navigation only, and a suffix violation offers the rename. */
+    /**
+     * A violation built without the reported annotation offers navigation only, and a suffix violation offers the rename
+     * when the class accepts the suffix.
+     */
     fun testFixesOfAConventionViolationFollowTheFailedCondition() {
         val rule = ClassConventionRule(
             ruleName = "services",
@@ -107,8 +110,12 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
             condition = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true),
             sourcePointer = unresolvedSourcePointer(),
         )
-        val missingSuffix = ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Service")).quickFixes()
-        assertEquals(listOf(AppendClassSuffixQuickFix::class.java, GoToArchRuleQuickFix::class.java), missingSuffix.map { it.javaClass })
+        val missingSuffix = ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Service"))
+        assertEquals(
+            listOf(AppendClassSuffixQuickFix::class.java, GoToArchRuleQuickFix::class.java),
+            missingSuffix.quickFixes { true }.map { it.javaClass },
+        )
+        assertEquals(listOf(GoToArchRuleQuickFix::class.java), missingSuffix.quickFixes { false }.map { it.javaClass })
         listOf(
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.ForbiddenAnnotation("com.example.A")),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.ForbiddenMetaAnnotation("com.example.A")),
@@ -117,7 +124,7 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
                 ViolationTarget.PackageInfo("com.example"),
             ),
         ).forEach { violation ->
-            assertEquals(violation.toString(), listOf(GoToArchRuleQuickFix::class.java), violation.quickFixes().map { it.javaClass })
+            assertEquals(violation.toString(), listOf(GoToArchRuleQuickFix::class.java), violation.quickFixes { true }.map { it.javaClass })
         }
     }
 

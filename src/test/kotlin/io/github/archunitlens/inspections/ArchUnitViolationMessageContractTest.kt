@@ -248,18 +248,23 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
                 ArchUnitLensBundle.message("quickfix.goto.name", "rule_b"),
                 ArchUnitLensBundle.message("quickfix.goto.name", "rule_c"),
             ),
-            group.quickFixes().map { it.name },
+            group.quickFixes { true }.map { it.name },
+        )
+        // A shared warning keeps the identifier check of the suffix rename.
+        assertEquals(
+            listOf("rule_a", "rule_b", "rule_c").map { ArchUnitLensBundle.message("quickfix.goto.name", it) },
+            group.quickFixes { false }.map { it.name },
         )
 
         // A corrective fix that not every rule of the warning offers is left out.
         val mixed = listOf(first, ArchUnitViolation.ClassConvention(suffixRule("rule_d", null), ClassConditionViolation.MissingSuffix("Suffix")))
         assertEquals(
             listOf(ArchUnitLensBundle.message("quickfix.goto.name", "rule_a"), ArchUnitLensBundle.message("quickfix.goto.name", "rule_d")),
-            mixed.quickFixes().map { it.name },
+            mixed.quickFixes { true }.map { it.name },
         )
 
         assertEquals(second.problemMessage(), listOf(second, second).problemMessage())
-        assertEquals(second.quickFixes().map { it.name }, listOf(second, second).quickFixes().map { it.name })
+        assertEquals(second.quickFixes { true }.map { it.name }, listOf(second, second).quickFixes { true }.map { it.name })
     }
 
     private fun assertDistinctResolvedMessages(violations: List<Pair<Any, ArchUnitViolation>>) {

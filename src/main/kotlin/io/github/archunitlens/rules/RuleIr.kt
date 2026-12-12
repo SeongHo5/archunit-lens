@@ -212,7 +212,11 @@ sealed interface MemberConditionExpr {
         val required: Boolean,
     ) : MemberConditionExpr
 
-    data class HaveModifier(val modifier: String, val required: Boolean) : MemberConditionExpr
+    data class HaveModifier(val modifier: String, val required: Boolean) : MemberConditionExpr {
+        /** The DSL method, such as `bePackagePrivate` or `notBeFinal`; [modifier] is a Java keyword or `package-private`. */
+        val dslMethodName: String
+            get() = (if (required) "be" else "notBe") + modifier.split('-').joinToString("") { it.replaceFirstChar(Char::uppercase) }
+    }
     data class HaveName(val name: String, val required: Boolean) : MemberConditionExpr
     data class HaveNameMatching(
         val pattern: String,
