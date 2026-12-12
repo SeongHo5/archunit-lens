@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Rules declared in Java files outside production and test source roots, such as resource templates and test data, no longer appear in Rule Overview or produce warnings in project sources. Rule-file gutter icons and unsupported-call highlights follow the same source-root check. Rule Overview scan diagnostics and the `ArchUnit Lens scan completed` log line show how many candidates were ignored. Marking or unmarking a source root takes effect without editing its files. Java scratch files and Java scripts with a hashbang outside source roots no longer receive ArchUnit Lens warnings.
 - Showed `Unsupported or ambiguous ArchUnit rule chain` instead of `cannot resolve symbol` in the Rule Overview for rules whose class literals resolve but whose shape is unsupported, such as `noClasses().that()...should().callMethod(Base.class, "sm")` or `classes().should().callMethod(Base.class, "sm")`. For these shapes, `cannot resolve symbol` now appears only when a referenced class literal actually fails to resolve.
 - Stopped the `Go to ArchUnit rule` quick fix from asking to make a read-only file writable when it only navigates; it is no longer offered in batch inspection results or as a "Fix all" action.
 - Stopped the settings page from keeping Apply enabled after saving exclusion paths with leading or trailing whitespace, and made settings reloaded from storage at runtime rerun inspections and refresh the Rule Overview when inspection, scan exclusion, or overview values change.

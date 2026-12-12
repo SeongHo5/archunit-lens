@@ -508,6 +508,22 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertEquals(causes.joinToString("\n", postfix = "\n"), output.substring(output.indexOf(causes.first())))
     }
 
+    fun testEmptyStateNamesCandidatesIgnoredOutsideSourceRootsOnlyWhenThereAreSome() {
+        val causeLine = ArchUnitLensBundle.message("overview.empty.cause.outsideSourceRoot", 2)
+        fun renderEmpty(ignored: Int) = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = emptyList(),
+            metrics = ArchRuleScanMetrics(ignoredOutsideSourceRootFiles = ignored),
+            filter = RuleOverviewFilter(showDiagnostics = false),
+            emptyStateDiagnosis = RuleOverviewEmptyStateDiagnosis(archUnitOnClasspath = true),
+        )
+
+        val withIgnored = renderEmpty(ignored = 2)
+        assertEquals(1, withIgnored.lines().count { it == causeLine.lines().first() })
+        assertTrue(withIgnored.contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
+        assertTrue(withIgnored.contains(causeLine))
+        assertFalse(renderEmpty(ignored = 0).contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
+    }
+
     private fun controllerSuffixRule(
         className: String,
         ruleName: String,

@@ -25,13 +25,14 @@ import io.github.archunitlens.rules.RawCall
 import io.github.archunitlens.rules.RawCallExtractor
 import io.github.archunitlens.rules.ScanExclusions
 import io.github.archunitlens.rules.UnsupportedReason
+import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.settings.ArchUnitLensSettings
 
 /**
  * Evaluation status of the rule fields in one Java rule file, shared by the rule-file gutter icons and call highlights.
  *
  * It runs the source finder and parser that project discovery uses, but only on the file that contains the field, so
- * showing the status never starts a project-wide scan. Files that discovery skips (outside project content, in a
+ * showing the status never starts a project-wide scan. Files that discovery skips (outside Java source roots, in a
  * library, or matched by a scan exclusion) show no status, and nothing is computed while the setting is off.
  */
 internal object RuleFileStatus {
@@ -43,7 +44,7 @@ internal object RuleFileStatus {
         val file = field.containingFile as? PsiJavaFile ?: return null
         val virtualFile = file.virtualFile ?: return null
         val fileIndex = ProjectFileIndex.getInstance(file.project)
-        if (!fileIndex.isInContent(virtualFile) || fileIndex.isInLibrary(virtualFile)) return null
+        if (!fileIndex.isInJavaSourceRoot(virtualFile) || fileIndex.isInLibrary(virtualFile)) return null
         if (ScanExclusions.parse(state.excludedPathFragments).exclusionReason(virtualFile, fileIndex) != null) return null
         return discoveriesByField(file)[field]
     }
