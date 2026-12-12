@@ -19,12 +19,12 @@ import com.intellij.util.concurrency.annotations.RequiresReadLock
  *
  * [searchCandidates] are the project classes annotated with `@AnalyzeClasses` or with an annotation type that carries
  * it, transitively, found through the annotation index; [candidates] adds the classes that declare `@ArchTest`
- * members, which can be runnable through an `@Inherited` annotation of a superclass.
+ * members, which can be runnable through an `@Inherited` annotation of a superclass. [classes] holds the facts of every
+ * class the graph looked up, each with the files they were read from, so a change reads again only the classes it
+ * affects and then recomputes the graph from facts alone.
  *
- * A binary name that more than one class in the project and its libraries declares, as in two modules that each have
- * their own `com.example.ArchitectureTest`, is left out of the graph: the plugin cannot tell which of them a test run
- * loads, so the rules of those classes keep the scope they declare. [classCounts] holds how many classes declared each
- * name the graph looked up when they were last counted in [countedIn].
+ * [searchNanos] and [buildNanos] are the time the collection that returned this instance spent searching the index
+ * and reading class facts to compute the graph; each is 0 when that collection reused the earlier result.
  */
 internal class CachedExecutionGraph(
     private val searchSettings: String,
@@ -32,20 +32,10 @@ internal class CachedExecutionGraph(
     private val searchCandidates: List<String>,
     private val candidates: List<String>,
     val result: ExecutionGraphResult,
-    private val dependencies: ArchRuleFileDependencies,
-    private val classCounts: Map<String, Int>,
-    private val countedIn: ArchRuleFileEnvironment,
+    private val classes: Map<String, CachedClassFacts>,
+    val searchNanos: Long = 0,
+    val buildNanos: Long = 0,
 ) {
-    /** Whether every name the graph looked up is still declared by as many classes, counted again after a Java change. */
-    private fun classCountsHold(
-        project: Project,
-        environment: ArchRuleFileEnvironment,
-    ): Boolean {
-        if (!countedIn.javaDeclarationsMayDifferFrom(environment)) return true
-        val scope = GlobalSearchScope.allScope(project)
-        return classCounts.all { (name, count) -> classCount(project, findClassByBinaryName(project, name, scope), scope) == count }
-    }
-
     companion object {
         /**
          * Returns [cached] while its inputs are unchanged, otherwise a newly computed graph for the classes that declare
@@ -68,66 +58,61 @@ internal class CachedExecutionGraph(
                     it.searchedIn.dumbModeModificationCount == environment.dumbModeModificationCount &&
                     !it.searchedIn.javaDeclarationsMayDifferFrom(environment)
             }
+            val searchStartedAt = System.nanoTime()
             val searchCandidates = reusableSearch?.searchCandidates ?: searchRunnableCandidates(project, isDiscoverable)
+            val searchNanos = if (reusableSearch == null) System.nanoTime() - searchStartedAt else 0
             val searchedIn = reusableSearch?.searchedIn ?: environment
             val candidates = (searchCandidates + ruleClassNames).distinct().sorted()
+            val previous = ClassFactsLookup(project, environment, cached?.classes.orEmpty())
             if (cached != null && cached.candidates == candidates) {
-                val dependencies = cached.dependencies.revalidate(PsiManager.getInstance(project), environment)
-                if (dependencies != null && cached.classCountsHold(project, environment)) {
+                val revalidated = HashMap<String, CachedClassFacts>()
+                if (cached.classes.keys.all { name -> previous.revalidated(name)?.also { revalidated[name] = it } != null }) {
                     return CachedExecutionGraph(
                         searchSettings,
                         searchedIn,
                         searchCandidates,
                         candidates,
                         cached.result,
-                        dependencies,
-                        cached.classCounts,
-                        environment,
+                        revalidated,
+                        searchNanos = searchNanos,
                     )
                 }
             }
-            val consulted = ArrayList<PsiElement>()
-            val reader = ExecutionFactsReader(consulted)
-            val scope = GlobalSearchScope.allScope(project)
-            val facts = HashMap<String, ClassFacts?>()
-            val classCounts = HashMap<String, Int>()
-            val result = ExecutionGraph { name ->
-                if (name in facts) {
-                    facts[name]
-                } else {
-                    val found = findClassByBinaryName(project, name, scope)
-                    val count = classCount(project, found, scope).also { classCounts[name] = it }
-                    found?.takeIf { count == 1 }?.let(reader::read).also { facts[name] = it }
-                }
-            }.compute(candidates)
+            return build(searchSettings, searchedIn, searchCandidates, candidates, previous, searchNanos)
+        }
+
+        /**
+         * Computes the graph from the facts of [candidates] and of every class it reaches from them, reusing the facts
+         * [lookup] still holds for a class and reading the others.
+         */
+        internal fun build(
+            searchSettings: String,
+            searchedIn: ArchRuleFileEnvironment,
+            searchCandidates: List<String>,
+            candidates: List<String>,
+            lookup: ClassFactsLookup,
+            searchNanos: Long = 0,
+        ): CachedExecutionGraph {
+            val buildStartedAt = System.nanoTime()
+            val used = HashMap<String, CachedClassFacts>()
+            val result = ExecutionGraph { name -> used.getOrPut(name) { lookup.current(name) }.facts }.compute(candidates)
             return CachedExecutionGraph(
                 searchSettings = searchSettings,
                 searchedIn = searchedIn,
                 searchCandidates = searchCandidates,
                 candidates = candidates,
                 result = result,
-                dependencies = ArchRuleFileDependencies.collectConsulted(consulted, environment),
-                classCounts = classCounts,
-                countedIn = environment,
+                classes = used,
+                searchNanos = searchNanos,
+                buildNanos = System.nanoTime() - buildStartedAt,
             )
-        }
-
-        /** How many classes declare the top-level class of [found] under its qualified name; 0 when nothing was found. */
-        private fun classCount(
-            project: Project,
-            found: PsiClass?,
-            scope: GlobalSearchScope,
-        ): Int {
-            val topLevel = found?.let { PsiUtil.getTopLevelClass(it) ?: it } ?: return 0
-            val qualifiedName = topLevel.qualifiedName ?: return 1
-            return JavaPsiFacade.getInstance(project).findClasses(qualifiedName, scope).size
         }
 
         /**
          * Follows the annotation types that carry `@AnalyzeClasses`, in libraries too, and collects the Java classes
          * they annotate. Without ArchUnit's `@AnalyzeClasses` on the classpath nothing is searched.
          */
-        private fun searchRunnableCandidates(
+        internal fun searchRunnableCandidates(
             project: Project,
             isDiscoverable: (VirtualFile) -> Boolean,
         ): List<String> {
@@ -154,4 +139,78 @@ internal class CachedExecutionGraph(
             return result.toList()
         }
     }
+}
+
+/**
+ * The facts of one class name as of [countedIn]: [facts] is `null` when [classCount], the number of classes in the
+ * project and its libraries that declare the name's top-level class, is not 1. A name declared more than once, as in
+ * two modules that each have their own `com.example.ArchitectureTest`, is left out of the graph, because the plugin
+ * cannot tell which of them a test run loads; the rules of those classes keep the scope they declare. [dependencies]
+ * are the files the facts were read from.
+ */
+internal class CachedClassFacts(
+    val facts: ClassFacts?,
+    private val classCount: Int,
+    private val dependencies: ArchRuleFileDependencies?,
+    private val countedIn: ArchRuleFileEnvironment,
+) {
+    /** This entry, or a re-stamped copy, while it is valid; `null` when the class must be read again. */
+    fun revalidated(
+        binaryName: String,
+        project: Project,
+        environment: ArchRuleFileEnvironment,
+        scope: GlobalSearchScope,
+    ): CachedClassFacts? {
+        val revalidatedDependencies = dependencies?.let { it.revalidate(PsiManager.getInstance(project), environment) ?: return null }
+        val recount = countedIn.javaDeclarationsMayDifferFrom(environment) ||
+            countedIn.projectRootModificationCount != environment.projectRootModificationCount ||
+            countedIn.dumbModeModificationCount != environment.dumbModeModificationCount
+        if (recount && classCount(project, findClassByBinaryName(project, binaryName, scope), scope) != classCount) return null
+        return if (!recount && revalidatedDependencies === dependencies) this else CachedClassFacts(facts, classCount, revalidatedDependencies, environment)
+    }
+
+    companion object {
+        fun read(
+            binaryName: String,
+            project: Project,
+            environment: ArchRuleFileEnvironment,
+            scope: GlobalSearchScope,
+        ): CachedClassFacts {
+            val found = findClassByBinaryName(project, binaryName, scope)
+            val count = classCount(project, found, scope)
+            if (found == null || count != 1) return CachedClassFacts(null, count, null, environment)
+            val consulted = ArrayList<PsiElement>()
+            val facts = ExecutionFactsReader(consulted).read(found)
+            return CachedClassFacts(facts, count, ArchRuleFileDependencies.collectConsulted(consulted, environment), environment)
+        }
+
+        /** How many classes declare the top-level class of [found] under its qualified name; 0 when nothing was found. */
+        private fun classCount(
+            project: Project,
+            found: PsiClass?,
+            scope: GlobalSearchScope,
+        ): Int {
+            val topLevel = found?.let { PsiUtil.getTopLevelClass(it) ?: it } ?: return 0
+            val qualifiedName = topLevel.qualifiedName ?: return 1
+            return JavaPsiFacade.getInstance(project).findClasses(qualifiedName, scope).size
+        }
+    }
+}
+
+/** The class facts of one collection: the [previous] entries that are still valid, otherwise newly read ones. */
+internal class ClassFactsLookup(
+    private val project: Project,
+    private val environment: ArchRuleFileEnvironment,
+    private val previous: Map<String, CachedClassFacts>,
+) {
+    private val scope = GlobalSearchScope.allScope(project)
+    private val revalidated = HashMap<String, CachedClassFacts?>()
+
+    fun revalidated(binaryName: String): CachedClassFacts? {
+        if (binaryName in revalidated) return revalidated[binaryName]
+        return previous[binaryName]?.revalidated(binaryName, project, environment, scope).also { revalidated[binaryName] = it }
+    }
+
+    fun current(binaryName: String): CachedClassFacts = revalidated(binaryName)
+        ?: CachedClassFacts.read(binaryName, project, environment, scope)
 }

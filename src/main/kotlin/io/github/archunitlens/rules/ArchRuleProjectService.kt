@@ -206,6 +206,8 @@ class ArchRuleProjectService(private val project: Project) {
             supportedRules = rules.count { it.liveRule != null },
             unsupportedRules = rules.count { it.liveRule == null },
             durationMs = durationMs,
+            executionGraphSearchMs = executionGraph.searchNanos / NANOS_PER_MILLISECOND,
+            executionGraphBuildMs = executionGraph.buildNanos / NANOS_PER_MILLISECOND,
             excludedGeneratedSourceFiles = candidates.excludedGeneratedSourceFiles,
             excludedDirectoryFiles = candidates.excludedDirectoryFiles,
             ignoredOutsideSourceRootFiles = candidates.ignoredOutsideSourceRootFiles,
@@ -221,6 +223,8 @@ class ArchRuleProjectService(private val project: Project) {
                 "archRuleSources=${scanMetrics.archRuleSources}, " +
                 "supportedRules=${scanMetrics.supportedRules}, " +
                 "unsupportedRules=${scanMetrics.unsupportedRules}, " +
+                "executionGraphSearchMs=${scanMetrics.executionGraphSearchMs}, " +
+                "executionGraphBuildMs=${scanMetrics.executionGraphBuildMs}, " +
                 "durationMs=${scanMetrics.durationMs}"
         }
         return ArchRuleDiscoveryResult(
@@ -379,6 +383,10 @@ internal data class ArchRuleScanMetrics(
     val supportedRules: Int = 0,
     val unsupportedRules: Int = 0,
     val durationMs: Long = 0,
+    /** Part of [durationMs] spent searching the annotation index for test classes; 0 when the earlier search was reused. */
+    val executionGraphSearchMs: Long = 0,
+    /** Part of [durationMs] spent computing the execution graph; 0 when the earlier graph was reused. */
+    val executionGraphBuildMs: Long = 0,
     val packageLookupCacheEntries: Int = 0,
     val packageLookupCacheHits: Int = 0,
     val packageLookupCacheMisses: Int = 0,
