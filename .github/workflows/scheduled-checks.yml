@@ -31,8 +31,8 @@ jobs:
       fail-fast: false
       matrix:
         # The latest patch of every supported release line above the compile target (the intellijIdea(...) version in
-        # build.gradle.kts), which every pull request tests. Add a line when it ships, raise a version when a patch of
-        # its line ships, and remove the line that becomes the compile target.
+        # build.gradle.kts), which every pull request tests. The Verification section of docs/compatibility-policy.md
+        # says when this list changes.
         platform-version:
           - "2026.1.5.2"
           - "2026.2.6"

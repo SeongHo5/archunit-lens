@@ -44,7 +44,7 @@ The release lines are those of IntelliJ IDEA. Other IntelliJ-based IDEs that bun
 
 The build fails on compatibility problems and on usages of internal, override-only, non-extendable, scheduled-for-removal, or experimental API. Deprecated API usages are reported without failing the build; each one must meet the deprecated API rule above.
 
-Tests run on the compile target for every pull request and push to `main`, and on the latest patch of every other supported release line in the weekly Scheduled Checks workflow. Its matrix lists those releases; [CONTRIBUTING.md](../CONTRIBUTING.md#continuous-integration) says when to change it. Pre-release builds are covered by the static checks of Plugin Verifier only.
+Tests run on the compile target for every pull request and push to `main`, and on the latest patch of every other supported release line in the weekly Scheduled Checks workflow. Those releases are the `platform-version` list in `.github/workflows/scheduled-checks.yml`, one release per line: a release line is added when it ships, its version is raised when a patch of the line ships, and the lines up to a raised `since-build` are removed. Pre-release builds are covered by the static checks of Plugin Verifier only.
 
 ## Ending support
 
