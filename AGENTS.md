@@ -35,7 +35,12 @@ IF editing Kotlin production code, plugin resources, inspections, quick fixes, o
 
 - Read `.codex/rules/kotlin-style.md`.
 - Read `.codex/rules/intellij-plugin-contract.md`.
+- Read `.codex/rules/platform-compatibility.md`.
 - Read `.codex/rules/archunit-support-scope.md` when touching ArchUnit rule parsing or support behavior.
+
+IF changing the IntelliJ Platform target, `since-build`, or Plugin Verifier configuration:
+
+- Read `.codex/rules/platform-compatibility.md`.
 
 IF adding a feature, refactoring plugin runtime behavior, changing inspections, quick fixes, tool windows, settings, caches, parser support, or touching `plugin.xml`:
 
