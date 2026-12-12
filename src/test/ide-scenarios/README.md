@@ -1,0 +1,133 @@
+# IDE scenarios
+
+The IDE scenarios check what only a real IDE shows: the light fixtures of `./gradlew test` run in unit test mode, where
+the platform takes other paths in places (#185 passed its unit test and failed in the IDE). Run them with the command
+below. The task needs a display and its artifacts directory, and it is not part of `./gradlew check`.
+
+```shell
+mkdir -p build/reports/testIdeScenarios
+./gradlew testIdeScenarios
+```
+
+`testIdeScenarios` is a second `TestIdePerformanceTask`, registered through `intellijPlatformTesting` in
+`build.gradle.kts`, with a sandbox of its own and the unattended start of `testIdePerformance`
+(`src/test/performance/README.md`). It runs every `*.ijperf` script of this directory, each in an IDE of its own,
+and fails when a script fails. `prepareIdeScenarioTestData` copies the scripts to `build/ide-scenarios`, fills in the
+classes directory of the `performanceSmoke` source set as for the smoke, and makes one copy of `scenario-java-project`
+for each script, because a script changes its project. Each copy also gets the ArchUnit stubs of the unit tests
+(`src/test/testData/archunitEntryPoints`), so the rule entry points resolve without an ArchUnit library.
+
+## Scenarios
+
+`suffix-rename-and-rule-refresh.ijperf`:
+
+1. Suffix rename. `SuffixRenameScenario.prepare` opens `service/Billing.java`, waits up to 180 s for the warning
+   `Class name must end with Service`, and puts the caret on it. The script then runs `%altEnter Rename class to end
+   with|true`, the command of the bundled performance testing plugin that invokes an intention the way the Alt+Enter
+   popup does (`ShowIntentionActionsHandler.chooseActionAndInvoke`), so the platform starts the quick fix in a write
+   action exactly when the fix asks for one. `SuffixRenameScenario.verify` waits until the class is `BillingService`,
+   `app/App.java` uses the new name, and a daemon pass that started after the rename leaves no warning of the
+   `ArchUnitLens` inspection in the file.
+2. Rule refresh. `RuleRefreshScenario.run` shows the `ArchUnit Lens` tool window, opens `handler/OrderHandler.java` and
+   waits for a daemon pass without a warning, selects the rule `handlers_should_end_with_handler` in the Rule Overview,
+   and changes its `haveSimpleNameEndingWith("Handler")` to `"Command"` in the document of the rule file, in a write
+   command as a user edit. Without any refresh by the scenario, the details of the still selected rule must show
+   `Command` and a daemon pass must put the warning `Class name must end with Command` on `OrderHandler`.
+
+`plugin-unload.ijperf`:
+
+3. Plugin unload. `PluginUnloadScenario.prepare` opens `service/Billing.java` until the inspection warns in it and
+   shows the Rule Overview. `PluginUnloadScenario.unload` asks the platform whether the plugin can be unloaded without
+   restart (`DynamicPlugins.checkCanUnloadWithoutRestart`) and fails with the reason it gives. It then unloads the
+   plugin as the Plugins settings do when the plugin is disabled, and waits up to 30 s for its class loader to be
+   collected. The run passes with these lines in `idea.log`:
+
+   ```text
+   ArchUnit Lens unload check: no reason against unloading without restart
+   Successfully unloaded plugin io.github.archunitlens (classloader unload checked=true)
+   ArchUnit Lens unload result: unloaded=true
+   ```
+
+Every script ends with `PluginErrorCheck.check`, described below. Each wait has a timeout and fails with the state it
+read last. The classes of the scenarios run in the IDE through `%runClassInPlugin`; `PluginErrorCheck` and
+`PluginUnloadScenario` reference no plugin class and run with the class loader of the performance testing plugin
+(`com.jetbrains.performancePlugin`), so they run after the unload and never hold the class loader that the unload
+check waits for. The `ArchUnitLens` inspection, the Rule Overview, and the quick fix text are found by their
+identifiers and English texts.
+
+## Error check
+
+`PluginErrorCheck.check` reads the error pool of the IDE, which receives every error that the IDE logs, and fails
+when an error names `io.github.archunitlens` in its message or stack trace. Its `idea.log` line counts both kinds, and
+it lists each error with its first lines:
+
+```text
+ArchUnit Lens IDE scenario errors: plugin=0 other=0
+```
+
+Errors reach the pool asynchronously, through one queue in the order they are logged. The check logs a marker error
+first and reads the pool after the marker arrived, so every error logged before the check is counted, and it fails
+when the marker does not arrive, so an empty pool cannot pass by accident. The marker is the one expected `ERROR` line
+of every `idea.log` (`ArchUnit Lens IDE scenario error check marker: this error is expected ...`); the performance
+testing plugin also copies it, like every error, to `errors/` next to `idea.log`.
+
+Limits:
+
+- Errors that do not name the plugin are listed, not failed on: the platform and bundled plugins log errors of their
+  own on the CI runner.
+- An error whose stack trace passes through a scenario class counts as a plugin error, since the scenario classes are
+  in `io.github.archunitlens.performance.scenarios`.
+- An error logged after the check, while the IDE exits, is not counted; it is still in `idea.log`.
+- The pool keeps 100 errors. When it is full, the check fails because it cannot tell whether every error reached it.
+
+## Platform classes
+
+The scenario classes are never packaged into the plugin (`verifyPluginJarExcludesTestOnlyCode`), and use these
+internal classes of the IntelliJ Platform where no public API does the same:
+
+- `com.intellij.ide.plugins.DynamicPlugins`, with `DynamicPlugins.UnloadPluginOptions`, and
+  `com.intellij.ide.plugins.PluginMainDescriptor`: the unload check and the unload with the wait for the class loader.
+- `com.intellij.diagnostic.MessagePool` and `com.intellij.diagnostic.AbstractMessage`: the error pool of the error
+  check.
+
+They are tied to the IDE release that the task runs, the one of the `intellijIdea(...)` target in `build.gradle.kts`,
+so `testIdeScenarios` refuses `-PplatformVersion` and `Scheduled Checks` runs it on the compile target only. The
+highlights are read from the markup model of the document (`DocumentMarkupModel.forDocument` and
+`HighlightInfo.fromRangeHighlighter`) and the daemon passes counted through `DaemonCodeAnalyzer.DAEMON_EVENT_TOPIC`,
+because the readers of `DaemonCodeAnalyzerImpl` are test-only.
+
+`./gradlew check` compiles the `performanceSmoke` source set, so a change of an internal declaration that these
+classes use fails the pull request that makes it; the scenarios themselves run only in `Scheduled Checks`.
+
+## Plugin unload
+
+Two checks cover dynamic loading and unloading:
+
+- `verifyPlugin` fails with the `NOT_DYNAMIC` level of `docs/compatibility-policy.md` when Plugin Verifier says
+  `Plugin probably cannot be enabled or disabled without IDE restart`. Plugin Verifier prints that verdict only to its
+  console output (`Dynamic Plugin Eligibility:`), not to its report files.
+- The unload scenario above checks the running IDE: the reasons of the platform and the collection of the class
+  loader.
+
+When the class loader stays, the platform writes a memory snapshot and logs the result of its analysis, the chain of
+references that holds the class loader, in an `ERROR` line of `idea.log` that starts with `Snapshot analysis result:`
+(the registry key `ide.plugins.analyze.snapshot` is on by default). The snapshot is
+`build/reports/testIdeScenarios/plugin-unload/unload-io.github.archunitlens-<date>.hprof`. The `ide-scenarios`
+artifact of `Scheduled Checks` leaves it out, because a heap dump of the IDE is large; to get it, run
+`./gradlew testIdeScenarios` locally, or follow the procedure of the IntelliJ Platform SDK documentation
+(Dynamic Plugins, Diagnosing Leaks) in an IDE that `./gradlew runIde` starts:
+
+1. Add `-XX:+UnlockDiagnosticVMOptions` to the JVM arguments of `runIde` (`testIdeScenarios` sets it).
+2. Set the registry key `ide.plugins.snapshot.on.unload.fail` to `true`.
+3. Use the plugin, then disable it in **Settings | Plugins**.
+4. Open the `.hprof` file written to the user home directory, find the `PluginClassLoader` of `io.github.archunitlens`,
+   and follow the references to it.
+
+## Where it runs
+
+The `ide-scenarios` job of the `Scheduled Checks` workflow (`.github/workflows/scheduled-checks.yml`) runs the task
+every Monday and on demand, on the compile target and the virtual display `:99`, with the 12 minute limit and the
+diagnostics of `.github/scripts/run-performance-smoke.sh`. It keeps `build/reports/testIdeScenarios`, with the
+`idea.log` and `errors/` of each script under the name of the script, as the `ide-scenarios` artifact for 90 days,
+without the `.hprof` files, whether the run passed or not. A failed job is reported like the other jobs of the
+workflow.

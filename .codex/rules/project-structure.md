@@ -3,7 +3,7 @@
 ## MUST
 
 - Keep production Kotlin code under `src/main/kotlin/io/github/archunitlens`.
-- Keep classes that only the performance smoke runs in the IDE under `src/performanceSmoke/kotlin`.
+- Keep classes that run only inside an IDE started by a test task under `src/performanceSmoke/kotlin`.
 - Keep plugin descriptors and UI text under `src/main/resources`.
 - Keep IntelliJ plugin descriptors under `src/main/resources/META-INF/plugin.xml`.
 - Keep inspection descriptions under `src/main/resources/inspectionDescriptions`.

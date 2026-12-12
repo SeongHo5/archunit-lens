@@ -1,0 +1,87 @@
+package io.github.archunitlens.performance.scenarios
+
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
+import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.search.GlobalSearchScope
+
+private const val VIOLATING_FILE = "src/main/java/com/example/service/Billing.java"
+private const val USAGE_FILE = "src/main/java/com/example/app/App.java"
+private const val OLD_CLASS = "com.example.service.Billing"
+private const val NEW_CLASS = "com.example.service.BillingService"
+private const val MISSING_SUFFIX_WARNING = "Class name must end with Service"
+
+/** Startup includes the module setup of the opened directory and the first indexing. */
+private const val FIRST_WARNING_TIMEOUT_SECONDS = 180L
+private const val RENAME_TIMEOUT_SECONDS = 60L
+
+/**
+ * The suffix rename scenario of the IDE scenarios. The script opens nothing itself: [prepare] opens the violating
+ * class and puts the caret on the warning, the script's `%altEnter` command invokes the quick fix the way the Alt+Enter
+ * popup does, and [verify] checks the result.
+ */
+class SuffixRenameScenario {
+    /** Opens the violating class, waits for the missing suffix warning, and moves the caret onto it. */
+    @Suppress("unused")
+    fun prepare(project: Project) {
+        val file = projectFile(project, VIOLATING_FILE)
+        val editor = openEditor(project, file)
+        val warning = awaitState(
+            "the warning '$MISSING_SUFFIX_WARNING' in ${file.name}",
+            FIRST_WARNING_TIMEOUT_SECONDS,
+            read = { lensWarnings(project, editor.document) },
+            done = { warnings -> warnings.any { MISSING_SUFFIX_WARNING in it.description } },
+        ).first { MISSING_SUFFIX_WARNING in it.description }
+        onEdt("move the caret to the warning") { editor.caretModel.moveToOffset(warning.startOffset) }
+    }
+
+    /**
+     * Fails unless the class carries the suffix, the usage in another file names the new class, and a daemon pass
+     * that started after the rename leaves no warning of the inspection in the renamed class.
+     */
+    @Suppress("unused")
+    fun verify(project: Project) {
+        val parent = Disposer.newDisposable("ArchUnit Lens suffix rename scenario")
+        try {
+            val passes = DaemonPasses(project, parent)
+            awaitState(
+                "the class $OLD_CLASS renamed to $NEW_CLASS",
+                RENAME_TIMEOUT_SECONDS,
+                read = { classNames(project) },
+                done = { it == listOf(NEW_CLASS) },
+            )
+            val usageFile = projectFile(project, USAGE_FILE)
+            awaitState(
+                "the usage in ${usageFile.name} updated to the new class name",
+                RENAME_TIMEOUT_SECONDS,
+                read = { documentOf(usageFile).text },
+                done = { text -> "BillingService" in text && !Regex("\\bBilling\\b").containsMatchIn(text) },
+            )
+            val renamedFile = onEdt("find the renamed file") {
+                val psiClass = JavaPsiFacade.getInstance(project).findClass(NEW_CLASS, GlobalSearchScope.projectScope(project))
+                psiClass?.containingFile?.virtualFile ?: error("No file for $NEW_CLASS")
+            }
+            check(onEdt("read the selected file") { FileEditorManager.getInstance(project).selectedFiles.toList() }.contains(renamedFile)) {
+                "The renamed file ${renamedFile.path} is not the selected file of the editor"
+            }
+            val passesBefore = passes.count
+            restartDaemon(project)
+            val document = documentOf(renamedFile)
+            awaitState(
+                "a daemon pass after the rename without a warning of $ARCH_UNIT_LENS_INSPECTION in ${renamedFile.name}",
+                RENAME_TIMEOUT_SECONDS,
+                read = { (passes.count - passesBefore) to lensWarnings(project, document) },
+                done = { (finishedPasses, warnings) -> finishedPasses > 0 && warnings.isEmpty() },
+            )
+        } finally {
+            Disposer.dispose(parent)
+        }
+    }
+
+    private fun classNames(project: Project): List<String> = onEdt("look up the classes") {
+        val facade = JavaPsiFacade.getInstance(project)
+        val scope = GlobalSearchScope.projectScope(project)
+        listOf(OLD_CLASS, NEW_CLASS).filter { facade.findClass(it, scope) != null }
+    }
+}
