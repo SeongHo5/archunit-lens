@@ -1,6 +1,6 @@
 package io.github.archunitlens.performance
 
-import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
@@ -21,14 +21,19 @@ private val performanceSmokeMetricsLog = Logger.getInstance(PerformanceSmokeMetr
 class PerformanceSmokeMetrics {
     /**
      * Reports elapsed IDE JVM time for the currently opened performance fixture project.
+     *
+     * `%runClassInPlugin` calls this on a pooled thread. Indexing can start again after `%waitForSmart`, so the scan
+     * waits for smart mode instead of reading the indexes directly.
      */
     @Suppress("unused")
     fun report(project: Project) {
         val service = project.service<ArchRuleProjectService>()
-        val metrics = ApplicationManager.getApplication().runReadAction<ArchRuleScanMetrics> {
+        val metrics = ReadAction.nonBlocking<ArchRuleScanMetrics> {
             service.discoveries()
             service.scanMetrics()
         }
+            .inSmartMode(project)
+            .executeSynchronously()
         val elapsedMillis = (System.currentTimeMillis() - ManagementFactory.getRuntimeMXBean().startTime)
             .coerceAtLeast(0)
         val metricLine = buildTeamCityMetric(elapsedMillis)
