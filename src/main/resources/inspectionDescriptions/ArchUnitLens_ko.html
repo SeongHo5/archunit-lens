@@ -8,7 +8,7 @@ ArchUnit과 판정이 다른 것으로 알려진 경우는
 </p>
 <p>
 canonical 지원 계약은 <code>docs/rule-support-matrix.md</code>에 있습니다. 현재 live warning family는
-explicit import와 resolved Java reference 기반 package dependency ban, class suffix rule, forbidden annotation,
+package dependency ban, class suffix rule, forbidden annotation,
 annotation exclusivity, annotation/meta-annotation/package/suffix/interface/enum/record/final modifier fact 기반 typed class convention, QueryMapper 형태 interface rule,
 literal class/method meta-annotation rule, private constructor/static method/resolved exact raw return type/method의 금지된 meta-annotation 기반 positive method/constructor declaration convention,
 정적으로 판정 가능한 negative <code>noFields()</code>/<code>noMethods()</code> annotation/name/modifier/declaring-class rule입니다. 부정 polarity는 지원되는 전체 condition tree에 한 번만 적용됩니다.
@@ -17,6 +17,14 @@ ArchUnit과 같이 class/member rule은 javac가 언어 명세에 따라 생성�
 record canonical 생성자, accessor, component field, <code>equals</code>/<code>hashCode</code>/<code>toString</code>, 익명 클래스, 애너테이션이 붙은 패키지의 <code>package-info</code>도 평가합니다.
 <code>$values()</code>, <code>$VALUES</code>, lambda 메서드처럼 컴파일러가 합성하는 멤버는 평가하지 않습니다. 모든 leaf가 exact하고 정적으로 지원·resolve될 때만 class predicate
 <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, code-access의 left-associative <code>andShould()</code>/<code>orShould()</code>를 live warning으로 평가합니다.
+</p>
+<p>
+package dependency ban은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽는 위치에서 경고합니다. supertype, field·return·parameter·<code>throws</code>
+타입과 그 type argument의 class, type parameter bound, class 파일에 남는 annotation과 member 값, javac가 기록한 owner의 field access·호출·method reference,
+<code>instanceof</code> 검사와 class literal, 그리고 try-with-resources, 향상된 <code>for</code>, enum <code>switch</code>, record pattern에서 javac가 생성하는 호출이
+대상입니다. access는 접근한 이름에, 나머지 dependency는 원인이 된 타입에 표시합니다. import, Javadoc, local variable 타입, cast, 코드 안의 type argument,
+inline되는 상수, 배열 생성, class 자신에 대한 reference, 선언된 생성자가 없는 class에 대한 컴파일되지 않는 생성자 호출은
+ArchUnit이 보지 않으므로 경고하지 않습니다.
 </p>
 <p>
 필드나 메서드에 실제 <code>com.tngtech.archunit.junit.ArchIgnore</code>가 직접 또는 meta-annotation으로 있으면 rule을 discovery, live warning, Rule Overview에서 제외합니다.

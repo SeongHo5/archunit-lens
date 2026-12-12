@@ -50,7 +50,7 @@ Live rules require a uniquely resolved static entry-point declaration owned by `
 
 The initial live-warning subset includes:
 
-- package dependency bans for `resideInAPackage(...)` / `resideInAnyPackage(...)`, explicit imports, and resolved Java references
+- package dependency bans for `resideInAPackage(...)` / `resideInAnyPackage(...)`, reported where ArchUnit reads a dependency from the class file: supertypes, field, method, and constructor signatures, retained annotations, accesses with the owner javac records, `instanceof` checks, and class literals
 - class suffix rules
 - forbidden annotations: `noClasses()` with any supported class selector, or none, and the single condition `beAnnotatedWith(...)`
 - annotation exclusivity
@@ -129,9 +129,10 @@ ArchUnit Lens does not execute ArchUnit rules or user/project code. It intention
 - custom `ArchCondition`, `DescribedPredicate`, helper methods, or rule-side lambdas
 - method-style `@ArchTest` rules, `@ArchTest ArchTests` inclusions, and `@ArchTest` fields that are not `static final ArchRule` fields with a rule call chain initializer (listed in the Rule Overview only)
 - Kotlin ArchUnit rule files (they are not listed in the Rule Overview) or Kotlin target files (a Kotlin class that violates a rule gets no warning). In a project with Java and Kotlin sources, Java files are inspected as usual, and their references to Kotlin classes are evaluated like references to Java classes.
-- unused wildcard import statements without a resolved referenced class
-- unresolved dependency references; resolve failures intentionally produce no warning
-- access `Where` predicates, method references, call graphs, bytecode analysis, and method/constructor access arguments that are not complete literal class schemas
+- dependency warnings on imports, Javadoc, local variable types, casts, and other source-only references, because ArchUnit does not see them
+- dependencies that only compiler-generated classes and members hold, such as the switch-map class of an enum `switch` or a bridge method ([#251](https://github.com/SeongHo5/archunit-lens/issues/251))
+- unresolved dependency references and constructor calls that do not compile on a class without a declared constructor, such as `new Target(1)`; resolve failures intentionally produce no warning. A call that does not compile still warns when the class declares a constructor ([#299](https://github.com/SeongHo5/archunit-lens/issues/299))
+- access `Where` predicates, method references in exact access rules, call graphs, bytecode analysis, and method/constructor access arguments that are not complete literal class schemas
 - arbitrary member rules beyond the documented positive and negative declaration subsets
 - positive/class condition `orShould()` outside the exact code-access subset (bounded negative `noFields()`/`noMethods()` condition trees are supported)
 - any condition tree containing a custom, dynamic, helper-backed (including lambda), unresolved, or otherwise unsupported sibling

@@ -18,6 +18,7 @@ import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
+import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.suffixConventionRule
 import io.github.archunitlens.unresolvedSourcePointer
@@ -113,9 +114,15 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         assertDistinctResolvedMessages(violations.map { it to ArchUnitViolation.MemberConvention(rule, it) })
     }
 
+    fun testEveryDependencyCategoryHasADistinctResolvedMessage() {
+        assertDistinctResolvedMessages(
+            DependencyCategory.entries.map { it to ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", it) },
+        )
+    }
+
     fun testEveryArchUnitViolationTypeResolvesItsMessage() {
         val violations = listOf(
-            ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", "import"),
+            ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", DependencyCategory.METHOD_CALL),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeEnum),
             ArchUnitViolation.ForbiddenFieldAccess(rule, ConditionExpr.AccessField("com.example.A", "field")),
             ArchUnitViolation.ForbiddenMethodCall(

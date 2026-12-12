@@ -178,7 +178,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    fun testPackageDependencyBanHighlightsForbiddenImport() {
+    fun testPackageDependencyBanHighlightsTheUseOfAForbiddenClassAndNotItsImport() {
         addArchitectureRulesFixture("packageDependencyBan")
         addDependencyReferenceStubs()
 
@@ -191,12 +191,15 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import java.util.List;
 
                 class OrderService {
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
 
-        val warnings = warningDescriptions()
-        assertTrue(warnings.any { it.startsWith(problemMessage("domain_should_not_depend_on_infrastructure")) })
+        val warnings = warningHighlights()
+        assertEquals(listOf("OrderJpaRepository"), warnings.map(::highlightedText))
+        assertTrue(myFixture.file.text.indexOf("private OrderJpaRepository") < warnings.single().startOffset)
+        assertTrue(warnings.single().description.orEmpty().startsWith(problemMessage("domain_should_not_depend_on_infrastructure")))
         assertTrue(
             myFixture.getAllQuickFixes().any {
                 it.text.contains(goToRuleFixText("domain_should_not_depend_on_infrastructure"))
@@ -215,6 +218,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             import com.example.infrastructure.persistence.OrderJpaRepository;
 
             class OrderService {
+                private OrderJpaRepository repository;
             }
         """.trimIndent()
         try {
@@ -242,6 +246,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
                 class OrderController {
                     private List<String> orders;
+
+                    int count() {
+                        return orders.size();
+                    }
                 }
             """.trimIndent(),
         ) as PsiJavaFile
@@ -268,6 +276,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         }
 
         assertEquals(0, resolutionCount)
+        assertEquals(0, countInspectionResolutions(file).total)
     }
 
     fun testGoToArchUnitRuleQuickFixNavigatesToRuleFile() {
@@ -295,6 +304,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.infrastructure.persistence.OrderJpaRepository;
 
                 class OrderService {
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
@@ -320,6 +330,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.infrastructure.persistence.OrderJpaRepository;
 
                 class DomainService {
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
@@ -333,6 +344,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.infrastructure.persistence.OrderJpaRepository;
 
                 class NotDomainService {
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
@@ -340,7 +352,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningDescriptions().isEmpty())
     }
 
-    fun testPackageDependencyBanIgnoresAllowedImports() {
+    fun testPackageDependencyBanIgnoresAllowedTargets() {
         addPackageDependencyBanRule()
         addDependencyReferenceStubs()
         myFixture.addFileToProject(
@@ -357,6 +369,8 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.infrastructure.persistence.OrderJpaRepository;
 
                 class OrderService {
+                    private Money total;
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
@@ -373,6 +387,8 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import java.util.List;
 
                 class OrderService {
+                    private Money total;
+                    private List<Money> payments;
                 }
             """.trimIndent(),
         )
@@ -380,7 +396,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningDescriptions().isEmpty())
     }
 
-    fun testPackageDependencyBanIgnoresWildcardImportsForV01() {
+    fun testPackageDependencyBanReportsClassesImportedOnDemandOnlyWhereTheyAreUsed() {
         addPackageDependencyBanRule()
         myFixture.addFileToProject(
             "com/example/infrastructure/persistence/OrderJpaRepository.java",
@@ -393,13 +409,14 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """
                 package com.example.domain.order;
 
-                import com.example.infrastructure.persistence.OrderJpaRepository;
+                import com.example.infrastructure.persistence.*;
 
                 class OrderService {
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
-        assertTrue(warningDescriptions().any { it.startsWith(problemMessage("domain_should_not_depend_on_infrastructure")) })
+        assertEquals(listOf("OrderJpaRepository"), warningHighlights().map(::highlightedText))
 
         myFixture.configureByText(
             "OrderService.java",
@@ -431,6 +448,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.adapter.http.OrderController;
 
                 class OrderService {
+                    private OrderController controller;
                 }
             """.trimIndent(),
         )
@@ -455,7 +473,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warnings.any { it.contains("com.example.adapter.ExternalRequest") })
     }
 
-    fun testPackageDependencyBanDeduplicatesExplicitImportAndResolvedReference() {
+    fun testPackageDependencyBanReportsEachElementOncePerRequirement() {
         addPackageDependencyBanRule()
         addDependencyReferenceStubs()
 
@@ -467,15 +485,66 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.infrastructure.persistence.OrderJpaRepository;
 
                 class OrderService {
-                    private OrderJpaRepository repository;
+                    private OrderJpaRepository[] repositories;
                 }
             """.trimIndent(),
         )
 
-        val warnings = warningDescriptions()
-        assertEquals(1, warnings.size)
-        assertTrue(warnings.single().contains("import"))
-        assertTrue(warnings.single().contains("com.example.infrastructure.persistence.OrderJpaRepository"))
+        // The field type is a dependency on both OrderJpaRepository and OrderJpaRepository[], reported once.
+        val warnings = warningHighlights()
+        assertEquals(listOf("OrderJpaRepository"), warnings.map(::highlightedText))
+        assertTrue(warnings.single().description.orEmpty().contains(dependencyKind("fieldType")))
+        assertTrue(warnings.single().description.orEmpty().contains("com.example.infrastructure.persistence.OrderJpaRepository "))
+
+        addArchitectureRules(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class SecondRules {
+                    @ArchTest
+                    static final ArchRule order_should_not_depend_on_persistence =
+                            noClasses().that().resideInAPackage("..order..")
+                                    .should().dependOnClassesThat().resideInAPackage("..persistence..");
+                }
+            """.trimIndent(),
+            "SecondRules.java",
+        )
+        // The rules ban the dependency through different packages, so the warnings differ in detail and stay apart.
+        val warningsOfTwoRules = warningHighlights()
+        assertEquals(listOf("OrderJpaRepository", "OrderJpaRepository"), warningsOfTwoRules.map(::highlightedText))
+        assertEquals(
+            setOf(listOf("domain_should_not_depend_on_infrastructure"), listOf("order_should_not_depend_on_persistence")),
+            warningsOfTwoRules.mapTo(mutableSetOf()) { violatedRuleNames(it.description) },
+        )
+
+        addArchitectureRules(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ThirdRules {
+                    @ArchTest
+                    static final ArchRule order_should_not_depend_on_infrastructure =
+                            noClasses().that().resideInAPackage("..order..")
+                                    .should().dependOnClassesThat().resideInAPackage("..infrastructure..");
+                }
+            """.trimIndent(),
+            "ThirdRules.java",
+        )
+        // A rule that bans the same dependency through the same package shares the warning of the first rule.
+        val warningsOfThreeRules = warningHighlights()
+        assertOneWarningPerElementAndRequirement(warningsOfThreeRules)
+        assertEquals(listOf("OrderJpaRepository", "OrderJpaRepository"), warningsOfThreeRules.map(::highlightedText))
+        assertEquals(
+            setOf(
+                listOf("domain_should_not_depend_on_infrastructure", "order_should_not_depend_on_infrastructure"),
+                listOf("order_should_not_depend_on_persistence"),
+            ),
+            warningsOfThreeRules.mapTo(mutableSetOf()) { violatedRuleNames(it.description) },
+        )
     }
 
     fun testPackageDependencyBanIgnoresUnresolvedReferences() {
@@ -3682,6 +3751,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     private fun warningDescriptions(): List<String> = warningHighlights().mapNotNull { it.description }
+
+    private fun highlightedText(highlight: HighlightInfo): String = myFixture.file.text.substring(highlight.startOffset, highlight.endOffset)
+
+    private fun dependencyKind(key: String): String = ArchUnitLensBundle.message("inspection.problem.dependency.$key")
 
     /** [expectedText] is the reported range, the class name unless the warning is on another element such as an annotation. */
     private fun assertSingleClassWarning(
