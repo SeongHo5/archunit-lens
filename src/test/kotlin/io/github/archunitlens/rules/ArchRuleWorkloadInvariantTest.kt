@@ -4,7 +4,9 @@ import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
 import com.intellij.psi.JavaElementVisitor
+import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiReferenceList
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.countInspectionResolutions
@@ -190,6 +192,78 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         assertEquals("every class misses implement(T4) and beAssignableFrom(T3)", 2 * WORK_CLASSES, holder.resultCount)
         assertEquals("one lookup per named type", INHERITANCE_TARGETS.size, lookups)
     }
+
+    /**
+     * Interface naming checks assignability on every class its suffix selects, interface or not. A class that does not
+     * inherit the type asks `isInheritor` once per rule, and its `extends`/`implements` hierarchy is walked once per
+     * pass however many rules ask: three rules triple the `isInheritor` calls and leave the walks at one per class.
+     */
+    fun testInterfaceNamingWalksEachClassHierarchyOncePerPass() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        INHERITANCE_TARGETS.forEach { name ->
+            myFixture.addFileToProject("com/example/targets/$name.java", "package com.example.targets; public interface $name {}")
+        }
+        val work = myFixture.addFileToProject(
+            "com/example/work/Mappers.java",
+            "package com.example.work;\n" + (1..WORK_CLASSES).joinToString("\n") { "class Work${it}Mapper {}" },
+        ) as PsiJavaFile
+
+        addInterfaceNamingRules("FirstMapperRules", listOf("T1"))
+        val oneRule = countHierarchyWork(work, liveRules = 1)
+        addInterfaceNamingRules("MoreMapperRules", listOf("T2", "T3"))
+        val threeRules = countHierarchyWork(work, liveRules = 3)
+
+        // Every class misses beInterfaces(), which the rules share as one warning, and the type of each rule.
+        assertEquals(2 * WORK_CLASSES, oneRule.problems)
+        assertEquals(4 * WORK_CLASSES, threeRules.problems)
+        assertEquals("one isInheritor call per class and rule", WORK_CLASSES, oneRule.inheritorChecks)
+        assertEquals("one isInheritor call per class and rule", 3 * WORK_CLASSES, threeRules.inheritorChecks)
+        assertEquals("one hierarchy walk per class", WORK_CLASSES, oneRule.hierarchyWalks)
+        assertEquals("one hierarchy walk per class", WORK_CLASSES, threeRules.hierarchyWalks)
+    }
+
+    private fun addInterfaceNamingRules(className: String, targets: List<String>) {
+        myFixture.addFileToProject(
+            "com/example/rules/$className.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                class $className {
+            """.trimIndent() + targets.joinToString("") { target ->
+                "\n    @ArchTest static final ArchRule mappers_are_$target = classes().that().haveSimpleNameEndingWith(\"Mapper\")" +
+                    ".should().beInterfaces().andShould().beAssignableTo(\"com.example.targets.$target\");"
+            } + "\n}",
+        )
+    }
+
+    private fun countHierarchyWork(work: PsiJavaFile, liveRules: Int): HierarchyWork {
+        assertEquals(liveRules, project.service<ArchRuleProjectService>().discoveries().count { it.liveRule != null })
+        val counts = HierarchyWork()
+        val holder = ProblemsHolder(InspectionManager.getInstance(project), work, false)
+        val visitor = ArchUnitLensInspection().buildVisitor(holder, ClassHierarchySession()) as JavaElementVisitor
+        work.classes.forEach { aClass ->
+            visitor.visitClass(
+                object : PsiClass by aClass {
+                    override fun isInheritor(baseClass: PsiClass, checkDeep: Boolean): Boolean {
+                        counts.inheritorChecks++
+                        return aClass.isInheritor(baseClass, checkDeep)
+                    }
+
+                    override fun getExtendsList(): PsiReferenceList? {
+                        counts.hierarchyWalks++
+                        return aClass.extendsList
+                    }
+                },
+            )
+        }
+        counts.problems = holder.resultCount
+        return counts
+    }
+
+    private class HierarchyWork(var problems: Int = 0, var inheritorChecks: Int = 0, var hierarchyWalks: Int = 0)
 
     private companion object {
         const val WORK_CLASSES = 12
