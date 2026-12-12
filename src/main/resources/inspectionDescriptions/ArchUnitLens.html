@@ -113,5 +113,12 @@ a field that is not <code>static</code> or not <code>final</code>, a field decla
 initializer is a reference, a cast, or a conditional expression, is listed in the Rule Overview with a reason that names its shape,
 but is not evaluated and never produces a warning.
 </p>
+<p>
+IDE suppression does not affect the ArchUnit test result. Suppressing <code>ArchUnitLens</code>, for example with
+<code>@SuppressWarnings("ArchUnitLens")</code>, hides only the editor warning; the ArchUnit test still reports the violation. The
+suppression actions stay available because ArchUnit Lens does not read freeze stores, <code>archunit_ignore_patterns.txt</code>,
+or every placement of <code>@ArchIgnore</code>, so a warning can stand on a violation that the ArchUnit test accepts. The separate
+<b>Suppressed ArchUnit Lens warning</b> inspection (<code>ArchUnitLensSuppression</code>) marks each place where the id is suppressed.
+</p>
 </body>
 </html>

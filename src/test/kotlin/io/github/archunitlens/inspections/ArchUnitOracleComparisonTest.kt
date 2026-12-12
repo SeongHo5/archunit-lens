@@ -68,6 +68,39 @@ class ArchUnitOracleComparisonTest {
     }
 
     @Test
+    fun parsesGeneratedPackageIdentifierResults() {
+        val verdicts = ArchUnitOracleComparison.parseVerdicts(
+            listOf(
+                "generated-package-seed\t42",
+                "generated-package-pattern\t0\t\"..a..\"\taccepted",
+                "generated-package-match\t0\t\"x.a\"\ttrue",
+                "generated-package-match\t0\t\"\"\tfalse",
+                "generated-package-pattern\t1\t\"(\"\trejected\tUnclosed group",
+            ),
+        )
+
+        assertEquals(42L, verdicts.generatedPackageSeed)
+        assertEquals(
+            listOf(
+                GeneratedPackagePattern(0, "..a..", null, mapOf("x.a" to true, "" to false)),
+                GeneratedPackagePattern(1, "(", "Unclosed group", emptyMap()),
+            ),
+            verdicts.generatedPackagePatterns,
+        )
+        listOf(
+            listOf("generated-package-pattern\t1\t\"a\"\taccepted"),
+            listOf("generated-package-pattern\t0\ta\taccepted"),
+            listOf("generated-package-match\t0\t\"a\"\ttrue"),
+            listOf("generated-package-pattern\t0\t\"(\"\trejected\tdetail", "generated-package-match\t0\t\"a\"\ttrue"),
+            listOf("generated-package-pattern\t0\t\"a\"\taccepted", "generated-package-match\t0\t\"a\"\tmaybe"),
+            listOf("generated-package-pattern\t0\t\"a\"\taccepted", "generated-package-match\t0\t\"a\"\ttrue", "generated-package-match\t0\t\"a\"\ttrue"),
+            listOf("generated-package-seed\tx"),
+        ).forEach { lines ->
+            assertThrows(lines.toString(), IllegalArgumentException::class.java) { ArchUnitOracleComparison.parseVerdicts(lines) }
+        }
+    }
+
+    @Test
     fun rejectsMalformedAndDuplicateVerdictLines() {
         assertThrows(IllegalArgumentException::class.java) {
             ArchUnitOracleComparison.parseVerdicts(listOf("a/b\trule\tcom.example.A\tmaybe"))
