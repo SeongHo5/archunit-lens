@@ -22,6 +22,7 @@ import io.github.archunitlens.rules.InterfaceNamingRule
 import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.effectiveCondition
 import io.github.archunitlens.rules.jvmBinaryName
 
 internal sealed interface ClassConditionViolation {
@@ -91,7 +92,9 @@ object ClassSubjectEvaluator {
         aClass: PsiClass,
         packageName: String,
         session: ClassHierarchySession = ClassHierarchySession(),
-    ): List<ClassConditionViolation> = evaluateCondition(aClass, packageName, rule.condition, rule.analyzeScope, session).orEmpty()
+    ): List<ClassConditionViolation> = rule.effectiveCondition
+        ?.let { evaluateCondition(aClass, packageName, it, rule.analyzeScope, session) }
+        .orEmpty()
 
     fun matchedForbiddenDependencyPattern(
         rule: PackageDependencyBanRule,

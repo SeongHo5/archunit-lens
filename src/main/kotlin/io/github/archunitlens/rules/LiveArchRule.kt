@@ -15,7 +15,8 @@ sealed interface LiveArchRule {
 
 /**
  * Statically evaluable class convention composed only from supported typed
- * [predicate] and [condition] nodes.
+ * [predicate] and [condition] nodes. A [RulePolarity.NEGATIVE] rule, as `noClasses()`
+ * writes it, is violated by a selected class that satisfies [condition].
  */
 data class ClassConventionRule(
     override val ruleName: String,
@@ -24,7 +25,18 @@ data class ClassConventionRule(
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
     override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
     override val reason: String? = null,
+    val polarity: RulePolarity = RulePolarity.POSITIVE,
 ) : LiveArchRule
+
+/**
+ * The condition a selected class must satisfy to comply with this rule; `null` when the condition of a
+ * [RulePolarity.NEGATIVE] rule has a leaf without a negation.
+ */
+internal val ClassConventionRule.effectiveCondition: ConditionExpr?
+    get() = when (polarity) {
+        RulePolarity.POSITIVE -> condition
+        RulePolarity.NEGATIVE -> condition.negated()
+    }
 
 /**
  * Rule requiring classes in [sourcePackagePatterns] to avoid dependencies on

@@ -9,6 +9,7 @@ import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.effectiveCondition
 
 /**
  * Class facts of `package-info`, which javac compiles to an interface named `package-info` whenever the package
@@ -32,7 +33,9 @@ internal object PackageInfoFacts {
 
     fun matches(rule: ClassConventionRule, packageName: String): Boolean = rule.analyzeScope.includes(packageName) && evaluatePredicate(packageName, rule.predicate) == true
 
-    fun violations(rule: ClassConventionRule, packageName: String): List<ClassConditionViolation> = evaluateCondition(packageName, rule.condition).orEmpty()
+    fun violations(rule: ClassConventionRule, packageName: String): List<ClassConditionViolation> = rule.effectiveCondition
+        ?.let { evaluateCondition(packageName, it) }
+        .orEmpty()
 
     fun isMissingRequiredSuffix(rule: ClassNameSuffixRule): Boolean = !SIMPLE_NAME.endsWith(rule.requiredSuffix)
 
