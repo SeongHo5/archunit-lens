@@ -1,0 +1,112 @@
+package io.github.archunitlens.rules
+
+import com.intellij.openapi.components.service
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import java.nio.file.Path
+
+/**
+ * Pins, through discovery, whether each chain is live and otherwise its unsupported reason by value: chains with the
+ * call names of an exact handler shape that the shape rejects, chains next to those shapes, `noClasses()` chains
+ * whose condition has no negation, and annotation targets written without a package.
+ */
+class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
+    override fun setUp() {
+        super.setUp()
+        myFixture.addArchUnitEntryPointDeclarations()
+        // The rules name these classes without an import, which resolves only when the directory matches the package.
+        listOf("Entity", "Aggregate", "Transient", "Internal").forEach { name ->
+            myFixture.addFileToProject("com/example/reasons/$name.java", "package com.example.reasons; public @interface $name {}")
+        }
+        myFixture.addFileToProject("com/example/reasons/BaseRepository.java", "package com.example.reasons; public interface BaseRepository {}")
+        myFixture.addFileToProject(
+            "com/example/reasons/Util.java",
+            "package com.example.reasons; public class Util { public static void reset() {} }",
+        )
+        listOf("DefaultMarker", "DefaultTransient").forEach { name ->
+            myFixture.addFileToProject("$name.java", "public @interface $name {}")
+        }
+    }
+
+    fun testExactHandlerShapesAndTheirNeighborsKeepTheirStatusAndReason() {
+        myFixture.addFileToProject(
+            "com/example/reasons/ExactHandlerShapeReasons.java",
+            testData("archrules/exactHandlerShapeReasons.java"),
+        )
+
+        assertStatuses(
+            mapOf(
+                "dependency_invalid_source_identifier" to invalidPackageIdentifier("..domain..."),
+                "dependency_target_package_field" to UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 0, "dynamic reference"),
+                "suffix_constant_reference" to UnsupportedReason.UnsupportedArgument("haveSimpleNameEndingWith", 0, "dynamic reference"),
+                "suffix_invalid_identifier" to invalidPackageIdentifier("..svc..."),
+                "forbidden_annotation_string_target" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "forbidden_annotation_undotted_string" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "forbidden_annotation_unresolved_literal" to UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "com.example.missing.Entity"),
+                "forbidden_annotation_annotation_selector" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "exclusivity_helper_target" to UnsupportedReason.UnsupportedArgument("notBeAnnotatedWith", 0, "helper call"),
+                "exclusivity_undotted_string" to LIVE,
+                "exclusivity_unresolved_dotted_string" to LIVE,
+                "interface_naming_unresolved_string" to UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.missing.Base"),
+                "interface_naming_unresolved_literal" to UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.missing.Base"),
+                "class_meta_helper_target" to UnsupportedReason.CustomOrMetaAnnotationPredicates,
+                "class_meta_two_arguments" to UnsupportedReason.CustomOrMetaAnnotationPredicates,
+                "class_meta_unresolved_literal" to UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
+                "class_meta_unresolved_string" to LIVE,
+                "class_meta_undotted_string" to LIVE,
+                "method_meta_helper_target" to UnsupportedReason.CustomOrMetaAnnotationPredicates,
+                "method_meta_unresolved_string" to LIVE,
+                "code_access_with_package_selector" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "code_access_with_any_package_selector" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "code_access_positive" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "code_access_mixed_condition" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "code_access_array_owner" to UnsupportedReason.UnsupportedArgument("accessField", 0, "non-class owner"),
+                "no_classes_assignable" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "no_classes_reside_in_package" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "no_classes_reside_in_any_package" to UnsupportedReason.UnsupportedMultiPackageRuleShape,
+                "convention_undotted_string" to UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "Transient"),
+                "convention_meta_unresolved_string" to UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
+                "convention_meta_helper_target" to UnsupportedReason.UnsupportedArgument("notBeMetaAnnotatedWith", 0, "helper call"),
+            ),
+        )
+    }
+
+    /** The exact shapes take the binary name of a resolved class literal as it is; the convention path re-qualifies it. */
+    fun testAnnotationTargetsInTheDefaultPackage() {
+        myFixture.addFileToProject("DefaultPackageShapeReasons.java", testData("archrules/defaultPackageShapeReasons.java"))
+
+        assertStatuses(
+            mapOf(
+                "forbidden_default_package_annotation" to LIVE,
+                "exclusivity_default_package_annotation" to LIVE,
+                "class_meta_default_package_annotation" to LIVE,
+                "convention_default_package_annotation" to UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "DefaultMarker"),
+            ),
+        )
+    }
+
+    /** [expected] maps each rule to its reason, or to [LIVE]; every mismatch is reported at once. */
+    private fun assertStatuses(expected: Map<String, UnsupportedReason?>) {
+        val discoveries = project.service<ArchRuleProjectService>().discoveries().associateBy { it.ruleName }
+        assertEquals(expected.keys, discoveries.keys)
+        val mismatches = expected.mapNotNull { (ruleName, expectedReason) ->
+            val discovered = discoveries.getValue(ruleName)
+            val actualReason = (discovered.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason
+            val consistent = (discovered.liveRule != null) == (actualReason == null)
+            "$ruleName: expected ${expectedReason ?: "live"}, actual ${actualReason ?: "live"}"
+                .takeIf { actualReason != expectedReason || !consistent }
+        }
+        assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
+    }
+
+    private fun invalidPackageIdentifier(identifier: String): UnsupportedReason = UnsupportedReason.UnsupportedArgument(
+        "resideInAPackage",
+        0,
+        "invalid package identifier '$identifier': ${PackagePattern.invalidReason(identifier)}",
+    )
+
+    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
+
+    private companion object {
+        val LIVE: UnsupportedReason? = null
+    }
+}
