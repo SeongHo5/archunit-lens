@@ -83,6 +83,48 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         assertWarnedPackages("c05_nested_lib_rule")
     }
 
+    fun testIgnoredMemberIsLeftOut() {
+        addCase("C05IgnoreTests")
+
+        assertWarnedPackages("c05_ignored_rule_in_lib")
+        assertWarnedPackages("c05_ignored_rule_in_base")
+        assertWarnedPackages("c05_meta_ignored_rule")
+        // Positive controls: the members next to them run.
+        assertWarnedPackages("c05_plain_lib_rule", "ev.target.a")
+        assertWarnedPackages("c05_control_rule", "ev.target.a")
+    }
+
+    fun testIncludedClassWithArchIgnoreDirectlyOrAsAMetaAnnotationIsSkipped() {
+        addCase("C05IgnoreTests")
+
+        assertWarnedPackages("c05_rule_in_ignored_lib")
+        assertWarnedPackages("c05_rule_in_meta_ignored_lib")
+        assertWarnedPackages("c05_plain_lib_rule", "ev.target.a")
+    }
+
+    fun testIgnoredTestClassRunsNoRule() {
+        addCase("C05IgnoreTests")
+
+        assertWarnedPackages("c05b_rule_in_ignored_runnable")
+        assertWarnedPackages("c05_control_rule", "ev.target.a")
+    }
+
+    fun testRuleSkippedOnOnePathKeepsTheScopeOfThePathThatRunsIt() {
+        addCase("C05IgnoreTests")
+
+        assertWarnedPackages("c05_partly_ignored_rule", "ev.target.a")
+        assertWarnedPackages("c05d_control_rule", "ev.target.b")
+    }
+
+    fun testEmptyPackagesResolveToThePackageOfEachTestClassThatRunsTheRule() {
+        addCase("C09EmptyPackagesRules")
+        addCase("C09aEmptyPackagesTest", "ev/target/a")
+        addCase("C09bEmptyPackagesTest", "ev/target/b")
+
+        assertWarnedPackages("c09_inherited_rule", "ev.target.a", "ev.target.b")
+        assertWarnedPackages("c09_included_rule", "ev.target.a", "ev.target.b")
+    }
+
     fun testArchIgnoreOnAnInterfaceSkipsTheTestClassThatImplementsIt() {
         addCase("C08ClassIgnoreTests")
 
@@ -159,8 +201,11 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         }
     """.trimIndent()
 
-    private fun addCase(name: String) {
-        myFixture.addFileToProject("ev/tests/$name.java", testData("cases/$name.java"))
+    private fun addCase(
+        name: String,
+        directory: String = "ev/tests",
+    ) {
+        myFixture.addFileToProject("$directory/$name.java", testData("cases/$name.java"))
     }
 
     private fun assertWarnedPackages(

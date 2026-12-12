@@ -8,7 +8,7 @@ The cases below were run against real ArchUnit 1.4.1 JARs. The inspection tests 
 
 ## Setup
 
-- Target classes `ev.target.a.A1` and `ev.target.b.B1`. Every rule is `Rec.rule(label)`: `classes().should(condition).allowEmptyShould(true)` whose `init` prints `RAN <label> ON [<target classes it was given>]`, so the printed set is the scope ArchUnit imported for that run.
+- Target classes `ev.target.a.A1` and `ev.target.b.B1`; case c09 puts its two test classes into these packages as well, so they appear in the printed sets of every rule run with `ev.target.a` or `ev.target.b`. Every rule is `Rec.rule(label)`: `classes().should(condition).allowEmptyShould(true)` whose `init` prints `RAN <label> ON [<target classes it was given>]`, so the printed set is the scope ArchUnit imported for that run.
 - `ScopeA`/`ScopeB`: `@Retention(RUNTIME) @AnalyzeClasses(packages = "ev.target.a"/"ev.target.b")`. `ScopeAViaScopeA`: `@Retention(RUNTIME) @ScopeA`. `ScopeAClassRetention`: `@Retention(CLASS) @AnalyzeClasses(packages = "ev.target.a")`. `InheritedScopeA`: `ScopeA` plus `@Inherited`. `CycleOne` ↔ `CycleTwo` meta-annotate each other and `CycleTwo` carries `@AnalyzeClasses(packages = "ev.target.b")`; `CycleNoScopeOne` ↔ `CycleNoScopeTwo` carry no scope. `SkipRule`: `@Retention(RUNTIME) @ArchIgnore`. `InheritedSkip`: `SkipRule` plus `@Inherited`, for types only.
 - JARs: `archunit`, `archunit-junit5-api`, `archunit-junit5-engine-api`, `archunit-junit5-engine`, `archunit-junit4` 1.4.1; `junit-platform-console-standalone` 1.12.2 (the platform version `archunit-junit5-engine-api` 1.4.1 depends on); `junit` 4.13.2 with `hamcrest-core` 1.3; `slf4j-api`/`slf4j-simple` 2.0.17.
 
@@ -21,7 +21,7 @@ javac -d out/junit5/classes -cp "lib/*" $(find junit5/src -name '*.java')
 java -jar lib/junit-platform-console-standalone-1.12.2.jar execute --disable-banner --details=tree \
   --class-path "out/junit5/classes:lib/*" --select-package ev.tests --include-classname=".+" \
   --config=junit.platform.reporting.open.xml.enabled=true --reports-dir=out/junit5/ev.tests.reports
-# The same for ev.failing and ev.cycle, and for the JUnit 4 variant (packages ev4.tests, ev4.failing) with
+# The same for ev.failing, ev.cycle, and ev.target (the C09 test classes live in the target packages), and for the JUnit 4 variant (packages ev4.tests, ev4.failing) with
 # archunit-junit4, junit, and hamcrest-core in place of the JUnit 5 engine JARs. The open-test-report XML gives the
 # unique ID and status of every test; grep '^RAN ' in the console output gives what each rule imported.
 ```
@@ -55,6 +55,7 @@ java -jar lib/junit-platform-console-standalone-1.12.2.jar execute --disable-ban
 | c04d | `C04dUnreachableLibrary { c04d_unreachable_rule }` | not run | no path: all |
 | c05 | `@AnalyzeClasses(a) C05aTest extends @ArchIgnore IgnoredBase { … }` with the inclusions listed in the next column | ran: `c05_control_rule`, `c05_plain_lib_rule`, `c05_rule_in_ignored_base`; skipped: a member `@ArchIgnore` or `@SkipRule`, an `@ArchIgnore` inclusion field, an included class with `@ArchIgnore` or `@SkipRule`, a nested inclusion field with `@ArchIgnore` | the same: ran rules A, skipped rules left out |
 | c05b | `@ArchIgnore @AnalyzeClasses(a) C05b { c05b_rule_in_ignored_runnable }` | skipped | left out |
+| c05c/d | `PartlyIgnoredLibrary { c05_partly_ignored_rule }`; `@AnalyzeClasses(a) C05c { library = in(PartlyIgnoredLibrary) }`; `@AnalyzeClasses(b) C05d { @ArchIgnore library = in(PartlyIgnoredLibrary); c05d_control_rule }` | `c05_partly_ignored_rule`: A only; `c05d_control_rule`: B | A; B |
 | c06a | `@AnalyzeClasses(b) C06a extends C03gBase { c06a_own_rule }` | A: the inherited `@InheritedScopeA` comes before the own annotation in `Class.getAnnotations()` | A |
 | c06b | `InterfaceBase implements BaseInterface { c06_dup }`; `@AnalyzeClasses(a) C06b extends InterfaceBase implements OwnFirstInterface { c06_dup, c06_iface_dup }, OwnSecondInterface { c06_iface_dup }` | `c06_dup` of `BaseInterface`; `c06_iface_dup` of `OwnFirstInterface` | the same (supertype order below) |
 | c06c | `LibraryBase { c06_lib_dup }`; `ShadowingLibrary extends LibraryBase { c06_lib_dup }`; `@AnalyzeClasses(b) C06c { library = in(ShadowingLibrary) }` | the subclass field only, once | the same |
@@ -64,6 +65,7 @@ java -jar lib/junit-platform-console-standalone-1.12.2.jar execute --disable-ban
 | c08d | `@InheritedSkip abstract InheritedSkipBase { c08d_rule_in_inherited_skip_base }`; `@AnalyzeClasses(a) C08d extends InheritedSkipBase { c08d_own_rule }` | C08d skipped | left out |
 | c08e | `@SkipRule interface MetaIgnoredInterface`; `@AnalyzeClasses(a) C08e implements MetaIgnoredInterface { c08e_own_rule }` | C08e skipped | left out |
 | c08f/g | `LibraryImplementsIgnoredInterface implements ExtendsIgnoredInterface { c08f_lib_rule }`; `LibraryExtendsInheritedSkipBase extends InheritedSkipBase { c08g_lib_rule }`; `@AnalyzeClasses(b) C08f { implementing = in(LibraryImplementsIgnoredInterface); extending = in(LibraryExtendsInheritedSkipBase); c08f_control_rule }` | both included classes skipped; `c08f_control_rule`: B | `c08f_lib_rule`, `c08g_lib_rule` left out; `c08f_control_rule`: B |
+| c09 | `InheritedRules { c09_inherited_rule }`, `IncludedRules { c09_included_rule }`; `@AnalyzeClasses ev.target.a.C09a extends InheritedRules { included = in(IncludedRules) }` and the same `ev.target.b.C09b` | each rule: A (with C09a) and B (with C09b) | A ∪ B: an empty `packages` is the package of the test class that runs the rule |
 | c07 | `@AnalyzeClasses(a) C07 { cycle = in(CycleA); c07_control }`; `CycleA { next = in(CycleB); c07_rule_in_cycle_a }`; `CycleB { back = in(CycleA) }` | engine discovery fails (`StackOverflowError`); nothing in the package runs | `c07_control`: A; rules under the cyclic inclusion: path with unknown scope, so metadata-only unless another path proves a scope |
 | c03l | `@AnalyzeClasses(a) abstract C03l { instance rule }` | engine discovery fails (`InstantiationException`) | not modeled: A |
 

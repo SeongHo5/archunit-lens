@@ -1,9 +1,11 @@
 package io.github.archunitlens.rules
 
+import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.psi.PsiFile
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
@@ -177,6 +179,76 @@ class ExecutionScopeCacheTest : BasePlatformTestCase() {
         assertEquals(AnalyzeScope.Packages(listOf("ev.target.b")), service.discovery("base_rule").descriptor.scope)
     }
 
+    fun testTestClassAddedInANewFileAfterTheFirstCollection() {
+        assertScope(AnalyzeScope.All)
+
+        // The new class declares no @ArchTest member, so only the annotation index search finds it.
+        val subclass = addJava(
+            "SubTest",
+            """
+            @AnalyzeClasses(packages = "ev.target.a")
+            public class SubTest extends BaseRules {
+            }
+            """,
+        )
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+
+        WriteCommandAction.runWriteCommandAction(project) { subclass.delete() }
+        assertScope(AnalyzeScope.All)
+    }
+
+    fun testArchIgnoreToggledOnAnInterfaceOfTheTestClass() {
+        val marker = addJava(
+            "LegacyMarker",
+            """
+            /* ignore */
+            public interface LegacyMarker {
+            }
+            """,
+        )
+        addJava(
+            "SubTest",
+            """
+            @AnalyzeClasses(packages = "ev.target.a")
+            public class SubTest extends BaseRules implements LegacyMarker {
+            }
+            """,
+        )
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+
+        marker.editText { it.replace("/* ignore */", "@ArchIgnore") }
+        assertTrue(service.discoveries().none { it.ruleName == "base_rule" })
+        assertCachedDiscoveriesMatchFreshCollection(project)
+
+        marker.editText { it.replace("@ArchIgnore", "/* ignore */") }
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+    }
+
+    fun testScanExclusionChangedForTheTestClass() {
+        val state = service<ArchUnitLensSettings>().state
+        state.excludedPathFragments = ""
+        myFixture.addFileToProject(
+            "ev/legacy/SubTest.java",
+            """
+            package ev.legacy;
+
+            import com.tngtech.archunit.junit.AnalyzeClasses;
+            import ev.tests.BaseRules;
+
+            @AnalyzeClasses(packages = "ev.target.a")
+            public class SubTest extends BaseRules {
+            }
+            """.trimIndent(),
+        )
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+
+        state.excludedPathFragments = "legacy"
+        assertScope(AnalyzeScope.All)
+
+        state.excludedPathFragments = ""
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+    }
+
     fun testSecondClassWithTheSameBinaryNameAddedAndRemoved() {
         module.assertRootsRestoredWhenDisposed(testRootDisposable)
         addJava(
@@ -222,6 +294,7 @@ class ExecutionScopeCacheTest : BasePlatformTestCase() {
             package ev.tests;
 
             import com.tngtech.archunit.junit.AnalyzeClasses;
+            import com.tngtech.archunit.junit.ArchIgnore;
             import com.tngtech.archunit.junit.ArchTest;
             import com.tngtech.archunit.junit.ArchTests;
             import com.tngtech.archunit.lang.ArchRule;
@@ -235,6 +308,7 @@ class ExecutionScopeCacheTest : BasePlatformTestCase() {
             "com/tngtech/archunit/junit/AnalyzeClasses.java" to "AnalyzeClasses.java",
             "com/tngtech/archunit/junit/ArchTest.java" to "ArchTest.java",
             "com/tngtech/archunit/junit/ArchTests.java" to "ArchTests.java",
+            "com/tngtech/archunit/junit/ArchIgnore.java" to "ArchIgnore.java",
             "java/lang/annotation/Retention.java" to "Retention.java",
             "java/lang/annotation/RetentionPolicy.java" to "RetentionPolicy.java",
         )
