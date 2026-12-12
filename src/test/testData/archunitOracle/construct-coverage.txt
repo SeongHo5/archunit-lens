@@ -79,7 +79,7 @@ cell | enum | className | constructCoverage/enumName
 cell | enum | classAnnotation | constructCoverage/enumClassAnnotation
 cell | enum | member | implicitMember/enumImplicitMethods, constructCoverage/enumConstantBodyMember
 cell | enum | codeAccess | constantFieldAccess/enumConstantRead, constructCoverage/enumMandatedMethodCall
-cell | enum | dependency | constructCoverage/enumDependency, dependencyBan/enumSwitch
+cell | enum | dependency | constructCoverage/enumDependency, dependencyBan/enumSwitch, dependencyBan/enumSwitchWithoutConstants, dependencyBan/enumSwitchTypeVariableSelector
 
 cell | interface | className | constructCoverage/interfaceName
 cell | interface | classAnnotation | constructCoverage/interfaceClassAnnotation

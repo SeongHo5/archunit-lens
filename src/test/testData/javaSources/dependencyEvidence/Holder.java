@@ -31,6 +31,12 @@ public class Holder {
         return new InfraSupport.Items();
     }
 
+    public static class KindBox<T extends InfraSupport.Kind> {
+        public T get() {
+            return null;
+        }
+    }
+
     public record Wrapper(Object value) {
     }
 

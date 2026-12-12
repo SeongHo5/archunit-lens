@@ -267,18 +267,18 @@ internal class DependencyEvidenceCollector(
     }
 
     /**
-     * javac reads `ordinal()` of the selector for a `switch` whose labels are all enum constants, through a switch map
-     * in a synthetic class. A `null` or pattern label makes it a pattern `switch`, which passes the selector to an
-     * `invokedynamic` instead.
+     * javac reads `ordinal()` of the selector for a `switch` on an enum whose labels are all enum constants, if any,
+     * through a switch map in a synthetic class. A `null` or pattern label, or a selector whose type is a type
+     * variable bounded by the enum, makes it a pattern `switch`, which passes the selector to an `invokedynamic`
+     * instead.
      */
     private fun enumSwitch(block: PsiSwitchBlock) {
         val selector = block.expression ?: return
-        val selectorType = selector.type ?: return
-        val enumClass = PsiUtil.resolveClassInClassTypeOnly(TypeConversionUtil.erasure(selectorType))?.takeIf { it.isEnum } ?: return
+        val enumClass = (selector.type as? PsiClassType)?.resolve()?.takeIf { it.isEnum } ?: return
         val labels = block.body?.statements.orEmpty()
             .filterIsInstance<PsiSwitchLabelStatementBase>()
             .flatMap { it.caseLabelElementList?.elements.orEmpty().asList() }
-        if (labels.isEmpty() || labels.any { it !is PsiReferenceExpression }) return
+        if (labels.any { it !is PsiReferenceExpression }) return
         val origin = block.codeOrigin() ?: return
         classTarget(enumClass)?.let { emit(origin, it, DependencyCategory.METHOD_CALL, selector) }
     }

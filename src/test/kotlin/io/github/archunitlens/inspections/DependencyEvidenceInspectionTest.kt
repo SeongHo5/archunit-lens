@@ -147,6 +147,22 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    fun testEnumSwitchCallsOrdinalWithoutCaseLabelsButNotOnATypeVariableOrCapturedSelector() {
+        withLanguageLevel(LanguageLevel.JDK_21) {
+            configure("EnumSwitches.java")
+
+            val kind = "com.example.infrastructure.InfraSupport\$Kind"
+            assertEquals(
+                listOf(
+                    highlightIn("switch (Holder.kind())") to dependency("methodCall", kind),
+                    highlightIn("<K extends Kind>") to dependency("typeParameterBound", kind),
+                    highlightIn("(K kind)") to dependency("parameterType", kind),
+                ),
+                warnings(),
+            )
+        }
+    }
+
     fun testNestedPatternsOfMergedSwitchCasesStaySilentUnlikeThoseOfASingleCase() {
         withLanguageLevel(LanguageLevel.JDK_21) {
             configure("MergedCases.java")
@@ -268,6 +284,8 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "@First" to "First",
             "@Mark\n    @Mark" to "Mark",
             "@Mark\n    void repeated" to "Mark",
+            "<K extends Kind>" to "Kind",
+            "(K kind)" to "K",
             "Wrapper(Infra single)" to "Infra",
         )
     }
