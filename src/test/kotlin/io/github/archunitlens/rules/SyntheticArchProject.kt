@@ -197,6 +197,7 @@ private data class StableDiscovery(
     val liveRuleScope: AnalyzeScope?,
     val liveRuleReason: String?,
     val executionPaths: List<ExecutionPath>,
+    val executionPathUnconfirmed: Boolean,
 ) {
     val sortKey: String get() = "$ruleFilePath#$ruleName"
 }
@@ -211,6 +212,7 @@ private fun DiscoveredArchRule.stableProjection() = StableDiscovery(
     liveRuleScope = liveRule?.analyzeScope,
     liveRuleReason = liveRule?.reason,
     executionPaths = executionPaths,
+    executionPathUnconfirmed = executionPathUnconfirmed,
 )
 
 private fun CodeInsightTestFixture.addArchUnitStubs(): PsiFile {

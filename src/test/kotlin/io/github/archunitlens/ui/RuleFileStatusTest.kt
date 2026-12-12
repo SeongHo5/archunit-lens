@@ -12,6 +12,7 @@ import com.intellij.openapi.editor.impl.DocumentMarkupModel
 import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -484,6 +485,30 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         assertTooltipScope(statusMarkers().getValue("live_rule"), "com.example.other")
     }
 
+    /**
+     * An edit in another file that gives the rule its only test class makes the marker live in the next highlighting of
+     * the rule file, and removing that annotation makes it execution path unconfirmed again.
+     */
+    fun testTestClassAnnotationAddedAndRemovedInAnotherFileTogglesTheMarkerBetweenUnconfirmedAndLive() {
+        myFixture.addFileToProject(
+            "com/tngtech/archunit/junit/AnalyzeClasses.java",
+            "package com.tngtech.archunit.junit; public @interface AnalyzeClasses { String[] packages() default {}; }",
+        )
+        val withoutAnnotation = "package com.example; public class SubTest extends ArchitectureRules {}"
+        val subTest = myFixture.addFileToProject("com/example/SubTest.java", withoutAnnotation)
+        val file = myFixture.addFileToProject("com/example/ArchitectureRules.java", "package com.example;\n" + ruleFileRunOnlyBySubTest())
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+
+        subTest.replaceText(subTestSource("com.example.sub"))
+        val live = statusMarkers().getValue("live_rule")
+        assertSame(AllIcons.General.InspectionsOK, live.icon)
+        assertTooltipScope(live, "com.example.sub")
+
+        subTest.replaceText(withoutAnnotation)
+        assertUnconfirmedMarker(statusMarkers().getValue("live_rule"))
+    }
+
     fun testMarkerStatusAndScopeComeFromTheTestClassesThatRunTheRule() {
         myFixture.addFileToProject(
             "com/tngtech/archunit/junit/AnalyzeClasses.java",
@@ -525,6 +550,21 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         .replace("@com.tngtech.archunit.junit.AnalyzeClasses(packages = \"\") ", "")
 
     private fun subTestSource(scope: String): String = "package com.example; @com.tngtech.archunit.junit.AnalyzeClasses(packages = \"$scope\") public class SubTest extends ArchitectureRules {}"
+
+    private fun assertUnconfirmedMarker(marker: LineMarkerInfo<*>) {
+        assertSame(AllIcons.General.InspectionsPause, marker.icon)
+        val tooltip = marker.lineMarkerTooltip.orEmpty()
+        assertTrue(tooltip, tooltip.contains(HtmlChunk.text(ArchUnitLensBundle.message("ruleFile.marker.unconfirmed")).toString()))
+        assertFalse(tooltip, tooltip.contains(HtmlChunk.text(ArchUnitLensBundle.message("ruleFile.marker.live")).toString()))
+    }
+
+    private fun PsiFile.replaceText(text: String) {
+        val document = PsiDocumentManager.getInstance(project).getDocument(this) ?: error("Expected document for $name")
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.setText(text)
+            PsiDocumentManager.getInstance(project).commitDocument(document)
+        }
+    }
 
     private fun assertTooltipScope(
         marker: LineMarkerInfo<*>,

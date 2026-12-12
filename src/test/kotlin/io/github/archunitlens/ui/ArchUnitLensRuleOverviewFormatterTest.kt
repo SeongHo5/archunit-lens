@@ -336,6 +336,57 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertTrue(output.contains(ArchUnitLensBundle.message("overview.diagnostic.unsupported", "custom")))
     }
 
+    /**
+     * A rule that no test class runs has a status of its own: its own group, count, filter, and search text, apart from
+     * the unsupported rules, and it keeps its `Class.member` row name.
+     */
+    fun testUnconfirmedRulesHaveTheirOwnGroupCountAndFilter() {
+        myFixture.addFileToProject(
+            "src/test/java/com/example/ArchitectureRules.java",
+            """
+                package com.example;
+
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class RunRules {
+                    @ArchTest
+                    static final ArchRule run_rule = classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
+                }
+
+                class UnrunRules {
+                    @ArchTest
+                    static final ArchRule unrun_rule = classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
+                }
+            """.trimIndent(),
+        )
+        val service = project.service<ArchRuleProjectService>()
+        val items = service.discoveries().toOverviewItems("ArchitectureRules.java").withShownNames()
+        val unconfirmedStatus = ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.unconfirmed"))
+
+        val all = ArchUnitLensRuleOverviewFormatter.render(items, service.scanMetrics())
+        assertTrue(all, all.contains(ArchUnitLensBundle.message("overview.group.unconfirmed")))
+        assertTrue(all, all.contains(ArchUnitLensBundle.message("overview.scan.unconfirmed", 1)))
+        assertTrue(all, all.contains("UnrunRules.unrun_rule\n   $unconfirmedStatus"))
+        // Control: the rule of the annotated class is listed as supported, not unconfirmed.
+        assertTrue(all, all.contains("RunRules.run_rule\n   " + ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.supported"))))
+        assertEquals(1, service.scanMetrics().unconfirmedRules)
+        assertEquals(0, service.scanMetrics().unsupportedRules)
+
+        val hidden = ArchUnitLensRuleOverviewFormatter.render(items, service.scanMetrics(), RuleOverviewFilter(showUnconfirmed = false))
+        assertFalse(hidden, hidden.contains("unrun_rule"))
+        assertTrue(hidden, hidden.contains("run_rule"))
+        val unsupportedHidden = ArchUnitLensRuleOverviewFormatter.render(items, service.scanMetrics(), RuleOverviewFilter(showUnsupported = false))
+        assertTrue("hiding unsupported rules keeps unconfirmed ones", unsupportedHidden.contains("unrun_rule"))
+
+        fun search(query: String) = ArchUnitLensRuleOverviewFormatter.filteredDiscoveries(items, RuleOverviewFilter(searchQuery = query))
+            .map { it.shownName }
+        assertEquals(listOf("UnrunRules.unrun_rule"), search(ArchUnitLensBundle.message("overview.status.unconfirmed")))
+        // An unconfirmed rule applies in no package, so the current-package lookup leaves it out.
+        assertEquals(listOf("run_rule"), service.discoveriesForPackage("com.example.service").map { it.ruleName })
+    }
+
     fun testFormatsNegativeMemberSubjectAndPolarity() {
         myFixture.addFileToProject(
             "src/test/java/com/example/Value.java",
@@ -429,7 +480,9 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertFalse(own, own.contains("ev.tests.SubTest"))
         val unreached = section("unreached_rule")
         assertTrue(unreached, unreached.contains(ArchUnitLensBundle.message("overview.executionPath.none")))
-        assertTrue(unreached, unreached.contains(ArchUnitLensBundle.message("overview.scope", ArchUnitLensBundle.message("overview.scope.all"))))
+        // A rule that no test class runs is not evaluated, so it shows no scope.
+        assertTrue(unreached, unreached.contains(ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.unconfirmed"))))
+        assertFalse(unreached, unreached.contains(ArchUnitLensBundle.message("overview.scope", ArchUnitLensBundle.message("overview.scope.all"))))
 
         fun search(query: String): List<String> = ArchUnitLensRuleOverviewFormatter
             .filteredDiscoveries(items, RuleOverviewFilter(searchQuery = query))

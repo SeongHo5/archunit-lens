@@ -54,9 +54,9 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
 
         assertWarnedPackages("c02a_meta_rule", "ev.target.a")
         assertWarnedPackages("c02b_meta_meta_rule", "ev.target.a")
-        // A meta-annotation that is not retained at runtime is not seen: the class does not run, so the rule keeps
-        // the all-package scope of a rule without an execution path.
-        assertWarnedPackages("c02c_class_retention_rule", "ev.target.a", "ev.target.b", "ev.target.c")
+        // A meta-annotation that is not retained at runtime is not seen: the class does not run, and neither does
+        // ArchUnit run the rule, so it is not evaluated.
+        assertWarnedPackages("c02c_class_retention_rule")
         // The first @AnalyzeClasses in depth-first declaration order wins.
         assertWarnedPackages("c02f_rule", "ev.target.b")
         assertWarnedPackages("c02g_rule", "ev.target.b")
@@ -206,53 +206,81 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         assertWarnedPackages("c07_rule_in_cycle_a")
     }
 
-    fun testRuleClassThatNothingIncludesOrExtendsWarnsInEveryPackage() {
+    fun testRuleClassThatNothingIncludesOrExtendsGetsNoWarning() {
         addCase("C10NoPathTests")
 
-        assertWarnedPackages("c10_unreferenced_rule", *TARGET_PACKAGES.toTypedArray())
-        assertWarnedPackages("c10_unreferenced_suffix", *TARGET_PACKAGES.toTypedArray())
-        assertWarnedPackages("c10_unreferenced_dependency", *TARGET_PACKAGES.toTypedArray())
+        assertWarnedPackages("c10_unreferenced_rule")
+        assertWarnedPackages("c10_unreferenced_suffix")
+        assertWarnedPackages("c10_unreferenced_dependency")
         assertNoPathControlsWarnOnlyInTheirScope()
     }
 
-    fun testAbstractRuleClassWithoutSubclassWarnsInEveryPackage() {
+    fun testAbstractRuleClassWithoutSubclassGetsNoWarning() {
         addCase("C10NoPathTests")
 
-        assertWarnedPackages("c10_abstract_base_rule", *TARGET_PACKAGES.toTypedArray())
+        assertWarnedPackages("c10_abstract_base_rule")
         assertNoPathControlsWarnOnlyInTheirScope()
     }
 
-    fun testRuleClassIncludedOnlyByAClassWithoutPathWarnsInEveryPackage() {
+    fun testRuleClassIncludedOnlyByAClassWithoutPathGetsNoWarning() {
         addCase("C10NoPathTests")
 
-        assertWarnedPackages("c10_included_rule", *TARGET_PACKAGES.toTypedArray())
+        assertWarnedPackages("c10_included_rule")
         assertNoPathControlsWarnOnlyInTheirScope()
     }
 
-    fun testInclusionCycleWithoutAnnotatedClassWarnsInEveryPackage() {
+    fun testInclusionCycleWithoutAnnotatedClassGetsNoWarning() {
         addCase("C10NoPathTests")
 
-        assertWarnedPackages("c10_cycle_rule", *TARGET_PACKAGES.toTypedArray())
+        assertWarnedPackages("c10_cycle_rule")
         assertNoPathControlsWarnOnlyInTheirScope()
     }
 
-    fun testRulesWithoutExecutionPathAreListedWithoutPathInTheOverview() {
+    fun testRulesWithoutExecutionPathAreShownAsExecutionPathUnconfirmedInTheOverview() {
         addCase("C10NoPathTests")
 
         val overview = renderOverview()
         NO_PATH_RULES.forEach { ruleName ->
             val section = overviewSection(overview, ruleName)
+            assertTrue(section, section.contains(ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.unconfirmed"))))
+            assertTrue(section, section.contains(ArchUnitLensBundle.message("overview.hint", ArchUnitLensBundle.message("overview.hint.unconfirmed"))))
             assertTrue(section, section.contains(ArchUnitLensBundle.message("overview.executionPath.none")))
-            assertTrue(section, section.contains(ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.supported"))))
+            assertFalse(section, section.contains(ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.supported"))))
         }
+        assertTrue(overview, overview.contains(ArchUnitLensBundle.message("overview.group.unconfirmed")))
+        // The ArchTests fields of the classes that nothing runs are unconfirmed too.
+        val unconfirmed = project.service<ArchRuleProjectService>().discoveries().filter { it.executionPathUnconfirmed }.map { it.ruleName }
+        assertEquals((NO_PATH_RULES + listOf("back", "library", "next")).sorted(), unconfirmed.sorted())
+        assertTrue(overview, overview.contains(ArchUnitLensBundle.message("overview.scan.unconfirmed", unconfirmed.size)))
+        assertEquals(unconfirmed.size, project.service<ArchRuleProjectService>().scanMetrics().unconfirmedRules)
+        // Positive control: the rule of the annotated class is live and listed with its path.
         val control = overviewSection(overview, "c10_control_rule")
         assertFalse(control, control.contains(ArchUnitLensBundle.message("overview.executionPath.none")))
+        assertTrue(control, control.contains(ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.supported"))))
+    }
+
+    fun testGutterShowsTheUnconfirmedStatusNeverEvaluated() {
+        addCase("C10NoPathTests")
+        myFixture.configureFromTempProjectFile("ev/tests/C10NoPathTests.java")
+        myFixture.doHighlighting()
+        val markers = DocumentMarkupModel.forDocument(myFixture.editor.document, project, true).allHighlighters
+            .mapNotNull { (it.gutterIconRenderer as? LineMarkerInfo.LineMarkerGutterIconRenderer<*>)?.lineMarkerInfo }
+            .filter { it.navigationHandler is ShowRuleInOverviewNavigationHandler }
+            .associateBy { it.element!!.text }
+
+        NO_PATH_RULES.forEach { ruleName ->
+            val marker = markers.getValue(ruleName)
+            assertSame(ruleName, AllIcons.General.InspectionsPause, marker.icon)
+            val tooltip = marker.lineMarkerTooltip.orEmpty()
+            assertTrue(tooltip, tooltip.contains(HtmlChunk.text(ArchUnitLensBundle.message("ruleFile.marker.unconfirmed")).toString()))
+            assertFalse(tooltip, tooltip.contains(HtmlChunk.text(ArchUnitLensBundle.message("ruleFile.marker.live")).toString()))
+        }
+        assertSame(AllIcons.General.InspectionsOK, markers.getValue("c10_control_rule").icon)
     }
 
     private fun assertNoPathControlsWarnOnlyInTheirScope() {
         assertWarnedPackages("c10_control_rule", "ev.target.a")
-        // A class gets the warning of the first suffix rule it misses only, so c10_unreferenced_suffix hides this one.
-        assertWarnedPackages("c10_control_suffix")
+        assertWarnedPackages("c10_control_suffix", "ev.target.a")
         assertWarnedPackages("c10_control_dependency", "ev.target.a")
     }
 
@@ -316,6 +344,76 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
             assertGoToRuleOpens("ev.target.b", inSecondRoot = true)
         }
     }
+
+    /** Of two same-name declarations, the one that no test class runs is unconfirmed while the other is live. */
+    fun testSameNameRuleClassThatNothingRunsIsUnconfirmedWhileTheOtherIsLive() {
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
+        myFixture.addFileToProject("ev/dup/ArchitectureTest.java", sameNameRuleClass(scope = null, condition = "beInterfaces"))
+
+        myFixture.withContentRoot(module, "second-module-src", ContentRootKind.PRODUCTION_SOURCE) { root ->
+            VfsTestUtil.createFile(root, "ev/dup/ArchitectureTest.java", sameNameRuleClass(scope = "ev.target.b", condition = "beEnums"))
+            assertEquals(emptySet<String>(), warnedPackages("dup_rule", ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")))
+            // Positive control: the declaration that a test class runs warns in its scope.
+            assertEquals(setOf("ev.target.b"), warnedPackages("dup_rule", ArchUnitLensBundle.message("inspection.problem.class.mustBeEnum")))
+            assertEquals(
+                setOf("first:unconfirmed", "second-module-src:live"),
+                dupRuleStates(),
+            )
+        }
+    }
+
+    /** Of two same-name declarations, an ignored path of one leaves the other, which has no path, unconfirmed. */
+    fun testSameNameRuleClassWithoutPathStaysUnconfirmedWhenTheOtherIsIgnored() {
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
+        myFixture.addFileToProject("ev/dup/ArchitectureTest.java", sameNameRuleClass(scope = "ev.target.a", condition = "beInterfaces", ignored = true))
+        // Positive control: the not ignored rule of the ignored declaration's class still runs.
+        assertWarnedPackages("dup_control_rule", "ev.target.a")
+
+        myFixture.withContentRoot(module, "second-module-src", ContentRootKind.PRODUCTION_SOURCE) { root ->
+            VfsTestUtil.createFile(root, "ev/dup/ArchitectureTest.java", sameNameRuleClass(scope = null, condition = "beEnums"))
+            assertWarnedPackages("dup_rule")
+            // Positive control: the first declaration's other rule still warns in its own scope only.
+            assertWarnedPackages("dup_control_rule", "ev.target.a")
+            assertEquals(setOf("second-module-src:unconfirmed"), dupRuleStates())
+        }
+    }
+
+    /** The state of each discovered `dup_rule`, prefixed with the root of its file. */
+    private fun dupRuleStates(): Set<String> = project.service<ArchRuleProjectService>().discoveries()
+        .filter { it.ruleName == "dup_rule" }
+        .map { discovery ->
+            val origin = if ("second-module-src" in discovery.descriptor.sourcePointer.virtualFile.path) "second-module-src" else "first"
+            val state = when {
+                discovery.executionPathUnconfirmed -> "unconfirmed".also { assertNull(discovery.liveRule) }
+                discovery.liveRule != null -> "live"
+                else -> "metadata"
+            }
+            "$origin:$state"
+        }.toSet()
+
+    private fun sameNameRuleClass(
+        scope: String?,
+        condition: String,
+        ignored: Boolean = false,
+    ): String = """
+        package ev.dup;
+
+        import com.tngtech.archunit.junit.ArchIgnore;
+        import com.tngtech.archunit.junit.ArchTest;
+        import com.tngtech.archunit.lang.ArchRule;
+
+        import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+        ${scope?.let { "@com.tngtech.archunit.junit.AnalyzeClasses(packages = \"$it\")" }.orEmpty()}
+        public class ArchitectureTest {
+            ${if (ignored) "@ArchIgnore" else ""}
+            @ArchTest
+            static final ArchRule dup_rule = classes().should().$condition();
+
+            @ArchTest
+            static final ArchRule dup_control_rule = classes().should().beInterfaces();
+        }
+    """.trimIndent()
 
     fun testRuleInheritedByTestClassesWithTheSameBinaryNameRunsWithTheScopeOfEach() {
         module.assertRootsRestoredWhenDisposed(testRootDisposable)

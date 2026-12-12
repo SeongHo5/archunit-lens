@@ -77,6 +77,11 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             assertFalse(settings.state.showDiagnosticsInOverview)
             assertFalse(settings.state.showUnsupportedRulesInOverview)
             assertFalse(checkbox(first, "unsupported").isSelected)
+            checkbox(second, "unconfirmed").doClick()
+            awaitRefresh()
+            assertFalse(settings.state.showUnconfirmedRulesInOverview)
+            assertFalse(checkbox(first, "unconfirmed").isSelected)
+            assertFalse("another filter keeps its value", settings.state.showUnsupportedRulesInOverview)
 
             checkbox(first, "supported").doClick()
             awaitRefresh()

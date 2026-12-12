@@ -86,8 +86,10 @@ keep the whole rule metadata-only; project providers and options are never execu
 A rule applies in the union of the scopes of the test classes that run it, as ArchUnit's JUnit 5 engine runs them:
 classes with <code>@AnalyzeClasses</code> placed directly or as a runtime-retained meta-annotation run their own rules,
 the rules they inherit from superclasses and interfaces, and the rules of classes they include through
-<code>@ArchTest ArchTests</code> fields. A test class whose scope cannot be proven adds nothing; a rule that no test class runs keeps
-the scope of the <code>@AnalyzeClasses</code> on its own class, or all packages. The Rule Overview lists each test class that runs a rule.
+<code>@ArchTest ArchTests</code> fields. A test class whose scope cannot be proven adds nothing; a rule that no test class runs is not
+evaluated, because ArchUnit does not run it either, and the Rule Overview lists it as execution path unconfirmed. To have it evaluated,
+annotate its class with <code>@AnalyzeClasses</code>, or extend that class or include it through an <code>@ArchTest ArchTests.in(...)</code>
+field from a test class. The Rule Overview lists each test class that runs a rule.
 </p>
 <p>
 Trailing <code>because(...)</code>, <code>as(...)</code>, and <code>allowEmptyShould(...)</code> calls, in any order and count,

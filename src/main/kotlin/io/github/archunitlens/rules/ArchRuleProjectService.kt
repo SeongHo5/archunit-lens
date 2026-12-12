@@ -201,7 +201,7 @@ class ArchRuleProjectService(private val project: Project) {
             val ruleFile = when {
                 pending.sources != null -> parseRuleFile(pending, pending.sources, graph, environment).also { parsedCandidateFileCount++ }
                 cached == null || !cached.isCandidate -> cached
-                cached.effectiveScopes == cached.members.map { graph.effectiveScopeOf(it) } -> cached.withExecutionPaths(graph)
+                cached.memberStatuses == cached.members.map { graph.statusOf(it) } -> cached.withExecutionPaths(graph)
                 else -> parseRuleFile(pending, ArchRuleSourceFinder.findInFile(pending.file), graph, environment)
                     .also { parsedCandidateFileCount++ }
             } ?: return@forEach
@@ -219,7 +219,8 @@ class ArchRuleProjectService(private val project: Project) {
             parsedRuleCandidateFiles = parsedCandidateFileCount,
             archRuleSources = ruleSourceCount,
             supportedRules = rules.count { it.liveRule != null },
-            unsupportedRules = rules.count { it.liveRule == null },
+            unsupportedRules = rules.count { it.liveRule == null && !it.executionPathUnconfirmed },
+            unconfirmedRules = rules.count { it.executionPathUnconfirmed },
             durationMs = durationMs,
             executionGraphSearchMs = executionGraph.searchNanos / NANOS_PER_MILLISECOND,
             executionGraphBuildMs = executionGraph.buildNanos / NANOS_PER_MILLISECOND,
@@ -238,6 +239,7 @@ class ArchRuleProjectService(private val project: Project) {
                 "archRuleSources=${scanMetrics.archRuleSources}, " +
                 "supportedRules=${scanMetrics.supportedRules}, " +
                 "unsupportedRules=${scanMetrics.unsupportedRules}, " +
+                "unconfirmedRules=${scanMetrics.unconfirmedRules}, " +
                 "executionGraphSearchMs=${scanMetrics.executionGraphSearchMs}, " +
                 "executionGraphBuildMs=${scanMetrics.executionGraphBuildMs}, " +
                 "durationMs=${scanMetrics.durationMs}"
@@ -250,7 +252,10 @@ class ArchRuleProjectService(private val project: Project) {
         )
     }
 
-    /** Parses [sources] of [pending] with the effective scope of each member, leaving out the members [graph] ignores. */
+    /**
+     * Parses [sources] of [pending] with the effective scope of each member, leaving out the members [graph] ignores.
+     * A member without an execution path is parsed with the scope its own class declares, for its metadata only.
+     */
     private fun parseRuleFile(
         pending: PendingRuleFile,
         sources: List<ArchTestSource>,
@@ -258,20 +263,24 @@ class ArchRuleProjectService(private val project: Project) {
         environment: ArchRuleFileEnvironment,
     ): CachedRuleFile {
         val members = sources.map { RuleMemberIdentity(it, pending.fileUrl) }
-        val effectiveScopes = members.map { graph.effectiveScopeOf(it) }
+        val statuses = members.map { graph.statusOf(it) }
         val discoveries = ArrayList<DiscoveredArchRule>()
         val discoveryMembers = ArrayList<Int>()
         sources.forEachIndexed { index, source ->
-            val scope = effectiveScopes[index] ?: return@forEachIndexed
-            val discovery = ArchRuleParser.discover(source.withAnalyzeScope(scope)) ?: return@forEachIndexed
-            discoveries += discovery.copy(executionPaths = graph.pathsOf(members[index]))
+            val discovery = when (val status = statuses[index]) {
+                MemberStatus.Ignored -> null
+                MemberStatus.Unconfirmed -> ArchRuleParser.discover(source)?.copy(liveRule = null, executionPathUnconfirmed = true)
+                is MemberStatus.Runs -> ArchRuleParser.discover(source.withAnalyzeScope(status.scope))
+                    ?.copy(executionPaths = graph.pathsOf(members[index]))
+            } ?: return@forEachIndexed
+            discoveries += discovery
             discoveryMembers += index
         }
         return CachedRuleFile(
             contentStamp = pending.file.viewProvider.modificationStamp,
             dependencies = ArchRuleFileDependencies.collect(pending.file, sources, environment),
             members = members,
-            effectiveScopes = effectiveScopes,
+            memberStatuses = statuses,
             discoveries = discoveries,
             discoveryMembers = discoveryMembers,
         )
@@ -397,6 +406,8 @@ internal data class ArchRuleScanMetrics(
     val archRuleSources: Int = 0,
     val supportedRules: Int = 0,
     val unsupportedRules: Int = 0,
+    /** Rules that no test class the plugin can see runs, so they are not evaluated. */
+    val unconfirmedRules: Int = 0,
     val durationMs: Long = 0,
     /** Part of [durationMs] spent searching the annotation index for test classes; 0 when the earlier search was reused. */
     val executionGraphSearchMs: Long = 0,
@@ -417,17 +428,17 @@ internal data class ArchRuleScanMetrics(
 
 /**
  * Discovery result of one indexed Java file, reusable while [contentStamp] and [dependencies] are current and the
- * execution graph gives its [members] the same [effectiveScopes]. Files rejected by the text prefilter have no
+ * execution graph gives its [members] the same [memberStatuses]. Files rejected by the text prefilter have no
  * [dependencies] because only their content was read.
  *
- * [effectiveScopes] holds, per member, the scope its rule was parsed with, or `null` for a member left out because
- * every execution path ignores it; [discoveryMembers] holds the member index of each discovery.
+ * [memberStatuses] holds, per member, whether and with which scope its rule was parsed; [discoveryMembers] holds the
+ * member index of each discovery.
  */
 private class CachedRuleFile(
     val contentStamp: Long,
     val dependencies: ArchRuleFileDependencies?,
     val members: List<RuleMemberIdentity> = emptyList(),
-    val effectiveScopes: List<AnalyzeScope?> = emptyList(),
+    val memberStatuses: List<MemberStatus> = emptyList(),
     val discoveries: List<DiscoveredArchRule> = emptyList(),
     private val discoveryMembers: List<Int> = emptyList(),
 ) {
@@ -436,7 +447,7 @@ private class CachedRuleFile(
 
     /** Members whose rules discovery reports; a member that every execution path ignores is not counted. */
     val ruleSourceCount: Int
-        get() = effectiveScopes.count { it != null }
+        get() = memberStatuses.count { it != MemberStatus.Ignored }
 
     /** Returns this entry, or a re-stamped copy, while it is valid; `null` when the file must be parsed again. */
     fun revalidated(
@@ -463,7 +474,7 @@ private class CachedRuleFile(
     private fun copy(
         dependencies: ArchRuleFileDependencies? = this.dependencies,
         discoveries: List<DiscoveredArchRule> = this.discoveries,
-    ) = CachedRuleFile(contentStamp, dependencies, members, effectiveScopes, discoveries, discoveryMembers)
+    ) = CachedRuleFile(contentStamp, dependencies, members, memberStatuses, discoveries, discoveryMembers)
 }
 
 /** A candidate file of one collection: a reusable [cached] entry, or the [sources] found in it to be parsed. */
@@ -485,25 +496,30 @@ private class PendingRuleFile(
 private data class RuleMemberIdentity(
     val key: DeclaredRuleKey,
     val declaringClassIgnored: Boolean,
-    val declaredScope: AnalyzeScope,
 ) {
     constructor(source: ArchTestSource, fileUrl: String) : this(
         key = DeclaredRuleKey(fileUrl, source.id),
         declaringClassIgnored = source.declaringClassIgnored,
-        declaredScope = source.analyzeScope,
     )
 }
 
-/**
- * The scope a member's rule is parsed with: the union of its execution path scopes; without a path, the scope of the
- * `@AnalyzeClasses` on its own class. `null` leaves the member out: every path ignores it, or it has no path and its
- * class is `@ArchIgnore`d.
- */
-private fun ExecutionGraphResult.effectiveScopeOf(member: RuleMemberIdentity): AnalyzeScope? {
+/** Whether discovery evaluates a member's rule, decided from the execution graph. */
+private sealed interface MemberStatus {
+    /** Test classes run the rule; [scope] is the [AnalyzeScope.union] of their scopes. */
+    data class Runs(val scope: AnalyzeScope) : MemberStatus
+
+    /** No test class that the plugin can see runs the rule, so ArchUnit does not run it either; it is not evaluated. */
+    data object Unconfirmed : MemberStatus
+
+    /** Every path ignores the rule, or it has none and its class is `@ArchIgnore`d; it is left out. */
+    data object Ignored : MemberStatus
+}
+
+private fun ExecutionGraphResult.statusOf(member: RuleMemberIdentity): MemberStatus {
     val paths = pathsOf(member)
-    if (paths.isNotEmpty()) return AnalyzeScope.union(paths.map(ExecutionPath::scope))
+    if (paths.isNotEmpty()) return MemberStatus.Runs(AnalyzeScope.union(paths.map(ExecutionPath::scope)))
     val ignored = member.declaringClassIgnored || member.key in ignoredKeys
-    return if (ignored) null else member.declaredScope
+    return if (ignored) MemberStatus.Ignored else MemberStatus.Unconfirmed
 }
 
 private fun ExecutionGraphResult.pathsOf(member: RuleMemberIdentity): List<ExecutionPath> = paths[member.key].orEmpty()
@@ -513,8 +529,8 @@ private val LOG = Logger.getInstance(ArchRuleProjectService::class.java)
 private const val ARCH_TEST_WORD = "ArchTest"
 private const val NANOS_PER_MILLISECOND = 1_000_000
 
-private fun DiscoveredArchRule.appliesToPackage(packageName: String): Boolean = liveRule?.appliesToPackage(packageName)
-    ?: descriptor.scope.includes(packageName)
+private fun DiscoveredArchRule.appliesToPackage(packageName: String): Boolean = !executionPathUnconfirmed &&
+    (liveRule?.appliesToPackage(packageName) ?: descriptor.scope.includes(packageName))
 
 private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyzeScope.includes(packageName) &&
     when (this) {
