@@ -84,7 +84,7 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
         }
     }
 
-    fun testCandidatesWithoutListableArchTestMembersAreReportedUntilTheAnnotationResolves() {
+    fun testCandidatesWithoutStaticFinalArchRuleFieldAreReportedUntilOneIsDeclared() {
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject(
             "src/test/java/com/example/MismatchedRules.java",
@@ -109,8 +109,37 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
             assertFalse(mismatched.contains(noArchUnitLine))
             assertFalse(mismatched.contains(ArchUnitLensBundle.message("overview.empty.cause.excluded", 1, 0, 1)))
 
-            // Without ArchUnit's @ArchTest only static final ArchRule fields are read, so the method and the instance
-            // field are listed once the annotation resolves.
+            myFixture.addFileToProject("src/test/java/com/example/ValidRules.java", archRuleFile("ValidRules", "valid_rule"))
+            refresh(panel)
+
+            assertEquals(1, ruleCount(panel))
+            assertFalse(overviewText(panel).contains(causeHeader))
+        }
+    }
+
+    fun testArchTestMethodAndInstanceFieldAreListedOnceTheAnnotationResolves() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject(
+            "src/test/java/com/example/MismatchedRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                class MismatchedRules {
+                    @ArchTest
+                    void rule_method(Object classes) {}
+
+                    @ArchTest
+                    ArchRule instance_field = classes().should().haveSimpleNameEndingWith("Rules");
+                }
+            """.trimIndent(),
+        )
+        withOverview { panel ->
+            // Without ArchUnit's @ArchTest only static final ArchRule fields are read, so neither member is listed yet.
+            assertEquals(0, ruleCount(panel))
+            assertTrue(overviewText(panel).contains(ArchUnitLensBundle.message("overview.empty.cause.formMismatch", 1)))
+
             myFixture.addFileToProject(
                 "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
                 "package com.tngtech.archunit.junit; public @interface ArchTest {}",
@@ -118,12 +147,6 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
             refresh(panel)
 
             assertEquals(2, ruleCount(panel))
-            assertFalse(overviewText(panel).contains(causeHeader))
-
-            myFixture.addFileToProject("src/test/java/com/example/ValidRules.java", archRuleFile("ValidRules", "valid_rule"))
-            refresh(panel)
-
-            assertEquals(3, ruleCount(panel))
             assertFalse(overviewText(panel).contains(causeHeader))
         }
     }
