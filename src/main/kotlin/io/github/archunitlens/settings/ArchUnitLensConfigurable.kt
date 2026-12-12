@@ -23,6 +23,7 @@ class ArchUnitLensConfigurable : Configurable {
     private lateinit var memberDeclarationRules: JCheckBox
     private lateinit var showSupported: JCheckBox
     private lateinit var showUnsupported: JCheckBox
+    private lateinit var showUnconfirmed: JCheckBox
     private lateinit var showDiagnostics: JCheckBox
     private lateinit var ruleFileStatus: JCheckBox
     private lateinit var excludedPaths: JTextField
@@ -46,6 +47,7 @@ class ArchUnitLensConfigurable : Configurable {
         memberDeclarationRules = JCheckBox(ArchUnitLensBundle.message("settings.ruleFamily.memberDeclarations"))
         showSupported = JCheckBox(ArchUnitLensBundle.message("settings.overview.showSupported"))
         showUnsupported = JCheckBox(ArchUnitLensBundle.message("settings.overview.showUnsupported"))
+        showUnconfirmed = JCheckBox(ArchUnitLensBundle.message("settings.overview.showUnconfirmed"))
         showDiagnostics = JCheckBox(ArchUnitLensBundle.message("settings.overview.showDiagnostics"))
         ruleFileStatus = JCheckBox(ArchUnitLensBundle.message("settings.ruleFiles.showStatus"))
         excludedPaths = JTextField()
@@ -60,6 +62,7 @@ class ArchUnitLensConfigurable : Configurable {
             JLabel(ArchUnitLensBundle.message("settings.section.overview")),
             showSupported,
             showUnsupported,
+            showUnconfirmed,
             showDiagnostics,
             JLabel(ArchUnitLensBundle.message("settings.section.ruleFiles")),
             ruleFileStatus,
@@ -84,6 +87,7 @@ class ArchUnitLensConfigurable : Configurable {
             memberDeclarationRules.isSelected != state.memberDeclarationRulesEnabled ||
             showSupported.isSelected != state.showSupportedRulesInOverview ||
             showUnsupported.isSelected != state.showUnsupportedRulesInOverview ||
+            showUnconfirmed.isSelected != state.showUnconfirmedRulesInOverview ||
             showDiagnostics.isSelected != state.showDiagnosticsInOverview ||
             ruleFileStatus.isSelected != state.showRuleStatusInRuleFiles ||
             excludedPaths.text.trim() != state.excludedPathFragments
@@ -98,6 +102,7 @@ class ArchUnitLensConfigurable : Configurable {
             state.memberDeclarationRulesEnabled = memberDeclarationRules.isSelected
             state.showSupportedRulesInOverview = showSupported.isSelected
             state.showUnsupportedRulesInOverview = showUnsupported.isSelected
+            state.showUnconfirmedRulesInOverview = showUnconfirmed.isSelected
             state.showDiagnosticsInOverview = showDiagnostics.isSelected
             state.showRuleStatusInRuleFiles = ruleFileStatus.isSelected
             state.excludedPathFragments = excludedPaths.text.trim()
@@ -113,6 +118,7 @@ class ArchUnitLensConfigurable : Configurable {
         memberDeclarationRules.isSelected = state.memberDeclarationRulesEnabled
         showSupported.isSelected = state.showSupportedRulesInOverview
         showUnsupported.isSelected = state.showUnsupportedRulesInOverview
+        showUnconfirmed.isSelected = state.showUnconfirmedRulesInOverview
         showDiagnostics.isSelected = state.showDiagnosticsInOverview
         ruleFileStatus.isSelected = state.showRuleStatusInRuleFiles
         excludedPaths.text = state.excludedPathFragments

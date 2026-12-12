@@ -5,7 +5,7 @@ import java.util.Objects;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest
     static final ArchRule no_Objects_requireNonNull = noClasses().should().callMethod(Objects.class, "requireNonNull", Object.class);
 }

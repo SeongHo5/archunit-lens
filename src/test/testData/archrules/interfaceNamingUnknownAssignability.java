@@ -4,7 +4,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest static final ArchRule ports_are_base_ports = classes().that().haveSimpleNameEndingWith("Port")
             .should().beInterfaces().andShould().beAssignableTo(BasePort.class);
     // The same rule with its conditions swapped.

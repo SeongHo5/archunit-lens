@@ -5,7 +5,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class ModuleImportRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ModuleImportRules {
     private static final String[] PACKAGES = {"..util.."};
 
     @ArchTest

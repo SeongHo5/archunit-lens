@@ -116,10 +116,14 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         testData("archIgnore/ArchIgnore.java"),
     )
 
-    private fun addArchTestAnnotation(): PsiFile = myFixture.addFileToProject(
-        "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
-        testData("ruleFileDependencies/ArchTest.java"),
-    )
+    /** Declares `@ArchTest` and the `@AnalyzeClasses` the rule classes carry, so every name of a rule file resolves. */
+    private fun addArchTestAnnotation(): PsiFile {
+        myFixture.addFileToProject("src/test/java/com/tngtech/archunit/junit/AnalyzeClasses.java", testData("ruleFileDependencies/AnalyzeClasses.java"))
+        return myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            testData("ruleFileDependencies/ArchTest.java"),
+        )
+    }
 
     fun testDiscoveriesRequireReadAccess() {
         val service = project.service<ArchRuleProjectService>()
@@ -184,7 +188,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule controller_classes_should_end_with_controller =
                             classes()
@@ -237,7 +241,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule controller_classes_should_end_with_controller =
                             classes().that().resideInAPackage("..controller..")
@@ -256,7 +260,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class MoreArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MoreArchitectureRules {
                     @ArchTest
                     static final ArchRule services_should_end_with_service =
                             classes().that().resideInAPackage("..service..")
@@ -581,7 +585,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule inline_packages = classes().that()
                             .resideInAnyPackage("..api..", "..application..").should().beRecords();
                 }
@@ -621,7 +625,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class MemberRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MemberRules {
                     @ArchTest static final ArchRule mapped_methods = methods().that()
                             .areMetaAnnotatedWith("com.example.RequestMapping")
                             .should().haveRawReturnType("com.example.ResponseEntity");
@@ -656,7 +660,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class MemberRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MemberRules {
                     @ArchTest static final ArchRule unannotated_methods_are_static = methods().that()
                             .areDeclaredInClassesThat().areNotAnnotatedWith("com.example.Component")
                             .should().beStatic();
@@ -687,7 +691,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ClassRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ClassRules {
                     @ArchTest static final ArchRule annotated = classes().that()
                             .areAnnotatedWith("com.example.Component")
                             .should().beEnums();
@@ -850,7 +854,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class $className {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class $className {
                 @ArchTest
                 static final ArchRule controller_classes_should_end_with_controller =
                         classes()
@@ -867,7 +871,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class ArchitectureRules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                 @ArchTest
                 static final ArchRule assignable_types = classes().that().areNotEnums()
                         .should().beAssignableTo(com.example.Base /* target */ . /* token */ class);
@@ -880,7 +884,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class ArchitectureRules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                 @ArchTest
                 static final ArchRule assignable_types = classes().that().areNotEnums()
                         .should().beAssignableTo /* gap */ ( "com.example.Base" );

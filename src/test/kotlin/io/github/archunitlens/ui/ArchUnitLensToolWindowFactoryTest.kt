@@ -1,6 +1,5 @@
 package io.github.archunitlens.ui
 
-import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.impl.NonBlockingReadActionImpl
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
@@ -77,6 +76,11 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             assertFalse(settings.state.showDiagnosticsInOverview)
             assertFalse(settings.state.showUnsupportedRulesInOverview)
             assertFalse(checkbox(first, "unsupported").isSelected)
+            checkbox(second, "unconfirmed").doClick()
+            awaitRefresh()
+            assertFalse(settings.state.showUnconfirmedRulesInOverview)
+            assertFalse(checkbox(first, "unconfirmed").isSelected)
+            assertFalse("another filter keeps its value", settings.state.showUnsupportedRulesInOverview)
 
             checkbox(first, "supported").doClick()
             awaitRefresh()
@@ -593,11 +597,17 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        val panelParent = Disposer.newDisposable()
+        val panel = ArchUnitLensRuleOverviewPanel(project)
+        Disposer.register(panelParent, panel)
+        try {
+            // The overview reads the package of the selected file in its non-blocking read action on a pooled thread.
+            checkbox(panel, "currentFile").doClick()
+            awaitRefresh()
 
-        val packageName = ApplicationManager.getApplication()
-            .executeOnPooledThread<String> { currentJavaPackage(project) }
-            .get(10, TimeUnit.SECONDS)
-
-        assertEquals("com.example", packageName)
+            assertCurrentPackage(panel, "com.example")
+        } finally {
+            Disposer.dispose(panelParent)
+        }
     }
 }

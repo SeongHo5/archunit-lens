@@ -5,15 +5,11 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-// Stands in for the scope annotation of the archunit-junit artifacts, which are not oracle dependencies, with the
-// attributes of ArchUnit 1.4.1 that ArchUnit Lens reads. The oracle evaluates every compiled scenario class and
-// ignores it; ArchUnit Lens takes the scope of a scenario's rules from it.
+// Stands in for the annotation of the archunit-junit artifacts, which are not oracle dependencies. The rule classes
+// carry it so that ArchUnit Lens sees a test class that runs their rules and takes the scope of those rules from it;
+// the oracle imports the target classes itself and never reads it.
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
 public @interface AnalyzeClasses {
     String[] packages() default {};
-
-    Class<?>[] packagesOf() default {};
-
-    boolean wholeClasspath() default false;
 }
