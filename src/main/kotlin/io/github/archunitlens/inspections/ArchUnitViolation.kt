@@ -109,21 +109,22 @@ internal sealed interface ViolationTarget {
 }
 
 /**
- * Builds quick fixes from condition semantics.
+ * Builds quick fixes from condition semantics. A missing suffix offers the rename only when [acceptsAppendedSuffix]
+ * accepts the suffix for the reported class, so a caller that cannot tell gets navigation only.
  */
-internal fun ArchUnitViolation.quickFixes(): Array<LocalQuickFix> = when (this) {
+internal fun ArchUnitViolation.quickFixes(acceptsAppendedSuffix: (String) -> Boolean = { false }): Array<LocalQuickFix> = when (this) {
     is ArchUnitViolation.ForbiddenDependency -> navigationFixes()
-    is ArchUnitViolation.MissingClassNameSuffix -> arrayOf(
-        AppendClassSuffixQuickFix(requiredSuffix),
-        GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer),
-    )
+    is ArchUnitViolation.MissingClassNameSuffix -> suffixFixes(requiredSuffix, acceptsAppendedSuffix)
     is ArchUnitViolation.ForbiddenAnnotation -> arrayOf(
         RemoveAnnotationQuickFix(annotationName),
         GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer),
     )
     is ArchUnitViolation.MissingInterface -> navigationFixes()
     is ArchUnitViolation.MissingAssignableType -> navigationFixes()
-    is ArchUnitViolation.ClassConvention -> navigationFixes()
+    is ArchUnitViolation.ClassConvention -> when (detail) {
+        is ClassConditionViolation.MissingSuffix -> suffixFixes(detail.suffix, acceptsAppendedSuffix)
+        else -> navigationFixes()
+    }
     is ArchUnitViolation.ForbiddenFieldAccess -> navigationFixes()
     is ArchUnitViolation.ForbiddenMethodCall -> navigationFixes()
     is ArchUnitViolation.ForbiddenConstructorCall -> navigationFixes()
@@ -204,6 +205,12 @@ private fun startsRendererTag(text: String, index: Int): Boolean = RENDERER_TAGS
 private fun ArchUnitViolation.navigationFixes(): Array<LocalQuickFix> = arrayOf(
     GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer),
 )
+
+private fun ArchUnitViolation.suffixFixes(suffix: String, acceptsAppendedSuffix: (String) -> Boolean): Array<LocalQuickFix> = if (acceptsAppendedSuffix(suffix)) {
+    arrayOf(AppendClassSuffixQuickFix(suffix), GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer))
+} else {
+    navigationFixes()
+}
 
 private fun ArchUnitViolation.detailMessage(): String = when (this) {
     is ArchUnitViolation.ForbiddenDependency -> ArchUnitLensBundle.message(

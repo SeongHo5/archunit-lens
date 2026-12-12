@@ -23,6 +23,7 @@ import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiMethodReferenceExpression
 import com.intellij.psi.PsiModifierList
+import com.intellij.psi.PsiNameHelper
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiPackageStatement
 import com.intellij.psi.PsiRecordComponent
@@ -33,6 +34,7 @@ import com.intellij.psi.PsiSwitchStatement
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.PsiTypeTestPattern
 import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.psi.util.PsiUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ArchRuleProjectService
@@ -248,7 +250,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             holder.registerProblem(
                                 nameIdentifier,
                                 violation.problemMessage(),
-                                *violation.quickFixes(),
+                                *violation.quickFixes(aClass::acceptsAppendedSuffix),
                             )
                         }
                     }
@@ -259,7 +261,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         holder.registerProblem(
                             nameIdentifier,
                             violation.problemMessage(),
-                            *violation.quickFixes(),
+                            *violation.quickFixes(aClass::acceptsAppendedSuffix),
                         )
                     }
                 interfaceNamingRules
@@ -531,6 +533,12 @@ private class DependencyReporter(
             holder.registerProblem(evidence.anchor, violation.problemMessage(), *violation.quickFixes())
         }
     }
+}
+
+/** A suffix such as `-Impl` would rename the class to a name that is not a Java identifier at the file's language level. */
+private fun PsiClass.acceptsAppendedSuffix(suffix: String): Boolean {
+    val currentName = name ?: return false
+    return PsiNameHelper.getInstance(project).isIdentifier(currentName + suffix, PsiUtil.getLanguageLevel(this))
 }
 
 private class CodeAccessReporter(
