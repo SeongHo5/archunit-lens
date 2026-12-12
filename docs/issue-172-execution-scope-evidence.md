@@ -102,6 +102,6 @@ Paths are relative to the `archunit-junit5-engine` 1.4.1 sources, package `com.t
 | An inclusion whose argument is not a class literal of a resolvable class | no path through it | the inclusion entry: "whose included class could not be resolved" |
 | A cyclic inclusion route | every path below the top-level field has an unknown scope | `scope: not counted, the inclusion route has a cycle` |
 | Every path unknown | the rule is metadata-only, as before | each path line |
-| No path | the scope of the `@AnalyzeClasses` on the declaring class, or all packages, as before | `Run by: no test class with @AnalyzeClasses found; …` |
+| No path | the scope of the `@AnalyzeClasses` on the declaring class, or all packages, as before | `Run by: no test class found that runs this member; …` |
 
 Limits that are documented rather than modeled: a test class in a JUnit 4 project without `@RunWith` is evaluated as a JUnit 5 one; a meta-annotated `@ArchIgnore`, or one found through an interface or an `@Inherited` annotation of a superclass, is honored although the JUnit 4 runner ignores it; engine-wide discovery failures (c03l, c07) are not modeled; a subclass that is a test class only through an `@Inherited` meta-annotation and declares no `@ArchTest` member is not found, which matters only when that annotation has empty `packages`, whose scope is the subclass's own package.
