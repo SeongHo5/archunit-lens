@@ -52,7 +52,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 - `resideInAPackage(...)` / `resideInAnyPackage(...)`, explicit import, resolved Java reference 기반 package dependency ban
 - class suffix rule
-- forbidden annotation rule
+- forbidden annotation rule: 조건이 `beAnnotatedWith(...)` 하나뿐인 `noClasses()` rule. 지원되는 class selector는 무엇이든 쓸 수 있고, selector가 없어도 됩니다
 - annotation exclusivity rule
 - positive/negative annotation, literal meta-annotation, single/any package(동일 클래스의 안전한 `private static final` literal `String[]` 포함), suffix/not-suffix, interface/non-interface, enum/non-enum, record/non-record, `JavaModifier.FINAL` 조건으로 구성한 static class convention
 - 접근 수준(`arePublic()` ... `arePrivate()`, `bePublic()` ... `bePrivate()`, package-private 포함)과 ArchUnit이 클래스에서 읽는 modifier(`haveModifier`, `doNotHaveModifier`, `notHaveModifier`에 `PUBLIC`, `PROTECTED`, `PRIVATE`, `STATIC`, `FINAL`, `ABSTRACT`, `SYNTHETIC`)에 대한 class selector와 condition. member interface, enum, record가 static인 것처럼 javac가 암묵적으로 기록하는 modifier도 반영합니다

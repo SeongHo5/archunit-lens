@@ -41,7 +41,6 @@ constantFieldAccess/primitiveAndStringConstants | no_RUNTIME | com.example.const
 constantFieldAccess/primitiveAndStringConstants | no_RUNTIME_TEXT | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
 
 # Exact-handler families (#158)
-exactHandler/forbiddenAnnotationMultiRule | domain_model_must_not_be_Entity | com.example.domain.model.Order | archunit-only | #158: the exact handler reports only the first matching forbidden-annotation rule per class
 exactHandler/dependencyBanMultiRule | domain_model_must_not_depend_on_infrastructure | com.example.domain.model.Order | archunit-only | #158: the exact handler reports only the first matching dependency rule per reference
 
 # Class name leaves (#165)

@@ -186,11 +186,12 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(rule is ForbiddenAnnotationRule)
-        rule as ForbiddenAnnotationRule
+        assertTrue(rule is ClassConventionRule)
+        rule as ClassConventionRule
         assertEquals("domain_should_not_be_service", rule.ruleName)
-        assertEquals("..domain..", rule.sourcePackagePattern)
-        assertEquals("org.springframework.stereotype.Service", rule.forbiddenAnnotationQualifiedName)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..domain..")), rule.predicate)
+        assertEquals(ConditionExpr.BeAnnotatedWith("org.springframework.stereotype.Service", required = true), rule.condition)
+        assertEquals(RulePolarity.NEGATIVE, rule.polarity)
     }
 
     fun testParsesAnalyzeClassesScopeAndBecauseReason() {
@@ -458,12 +459,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertTrue(forbiddenAnnotation.liveRule is ForbiddenAnnotationRule)
-        assertEquals(PredicateExpr.Leaf("resideInAPackage(..domain..)"), forbiddenAnnotation.descriptor.predicate)
+        assertTrue(forbiddenAnnotation.liveRule is ClassConventionRule)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..domain..")), forbiddenAnnotation.descriptor.predicate)
         assertEquals(
-            ConditionExpr.Leaf("beAnnotatedWith(org.springframework.stereotype.Service)"),
+            ConditionExpr.BeAnnotatedWith("org.springframework.stereotype.Service", required = true),
             forbiddenAnnotation.descriptor.condition,
         )
+        assertEquals(RulePolarity.NEGATIVE, forbiddenAnnotation.descriptor.polarity)
         assertEquals(SupportStatus.Supported, forbiddenAnnotation.descriptor.supportStatus)
 
         val annotationExclusivity = discoverSingleRule(
@@ -849,6 +851,37 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         }
     }
 
+    fun testNoClassesIsLiveOnlyWithASingleBeAnnotatedWithCondition() {
+        listOf(
+            "noClasses().should().beAnnotatedWith(com.example.Service.class)",
+            "noClasses().that().areNotEnums().should().beAnnotatedWith(com.example.Service.class)",
+            "noClasses().that().areAnnotatedWith(org.springframework.stereotype.Service.class).should().beAnnotatedWith(\"com.example.Service\")",
+        ).forEach { chain ->
+            val rule = parseSingleRule(exactRule(chain, "noClasses")) as ClassConventionRule
+            assertEquals(chain, ConditionExpr.BeAnnotatedWith("com.example.Service", required = true), rule.condition)
+            assertEquals(chain, RulePolarity.NEGATIVE, rule.polarity)
+        }
+
+        listOf(
+            "beAssignableTo(com.example.QueryMapper.class)",
+            "resideInAPackage(\"..domain..\")",
+            "haveSimpleNameEndingWith(\"Service\")",
+            "beInterfaces()",
+            "implement(com.example.QueryMapper.class)",
+            "notBeAnnotatedWith(com.example.Service.class)",
+            "beMetaAnnotatedWith(com.example.Service.class)",
+            "beAnnotatedWith(com.example.Service.class).andShould().beInterfaces()",
+            "beAnnotatedWith(com.example.Service.class).orShould().beAnnotatedWith(org.springframework.stereotype.Service.class)",
+        ).forEach { condition ->
+            listOf("noClasses()", "noClasses().that().areNotEnums()").forEach { selector ->
+                val chain = "$selector.should().$condition"
+                val discovery = discoverSingleRule(exactRule(chain, "noClasses"))
+                assertNull(chain, discovery.liveRule)
+                assertEquals(chain, UnsupportedReason.UnsupportedOrAmbiguousRuleChain, discovery.unsupportedReason())
+            }
+        }
+    }
+
     fun testUnqualifiedForbiddenAnnotationWithoutImportIsUnsupported() {
         val source = findSingleSource(
             """
@@ -1194,7 +1227,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
 
         assertTrue(packageDependency.liveRule is PackageDependencyBanRule)
         assertTrue(suffix.liveRule is ClassConventionRule)
-        assertTrue(forbiddenAnnotation.liveRule is ForbiddenAnnotationRule)
+        assertTrue(forbiddenAnnotation.liveRule is ClassConventionRule)
     }
 
     fun testArchUnitPackagePatternsMakeDependencySuffixAndConventionRulesLive() {
@@ -1230,7 +1263,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                             ".beAnnotatedWith(com.example.Service.class)",
                         "noClasses",
                     ),
-                ) { listOfNotNull((it as? ForbiddenAnnotationRule)?.sourcePackagePattern) },
+                ) { it.selectorPackagePatterns },
                 LivePackagePatternCase(
                     "class convention predicate",
                     classConventionRule("resideInAnyPackage(\"..util..\", \"$pattern\")", "beInterfaces()"),
@@ -1378,7 +1411,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         val file = configureJava(testData("archrules/exactUnresolvedClassLiterals.java"))
         val expectedCases = mapOf<String, Pair<ExactHandlerFamily?, UnsupportedReason>>(
             "unresolved_forbidden_annotation" to Pair(
-                ExactHandlerFamily.FORBIDDEN_ANNOTATION,
+                null,
                 UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "com.example.missing.Forbidden"),
             ),
             "unresolved_annotation_exclusivity" to Pair(
@@ -2097,10 +2130,6 @@ class ArchRuleParserTest : BasePlatformTestCase() {
     private fun exactHandlerCases(): List<Pair<ExactHandlerFamily, String>> = listOf(
         ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN to exactRule(
             "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().resideInAPackage(\"..adapter..\")",
-            "noClasses",
-        ),
-        ExactHandlerFamily.FORBIDDEN_ANNOTATION to exactRule(
-            "noClasses().that().resideInAPackage(\"..domain..\").should().beAnnotatedWith(com.example.Service.class)",
             "noClasses",
         ),
         ExactHandlerFamily.CODE_ACCESS to exactRule(

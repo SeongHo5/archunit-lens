@@ -33,13 +33,15 @@ import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
+import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
@@ -626,12 +628,13 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             "Controller",
             sourcePointer,
         )
-        val annotationRule = ForbiddenAnnotationRule(
+        val annotationRule = ClassConventionRule(
             id = RuleId("com.example.ArchitectureRules", RuleMemberKind.FIELD, "sample_rule"),
-            sourcePackagePattern = "..domain..",
-            forbiddenAnnotationQualifiedName = "org.springframework.stereotype.Service",
+            predicate = PredicateExpr.ResideInPackages(listOf("..domain..")),
+            condition = ConditionExpr.BeAnnotatedWith("org.springframework.stereotype.Service", required = true),
             sourcePointer = sourcePointer,
             analyzeScope = AnalyzeScope.All,
+            polarity = RulePolarity.NEGATIVE,
         )
 
         val suffixFixes = ArchUnitViolation.ClassConvention(
@@ -643,11 +646,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(suffixFixes.last() is LowPriorityAction)
         assertTrue(suffixFixes.last().name.contains(goToRuleFixText("sample_rule")))
 
-        val annotationFixes = ArchUnitViolation.ForbiddenAnnotation(
+        val annotationFixes = ArchUnitViolation.ClassConvention(
             annotationRule,
-            "Service",
-            ForbiddenAnnotationKind.CLASS_ANNOTATION,
-            "Service",
+            ClassConditionViolation.ForbiddenAnnotation("org.springframework.stereotype.Service"),
+            removableAnnotation = "Service",
         ).quickFixes()
         assertTrue(annotationFixes.first().name.contains(removeAnnotationFixText("Service")))
         assertTrue(annotationFixes.last() is LowPriorityAction)

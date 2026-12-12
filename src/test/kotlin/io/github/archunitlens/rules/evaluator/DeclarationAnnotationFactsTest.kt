@@ -11,7 +11,6 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
@@ -125,8 +124,8 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
             val otherName = ClassConventionRule(RuleId(null, RuleMemberKind.FIELD, "decl"), PredicateExpr.All, ConditionExpr.BeAnnotatedWith("$PACKAGE.Marker", required), pointer)
             assertEquals("other simple name required=$required", if (required) 1 else 0, ClassSubjectEvaluator.violations(otherName, aClass, PACKAGE).size)
         }
-        val exact = ForbiddenAnnotationRule(RuleId(null, RuleMemberKind.FIELD, "decl"), "..decl..", qualifiedName, pointer)
-        assertFalse(ClassSubjectEvaluator.isForbiddenAnnotation(aClass.modifierList!!.annotations.single(), exact))
+        assertEquals(0, ClassSubjectEvaluator.violations(forbiddenAnnotationRule(qualifiedName, pointer), aClass, PACKAGE).size)
+        assertFalse(DeclarationAnnotationFacts.of(aClass.modifierList!!.annotations.single())?.matches(qualifiedName) == true)
         assertFalse(ClassSubjectEvaluator.matches(exclusivityRule(qualifiedName, pointer), aClass, PACKAGE))
 
         val withResolved = configureTarget("@$PACKAGE.Missing @$PACKAGE.DefaultKept")
@@ -160,9 +159,10 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
             val violated = expected != null && expected != required
             assertEquals("$label required=$required", if (violated) 1 else 0, ClassSubjectEvaluator.violations(rule, aClass, PACKAGE).size)
         }
-        val exact = ForbiddenAnnotationRule(RuleId(null, RuleMemberKind.FIELD, "decl"), "..decl..", qualifiedName, pointer)
+        assertEquals(label, if (expected == true) 1 else 0, ClassSubjectEvaluator.violations(forbiddenAnnotationRule(qualifiedName, pointer), aClass, PACKAGE).size)
+        // The inspection anchors the warning on each annotation that this fact proves.
         aClass.modifierList!!.annotations.forEach { annotation ->
-            assertEquals(label, expected == true, ClassSubjectEvaluator.isForbiddenAnnotation(annotation, exact))
+            assertEquals(label, expected == true, DeclarationAnnotationFacts.of(annotation)?.matches(qualifiedName) == true)
         }
         assertEquals(label, expected == true, ClassSubjectEvaluator.matches(exclusivityRule(qualifiedName, pointer), aClass, PACKAGE))
     }
@@ -173,6 +173,15 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         PredicateExpr.AreAnnotatedWith(qualifiedName),
         ConditionExpr.BeAnnotatedWith("$PACKAGE.Marker", required = false),
         pointer,
+    )
+
+    /** `noClasses().that().resideInAPackage("..decl..").should().beAnnotatedWith(qualifiedName)`. */
+    private fun forbiddenAnnotationRule(qualifiedName: String, pointer: SmartPsiElementPointer<out PsiElement>) = ClassConventionRule(
+        RuleId(null, RuleMemberKind.FIELD, "decl"),
+        PredicateExpr.ResideInPackages(listOf("..decl..")),
+        ConditionExpr.BeAnnotatedWith(qualifiedName, required = true),
+        pointer,
+        polarity = RulePolarity.NEGATIVE,
     )
 
     private fun assertMemberFacts(member: PsiMember, subject: MemberSubjectKind, qualifiedName: String, expected: Boolean?, label: String) {

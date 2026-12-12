@@ -41,7 +41,7 @@ internal enum class SyntheticRuleKind(val liveRuleType: Class<out LiveArchRule>)
     CLASS_NAME_SUFFIX(ClassConventionRule::class.java),
     PACKAGE_DEPENDENCY_BAN(PackageDependencyBanRule::class.java),
     CLASS_CONVENTION(ClassConventionRule::class.java),
-    FORBIDDEN_ANNOTATION(ForbiddenAnnotationRule::class.java),
+    FORBIDDEN_ANNOTATION(ClassConventionRule::class.java),
     CODE_ACCESS(NoClassesCodeAccessRule::class.java),
 }
 

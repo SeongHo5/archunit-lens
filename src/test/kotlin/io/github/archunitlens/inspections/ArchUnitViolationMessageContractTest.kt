@@ -116,7 +116,6 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
     fun testEveryArchUnitViolationTypeResolvesItsMessage() {
         val violations = listOf(
             ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", "import"),
-            ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_ANNOTATION, "com.example.A"),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeEnum),
             ArchUnitViolation.ForbiddenFieldAccess(rule, ConditionExpr.AccessField("com.example.A", "field")),
             ArchUnitViolation.ForbiddenMethodCall(
@@ -134,10 +133,6 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ),
         )
         assertSamplesCoverSealedLeaves(ArchUnitViolation::class.java, violations)
-        assertEquals(
-            ForbiddenAnnotationKind.entries.toSet(),
-            violations.filterIsInstance<ArchUnitViolation.ForbiddenAnnotation>().map { it.kind }.toSet(),
-        )
 
         violations.forEach { violation ->
             val lines = violation.renderedMessage().lines()
@@ -157,12 +152,8 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
                 ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface"),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingAssignableType("com.example.QueryMapper")) to
                 ArchUnitLensBundle.message("inspection.problem.class.assignableTo", "com.example.QueryMapper"),
-            ArchUnitViolation.ForbiddenAnnotation(
-                rule,
-                "com.example.Service",
-                ForbiddenAnnotationKind.CLASS_ANNOTATION,
-                "com.example.Service",
-            ) to ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.Service"),
+            ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.ForbiddenAnnotation("com.example.Service")) to
+                ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.Service"),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")) to
                 ArchUnitLensBundle.message("inspection.problem.class.forbiddenMetaAnnotation", "com.example.Proxy"),
             ArchUnitViolation.MemberConvention(rule, MemberConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")) to
@@ -176,11 +167,6 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
                 violation.renderedMessage().lines(),
             )
         }
-        assertEquals(
-            "Each forbidden-annotation kind needs its own detail",
-            ForbiddenAnnotationKind.entries.size,
-            expectedDetails.filter { it.first is ArchUnitViolation.ForbiddenAnnotation }.map { it.second }.distinct().size,
-        )
     }
 
     fun testEveryViolationTargetAddsADistinctResolvedLineAfterTheWrappedDetail() {

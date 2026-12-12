@@ -52,7 +52,7 @@ The initial live-warning subset includes:
 
 - package dependency bans for `resideInAPackage(...)` / `resideInAnyPackage(...)`, explicit imports, and resolved Java references
 - class suffix rules
-- forbidden annotations
+- forbidden annotations: `noClasses()` with any supported class selector, or none, and the single condition `beAnnotatedWith(...)`
 - annotation exclusivity
 - static class conventions for positive/negative annotations and literal meta-annotations, single/any package patterns (including safe private static-final literal package arrays), suffix/not-suffix, interface/non-interface, enum/non-enum, record/non-record, and `JavaModifier.FINAL` checks
 - class selectors and conditions on visibility (`arePublic()` ... `arePrivate()`, `bePublic()` ... `bePrivate()`, including package-private) and on the class modifiers that ArchUnit reads (`haveModifier`, `doNotHaveModifier`, `notHaveModifier` with `PUBLIC`, `PROTECTED`, `PRIVATE`, `STATIC`, `FINAL`, `ABSTRACT`, or `SYNTHETIC`), with the implicit modifiers javac writes, such as static member interfaces, enums, and records

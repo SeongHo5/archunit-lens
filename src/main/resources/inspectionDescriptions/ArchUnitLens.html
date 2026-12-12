@@ -101,8 +101,9 @@ When several rules report the same requirement on the same element, they share o
 the requirement once and the reason of each rule after its name, and offers navigation to each rule.
 </p>
 <p>
-A forbidden annotation or meta-annotation of a <code>classes()</code> rule, a forbidden meta-annotation of a <code>methods()</code> rule,
-or that of a <code>noFields()</code>/<code>noMethods()</code> rule whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
+A forbidden annotation or meta-annotation of a <code>classes()</code> rule, the annotation of a <code>noClasses()</code> rule whose only condition is
+<code>beAnnotatedWith(...)</code>, a forbidden meta-annotation of a <code>methods()</code> rule, or that of a <code>noFields()</code>/<code>noMethods()</code> rule
+whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
 quick fix can remove it. Other warnings, such as those of a <code>noFields()</code>/<code>noMethods()</code> rule with more than one condition, stay on the name. A rename
 or removal is offered only when applying it cannot make another condition of the same rule fail, and a warning that several
 rules share offers only the fixes that every rule offers.

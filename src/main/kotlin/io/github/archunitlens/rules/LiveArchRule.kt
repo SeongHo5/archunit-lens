@@ -61,22 +61,6 @@ data class PackageDependencyBanRule(
 }
 
 /**
- * Rule forbidding [forbiddenAnnotationQualifiedName] on classes in
- * [sourcePackagePattern]. [sourcePackagePattern] must be a package identifier
- * that [PackagePattern.of] accepts; it is compiled once per rule.
- */
-data class ForbiddenAnnotationRule(
-    override val id: RuleId,
-    val sourcePackagePattern: String,
-    val forbiddenAnnotationQualifiedName: String,
-    override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
-    override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
-    override val reason: String? = null,
-) : LiveArchRule {
-    internal val compiledSourcePackagePattern = PackagePattern.of(sourcePackagePattern)
-}
-
-/**
  * Rule forbidding classes from performing any exact access represented by
  * [condition]. The parser only creates this rule from a complete `noClasses()`
  * chain whose code-access siblings are all statically supported.

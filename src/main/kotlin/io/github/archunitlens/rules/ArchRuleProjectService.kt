@@ -502,7 +502,6 @@ private fun DiscoveredArchRule.appliesToPackage(packageName: String): Boolean = 
 private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyzeScope.includes(packageName) &&
     when (this) {
         is PackageDependencyBanRule -> compiledSourcePackagePatterns.any { it.matches(packageName) }
-        is ForbiddenAnnotationRule -> compiledSourcePackagePattern.matches(packageName)
         is ClassConventionRule -> predicate.mayMatchPackage(packageName)
         is NoClassesCodeAccessRule,
         is MemberConventionRule,

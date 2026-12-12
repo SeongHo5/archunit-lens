@@ -33,17 +33,6 @@ internal sealed interface ArchUnitViolation {
     ) : ArchUnitViolation
 
     /**
-     * [annotationName] is the annotation present on the element, which the removal quick fix targets;
-     * [forbiddenQualifiedName] is the annotation or meta-annotation the rule forbids, which the message names.
-     */
-    data class ForbiddenAnnotation(
-        override val rule: LiveArchRule,
-        val annotationName: String,
-        val kind: ForbiddenAnnotationKind,
-        val forbiddenQualifiedName: String,
-    ) : ArchUnitViolation
-
-    /**
      * [removableAnnotation] is the annotation the warning is reported on when removing it alone resolves [detail];
      * the removal quick fix is offered for it unless another condition of the rule requires an annotation.
      * [canAppendSuffix] states, for a [ClassConditionViolation.MissingSuffix], that the reported class's name with the
@@ -146,7 +135,6 @@ private class FixIdentity(val fix: LocalQuickFix) {
  * that failed, and only when applying it cannot make another condition of the same rule fail.
  */
 private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (this) {
-    is ArchUnitViolation.ForbiddenAnnotation -> listOf(RemoveAnnotationQuickFix(annotationName))
     is ArchUnitViolation.ClassConvention -> classConventionFixes()
     is ArchUnitViolation.MemberConvention -> listOfNotNull(removableAnnotation?.let(::RemoveAnnotationQuickFix))
     is ArchUnitViolation.ForbiddenDependency,
@@ -194,13 +182,6 @@ private fun ConditionExpr.readsNameOtherThan(suffix: String): Boolean = when (th
 /** A leaf that requires an annotation may be satisfied by the annotation a removal would delete. */
 private fun ConditionExpr.requiresAnnotation(): Boolean = (this is ConditionExpr.BeAnnotatedWith && required) ||
     (this is ConditionExpr.BeMetaAnnotatedWith && required)
-
-/**
- * Element and requirement a [ArchUnitViolation.ForbiddenAnnotation] reports.
- */
-internal enum class ForbiddenAnnotationKind {
-    CLASS_ANNOTATION,
-}
 
 /**
  * Builds the description template passed to `ProblemsHolder.registerProblem`. The message embeds user-written
@@ -307,12 +288,6 @@ internal fun ArchUnitViolation.detailMessage(): String = when (this) {
         targetQualifiedName,
         forbiddenPackagePattern,
     )
-    is ArchUnitViolation.ForbiddenAnnotation -> when (kind) {
-        ForbiddenAnnotationKind.CLASS_ANNOTATION -> ArchUnitLensBundle.message(
-            "inspection.problem.class.forbiddenAnnotation",
-            forbiddenQualifiedName,
-        )
-    }
     is ArchUnitViolation.ClassConvention -> detail.message()
     is ArchUnitViolation.ForbiddenFieldAccess -> ArchUnitLensBundle.message(
         "inspection.problem.fieldAccess",

@@ -1,7 +1,6 @@
 package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.CommonClassNames
-import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
@@ -14,7 +13,6 @@ import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.effectiveCondition
@@ -198,13 +196,6 @@ object ClassSubjectEvaluator {
 
     private val PsiClass.isJavaLangObject: Boolean
         get() = qualifiedName == CommonClassNames.JAVA_LANG_OBJECT
-
-    fun isForbiddenAnnotation(
-        annotation: PsiAnnotation,
-        rule: ForbiddenAnnotationRule,
-    ): Boolean = annotation.isDeclaredAs(rule.forbiddenAnnotationQualifiedName)
-
-    private fun PsiAnnotation.isDeclaredAs(qualifiedName: String): Boolean = DeclarationAnnotationFacts.of(this)?.matches(qualifiedName) == true
 
     private fun PsiClass.metaAnnotationState(qualifiedName: String): Boolean? = MetaAnnotationFacts.matches(this, qualifiedName)
 
