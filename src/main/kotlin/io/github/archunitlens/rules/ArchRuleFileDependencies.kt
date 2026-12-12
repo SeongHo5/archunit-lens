@@ -128,8 +128,9 @@ internal class ArchRuleFileDependencies private constructor(
             !unchanged -> null
             parsedIn.javaDeclarationsMayDifferFrom(environment) -> when {
                 dependsOnJavaChanges || !absentClassNames.areStillAbsent(psiManager, lookups) -> null
-                // No unresolved name is recorded without dependsOnJavaChanges, dependsOnAllPsiChanges is false or
-                // `unchanged` would have failed, and the absent names were just looked up, so the PSI count is current too.
+                // No unresolved name is recorded without dependsOnJavaChanges. With dependsOnAllPsiChanges, either `unchanged`
+                // has failed or the PSI count did not move (a VFS structure change without a PSI event). The absent names were
+                // just looked up, so the PSI count is current too.
                 else -> restamped(
                     parsedIn.copy(
                         javaModificationCount = environment.javaModificationCount,
