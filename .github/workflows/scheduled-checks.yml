@@ -1,9 +1,10 @@
 name: Scheduled Checks
 
 # Runs every Monday and on demand what pull requests do not run:
-# - the tests and the Plugin Verifier on the latest stable IntelliJ IDEA release, which
-#   .github/scripts/latest-intellij-idea-version.sh reads from JetBrains on every run;
-# - the testIdePerformance smoke (src/test/performance/README.md) on the default platform.
+# - the tests on the supported IntelliJ IDEA release lines above the compile target, one release per line, listed in
+#   the matrix of the platform-tests job;
+# - verifyPlugin, the gate of docs/compatibility-policy.md, so new IDE builds are verified without a change here;
+# - the testIdePerformance smoke (src/test/performance/README.md) on the compile target.
 # Reports and the smoke artifacts are kept as workflow artifacts. A failed run
 # opens an issue, or comments on the one that is still open. The jobs restore
 # the Gradle cache entry that CI writes on main and write none, so the IDE
@@ -22,28 +23,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  latest-platform:
-    name: Resolve the latest IntelliJ IDEA release
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      version: ${{ steps.resolve.outputs.version }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Resolve the latest stable release
-        id: resolve
-        run: |
-          version="$(bash .github/scripts/latest-intellij-idea-version.sh)"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Latest stable IntelliJ IDEA release: $version" >> "$GITHUB_STEP_SUMMARY"
-
-  latest-platform-tests:
-    name: Tests on the latest IntelliJ IDEA
-    needs: latest-platform
+  platform-tests:
+    name: Tests on IntelliJ IDEA ${{ matrix.platform-version }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The latest patch of every supported release line above the compile target (the intellijIdea(...) version in
+        # build.gradle.kts), which every pull request tests. Add a line when it ships, raise a version when a patch of
+        # its line ships, and remove the line that becomes the compile target.
+        platform-version:
+          - "2026.1.5.2"
+          - "2026.2.6"
+          - "2026.3.1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,23 +54,22 @@ jobs:
 
       - name: Run tests
         env:
-          PLATFORM_VERSION: ${{ needs.latest-platform.outputs.version }}
+          PLATFORM_VERSION: ${{ matrix.platform-version }}
         run: ./gradlew test -PplatformVersion="$PLATFORM_VERSION" --no-daemon
 
       - name: Upload test reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: latest-platform-test-reports
+          name: test-reports-${{ matrix.platform-version }}
           path: |
             build/reports/tests
             build/test-results
           if-no-files-found: warn
           retention-days: 90
 
-  latest-platform-verification:
-    name: Plugin Verifier on the latest IntelliJ IDEA
-    needs: latest-platform
+  plugin-verification:
+    name: Plugin Verifier
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -95,17 +87,14 @@ jobs:
         with:
           cache-read-only: true
 
-      # Verifies the plugin as it is published, built on the default platform.
       - name: Verify plugin compatibility
-        env:
-          PLATFORM_VERSION: ${{ needs.latest-platform.outputs.version }}
-        run: ./gradlew verifyPlugin -PpluginVerifierIdeVersion="$PLATFORM_VERSION" --no-daemon
+        run: ./gradlew verifyPlugin --no-daemon
 
       - name: Upload Plugin Verifier reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: latest-platform-verifier-reports
+          name: plugin-verifier-reports
           path: build/reports/pluginVerifier
           if-no-files-found: warn
           retention-days: 90
@@ -151,7 +140,7 @@ jobs:
 
   report-failure:
     name: Report a failed run
-    needs: [latest-platform, latest-platform-tests, latest-platform-verification, performance-smoke]
+    needs: [platform-tests, plugin-verification, performance-smoke]
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -163,20 +152,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          PLATFORM_VERSION: ${{ needs.latest-platform.outputs.version }}
           RESULTS: >-
-            latest-platform=${{ needs.latest-platform.result }},
-            latest-platform-tests=${{ needs.latest-platform-tests.result }},
-            latest-platform-verification=${{ needs.latest-platform-verification.result }},
+            platform-tests=${{ needs.platform-tests.result }},
+            plugin-verification=${{ needs.plugin-verification.result }},
             performance-smoke=${{ needs.performance-smoke.result }}
         run: |
           title="[Infrastructure] Scheduled Checks failed"
           body="The [Scheduled Checks run]($RUN_URL) of $GITHUB_SHA ($GITHUB_EVENT_NAME on $GITHUB_REF_NAME) failed.
 
-          - Latest stable IntelliJ IDEA release: ${PLATFORM_VERSION:-not resolved}
-          - Job results: $RESULTS
+          - Job results: $RESULTS (platform-tests fails when the tests fail on any IntelliJ IDEA release of its matrix)
 
-          The reports and the performance smoke artifacts are attached to the run."
+          The test reports of each release, the Plugin Verifier reports, and the performance smoke artifacts are attached to the run."
           number="$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
             --jq "map(select(.title == \"$title\")) | first | .number // empty")"
           if [ -n "$number" ]; then

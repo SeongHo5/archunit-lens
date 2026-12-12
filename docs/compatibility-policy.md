@@ -40,11 +40,11 @@ The release lines are those of IntelliJ IDEA. Other IntelliJ-based IDEs that bun
 
 ## Verification
 
-`./gradlew verifyPlugin` runs Plugin Verifier on the IDE builds that the `recommended()` set of the IntelliJ Platform Gradle Plugin selects: one recent build of every release line from `since-build`, pre-release builds included. The release workflow runs it before publishing, and the Plugin Verification workflow runs it for every push to `main`.
+`./gradlew verifyPlugin` runs Plugin Verifier on the IDE builds that the `recommended()` set of the IntelliJ Platform Gradle Plugin selects: one recent build of every release line from `since-build`, pre-release builds included. The release workflow runs it before publishing, the Plugin Verification workflow runs it for every push to `main`, and the Scheduled Checks workflow runs it every week, so new IDE builds are verified without a change in the repository.
 
 The build fails on compatibility problems and on usages of internal, override-only, non-extendable, scheduled-for-removal, or experimental API. Deprecated API usages are reported without failing the build; each one must meet the deprecated API rule above.
 
-Tests run on the compile target only. The other release lines are covered by the static checks of Plugin Verifier.
+Tests run on the compile target for every pull request and push to `main`, and on the latest patch of every other supported release line in the weekly Scheduled Checks workflow. Its matrix lists those releases; [CONTRIBUTING.md](../CONTRIBUTING.md#continuous-integration) says when to change it. Pre-release builds are covered by the static checks of Plugin Verifier only.
 
 ## Ending support
 

@@ -33,13 +33,12 @@ Each release is downloaded once into the Gradle cache and takes several GB there
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `CI`, job `Gradle verification` | every pull request and push to `main` | `ktlintCheck`, `check`, `buildPlugin`, `verifyPluginStructure` on the default platform |
-| `CI`, job `Tests on the latest IntelliJ IDEA` | every push to `main` | `test` on the latest stable IntelliJ IDEA release |
-| `Plugin Verification` | pushes to `main`, tags, and pull requests that change the build or the plugin descriptor | `buildPlugin` and `verifyPlugin` on the default IDE selection |
-| `Scheduled Checks` | every Monday and on demand | `test` and `verifyPlugin` on the latest stable release, and the `testIdePerformance` smoke on the default platform |
+| `CI`, job `Gradle verification` | every pull request and push to `main` | `ktlintCheck`, `check`, `buildPlugin`, `verifyPluginStructure` on the compile target |
+| `Plugin Verification` | pushes to `main`, tags, and pull requests that change the build or the plugin descriptor | `buildPlugin` and `verifyPlugin` on the `recommended()` IDE selection |
+| `Scheduled Checks` | every Monday and on demand | `test` on the other supported release lines, `verifyPlugin`, and the `testIdePerformance` smoke on the compile target |
 | `ArchUnit DSL Comparison` | every Monday and on demand | `compareArchUnitDsl` against the latest ArchUnit release |
 
-The workflows resolve the latest stable release on every run with `.github/scripts/latest-intellij-idea-version.sh`, so a new IntelliJ IDEA release is tested from its first run on without a change in the repository. A pull request is tested on the default platform only, because a new release could otherwise fail it without any change of its own; to test a branch on the latest release, start `Scheduled Checks` on that branch from the Actions tab. A failed `Scheduled Checks` run opens an issue titled "[Infrastructure] Scheduled Checks failed", or comments on it while it is open; close the issue once the failure is resolved. The run keeps the test reports, the Plugin Verifier reports, and the performance smoke artifacts, including its `idea.log`, for 90 days.
+The release lines that `Scheduled Checks` tests are the `platform-version` list of its `platform-tests` job in `.github/workflows/scheduled-checks.yml`: one IntelliJ IDEA release, the latest patch, for every supported release line above the compile target. Edit that list when a release line ships, when a patch of a listed line ships, and when the compile target moves to a listed line. A pull request is tested on the compile target only, because another release line could otherwise fail it without any change of its own; to test a branch on the other release lines, start `Scheduled Checks` on that branch from the Actions tab. A failed `Scheduled Checks` run opens an issue titled "[Infrastructure] Scheduled Checks failed", or comments on it while it is open; close the issue once the failure is resolved. The run keeps the test reports of each release, the Plugin Verifier reports, and the performance smoke artifacts, including its `idea.log`, for 90 days.
 
 ## Rule-support policy
 
