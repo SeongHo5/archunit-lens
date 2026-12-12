@@ -1,6 +1,7 @@
 package io.github.archunitlens.testing
 
 import com.intellij.openapi.module.Module
+import com.intellij.openapi.roots.ContentEntry
 import com.intellij.openapi.roots.ModifiableRootModel
 import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.vfs.VirtualFile
@@ -9,13 +10,20 @@ import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.CodeInsightTestFixture
 import org.jetbrains.jps.model.java.JavaResourceRootType
 import org.jetbrains.jps.model.java.JavaSourceRootType
+import org.jetbrains.jps.model.java.JpsJavaExtensionService
 import org.jetbrains.jps.model.module.JpsModuleSourceRootType
 
 /** How a directory that is a content root of the light-fixture module is marked. */
-enum class ContentRootKind(internal val rootType: JpsModuleSourceRootType<*>?) {
+enum class ContentRootKind(
+    internal val rootType: JpsModuleSourceRootType<*>?,
+    internal val generated: Boolean = false,
+) {
     /** Plain content, as for test data or documentation: not a source root. */
     CONTENT(null),
     PRODUCTION_SOURCE(JavaSourceRootType.SOURCE),
+
+    /** A production source root that the project model marks as generated, as an annotation processor output. */
+    GENERATED_PRODUCTION_SOURCE(JavaSourceRootType.SOURCE, generated = true),
     TEST_SOURCE(JavaSourceRootType.TEST_SOURCE),
     PRODUCTION_RESOURCE(JavaResourceRootType.RESOURCE),
 }
@@ -37,7 +45,7 @@ fun <T> CodeInsightTestFixture.withContentRoot(
     try {
         module.updateRoots { model ->
             val entry = model.addContentEntry(root)
-            kind.rootType?.let { entry.addSourceFolder(root, it) }
+            entry.addSourceFolderOf(root, kind)
         }
         IndexingTestUtil.waitUntilIndexesAreReady(module.project)
         return action(root)
@@ -58,9 +66,23 @@ fun Module.markContentRoot(
     updateRoots { model ->
         val entry = model.contentEntries.single { it.file == root }
         entry.sourceFolders.forEach(entry::removeSourceFolder)
-        kind.rootType?.let { entry.addSourceFolder(root, it) }
+        entry.addSourceFolderOf(root, kind)
     }
     IndexingTestUtil.waitUntilIndexesAreReady(project)
+}
+
+private fun ContentEntry.addSourceFolderOf(
+    root: VirtualFile,
+    kind: ContentRootKind,
+) {
+    when {
+        kind.generated -> addSourceFolder(
+            root,
+            JavaSourceRootType.SOURCE,
+            JpsJavaExtensionService.getInstance().createSourceRootProperties("", true),
+        )
+        kind.rootType != null -> addSourceFolder(root, kind.rootType)
+    }
 }
 
 private fun Module.updateRoots(change: (ModifiableRootModel) -> Unit) {

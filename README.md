@@ -88,13 +88,14 @@ In the Java file that declares the rules, each discovered `@ArchTest` field or m
 
 ### Rule defects in rule files
 
-A second inspection, **ArchUnit rule defects** (Settings | Editor | Inspections | Architecture), reports defects in the rules themselves, in the initializers of discovered `@ArchTest` fields. It never evaluates target code and is independent of the **ArchUnit Lens** inspection, so each can be turned off alone. It reports only what it can prove from resolved code: the call must resolve to an ArchUnit method, and an argument that is not a literal or a compile-time constant, an unresolved type, or an unresolved retention reports nothing.
+A second inspection, **ArchUnit rule defects** (Settings | Editor | Inspections | Architecture), reports defects in the rules themselves, in the initializers of discovered `@ArchTest` fields. It never evaluates target code and is independent of the **ArchUnit Lens** inspection, so each can be turned off alone. It reports only what it can prove from resolved code: the call must resolve to an ArchUnit method, and an argument that is not a literal or a compile-time constant, an unresolved type, or an unresolved retention reports nothing. An error means that ArchUnit rejects the rule when it creates or evaluates it; a warning means that the rule runs but cannot match what it names. Each check has a fixed level that does not follow the inspection profile.
 
 - Error: a package identifier that ArchUnit rejects, such as `"com...service"` or `"com.(..)"`, in `resideInAPackage(...)` and the other leaves that take package identifiers.
-- Warning: an annotation with `@Retention(SOURCE)` in `areAnnotatedWith`/`beAnnotatedWith`, their negations, or their meta-annotation forms. ArchUnit rejects it as a class literal when the rule is created, and never finds it by name.
+- Error: an annotation with `@Retention(SOURCE)` given as a class literal to `areAnnotatedWith`/`beAnnotatedWith`, their negations, or their meta-annotation forms; ArchUnit rejects it when the rule is created. Warning: the same annotation given by name; the rule never finds it.
 - Warning: a nested type named in dot notation (`"com.example.Outer.Nested"`) where ArchUnit compares binary names (`com.example.Outer$Nested`), with a quick fix that writes the binary name.
-- Weak warning: an exact owner in `callMethod`, `accessField`, `getField`, or `setField` that is not final and has a subtype. ArchUnit records the static receiver type as the owner, so accesses through a subtype are missed; the message shows the `...Where(target(owner(assignableTo(...))))` form that includes them.
-- Information, in the editor only: an `@ArchTest` field that is not `static final`, with the reason and hint that the Rule Overview shows.
+- Weak warning: an exact owner in `callMethod`, `accessField`, `getField`, or `setField` that is not final and has a subtype. ArchUnit records the static receiver type as the owner, so accesses through a subtype are missed; the message shows the `...Where(target(owner(assignableTo(...))))` form that includes them. A method that only `java.lang.Object` declares is not reported, because javac records `Object` as the owner of such calls.
+
+An `@ArchTest` field that is not `static final` is valid ArchUnit and is not a rule defect; its gutter icon in the rule file shows that ArchUnit Lens does not evaluate it, with the reason and hint (see [Rule status in rule files](#rule-status-in-rule-files)). The lint still checks its rule.
 
 The checks, their leaves, and their limits are listed in the [support matrix](docs/rule-support-matrix.md#rule-lint).
 

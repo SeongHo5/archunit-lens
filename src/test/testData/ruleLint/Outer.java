@@ -6,4 +6,7 @@ public class Outer {
 
     public @interface NestedMarker {
     }
+
+    public static class NestedFailure extends Exception {
+    }
 }

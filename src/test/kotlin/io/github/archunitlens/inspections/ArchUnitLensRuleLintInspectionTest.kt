@@ -4,28 +4,36 @@ import com.intellij.codeInsight.daemon.impl.HighlightInfo
 import com.intellij.codeInsight.intention.impl.ShowIntentionActionsHandler
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.roots.ModuleRootModificationUtil
+import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.ReadonlyStatusHandler
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiLiteralExpression
+import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.search.searches.DirectClassInheritorsSearch
 import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.LightProjectDescriptor
+import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.replaceService
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.addJavaFileAtPackagePath
-import io.github.archunitlens.rules.ArchRuleParser
-import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ArchUnitPackageIdentifiers
 import io.github.archunitlens.rules.PackagePattern
-import io.github.archunitlens.rules.SupportStatus
-import io.github.archunitlens.ui.hint
-import io.github.archunitlens.ui.label
+import io.github.archunitlens.rules.findClassByBinaryName
+import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import io.github.archunitlens.testing.withContentRoot
 import java.nio.file.Path
 
 /**
@@ -37,6 +45,8 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
 
     override fun setUp() {
         super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
         addFile("realLibrary/junit/ArchTest.java")
         listOf(
             "SourceOnly.java", "ClassRetained.java", "UnresolvedRetention.java", "Outer.java", "Base.java", "Sub.java",
@@ -57,20 +67,22 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
                 "invalid_constant: ERROR INVALID_PACKAGE",
                 "invalid_predicate: ERROR \"com.**\"",
                 "invalid_slices: ERROR \"com.((*))..\"",
-                "source_class_literal: WARNING SourceOnly.class",
+                "invalid_adapter: ERROR \"com...adapter\"",
+                "source_class_literal: ERROR SourceOnly.class",
                 "source_name: WARNING \"com.example.lint.SourceOnly\"",
-                "source_meta: WARNING SourceOnly.class",
-                "source_compiled: WARNING Override.class",
+                "source_meta: ERROR SourceOnly.class",
+                "source_compiled: ERROR Override.class",
                 "nested_dot: WARNING \"com.example.lint.Outer.Nested\"",
                 "nested_annotation_dot: WARNING \"com.example.lint.Outer.NestedMarker\"",
                 "nested_owner_dot: WARNING \"com.example.lint.Outer.Nested\"",
+                "nested_throws_dot: WARNING \"com.example.lint.Outer.NestedFailure\"",
                 "owner_with_subtype: WEAK WARNING Base.class",
                 "field_owner_with_subtype: WEAK WARNING Base.class",
                 "string_owner_with_subtype: WEAK WARNING \"com.example.lint.Base\"",
                 "compiled_owner_with_subtype: WEAK WARNING Throwable.class",
+                "overridden_object_method_owner: WEAK WARNING Base.class",
                 "interface_owner: WEAK WARNING Api.class",
-                "not_final: INFORMATION not_final",
-                "not_static: INFORMATION not_static",
+                "not_static: ERROR \"com...instance\"",
             ),
             lintProblems().map { (info, field) -> "${field.name}: ${info.severity.name} ${info.text}" },
         )
@@ -118,17 +130,80 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    fun testDeclarationNoticeUsesTheRuleOverviewReasonOfTheSameField() {
+    fun testJdkOwnerNamesALibrarySubtypeWithoutAProjectSubtype() {
         myFixture.enableInspections(ArchUnitLensRuleLintInspection())
-        val rules = addFile("ruleLint/ArchitectureRules.java")
-        myFixture.configureFromExistingVirtualFile(rules.virtualFile)
-        val discoveries = ArchRuleSourceFinder.findInFile(myFixture.file).associate { it.ruleName to ArchRuleParser.discover(it) }
+        myFixture.configureFromExistingVirtualFile(addFile("ruleLint/ArchitectureRules.java").virtualFile)
+        val throwable = JavaPsiFacade.getInstance(project).findClass("java.lang.Throwable", GlobalSearchScope.allScope(project))!!
+        assertNull(DirectClassInheritorsSearch.search(throwable, GlobalSearchScope.projectScope(project), false).findFirst())
 
-        val notices = lintProblems().filter { (info, _) -> info.severity.name == "INFORMATION" }
-        assertEquals(listOf("not_final", "not_static"), notices.map { it.second.name })
-        notices.forEach { (info, field) ->
-            val reason = (discoveries.getValue(field.name)!!.descriptor.supportStatus as SupportStatus.Unsupported).reason
-            assertEquals(ArchUnitLensBundle.message("ruleLint.archTestField", reason.label(), reason.hint()!!), info.description)
+        val subtypeName = LibrarySubtypes.directSubtypeNames(throwable).first()
+        val subtype = findClassByBinaryName(project, subtypeName, GlobalSearchScope.allScope(project))!!
+        assertTrue(subtypeName, ProjectFileIndex.getInstance(project).isInLibrary(subtype.containingFile.virtualFile))
+        assertEquals(
+            ArchUnitLensBundle.message(
+                "ruleLint.owner.subtypes",
+                "java.lang.Throwable",
+                subtypeName,
+                "callMethodWhere(target(owner(assignableTo(Throwable.class))).and(target(name(\"printStackTrace\"))))",
+            ),
+            lintProblems().single { (_, field) -> field.name == "compiled_owner_with_subtype" }.first.description,
+        )
+    }
+
+    fun testProjectOwnerHintFollowsAddedAndDeletedSubtypes() {
+        myFixture.enableInspections(ArchUnitLensRuleLintInspection())
+        myFixture.addJavaFileAtPackagePath("Leaf.java", "package com.example.lint;\npublic class Leaf {\n    public void grow() {\n    }\n}\n")
+        val rules = myFixture.addJavaFileAtPackagePath(
+            "LeafRules.java",
+            """
+            package com.example.lint;
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.lang.ArchRule;
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+            class LeafRules {
+                @ArchTest static final ArchRule no_grow = noClasses().should().callMethod(Leaf.class, "grow");
+            }
+            """.trimIndent(),
+        )
+        myFixture.configureFromExistingVirtualFile(rules.virtualFile)
+        assertEquals(emptyList<String>(), lintProblems().map { it.first.text })
+
+        val subtype = myFixture.addJavaFileAtPackagePath("Branch.java", "package com.example.lint;\npublic class Branch extends Leaf {\n}\n")
+        assertEquals(listOf("Leaf.class"), lintProblems().map { it.first.text })
+        assertTrue(lintProblems().single().first.description.contains("com.example.lint.Branch"))
+
+        WriteCommandAction.runWriteCommandAction(project) { subtype.delete() }
+        assertEquals(emptyList<String>(), lintProblems().map { it.first.text })
+    }
+
+    fun testExcludedGeneratedAndLibraryRuleFilesGetTheEmptyVisitor() {
+        val text = Path.of("src/test/testData/ruleLint/ArchitectureRules.java").toFile().readText()
+        assertNotSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(addFile("ruleLint/ArchitectureRules.java")))
+
+        // `generated` is a default scan exclusion fragment.
+        val excluded = myFixture.addFileToProject("generated/com/example/lint/ArchitectureRules.java", text)
+        assertTrue(ProjectFileIndex.getInstance(project).isInSourceContent(excluded.virtualFile))
+        assertSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(excluded))
+
+        myFixture.withContentRoot(module, "rule-lint-generated", ContentRootKind.GENERATED_PRODUCTION_SOURCE) { root ->
+            val generated = VfsTestUtil.createFile(root, "com/example/lint/ArchitectureRules.java", text)
+            assertTrue(ProjectFileIndex.getInstance(project).isInGeneratedSources(generated))
+            assertSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(psiManager.findFile(generated)!!))
+        }
+
+        val fileSystemRoot = myFixture.tempDirFixture.getFile("")!!.parent
+        val librarySources = VfsTestUtil.createDir(fileSystemRoot, "rule-lint-library")
+        try {
+            val inLibrary = VfsTestUtil.createFile(librarySources, "com/example/lint/ArchitectureRules.java", text)
+            ModuleRootModificationUtil.addModuleLibrary(module, "rule-lint-library", emptyList(), listOf(librarySources.url))
+            IndexingTestUtil.waitUntilIndexesAreReady(project)
+            assertTrue(ProjectFileIndex.getInstance(project).isInLibrary(inLibrary))
+            assertSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(psiManager.findFile(inLibrary)!!))
+        } finally {
+            ModuleRootModificationUtil.updateModel(module) { model ->
+                model.moduleLibraryTable.libraries.filter { it.name == "rule-lint-library" }.forEach(model.moduleLibraryTable::removeLibrary)
+            }
+            VfsTestUtil.deleteFile(librarySources)
         }
     }
 

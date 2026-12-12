@@ -20,8 +20,7 @@ import io.github.archunitlens.settings.ArchUnitLensSettings
 
 /**
  * Reports defects of the ArchUnit rules themselves in Java rule files: package identifiers that ArchUnit rejects,
- * SOURCE-retained annotations, nested types named in dot notation, exact access owners that have subtypes, and
- * `@ArchTest` fields that are not `static final`.
+ * SOURCE-retained annotations, nested types named in dot notation, and exact access owners that have subtypes.
  *
  * It reads only the `@ArchTest` fields that rule discovery finds and never evaluates target code, so it is independent
  * of the `ArchUnitLens` inspection and can be turned off on its own. Each check reports only what it can prove from
@@ -48,23 +47,20 @@ class ArchUnitLensRuleLintInspection : LocalInspectionTool() {
         if (exclusions.exclusionReason(virtualFile, fileIndex) != null) return PsiElementVisitor.EMPTY_VISITOR
         if (!ArchRuleSourceFinder.mayContainArchRuleSources(javaFile)) return PsiElementVisitor.EMPTY_VISITOR
 
-        val shapesByField = ArchRuleSourceFinder.findInFile(javaFile).mapNotNull { source ->
+        // ArchUnit runs every listed field, also the ones that are not static final; an `ArchTests` inclusion has no rule.
+        val ruleFields = ArchRuleSourceFinder.findInFile(javaFile).mapNotNullTo(HashSet()) { source ->
             when (source) {
-                is ArchRuleSource -> source.fieldPointer.element?.let { it to null }
-                is UnsupportedArchTestSource -> (source.memberPointer.element as? PsiField)?.let { it to source.shape }
+                is ArchRuleSource -> source.fieldPointer.element
+                is UnsupportedArchTestSource ->
+                    (source.memberPointer.element as? PsiField)?.takeIf { source.shape != UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION }
             }
-        }.toMap()
-        if (shapesByField.isEmpty()) return PsiElementVisitor.EMPTY_VISITOR
+        }
+        if (ruleFields.isEmpty()) return PsiElementVisitor.EMPTY_VISITOR
 
         val checks = RuleLintChecks(holder, javaFile.resolveScope)
         return object : JavaElementVisitor() {
             override fun visitField(field: PsiField) {
-                if (field !in shapesByField) return
-                val shape = shapesByField[field]
-                if (isOnTheFly) checks.checkDeclaration(field, shape)
-                if (shape != UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION) {
-                    field.initializer?.let(checks::checkInitializer)
-                }
+                if (field in ruleFields) field.initializer?.let(checks::checkInitializer)
             }
         }
     }

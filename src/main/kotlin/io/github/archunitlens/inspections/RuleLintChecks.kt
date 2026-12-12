@@ -3,6 +3,7 @@ package io.github.archunitlens.inspections
 import com.intellij.codeInspection.ProblemHighlightType
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.psi.CommonClassNames
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.JavaRecursiveElementWalkingVisitor
@@ -10,7 +11,6 @@ import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiEllipsisType
 import com.intellij.psi.PsiExpression
-import com.intellij.psi.PsiField
 import com.intellij.psi.PsiLambdaExpression
 import com.intellij.psi.PsiLiteralExpression
 import com.intellij.psi.PsiMethod
@@ -24,13 +24,9 @@ import com.intellij.psi.util.TypeConversionUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.quickfix.ReplaceWithBinaryNameQuickFix
 import io.github.archunitlens.rules.PackagePattern
-import io.github.archunitlens.rules.UnsupportedDeclarationShape
-import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.evaluator.DeclarationAnnotationFacts
 import io.github.archunitlens.rules.findClassByBinaryName
 import io.github.archunitlens.rules.jvmBinaryName
-import io.github.archunitlens.ui.hint
-import io.github.archunitlens.ui.label
 
 /**
  * The checks of [ArchUnitLensRuleLintInspection] for one inspection pass over one rule file.
@@ -49,21 +45,7 @@ internal class RuleLintChecks(
     private val resolveScope: GlobalSearchScope,
 ) {
     private val project = holder.project
-    private val firstSubtypes = HashMap<PsiClass, PsiClass?>()
-
-    /** Reports an `@ArchTest` field that ArchUnit runs but that is not `static final`, with the Rule Overview wording. */
-    fun checkDeclaration(
-        field: PsiField,
-        shape: UnsupportedDeclarationShape?,
-    ) {
-        if (shape != UnsupportedDeclarationShape.NOT_STATIC && shape != UnsupportedDeclarationShape.NOT_FINAL) return
-        val reason = UnsupportedReason.UnsupportedDeclaration(shape)
-        holder.registerProblem(
-            field.nameIdentifier,
-            ArchUnitLensBundle.message("ruleLint.archTestField", reason.label(), reason.hint().orEmpty()),
-            ProblemHighlightType.INFORMATION,
-        )
-    }
+    private val firstSubtypeNames = HashMap<PsiClass, String?>()
 
     /** Checks the ArchUnit calls of a rule field initializer. */
     fun checkInitializer(initializer: PsiExpression) {
@@ -123,8 +105,20 @@ internal class RuleLintChecks(
         } ?: return
         if (!annotation.isAnnotationType || DeclarationAnnotationFacts.isRetainedInClassFile(annotation) != false) return
         val annotationName = annotation.jvmBinaryName ?: return
-        val key = if (classLiteral != null) "ruleLint.annotation.sourceRetention.classLiteral" else "ruleLint.annotation.sourceRetention.name"
-        holder.registerProblem(argument, ArchUnitLensBundle.message(key, annotationName), ProblemHighlightType.WARNING)
+        // The Class overloads throw when the rule is created; the String overloads create a rule that never matches.
+        if (classLiteral != null) {
+            holder.registerProblem(
+                argument,
+                ArchUnitLensBundle.message("ruleLint.annotation.sourceRetention.classLiteral", annotationName),
+                ProblemHighlightType.GENERIC_ERROR,
+            )
+        } else {
+            holder.registerProblem(
+                argument,
+                ArchUnitLensBundle.message("ruleLint.annotation.sourceRetention.name", annotationName),
+                ProblemHighlightType.WARNING,
+            )
+        }
     }
 
     private fun checkTypeName(argument: PsiExpression) {
@@ -157,11 +151,13 @@ internal class RuleLintChecks(
                 ownerArgument.constantString()?.let { findClassByBinaryName(project, it, resolveScope) }
             else -> null
         } ?: return
-        // javac records `Object` itself as the owner of `Object` members called on a class receiver.
         if (owner.hasModifierProperty(PsiModifier.FINAL) || owner.qualifiedName == CommonClassNames.JAVA_LANG_OBJECT) return
         val memberName = memberArgument.constantString()
         if (memberName != null && owner.declaresOnlyUninherited(leafName, memberName)) return
-        val subtype = firstSubtype(owner) ?: return
+        // javac records `Object` as the owner of a call to a method that only `Object` declares, whatever the receiver
+        // class, so neither this rule nor the `assignableTo` form matches such a call.
+        if (memberName != null && leafName == "callMethod" && owner.findsOnlyObjectMethods(memberName)) return
+        val subtypeName = firstSubtypeName(owner) ?: return
         val ownerName = owner.jvmBinaryName ?: return
         val memberPredicate = memberName?.let { ".and(target(name(\"$it\")))" }.orEmpty()
         holder.registerProblem(
@@ -169,7 +165,7 @@ internal class RuleLintChecks(
             ArchUnitLensBundle.message(
                 "ruleLint.owner.subtypes",
                 ownerName,
-                subtype.jvmBinaryName ?: subtype.name.orEmpty(),
+                subtypeName,
                 "${leafName}Where(target(owner(assignableTo(${ownerArgument.text})))$memberPredicate)",
             ),
             ProblemHighlightType.WEAK_WARNING,
@@ -177,15 +173,24 @@ internal class RuleLintChecks(
     }
 
     /**
-     * The first named class that directly extends or implements [owner] in the resolve scope of the rule file, which
-     * holds the classes ArchUnit can import for the rule's test. Project sources are searched first so that the message
-     * names a familiar class; each search stops at the first match.
+     * The binary name of a named class that directly extends or implements [owner] in the resolve scope of the rule
+     * file, which holds the classes ArchUnit can import for the rule's test, or null when there is none.
+     *
+     * The platform computes all direct subclasses of the owner over its use scope before it returns the first one, and
+     * drops that result on every PSI change. A JDK or library owner has the whole project and its libraries as use
+     * scope, so its library subtypes come from [LibrarySubtypes], which keeps them until the project roots change;
+     * only an owner without a library subtype is searched again, for a subtype in the project sources. A project owner
+     * keeps the plain search, whose use scope is the project.
      */
-    private fun firstSubtype(owner: PsiClass): PsiClass? = firstSubtypes.getOrPut(owner) {
+    private fun firstSubtypeName(owner: PsiClass): String? = firstSubtypeNames.getOrPut(owner) {
         ProgressManager.checkCanceled()
-        val projectScope = GlobalSearchScope.projectScope(project).intersectWith(resolveScope)
-        DirectClassInheritorsSearch.search(owner, projectScope, false).findFirst()
-            ?: DirectClassInheritorsSearch.search(owner, resolveScope, false).findFirst()
+        val ownerFile = owner.containingFile?.virtualFile
+        if (ownerFile != null && ProjectFileIndex.getInstance(project).isInContent(ownerFile)) {
+            return@getOrPut DirectClassInheritorsSearch.search(owner, resolveScope, false).findFirst()?.jvmBinaryName
+        }
+        LibrarySubtypes.directSubtypeNames(owner).firstOrNull { findClassByBinaryName(project, it, resolveScope) != null }
+            ?: DirectClassInheritorsSearch.search(owner, GlobalSearchScope.projectScope(project).intersectWith(resolveScope), false)
+                .findFirst()?.jvmBinaryName
     }
 
     /** Whether every member named [memberName] that this class declares is private or a static interface method. */
@@ -203,6 +208,12 @@ internal class RuleLintChecks(
                 member.hasModifierProperty(PsiModifier.PRIVATE) ||
                     (isInterface && member is PsiMethod && member.hasModifierProperty(PsiModifier.STATIC))
             }
+    }
+
+    /** Whether every method named [methodName] that this class declares or inherits is declared in `java.lang.Object`. */
+    private fun PsiClass.findsOnlyObjectMethods(methodName: String): Boolean {
+        val methods = findMethodsByName(methodName, true)
+        return methods.isNotEmpty() && methods.all { it.containingClass?.qualifiedName == CommonClassNames.JAVA_LANG_OBJECT }
     }
 
     private fun PsiExpression.constantString(): String? = JavaPsiFacade.getInstance(project)
@@ -274,7 +285,7 @@ private val TYPE_NAME_LEAVES: Map<String, TypeNamePositions> = (
         "areDeclaredIn", "areNotDeclaredIn", "beDeclaredIn", "notBeDeclaredIn", "declaredIn",
         "haveRawType", "notHaveRawType", "rawType", "haveRawReturnType", "notHaveRawReturnType", "rawReturnType",
         "haveRawParameterTypes", "notHaveRawParameterTypes", "rawParameterTypes",
-        "declareThrowableOfType", "notDeclareThrowableOfType", "callConstructor",
+        "declareThrowableOfType", "notDeclareThrowableOfType", "doNotDeclareThrowableOfType", "callConstructor",
     )
     ).associateWith { TypeNamePositions.ALL } +
     listOf("accessField", "getField", "setField").associateWith { TypeNamePositions.OWNER } +

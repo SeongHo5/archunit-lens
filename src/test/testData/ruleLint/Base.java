@@ -8,4 +8,9 @@ public class Base {
 
     private void hidden() {
     }
+
+    @Override
+    public String toString() {
+        return "Base";
+    }
 }

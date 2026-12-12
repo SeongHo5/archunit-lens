@@ -88,13 +88,14 @@ rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이
 
 ### Rule 파일의 rule 결함
 
-두 번째 inspection인 **ArchUnit rule 결함**(Settings | Editor | Inspections | 아키텍처)은 발견된 `@ArchTest` field의 initializer에서 rule 자체의 결함을 보고합니다. 대상 코드는 평가하지 않고 **ArchUnit Lens** inspection과 독립적이므로 둘 중 하나만 끌 수 있습니다. resolve된 코드로 증명할 수 있는 것만 보고합니다. 호출이 ArchUnit 메서드로 resolve되어야 하고, literal이나 compile-time 상수가 아닌 인자, resolve되지 않는 타입, resolve되지 않는 retention은 보고하지 않습니다.
+두 번째 inspection인 **ArchUnit rule 결함**(Settings | Editor | Inspections | 아키텍처)은 발견된 `@ArchTest` field의 initializer에서 rule 자체의 결함을 보고합니다. 대상 코드는 평가하지 않고 **ArchUnit Lens** inspection과 독립적이므로 둘 중 하나만 끌 수 있습니다. resolve된 코드로 증명할 수 있는 것만 보고합니다. 호출이 ArchUnit 메서드로 resolve되어야 하고, literal이나 compile-time 상수가 아닌 인자, resolve되지 않는 타입, resolve되지 않는 retention은 보고하지 않습니다. Error는 ArchUnit이 rule을 만들거나 평가할 때 거부한다는 뜻이고, warning은 rule은 실행되지만 지정한 대상과 일치할 수 없다는 뜻입니다. 각 검사의 수준은 고정되어 있으며 inspection profile을 따르지 않습니다.
 
 - Error: `resideInAPackage(...)` 등 package identifier를 받는 자리에 ArchUnit이 거부하는 identifier(`"com...service"`, `"com.(..)"` 등)를 쓴 경우
-- Warning: `areAnnotatedWith`/`beAnnotatedWith`, 그 부정형, meta-annotation 형태에 `@Retention(SOURCE)` annotation을 쓴 경우. Class literal로 쓰면 ArchUnit이 rule을 만들 때 거부하고, 이름으로 쓰면 찾지 못합니다.
+- Error: `areAnnotatedWith`/`beAnnotatedWith`, 그 부정형, meta-annotation 형태에 `@Retention(SOURCE)` annotation을 class literal로 쓴 경우. ArchUnit이 rule을 만들 때 거부합니다. Warning: 같은 annotation을 이름으로 쓴 경우. Rule이 찾지 못합니다.
 - Warning: ArchUnit이 binary name(`com.example.Outer$Nested`)으로 비교하는 자리에 중첩 타입을 점 표기(`"com.example.Outer.Nested"`)로 쓴 경우. Quick fix가 binary name으로 바꿉니다.
-- Weak warning: `callMethod`, `accessField`, `getField`, `setField`에 정확히 지정한 owner가 final이 아니고 하위 타입이 있는 경우. ArchUnit은 receiver의 정적 타입을 owner로 기록하므로 하위 타입을 통한 접근을 놓칩니다. 메시지에 이를 포함하는 `...Where(target(owner(assignableTo(...))))` 형태가 표시됩니다.
-- Information(editor에서만): `static final`이 아닌 `@ArchTest` field. Rule Overview와 같은 reason과 힌트를 표시합니다.
+- Weak warning: `callMethod`, `accessField`, `getField`, `setField`에 정확히 지정한 owner가 final이 아니고 하위 타입이 있는 경우. ArchUnit은 receiver의 정적 타입을 owner로 기록하므로 하위 타입을 통한 접근을 놓칩니다. 메시지에 이를 포함하는 `...Where(target(owner(assignableTo(...))))` 형태가 표시됩니다. `java.lang.Object`만 선언한 메서드는 javac가 그 호출의 owner를 `Object`로 기록하므로 보고하지 않습니다.
+
+`static final`이 아닌 `@ArchTest` field는 올바른 ArchUnit 코드이므로 rule 결함이 아닙니다. Rule 파일의 gutter 아이콘이 ArchUnit Lens가 평가하지 않는다는 사실을 reason, 힌트와 함께 보여 줍니다([Rule 파일의 rule 상태](#rule-파일의-rule-상태) 참고). Lint는 그 field의 rule도 검사합니다.
 
 검사별 대상 메서드와 한계는 [support matrix](docs/rule-support-matrix.md#rule-lint)에 정리되어 있습니다.
 
