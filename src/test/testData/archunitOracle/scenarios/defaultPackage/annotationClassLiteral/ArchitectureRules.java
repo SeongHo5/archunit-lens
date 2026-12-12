@@ -3,6 +3,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
 // A class in the default package can be named only from the default package, so these sources have no package.
@@ -35,4 +36,11 @@ class ArchitectureRules {
     static final ArchRule orders_must_not_be_nested_Marker = classes()
             .that().haveSimpleNameEndingWith("Order")
             .should().notBeAnnotatedWith(DefaultHolder.Marker.class);
+    @ArchTest
+    static final ArchRule no_method_returns_DefaultResult = noMethods()
+            .should().haveRawReturnType(DefaultResult.class);
+    @ArchTest
+    static final ArchRule factory_methods_return_DefaultResult = methods()
+            .that().areDeclaredInClassesThat().haveSimpleNameEndingWith("Factory")
+            .should().haveRawReturnType(DefaultResult.class);
 }
