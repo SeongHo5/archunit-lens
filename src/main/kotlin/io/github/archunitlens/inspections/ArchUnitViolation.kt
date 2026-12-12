@@ -6,10 +6,12 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.quickfix.AppendClassSuffixQuickFix
 import io.github.archunitlens.inspections.quickfix.GoToArchRuleQuickFix
 import io.github.archunitlens.inspections.quickfix.RemoveAnnotationQuickFix
+import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
+import io.github.archunitlens.rules.effectiveCondition
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 
@@ -54,9 +56,14 @@ internal sealed interface ArchUnitViolation {
         val assignableToQualifiedName: String,
     ) : ArchUnitViolation
 
+    /**
+     * [removableAnnotation] is the annotation the warning is reported on when removing it alone resolves [detail];
+     * the removal quick fix is offered for it unless another condition of the rule requires an annotation.
+     */
     data class ClassConvention(
         override val rule: LiveArchRule,
         val detail: ClassConditionViolation,
+        val removableAnnotation: String? = null,
     ) : ArchUnitViolation
 
     data class ForbiddenFieldAccess(
@@ -74,9 +81,14 @@ internal sealed interface ArchUnitViolation {
         val condition: ConditionExpr.CallConstructor,
     ) : ArchUnitViolation
 
+    /**
+     * [removableAnnotation] is the annotation the warning is reported on when the rule forbids only that annotation, so
+     * removing it resolves [detail]; the removal quick fix is offered for it.
+     */
     data class MemberConvention(
         override val rule: LiveArchRule,
         val detail: MemberConditionViolation,
+        val removableAnnotation: String? = null,
     ) : ArchUnitViolation
 
     /**
@@ -137,22 +149,62 @@ private class FixIdentity(val fix: LocalQuickFix) {
     override fun hashCode(): Int = key.hashCode()
 }
 
-/** Fixes that change the code so that this violation is gone. */
+/**
+ * Fixes that change the code so that this violation is gone. A fix of a convention rule is derived from the condition
+ * that failed, and only when applying it cannot make another condition of the same rule fail.
+ */
 private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (this) {
     is ArchUnitViolation.MissingClassNameSuffix -> listOf(AppendClassSuffixQuickFix(requiredSuffix))
     is ArchUnitViolation.ForbiddenAnnotation -> listOf(RemoveAnnotationQuickFix(annotationName))
+    is ArchUnitViolation.ClassConvention -> classConventionFixes()
+    is ArchUnitViolation.MemberConvention -> listOfNotNull(removableAnnotation?.let(::RemoveAnnotationQuickFix))
     is ArchUnitViolation.ForbiddenDependency,
     is ArchUnitViolation.MissingInterface,
     is ArchUnitViolation.MissingAssignableType,
-    is ArchUnitViolation.ClassConvention,
     is ArchUnitViolation.ForbiddenFieldAccess,
     is ArchUnitViolation.ForbiddenMethodCall,
     is ArchUnitViolation.ForbiddenConstructorCall,
-    is ArchUnitViolation.MemberConvention,
     -> emptyList()
     // A rename or annotation removal on the reported element would change a different declaration.
     is ArchUnitViolation.UndeclaredTarget -> emptyList()
 }
+
+private fun ArchUnitViolation.ClassConvention.classConventionFixes(): List<LocalQuickFix> {
+    val leaves = (rule as? ClassConventionRule)?.effectiveCondition?.leaves() ?: return emptyList()
+    return when (detail) {
+        is ClassConditionViolation.MissingSuffix -> listOfNotNull(
+            AppendClassSuffixQuickFix(detail.suffix).takeIf { leaves.none { it.readsNameOtherThan(detail.suffix) } },
+        )
+        is ClassConditionViolation.ForbiddenAnnotation,
+        is ClassConditionViolation.ForbiddenMetaAnnotation,
+        -> listOfNotNull(
+            removableAnnotation?.takeIf { leaves.none { it.requiresAnnotation() } }?.let(::RemoveAnnotationQuickFix),
+        )
+        else -> emptyList()
+    }
+}
+
+private fun ConditionExpr.leaves(): List<ConditionExpr> = when (this) {
+    is ConditionExpr.And -> left.leaves() + right.leaves()
+    is ConditionExpr.Or -> left.leaves() + right.leaves()
+    else -> listOf(this)
+}
+
+/** Whether appending [suffix] to the simple name may change the verdict of this leaf other than by satisfying it. */
+private fun ConditionExpr.readsNameOtherThan(suffix: String): Boolean = when (this) {
+    is ConditionExpr.HaveSimpleNameEndingWith -> !(required && this.suffix == suffix)
+    is ConditionExpr.HaveSimpleName,
+    is ConditionExpr.HaveSimpleNameStartingWith,
+    is ConditionExpr.HaveSimpleNameContaining,
+    is ConditionExpr.HaveFullyQualifiedName,
+    is ConditionExpr.HaveNameMatching,
+    -> true
+    else -> false
+}
+
+/** A leaf that requires an annotation may be satisfied by the annotation a removal would delete. */
+private fun ConditionExpr.requiresAnnotation(): Boolean = (this is ConditionExpr.BeAnnotatedWith && required) ||
+    (this is ConditionExpr.BeMetaAnnotatedWith && required)
 
 /**
  * Element and requirement a [ArchUnitViolation.ForbiddenAnnotation] reports.

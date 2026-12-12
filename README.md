@@ -94,8 +94,10 @@ In the Java file that declares the rules, each discovered `@ArchTest` field or m
 
 Every warning includes **Go to ArchUnit rule**. When several rules report the same requirement on the same element, they share one warning, `ArchUnit rule violations: a, b`, that shows the requirement once, the `because` reason of each rule after its name, and one **Go to ArchUnit rule** per rule. Some violations also include a direct fix:
 
-- Missing class suffix -> rename the class by appending the required suffix.
-- Forbidden annotation / `notBeAnnotatedWith(...)` violation -> remove the forbidden annotation.
+- Missing class suffix, including `haveSimpleNameEndingWith(...)` in a `classes()` rule -> rename the class by appending the required suffix.
+- Forbidden annotation, `notBeAnnotatedWith(...)` or `notBeMetaAnnotatedWith(...)` in a `classes()` rule, or a `noFields()`/`noMethods()` rule whose only condition is `beAnnotatedWith(...)` or `beMetaAnnotatedWith(...)` -> the warning is on each annotation that carries the forbidden annotation, and the fix removes it.
+
+A fix is offered only when applying it cannot make another condition of the same rule fail: a rule that also checks the class name in another way gets no rename, and a rule that also requires an annotation gets no removal. With more than one condition, an annotation is removable only when it is the only one that carries the forbidden annotation. A warning that several rules share offers a fix only when every rule offers it.
 
 Dependency violations stay navigation/explanation-only; the plugin does not rewrite imports or architecture dependencies automatically.
 

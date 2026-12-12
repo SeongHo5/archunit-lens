@@ -76,7 +76,7 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
         assertEquals(
             setOf(
                 "require_source_only: RequiredCandidate on RequiredCandidate",
-                "forbid_runtime_kept: RequiredCandidate on RequiredCandidate",
+                "forbid_runtime_kept: @com.example.decl.RuntimeKept on RequiredCandidate",
             ),
             warnings(),
         )
@@ -88,10 +88,10 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
 
         assertEquals(
             setOf(
-                "no_runtime_kept_fields: runtimeField on runtimeField",
-                "no_field_and_type_use_fields: fieldAndTypeUseField on fieldAndTypeUseField",
-                "no_runtime_kept_methods: runtimeMethod on runtimeMethod",
-                "no_declaration_and_type_use_methods: declarationAndTypeUseMethod on declarationAndTypeUseMethod",
+                "no_runtime_kept_fields: @com.example.decl.RuntimeKept on runtimeField",
+                "no_field_and_type_use_fields: @com.example.decl.FieldAndTypeUse on fieldAndTypeUseField",
+                "no_runtime_kept_methods: @com.example.decl.RuntimeKept on runtimeMethod",
+                "no_declaration_and_type_use_methods: @com.example.decl.DeclarationAndTypeUse on declarationAndTypeUseMethod",
             ),
             warnings(),
         )

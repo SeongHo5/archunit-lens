@@ -1382,6 +1382,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
             "BadCase2",
             ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.Forbidden"),
+            expectedText = "@com.example.Forbidden",
         )
         assertNoClassWarning("package com.example.case3.required; class GoodCase3 {}")
         assertSingleClassWarning(
@@ -3008,7 +3009,8 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             "rules=$rules class=${candidate.qualifiedName} implements=${candidate.implementsListTypes.toList()} method=${candidate.methods.first().name}",
             rules.any { MemberSubjectEvaluator.matches(it, candidate.methods.first(), "com.example") },
         )
-        assertEquals(listOf("secret", "setName"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
+        // The annotation rule reports on the annotation that it forbids; the name rule on the method name.
+        assertEquals(listOf("@com.example.Value", "setName"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
     }
 
     fun testNegativeRootNegatesEntireConditionTreeExactlyOnce() {
@@ -3176,7 +3178,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertEquals(listOf("dependency"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
+        assertEquals(listOf("@com.example.Inject"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
     }
 
     private fun addPackageDependencyBanRule() {
@@ -3510,17 +3512,19 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     private fun warningDescriptions(): List<String> = warningHighlights().mapNotNull { it.description }
 
+    /** [expectedText] is the reported range, the class name unless the warning is on another element such as an annotation. */
     private fun assertSingleClassWarning(
         code: String,
         expectedIdentifier: String,
         expectedDetail: String,
+        expectedText: String = expectedIdentifier,
     ) {
         myFixture.configureByText("$expectedIdentifier.java", code)
         val warnings = warningHighlights()
         assertEquals(warnings.mapNotNull { it.description }.toString(), 1, warnings.size)
         val warning = warnings.single()
         assertTrue(warning.description.orEmpty().contains(expectedDetail))
-        assertEquals(expectedIdentifier, myFixture.file.text.substring(warning.startOffset, warning.endOffset))
+        assertEquals(expectedText, myFixture.file.text.substring(warning.startOffset, warning.endOffset))
     }
 
     private fun assertNoClassWarning(code: String) {

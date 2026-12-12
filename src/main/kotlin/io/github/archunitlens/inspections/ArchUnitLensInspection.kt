@@ -18,6 +18,7 @@ import com.intellij.psi.PsiJavaCodeReferenceElement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiPackageStatement
 import com.intellij.psi.PsiReferenceExpression
@@ -33,18 +34,25 @@ import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.InterfaceNamingRule
 import io.github.archunitlens.rules.LiveArchRule
+import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
+import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.DeclarationAnnotationFacts
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import io.github.archunitlens.rules.evaluator.ImplicitMembers
+import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.MetaAnnotationFacts
 import io.github.archunitlens.rules.evaluator.PackageInfoFacts
+import io.github.archunitlens.rules.evaluator.matches
 import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.rules.jvmBinaryName
 import io.github.archunitlens.settings.ArchUnitLensSettings
@@ -291,7 +299,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession) }
                     .forEach { rule ->
                         ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession).forEach { detail ->
-                            reporter.report(nameIdentifier, ArchUnitViolation.ClassConvention(rule, detail))
+                            reportClassConvention(aClass, nameIdentifier, rule, detail)
                         }
                     }
                 suffixRules
@@ -380,6 +388,66 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 }
             }
 
+            /**
+             * A forbidden annotation is reported on each annotation written on [aClass] that is certain to carry it, so
+             * the removal quick fix can delete it; without such an annotation, on [nameIdentifier] with navigation only.
+             */
+            private fun reportClassConvention(
+                aClass: PsiClass,
+                nameIdentifier: PsiElement,
+                rule: ClassConventionRule,
+                detail: ClassConditionViolation,
+            ) {
+                val offending = when (detail) {
+                    is ClassConditionViolation.ForbiddenAnnotation -> offendingAnnotations(aClass, detail.qualifiedName, metaAnnotated = false)
+                    is ClassConditionViolation.ForbiddenMetaAnnotation -> offendingAnnotations(aClass, detail.qualifiedName, metaAnnotated = true)
+                    else -> emptyList()
+                }
+                if (offending.isEmpty()) {
+                    reporter.report(nameIdentifier, ArchUnitViolation.ClassConvention(rule, detail))
+                    return
+                }
+                // With more conditions, removing one of several such annotations leaves the reported violation in place.
+                val removalResolves = offending.size == 1 || (rule.condition !is ConditionExpr.And && rule.condition !is ConditionExpr.Or)
+                offending.forEach { (annotation, annotationName) ->
+                    reporter.report(
+                        annotation,
+                        ArchUnitViolation.ClassConvention(rule, detail, annotationName.takeIf { removalResolves }),
+                    )
+                }
+            }
+
+            /**
+             * A `noFields()`/`noMethods()` rule whose only condition is an annotation is reported on each annotation of
+             * [member] that is certain to carry it, so the removal quick fix can delete it; any other violation, on
+             * [nameAnchor] with navigation only.
+             */
+            private fun reportMemberConvention(
+                member: PsiModifierListOwner,
+                nameAnchor: PsiElement,
+                rule: MemberConventionRule,
+                detail: MemberConditionViolation,
+            ) {
+                val condition = rule.condition
+                val offending = if (
+                    rule.polarity == RulePolarity.NEGATIVE &&
+                    condition is MemberConditionExpr.BeAnnotatedWith &&
+                    condition.required &&
+                    detail is MemberConditionViolation.ForbiddenCondition
+                ) {
+                    offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated)
+                } else {
+                    emptyList()
+                }
+                if (offending.isEmpty()) {
+                    reporter.report(nameAnchor, ArchUnitViolation.MemberConvention(rule, detail))
+                    return
+                }
+                offending.forEach { (annotation, annotationName) ->
+                    reporter.report(annotation, ArchUnitViolation.MemberConvention(rule, detail, annotationName))
+                }
+            }
+
             private fun reportUndeclared(anchor: PsiElement, violation: ArchUnitViolation, target: ViolationTarget) {
                 reporter.report(anchor, ArchUnitViolation.UndeclaredTarget(violation, target))
             }
@@ -443,7 +511,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         }
                         .forEach { rule ->
                             MemberSubjectEvaluator.violations(rule, method).forEach { detail ->
-                                reporter.report(method.nameIdentifier ?: method, ArchUnitViolation.MemberConvention(rule, detail))
+                                reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
                             }
                         }
                 } else {
@@ -459,7 +527,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         }
                         .forEach { rule ->
                             MemberSubjectEvaluator.violations(rule, method).forEach { detail ->
-                                reporter.report(method.nameIdentifier ?: method, ArchUnitViolation.MemberConvention(rule, detail))
+                                reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
                             }
                         }
                 }
@@ -495,7 +563,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     }
                     .forEach { rule ->
                         MemberSubjectEvaluator.violations(rule, field).forEach { detail ->
-                            reporter.report(field.nameIdentifier ?: field, ArchUnitViolation.MemberConvention(rule, detail))
+                            reportMemberConvention(field, field.nameIdentifier ?: field, rule, detail)
                         }
                     }
             }
@@ -504,6 +572,23 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 }
 
 private fun PsiClass.dependencyPackageName(): String? = (containingFile as? PsiJavaFile)?.packageName
+
+/**
+ * The annotations written on [owner], with their qualified names, that are certain to make it annotated with
+ * [qualifiedName], directly or, when [metaAnnotated], through retained meta-annotations.
+ */
+private fun offendingAnnotations(
+    owner: PsiModifierListOwner,
+    qualifiedName: String,
+    metaAnnotated: Boolean,
+): List<Pair<PsiAnnotation, String>> = owner.modifierList?.annotations.orEmpty().mapNotNull { annotation ->
+    val matches = if (metaAnnotated) {
+        MetaAnnotationFacts.matches(annotation, qualifiedName)
+    } else {
+        DeclarationAnnotationFacts.of(annotation)?.matches(qualifiedName)
+    }
+    annotation.qualifiedName?.takeIf { matches == true }?.let { annotation to it }
+}
 
 private data class ForbiddenDependencyMatch(
     val rule: PackageDependencyBanRule,
