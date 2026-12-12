@@ -35,8 +35,9 @@ internal data class ImplicitMember(
 /**
  * Synthesizes the mandated members of one class:
  * - the default constructor of a named ordinary class, local ones included, with the access of the class (JLS 8.8.9);
- * - the constructor of an anonymous class (JLS 15.9.5.1), which javac generates without an access modifier, and
- *   `private` for the class body of an enum constant;
+ * - the constructor of an anonymous class (JLS 15.9.5.1), which javac generates without an access modifier. The
+ *   class body of an enum constant gets none: javac makes its constructor private for bytecode target 11 and later
+ *   but package-private below, and the target is not known (#325);
  * - the private constructor, `values()`, and `valueOf(String)` of an enum (JLS 8.9.2, 8.9.3);
  * - the canonical constructor with the access of the record, the accessors, the `private final` component
  *   fields, and `public final` `equals(Object)`, `hashCode()`, and `toString()` of a record (JLS 8.10.3, 8.10.4).
@@ -64,13 +65,13 @@ internal object ImplicitMembers {
     }
 
     private fun anonymousConstructor(aClass: PsiAnonymousClass): ImplicitMember? {
+        if (aClass is PsiEnumConstantInitializer) return null
         val anchor = anonymousClassAnchor(aClass) ?: return null
         val typeName = aClass.baseClassType.className ?: return null
         val constructor = LightMethodBuilder(aClass.manager, typeName)
             .setConstructor(true)
             .setContainingClass(aClass)
             .also { it.navigationElement = aClass }
-        if (aClass is PsiEnumConstantInitializer) constructor.addModifier(PsiModifier.PRIVATE)
         return ImplicitMember(constructor, anchor, "$typeName()")
     }
 

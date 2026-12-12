@@ -2,16 +2,26 @@ package io.github.archunitlens.inspections
 
 import com.intellij.openapi.projectRoots.JavaSdk
 import com.intellij.openapi.projectRoots.Sdk
+import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiModifier
+import com.intellij.psi.SmartPointerManager
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.MemberConditionExpr
+import io.github.archunitlens.rules.MemberConventionRule
+import io.github.archunitlens.rules.MemberPredicateExpr
+import io.github.archunitlens.rules.MemberSubjectKind
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ImplicitMembers
+import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import java.nio.file.Path
 
 /**
@@ -202,9 +212,25 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("Step()"), implicitSignatures("Step"))
         assertEmpty(implicitSignatures("DeclaredStep"))
         assertEmpty(implicitSignatures("Shape"))
-        // The class body of an enum constant gets a private constructor, so it satisfies `bePrivate()`.
+        // The constructor of an enum constant body is private for bytecode target 11 and later and package-private
+        // below (#325), so it is not evaluated: neither a rule against private nor one against package-private
+        // constructors warns on it, while both decide the constructor of a plain anonymous class.
         val enumConstantBody = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiEnumConstantInitializer::class.java).single()
-        assertTrue(ImplicitMembers.of(enumConstantBody).single().member.hasModifierProperty(PsiModifier.PRIVATE))
+        assertEmpty(ImplicitMembers.of(enumConstantBody))
+        val anonymous = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiAnonymousClass::class.java).single { it !is PsiEnumConstantInitializer && it.baseClassType.className == "Runnable" }
+        val anonymousConstructor = ImplicitMembers.of(anonymous).single().member
+        val pointer = SmartPointerManager.createPointer(anonymous)
+        fun forbidden(modifier: String) = MemberConventionRule(
+            RuleId(null, RuleMemberKind.FIELD, "no_${modifier}_constructors"),
+            MemberSubjectKind.Constructors,
+            MemberPredicateExpr.All,
+            MemberConditionExpr.HaveModifier(modifier, true),
+            polarity = RulePolarity.NEGATIVE,
+            sourcePointer = pointer,
+        )
+        assertEmpty(MemberSubjectEvaluator.violations(forbidden(PsiModifier.PRIVATE), anonymousConstructor))
+        assertEquals(1, MemberSubjectEvaluator.violations(forbidden("package-private"), anonymousConstructor).size)
+        assertFalse(highlights.any { myFixture.file.text.substring(it.startOffset, it.endOffset) == "{" })
     }
 
     fun testSuppressionOnTheEnclosingMethodHidesAnonymousAndLocalClassConstructorWarnings() {
