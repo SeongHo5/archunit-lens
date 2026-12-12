@@ -26,6 +26,7 @@ import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.SmartPointerManager
 import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
@@ -2377,6 +2378,39 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             "package com.example; class ImplicitCall { void run() { new org.example.ImplicitTarget(); } }",
         )
         assertEquals(1, warningHighlights().size)
+    }
+
+    fun testOfflineResultsViewerRerunDuringIndexingReportsNothingWithStaleRuleCache() {
+        addControllerSuffixRule()
+        val file = myFixture.configureByText(
+            "OrderHandler.java",
+            "package com.example.controller; class OrderHandler {}",
+        ) as PsiJavaFile
+        assertEquals(1, warningDescriptions().size)
+
+        addArchitectureRules(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                class MoreArchitectureRules {
+                    @ArchTest static final ArchRule services_should_end_with_service = classes().that()
+                            .resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
+                }
+            """.trimIndent(),
+            "MoreArchitectureRules.java",
+        )
+
+        // The offline results viewer runs the inspection through InspectionEngine without waiting for smart mode.
+        DumbModeTestUtils.runInDumbModeSynchronously(project) {
+            val holder = ProblemsHolder(InspectionManager.getInstance(project), file, true)
+            val visitor = ArchUnitLensInspection().buildVisitor(holder, true)
+            PsiTreeUtil.processElements(file) { element ->
+                element.accept(visitor)
+                true
+            }
+            assertTrue(holder.results.isEmpty())
+        }
     }
 
     fun testExactCodeAccessIncludesAccessesInsideTargetClassLambdas() {

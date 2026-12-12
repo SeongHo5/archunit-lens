@@ -3,6 +3,7 @@ package io.github.archunitlens.inspections
 import com.intellij.codeInspection.LocalInspectionTool
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
+import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.PsiAnnotation
@@ -64,6 +65,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
     override fun getGroupDisplayName() = ArchUnitLensBundle.message("inspection.group.name")
 
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor {
+        // The offline inspection results viewer re-runs local inspections without waiting for smart mode.
+        if (DumbService.isDumb(holder.project)) return PsiElementVisitor.EMPTY_VISITOR
         val javaFile = holder.file as? PsiJavaFile ?: return PsiElementVisitor.EMPTY_VISITOR
         val virtualFile = javaFile.virtualFile ?: return PsiElementVisitor.EMPTY_VISITOR
         if (!ProjectFileIndex.getInstance(holder.project).isInJavaSourceRoot(virtualFile)) return PsiElementVisitor.EMPTY_VISITOR
