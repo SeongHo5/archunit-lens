@@ -1,6 +1,7 @@
 package io.github.archunitlens.ui
 
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
@@ -277,8 +278,22 @@ internal object ArchUnitLensRuleOverviewFormatter {
         is PredicateExpr.AreAssignableTo -> "${if (expected) "are" else "areNot"}AssignableTo($qualifiedName)"
         is PredicateExpr.Implement -> "${if (expected) "implement" else "doNotImplement"}($qualifiedName)"
         is PredicateExpr.ResideInPackages -> "resideInPackages(${patterns.joinToString()})"
+        is PredicateExpr.ResideOutsideOfPackages -> "resideOutsideOfPackages(${patterns.joinToString()})"
         is PredicateExpr.HaveSimpleNameEndingWith -> "haveSimpleNameEndingWith($suffix)"
         is PredicateExpr.HaveSimpleNameNotEndingWith -> "haveSimpleNameNotEndingWith($suffix)"
+        is PredicateExpr.HaveSimpleName -> "${if (expected) "haveSimpleName" else "doNotHaveSimpleName"}($name)"
+        is PredicateExpr.HaveSimpleNameStartingWith ->
+            "${if (expected) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
+        is PredicateExpr.HaveSimpleNameContaining ->
+            "${if (expected) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
+        is PredicateExpr.HaveFullyQualifiedName ->
+            "${if (expected) "haveFullyQualifiedName" else "doNotHaveFullyQualifiedName"}($name)"
+        is PredicateExpr.HaveNameMatching -> "${if (expected) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
+        is PredicateExpr.HavePosition -> ArchRuleParser.positionPredicateName(position, expected)
+        is PredicateExpr.HaveVisibility -> ArchRuleParser.visibilityPredicateName(visibility, expected)
+        is PredicateExpr.HaveModifier -> "${if (expected) "haveModifier" else "doNotHaveModifier"}(${modifier.name})"
+        is PredicateExpr.AreAnnotations -> if (expected) "areAnnotations" else "areNotAnnotations"
+        is PredicateExpr.AreAssignableFrom -> "${if (expected) "are" else "areNot"}AssignableFrom($qualifiedName)"
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"
@@ -294,11 +309,22 @@ internal object ArchUnitLensRuleOverviewFormatter {
             "notBeAnnotatedWith($qualifiedName)"
         }
         is ConditionExpr.ResideInPackages -> "resideInPackages(${patterns.joinToString()})"
+        is ConditionExpr.ResideOutsideOfPackages -> "resideOutsideOfPackages(${patterns.joinToString()})"
         is ConditionExpr.HaveSimpleNameEndingWith -> if (required) {
             "haveSimpleNameEndingWith($suffix)"
         } else {
             "haveSimpleNameNotEndingWith($suffix)"
         }
+        is ConditionExpr.HaveSimpleName -> "${if (required) "haveSimpleName" else "notHaveSimpleName"}($name)"
+        is ConditionExpr.HaveSimpleNameStartingWith ->
+            "${if (required) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
+        is ConditionExpr.HaveSimpleNameContaining ->
+            "${if (required) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
+        is ConditionExpr.HaveFullyQualifiedName ->
+            "${if (required) "haveFullyQualifiedName" else "notHaveFullyQualifiedName"}($name)"
+        is ConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
+        is ConditionExpr.HavePosition -> ArchRuleParser.positionConditionName(position, required)
+        is ConditionExpr.HaveVisibility -> ArchRuleParser.visibilityConditionName(visibility, required)
         is ConditionExpr.BeInterfaces -> if (required) "beInterfaces" else "notBeInterfaces"
         is ConditionExpr.BeEnums -> if (required) "beEnums" else "notBeEnums"
         is ConditionExpr.BeRecords -> if (required) "beRecords" else "notBeRecords"
@@ -312,7 +338,9 @@ internal object ArchUnitLensRuleOverviewFormatter {
         } else {
             "notBeMetaAnnotatedWith($qualifiedName)"
         }
-        is ConditionExpr.BeAssignableTo -> "beAssignableTo($qualifiedName)"
+        is ConditionExpr.BeAssignableTo -> "${if (required) "beAssignableTo" else "notBeAssignableTo"}($qualifiedName)"
+        is ConditionExpr.BeAssignableFrom -> "${if (required) "beAssignableFrom" else "notBeAssignableFrom"}($qualifiedName)"
+        is ConditionExpr.Implement -> "${if (required) "implement" else "notImplement"}($qualifiedName)"
         is ConditionExpr.AccessField -> "accessField($ownerQualifiedName.$fieldName)"
         is ConditionExpr.CallMethod -> "callMethod($ownerQualifiedName.$methodName(${parameterTypeQualifiedNames.joinToString()}))"
         is ConditionExpr.CallConstructor -> "callConstructor($ownerQualifiedName(${parameterTypeQualifiedNames.joinToString()}))"

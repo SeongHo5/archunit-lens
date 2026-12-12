@@ -40,6 +40,7 @@ import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
@@ -64,7 +65,10 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
     override fun getGroupDisplayName() = ArchUnitLensBundle.message("inspection.group.name")
 
-    override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor {
+    override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor = buildVisitor(holder, ClassHierarchySession())
+
+    /** [hierarchySession] memoizes class hierarchy facts for this visitor only; it holds PSI and must not outlive it. */
+    internal fun buildVisitor(holder: ProblemsHolder, hierarchySession: ClassHierarchySession): PsiElementVisitor {
         // The offline inspection results viewer re-runs local inspections without waiting for smart mode.
         if (DumbService.isDumb(holder.project)) return PsiElementVisitor.EMPTY_VISITOR
         val javaFile = holder.file as? PsiJavaFile ?: return PsiElementVisitor.EMPTY_VISITOR
@@ -123,7 +127,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             condition.ownerQualifiedName.substringAfterLast('.').substringAfterLast('$')
         }
         val codeAccessReporter = CodeAccessReporter(holder)
-        val memberClassPredicateCache = ClassPredicateEvaluationCache()
+        val memberClassPredicateCache = ClassPredicateEvaluationCache { aClass, classPackageName, predicate ->
+            ClassSubjectEvaluator.matchesPredicate(aClass, classPackageName, predicate, hierarchySession)
+        }
 
         return object : JavaElementVisitor() {
             override fun visitReferenceExpression(expression: PsiReferenceExpression) {
@@ -247,9 +253,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 val nameIdentifier = aClass.nameIdentifier ?: return
                 val className = aClass.name ?: return
                 classConventionRules
-                    .filter { ClassSubjectEvaluator.matches(it, aClass, packageName) }
+                    .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession) }
                     .forEach { rule ->
-                        ClassSubjectEvaluator.violations(rule, aClass, packageName).forEach { detail ->
+                        ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession).forEach { detail ->
                             val violation = ArchUnitViolation.ClassConvention(rule, detail)
                             holder.registerProblem(
                                 nameIdentifier,
@@ -285,7 +291,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         aClass.isInterface &&
                             className.endsWith(it.requiredSuffix)
                     }
-                    .firstOrNull { rule -> ClassSubjectEvaluator.isMissingAssignableType(aClass, rule) }
+                    .firstOrNull { rule -> ClassSubjectEvaluator.isMissingAssignableType(aClass, rule, hierarchySession) }
                     ?.let { rule ->
                         val violation = ArchUnitViolation.MissingAssignableType(rule, rule.assignableToQualifiedName)
                         holder.registerProblem(
@@ -320,9 +326,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
                 val violations = buildList<ArchUnitViolation> {
                     classConventionRules
-                        .filter { ClassSubjectEvaluator.matches(it, aClass, packageName) }
+                        .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession) }
                         .forEach { rule ->
-                            ClassSubjectEvaluator.violations(rule, aClass, packageName)
+                            ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession)
                                 .mapTo(this) { detail -> ArchUnitViolation.ClassConvention(rule, detail) }
                         }
                     suffixRules
@@ -608,13 +614,24 @@ private fun PredicateExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Bool
     is PredicateExpr.AreMetaAnnotatedWith,
     -> settings.annotationRulesEnabled
     is PredicateExpr.ResideInPackages,
+    is PredicateExpr.ResideOutsideOfPackages,
     is PredicateExpr.HaveSimpleNameEndingWith,
     is PredicateExpr.HaveSimpleNameNotEndingWith,
+    is PredicateExpr.HaveSimpleName,
+    is PredicateExpr.HaveSimpleNameStartingWith,
+    is PredicateExpr.HaveSimpleNameContaining,
+    is PredicateExpr.HaveFullyQualifiedName,
+    is PredicateExpr.HaveNameMatching,
     -> settings.classNamingRulesEnabled
     is PredicateExpr.AreInterfaces,
     is PredicateExpr.AreEnums,
     is PredicateExpr.AreRecords,
+    is PredicateExpr.HavePosition,
+    is PredicateExpr.HaveVisibility,
+    is PredicateExpr.HaveModifier,
     is PredicateExpr.AreAssignableTo,
+    is PredicateExpr.AreAssignableFrom,
+    is PredicateExpr.AreAnnotations,
     is PredicateExpr.Implement,
     -> settings.interfaceRulesEnabled
     is PredicateExpr.And -> left.isEnabledBy(settings) && right.isEnabledBy(settings)
@@ -625,13 +642,23 @@ private fun ConditionExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Bool
     is ConditionExpr.Leaf -> false
     is ConditionExpr.BeAnnotatedWith -> settings.annotationRulesEnabled
     is ConditionExpr.ResideInPackages,
+    is ConditionExpr.ResideOutsideOfPackages,
     is ConditionExpr.HaveSimpleNameEndingWith,
+    is ConditionExpr.HaveSimpleName,
+    is ConditionExpr.HaveSimpleNameStartingWith,
+    is ConditionExpr.HaveSimpleNameContaining,
+    is ConditionExpr.HaveFullyQualifiedName,
+    is ConditionExpr.HaveNameMatching,
     -> settings.classNamingRulesEnabled
     is ConditionExpr.BeInterfaces,
     is ConditionExpr.BeEnums,
     is ConditionExpr.BeRecords,
+    is ConditionExpr.HavePosition,
+    is ConditionExpr.HaveVisibility,
     is ConditionExpr.HaveModifier,
     is ConditionExpr.BeAssignableTo,
+    is ConditionExpr.BeAssignableFrom,
+    is ConditionExpr.Implement,
     -> settings.interfaceRulesEnabled
     is ConditionExpr.BeMetaAnnotatedWith -> settings.annotationRulesEnabled
     is ConditionExpr.And -> left.isEnabledBy(settings) && right.isEnabledBy(settings)

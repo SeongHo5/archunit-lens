@@ -496,4 +496,10 @@ private val TYPE_NAME_ARGUMENT_METHODS = setOf(
     "implement",
     "doNotImplement",
     "haveRawReturnType",
+    "notBeAssignableTo",
+    "areAssignableFrom",
+    "areNotAssignableFrom",
+    "beAssignableFrom",
+    "notBeAssignableFrom",
+    "notImplement",
 )

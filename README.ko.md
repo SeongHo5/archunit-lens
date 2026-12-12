@@ -55,6 +55,10 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 - forbidden annotation rule
 - annotation exclusivity rule
 - positive/negative annotation, literal meta-annotation, single/any package(동일 클래스의 안전한 `private static final` literal `String[]` 포함), suffix/not-suffix, interface/non-interface, enum/non-enum, record/non-record, `JavaModifier.FINAL` 조건으로 구성한 static class convention
+- 접근 수준(`arePublic()` ... `arePrivate()`, `bePublic()` ... `bePrivate()`, package-private 포함)과 ArchUnit이 클래스에서 읽는 modifier(`haveModifier`, `doNotHaveModifier`, `notHaveModifier`에 `PUBLIC`, `PROTECTED`, `PRIVATE`, `STATIC`, `FINAL`, `ABSTRACT`, `SYNTHETIC`)에 대한 class selector와 condition. member interface, enum, record가 static인 것처럼 javac가 암묵적으로 기록하는 modifier도 반영합니다
+- 단순 이름(`haveSimpleName`, `haveSimpleNameStartingWith`, `haveSimpleNameContaining`)과 fully qualified name(`haveFullyQualifiedName`, `haveNameMatching`)에 대한 class selector와 condition, 그리고 각각의 부정형. 이름은 ArchUnit이 클래스 파일에서 읽는 값을 따릅니다. 익명 클래스의 단순 이름은 빈 문자열이고, fully qualified name은 `com.example.Outer$Nested` 같은 binary name입니다. 소스만으로는 이름을 확정할 수 없으므로 이름에 `$`가 들어간 top-level 클래스에는 단순 이름 warning을, local 클래스와 익명 클래스, 그리고 그 안에 선언된 클래스에는 fully qualified name warning을 표시하지 않습니다
+- 선언 위치에 대한 class selector와 condition: top-level, nested, member, inner, 익명, local 클래스(`areTopLevelClasses()` ... `areLocalClasses()`, `beTopLevelClasses()` ... `beLocalClasses()`와 각각의 부정형). inner 클래스는 ArchUnit의 정의대로 javac가 static으로 표시하지 않은 중첩 클래스입니다
+- 타입 종류와 상속에 대한 class selector와 condition: `areAnnotations()`, `areAssignableTo`, `areAssignableFrom`, `implement`, `beAssignableTo`, `beAssignableFrom`과 각각의 부정형. 타입 인자는 resolve되는 class literal이나 String이어야 합니다. X가 라이브러리 코드이거나 `@AnalyzeClasses` package 밖에 있으면 ArchUnit이 X를 하위 클래스로 보지 못하므로 `areAssignableFrom(X)`는 상위 타입에 warning을 표시하지 않습니다
 - 모든 leaf가 정적으로 지원될 때 left-associative class predicate `and()` / `or()`와 독립적인 `andShould()` condition
 - `beAssignableTo(...)` 대상이 resolve되는 QueryMapper 형태 interface rule
 - 클래스 파일에 남는 direct annotation과 전이적으로 합성된 annotation을 포함한 literal class/method meta-annotation rule(CLASS/RUNTIME 또는 기본 CLASS retention, SOURCE 경로 제외)
@@ -68,7 +72,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 스캔하는 Java source 파일에서 annotation이 ArchUnit의 `com.tngtech.archunit.junit.ArchTest`로 resolve되는 field와 method는 모두 발견하지만, 평가하는 것은 initializer가 rule call chain인 `static final` `ArchRule` field뿐입니다. ArchUnit은 실행하지만 ArchUnit Lens가 평가하지 않는 나머지 선언은 Rule Overview에 미지원으로 표시만 되며, 어떤 형태인지 알려 주는 reason과 힌트가 함께 나옵니다. `@ArchTest` method, `@ArchTest ArchTests` field(rule library 포함. 포함 관계는 따라가지 않으므로 포함된 class의 member는 그 class가 프로젝트의 Java source에 있고 제외되지 않았을 때만 표시됩니다), `static`이나 `final`이 아닌 field, `ArchRule`의 하위 타입(`ClassesShouldConjunction` 등)이나 `ArchRule`이 아닌 타입으로 선언된 field, initializer가 없거나 참조(`GeneralCodingRules` 상수 등)이거나 cast 또는 조건 연산식으로 감싸져 있거나 call chain이 아닌 field가 여기에 해당합니다. 이 선언들은 editor warning을 만들지 않습니다. 여러 형태에 해당하면 method, `ArchTests` field, 다른 타입, `static` 아님, `final` 아님, `ArchRule` 하위 타입, initializer 순서에서 처음 해당하는 형태를 reason으로 표시합니다. annotation이 ArchUnit의 `@ArchTest`로 resolve되지 않으면(예: `archunit-junit` 누락) 지금처럼 그 annotation이 붙은 `static final ArchRule` field는 읽지만 다른 항목은 추가하지 않습니다.
 
-`resideInAPackage(...)` / `resideInAnyPackage(...)`의 package identifier는 ArchUnit 1.4.1 `PackageMatcher`와 같은 의미로 해석합니다. `..service.*`, `com.example.(*)..`, `..[api|web]..`처럼 `*`, 중간의 `..`, `(*)` / `(**)` capture group, `[a|b]` alternation을 사용할 수 있습니다. ArchUnit이 rule 생성 시점에 거부하는 identifier가 있으면 rule 전체를 metadata로만 보존하고 Rule Overview에 `invalid package identifier` reason을 표시합니다.
+`resideInAPackage(...)` / `resideInAnyPackage(...)`와 class selector·condition `resideOutsideOfPackage(...)` / `resideOutsideOfPackages(...)`의 package identifier는 ArchUnit 1.4.1 `PackageMatcher`와 같은 의미로 해석합니다. `..service.*`, `com.example.(*)..`, `..[api|web]..`처럼 `*`, 중간의 `..`, `(*)` / `(**)` capture group, `[a|b]` alternation을 사용할 수 있습니다. ArchUnit이 rule 생성 시점에 거부하는 identifier가 있으면 rule 전체를 metadata로만 보존하고 Rule Overview에 `invalid package identifier` reason을 표시합니다.
 
 범위 값 하나라도 해석할 수 없으면 rule 전체를 metadata로만 보존하며, 혼합 배열에서 알 수 없는 원소를 버리지 않습니다. 비어 있지 않은 `locations`, `importOptions`, `classes` 또는 `wholeClasspath = true`도 정확한 import 대상을 정적 package scope만으로 보장할 수 없어 metadata로만 보존합니다. Location provider나 import option은 실행하지 않습니다. `@AnalyzeClasses`가 없으면 기존 전체 package scope를 유지합니다.
 
@@ -95,7 +99,7 @@ rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이
 
 dependency 위반은 navigation/explanation 중심입니다. 플러그인은 import나 아키텍처 의존성을 자동으로 바꾸지 않습니다.
 
-익명 클래스, `package-info` 클래스, record accessor 같은 암묵적 멤버에 대한 warning은 navigation만 제공합니다. 이름을 바꿀 선언이나 제거할 annotation이 소스에 없기 때문입니다. ArchUnit의 `areNotAnonymousClasses()`는 아직 지원하지 않으므로([#165](https://github.com/SeongHo5/archunit-lens/issues/165)) suffix rule처럼 package selector만 있는 class rule은 해당 package의 모든 익명 클래스에도 warning을 표시합니다. ArchUnit에서도 이 rule은 실패합니다.
+익명 클래스, `package-info` 클래스, record accessor 같은 암묵적 멤버에 대한 warning은 navigation만 제공합니다. 이름을 바꿀 선언이나 제거할 annotation이 소스에 없기 때문입니다. 그래서 suffix rule처럼 package selector만 있는 class rule은 해당 package의 모든 익명 클래스에도 warning을 표시합니다. ArchUnit에서도 이 rule은 실패합니다. 익명 클래스를 제외하려면 selector에 `.and().areNotAnonymousClasses()`를 추가하세요.
 
 ## 알려진 한계
 
