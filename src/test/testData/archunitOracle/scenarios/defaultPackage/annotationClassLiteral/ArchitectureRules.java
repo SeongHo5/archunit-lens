@@ -23,4 +23,16 @@ class ArchitectureRules {
     @ArchTest
     static final ArchRule no_method_is_DefaultMarker = noMethods()
             .should().beAnnotatedWith(DefaultMarker.class);
+    @ArchTest
+    static final ArchRule orders_must_not_be_DefaultMeta = classes()
+            .that().haveSimpleNameEndingWith("Order")
+            .should().notBeMetaAnnotatedWith(DefaultMeta.class);
+    @ArchTest
+    static final ArchRule orders_implement_DefaultPort = classes()
+            .that().haveSimpleNameEndingWith("Order")
+            .should().implement(DefaultPort.class);
+    @ArchTest
+    static final ArchRule orders_must_not_be_nested_Marker = classes()
+            .that().haveSimpleNameEndingWith("Order")
+            .should().notBeAnnotatedWith(DefaultHolder.Marker.class);
 }

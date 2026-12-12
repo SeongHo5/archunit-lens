@@ -324,6 +324,9 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         val undotted = discoverSingleRule(classConventionRule("areAnnotatedWith(\"com.example.Mapper\")", "notBeAnnotatedWith(\"Secondary\")"))
         assertNull(undotted.liveRule)
         assertEquals(UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "Secondary"), undotted.unsupportedReason())
+
+        val undottedSelector = discoverSingleRule(classConventionRule("areAnnotatedWith(\"Mapper\")", "notBeAnnotatedWith(\"com.example.Secondary\")"))
+        assertEquals(null to UnsupportedReason.UnresolvedSymbol("areAnnotatedWith", "Mapper"), undottedSelector.liveRule to undottedSelector.unsupportedReason())
     }
 
     fun testUndottedAssignableStringLeavesTheInterfaceNamingShapeUnresolved() {
