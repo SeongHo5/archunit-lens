@@ -16,6 +16,7 @@
 
 ### Changed
 
+- Raised the minimum IDE to IntelliJ IDEA 2025.3 (build 253): 0.4.0 and later versions no longer install on IntelliJ IDEA 2025.2, whose users stay on 0.3.3, the last version that JetBrains Marketplace offers them. The [compatibility policy](docs/compatibility-policy.md) ends support for a release line that needs a deprecated API, which 2025.2 did.
 - Changed the scope of rules that test classes inherit or include: such a rule no longer applies in all packages, or in the scope of its own class only, but in the union of the scopes of the test classes that run it. A rule that no test class runs keeps its previous scope. An `@ArchTest ArchTests` field now says that the included rules run with the scope of the test class that runs the field, or that the included class could not be resolved.
 - Changed which `@AnalyzeClasses` decides the scope of a test class that also reaches one through a meta-annotation or an `@Inherited` annotation of a superclass: when that annotation comes before the directly written `@AnalyzeClasses` in `Class.getAnnotations()` order, its scope now applies, because ArchUnit finds it first.
 - Made rules metadata-only instead of live when the only test class that runs them has an annotation that cannot be followed (its retention or meta-annotations do not resolve) before its directly written `@AnalyzeClasses`, because the scope ArchUnit would use cannot be proven.
@@ -60,6 +61,7 @@
 - Read string type arguments as JVM binary names, as ArchUnit does: `areAnnotatedWith("pkg.Outer$Nested")` and the other annotation, meta-annotation, assignability, `implement`, raw return type, and exact code-access type arguments now match a nested type, while the canonical `"pkg.Outer.Nested"` matches no class; a canonical nested name that must resolve keeps the rule metadata-only.
 - Stopped treating interfaces and annotation types as assignable to `java.lang.Object`: ArchUnit drops the superclass of an interface, so `beAssignableTo(Object.class)` now warns on them, `notBeAssignableTo(Object.class)` no longer does, and `areAssignableTo(Object.class)` no longer selects them, also after `areDeclaredInClassesThat()`.
 - Stopped `beAssignableTo`, `implement`, and their negations from warning on an anonymous class whose base type, or a supertype of it, does not resolve: such a class cannot be compiled yet, so the verdict is unknown.
+- Stopped `callConstructor` rules from warning on constructor calls that do not compile on IntelliJ IDEA 2025.3 and later. For a class without a declared constructor, `new Target(1)`, `super(1)`, `new` on an abstract class, and `new` on a class that the caller cannot access were reported as calls of its default constructor; they now produce no warning again, while valid calls such as `new Target()` and `super()` still do.
 
 ## [0.3.3] - 2026-12-10
 

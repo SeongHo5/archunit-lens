@@ -9,6 +9,7 @@ import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.util.TextRange
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.JavaResolveResult
@@ -2371,6 +2372,90 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             "package com.example; class ImplicitCall { void run() { new org.example.ImplicitTarget(); } }",
         )
         assertEquals(1, warningHighlights().size)
+    }
+
+    fun testImplicitDefaultConstructorCallsWarnOnlyWhereTheyCompile() {
+        addSignatureCodeAccessStubs()
+        myFixture.addFileToProject(
+            "src/test/java/org/example/ImplicitTarget.java",
+            "package org.example; public class ImplicitTarget {}",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/AbstractImplicit.java",
+            "package org.example; public abstract class AbstractImplicit {}",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/PackageTarget.java",
+            "package org.example; class PackageTarget {}",
+        )
+        addArchitectureRules(
+            """
+                package com.example;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                class ArchitectureRules {
+                    @ArchTest static final ArchRule implicit_default_constructors = noClasses().should()
+                            .callConstructor(org.example.ImplicitTarget.class)
+                            .orShould().callConstructor(org.example.AbstractImplicit.class)
+                            .orShould().callConstructor(org.example.PackageTarget.class);
+                }
+            """.trimIndent(),
+        )
+        val otherPackage = myFixture.addFileToProject(
+            "src/test/java/com/example/OtherPackageCalls.java",
+            """
+                package com.example;
+                import org.example.AbstractImplicit;
+                import org.example.ImplicitTarget;
+                class OtherPackageCalls {
+                    static class InvalidSuper extends ImplicitTarget { InvalidSuper() { super(1); } }
+                    static class ValidSuper extends ImplicitTarget { ValidSuper() { super(); } }
+                    void run() {
+                        new ImplicitTarget(1);
+                        new ImplicitTarget();
+                        new AbstractImplicit();
+                        new org.example.PackageTarget();
+                    }
+                }
+            """.trimIndent(),
+        )
+        val samePackage = myFixture.addFileToProject(
+            "src/test/java/org/example/SamePackageCalls.java",
+            """
+                package org.example;
+                class SamePackageCalls {
+                    static class ValidAbstractSuper extends org.example.AbstractImplicit { ValidAbstractSuper() { super(); } }
+                    void run() {
+                        new org.example.PackageTarget();
+                    }
+                }
+            """.trimIndent(),
+        )
+
+        fun warnedLines(file: PsiFile): List<String> {
+            myFixture.configureFromExistingVirtualFile(file.virtualFile)
+            val document = myFixture.editor.document
+            return warningHighlights().sortedBy { it.startOffset }.map { warning ->
+                val line = document.getLineNumber(warning.startOffset)
+                document.getText(TextRange(document.getLineStartOffset(line), document.getLineEndOffset(line))).trim()
+            }
+        }
+
+        assertEquals(
+            listOf(
+                "static class ValidSuper extends ImplicitTarget { ValidSuper() { super(); } }",
+                "new ImplicitTarget();",
+            ),
+            warnedLines(otherPackage),
+        )
+        assertEquals(
+            listOf(
+                "static class ValidAbstractSuper extends org.example.AbstractImplicit { ValidAbstractSuper() { super(); } }",
+                "new org.example.PackageTarget();",
+            ),
+            warnedLines(samePackage),
+        )
     }
 
     fun testOfflineResultsViewerRerunDuringIndexingReportsNothingWithStaleRuleCache() {
