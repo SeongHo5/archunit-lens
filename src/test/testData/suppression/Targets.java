@@ -168,3 +168,74 @@ class FieldDocTagAll {
     /** @noinspection ALL */
     com.example.forbidden.Api field;
 }
+
+@SuppressWarnings({"ALL", "ArchUnitLens"})
+class ClassAnnotationAllWithId {
+    com.example.forbidden.Api field;
+}
+
+@SuppressWarnings(Ids.OTHER)
+class ClassAnnotationOtherConstant {
+    com.example.forbidden.Api field;
+}
+
+@SuppressWarnings("ArchUnitLensX")
+class ClassAnnotationLongerId {
+    com.example.forbidden.Api field;
+}
+
+@com.example.suppression.fake.SuppressWarnings("ArchUnitLens")
+class ClassAnnotationNotJavaLang {
+    com.example.forbidden.Api field;
+}
+
+// Does not compile: the platform reads the first attribute only.
+@SuppressWarnings(value = "unrelated", other = "ArchUnitLens")
+class ClassAnnotationSecondAttribute {
+    com.example.forbidden.Api field;
+}
+
+// Does not compile: SuppressWarnings has no TYPE_PARAMETER target.
+class TypeParameterAnnotation<@SuppressWarnings("ArchUnitLens") T extends com.example.forbidden.Api> {
+}
+
+class ParameterAnnotationBody {
+    void method(@SuppressWarnings("ArchUnitLens") String parameter) {
+        System.out.println(com.example.forbidden.Api.class);
+    }
+}
+
+record RecordComponentUnsuppressed(com.example.forbidden.Api component) {
+}
+
+record RecordComponentAnnotation(@SuppressWarnings("ArchUnitLens") com.example.forbidden.Api component) {
+}
+
+class StatementCommentBlankSeparated {
+    void method() {
+        //noinspection unrelated ArchUnitLens
+        System.out.println(com.example.forbidden.Api.class);
+    }
+}
+
+class FieldSecondDocTag {
+    /**
+     * @noinspection unrelated
+     * @noinspection ArchUnitLens
+     */
+    com.example.forbidden.Api field;
+}
+
+class LocalClassDocTag {
+    void method() {
+        /** @noinspection ArchUnitLens */
+        class Local {
+            com.example.forbidden.Api field;
+        }
+    }
+}
+
+@javax.annotation.processing.Generated("tool")
+class GeneratedClass {
+    com.example.forbidden.Api field;
+}

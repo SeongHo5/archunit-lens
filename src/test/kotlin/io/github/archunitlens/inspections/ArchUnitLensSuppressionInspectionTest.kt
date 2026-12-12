@@ -36,6 +36,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
             "suppression/ArchitectureRules.java",
             "suppression/Api.java",
             "suppression/Ids.java",
+            "suppression/fake/SuppressWarnings.java",
         ).forEach(::addFile)
         myFixture.enableInspections(ArchUnitLensInspection(), ArchUnitLensRuleLintInspection(), ArchUnitLensSuppressionInspection())
     }
@@ -74,9 +75,56 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
                 "MethodDocTag" to 0,
                 "FieldDocTag" to 0,
                 "FieldDocTagAll" to 0,
+                "ClassAnnotationAllWithId" to 0,
+                "ClassAnnotationOtherConstant" to 1,
+                "ClassAnnotationLongerId" to 1,
+                "ClassAnnotationNotJavaLang" to 1,
+                "ClassAnnotationSecondAttribute" to 1,
+                "TypeParameterAnnotation" to 1,
+                "ParameterAnnotationBody" to 1,
+                "RecordComponentUnsuppressed" to 1,
+                "RecordComponentAnnotation" to 0,
+                "StatementCommentBlankSeparated" to 1,
+                "FieldSecondDocTag" to 1,
+                "LocalClassDocTag" to 0,
+                "GeneratedClass" to 0,
             ),
             highlightsPerClass(targets, MAIN_ID).mapValues { it.value.size },
         )
+    }
+
+    fun testSuppressionOfAClassDoesNotReachItsImports() {
+        val target = addFile("suppression/imported/ImportTarget.java")
+        myFixture.configureFromExistingVirtualFile(target.virtualFile)
+        val warnings = myFixture.doHighlighting().filter { it.inspectionToolId == MAIN_ID }
+        val classRange = (target as PsiJavaFile).classes.single().textRange
+
+        assertEquals(listOf("import com.example.forbidden.Api;"), warnings.map { it.text })
+        assertFalse(classRange.containsOffset(warnings.single().startOffset))
+        assertEquals(listOf("ImportTarget: \"ArchUnitLens\" inspection"), notices(target))
+    }
+
+    fun testSuppressWarningsOnThePackageStatementDoesNotReachItsOwnWarning() {
+        val packageInfo = addFile("suppression/convention/package-info.java")
+        val classes = addFile("suppression/convention/Widget.java")
+
+        assertEquals(mapOf("Widget" to 1, "Gadget" to 0), highlightsPerClass(classes, MAIN_ID).mapValues { it.value.size })
+        assertEquals(listOf("Gadget: \"ArchUnitLens\" inspection"), notices(classes))
+        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
+        val highlights = myFixture.doHighlighting()
+        assertEquals(listOf("com.example.suppression.convention"), highlights.filter { it.inspectionToolId == MAIN_ID }.map { it.text })
+        assertEmpty(highlights.filter { it.inspectionToolId == NOTICE_ID })
+    }
+
+    fun testGeneratedOnThePackageSuppressesEveryInspectionWithoutNotice() {
+        val packageInfo = addFile("suppression/generated/package-info.java")
+        val target = addFile("suppression/generated/GeneratedPackageTarget.java")
+        val control = addFile("suppression/Targets.java")
+
+        assertEquals(mapOf("GeneratedPackageTarget" to 0), highlightsPerClass(target, MAIN_ID).mapValues { it.value.size })
+        assertEquals(1, highlightsPerClass(control, MAIN_ID).getValue("Unsuppressed").size)
+        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
+        assertEmpty(myFixture.doHighlighting().filter { it.inspectionToolId == NOTICE_ID })
     }
 
     fun testSuppressWarningsInPackageInfoSuppressesNothingAndGetsNoNotice() {
@@ -133,8 +181,22 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
                 "ClassDocTag: ArchUnitLens inspection",
                 "MethodDocTag: ArchUnitLens inspection",
                 "FieldDocTag: ArchUnitLens inspection",
+                "ParameterAnnotationBody: \"ArchUnitLens\" inspection",
+                "RecordComponentAnnotation: \"ArchUnitLens\" inspection",
+                "LocalClassDocTag: ArchUnitLens inspection",
             ),
             notices(targets),
+        )
+        // ALL also suppresses the notice itself, so the visitor's own decision is read without the platform's filter.
+        assertEquals(
+            listOf(
+                "ClassAnnotation", "ClassAnnotationArray", "ClassAnnotationNamedValue", "ClassAnnotationCommaList",
+                "ClassAnnotationConstant", "ClassAnnotationWithNoticeId", "ClassAnnotationRuleLintId", "MethodAnnotation",
+                "FieldAnnotation", "LocalVariableAnnotation", "ParameterAnnotation", "StatementComment", "StatementCommentList",
+                "OuterStatementComment", "DeclarationStatementComment", "ClassDocTag", "MethodDocTag", "FieldDocTag",
+                "ClassAnnotationAllWithId", "ParameterAnnotationBody", "RecordComponentAnnotation", "LocalClassDocTag",
+            ),
+            unfilteredNoticeClasses(targets),
         )
 
         val rules = addFile("suppression/LintRules.java")
@@ -171,6 +233,18 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         myFixture.withContentRoot(module, "suppression-content", ContentRootKind.CONTENT) { root ->
             assertEquals(0, noticeCount(VfsTestUtil.createFile(root, "com/example/suppression/Elsewhere.java", suppressed)))
         }
+    }
+
+    /** The top-level classes that the visitor reports in, in file order, without the suppression filter of the platform. */
+    private fun unfilteredNoticeClasses(file: PsiFile): List<String> {
+        val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
+        val visitor = ArchUnitLensSuppressionInspection().buildVisitor(holder, false)
+        PsiTreeUtil.processElements(file) { element ->
+            element.accept(visitor)
+            true
+        }
+        val offsets = holder.results.map { it.psiElement.textRange.startOffset + (it.textRangeInElement?.startOffset ?: 0) }
+        return (file as PsiJavaFile).classes.filter { psiClass -> offsets.any(psiClass.textRange::containsOffset) }.map { it.name!! }
     }
 
     /** Drives the visitor directly: the Java highlighting filter of the platform already skips files outside source roots. */

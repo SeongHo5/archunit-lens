@@ -13,6 +13,7 @@ import com.intellij.psi.PsiAnnotationMemberValue
 import com.intellij.psi.PsiArrayInitializerMemberValue
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiComment
+import com.intellij.psi.PsiDeclarationStatement
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiField
@@ -22,6 +23,7 @@ import com.intellij.psi.PsiLocalVariable
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiModifierList
 import com.intellij.psi.PsiParameter
+import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiStatement
 import com.intellij.psi.PsiTypeParameter
@@ -37,10 +39,10 @@ import io.github.archunitlens.rules.isInJavaSourceRoot
  * hides only the editor warning: the ArchUnit test still reports the violation, and a defective rule stays defective.
  *
  * It is a separate inspection so that suppressing `ArchUnitLens` or `ArchUnitLensRuleLint` cannot hide it and it can
- * be turned off on its own. It reports only the forms that the Java suppressor of the platform honors: the id in a
- * `java.lang.SuppressWarnings` value on a class, method, field, local variable, or parameter, in a
- * `//noinspection` line comment right before a statement, and in the first `@noinspection` tag of a class, method, or
- * field doc comment. It reads only the inspected file.
+ * be turned off on its own. It reports only the forms that the Java suppressor of the platform honors: the id in the
+ * first attribute of `java.lang.SuppressWarnings` on a class, method, field, local variable, parameter, or record
+ * component, in a `//noinspection` line comment right before a statement, and in the first `@noinspection` tag of a
+ * class, method, or field doc comment. It reads only the inspected file.
  */
 class ArchUnitLensSuppressionInspection : LocalInspectionTool() {
     override fun getShortName() = SHORT_NAME
@@ -67,15 +69,16 @@ class ArchUnitLensSuppressionInspection : LocalInspectionTool() {
                 if (annotation.nameReferenceElement?.referenceName != SUPPRESS_WARNINGS) return
                 if (!annotation.annotatesASuppressionScope()) return
                 if (!annotation.hasQualifiedName(SUPPRESS_WARNINGS_NAME)) return
-                annotation.parameterList.attributes.forEach { attribute ->
-                    attribute.value?.ids()?.forEach { value -> reportIds(value, value.idText()) }
-                }
+                // The platform reads the first attribute only.
+                annotation.parameterList.attributes.firstOrNull()?.value?.ids()?.forEach { value -> reportIds(value, value.idText()) }
             }
 
             override fun visitComment(comment: PsiComment) {
-                if (comment is PsiDocComment || !StringUtil.contains(comment.text, ID_PREFIX)) return
+                if (comment is PsiDocComment) return
+                val chars = comment.node.chars
+                if (!StringUtil.contains(chars, NOINSPECTION_TAG) || !StringUtil.contains(chars, ID_PREFIX)) return
                 if (PsiTreeUtil.skipWhitespacesForward(comment) !is PsiStatement) return
-                val matcher = SuppressionUtil.SUPPRESS_IN_LINE_COMMENT_PATTERN.matcher(comment.text)
+                val matcher = SuppressionUtil.SUPPRESS_IN_LINE_COMMENT_PATTERN.matcher(chars)
                 if (!matcher.matches()) return
                 reportIdTokens(comment, matcher.group(1), matcher.start(1))
             }
@@ -84,7 +87,8 @@ class ArchUnitLensSuppressionInspection : LocalInspectionTool() {
                 if (tag.name != NOINSPECTION_TAG) return
                 val docComment = tag.parent as? PsiDocComment ?: return
                 // The platform reads only the first such tag of a class, method, or field.
-                if (docComment.owner !is PsiClass && docComment.owner !is PsiMethod && docComment.owner !is PsiField) return
+                val owner = docComment.documentedDeclaration()
+                if (owner !is PsiClass && owner !is PsiMethod && owner !is PsiField) return
                 if (docComment.findTagByName(NOINSPECTION_TAG) != tag) return
                 val tagStart = tag.textRange.startOffset
                 tag.dataElements.forEach { value -> reportIdTokens(tag, value.text, value.textRange.startOffset - tagStart) }
@@ -141,14 +145,22 @@ private fun pluginIds(idList: String): Sequence<Pair<TextRange, String>> = ID_TO
 }
 
 /**
- * Whether the platform reads this annotation for suppression: on a class, method, field, local variable, or parameter.
+ * Whether the platform reads this annotation for suppression: on a class, method, field, local variable, parameter, or
+ * record component.
  * It reads neither a type parameter nor the package statement of `package-info.java`.
  */
 private fun PsiAnnotation.annotatesASuppressionScope(): Boolean = when ((parent as? PsiModifierList)?.parent) {
     is PsiTypeParameter -> false
-    is PsiClass, is PsiMethod, is PsiField, is PsiLocalVariable, is PsiParameter -> true
+    is PsiClass, is PsiMethod, is PsiField, is PsiLocalVariable, is PsiParameter, is PsiRecordComponent -> true
     else -> false
 }
+
+/**
+ * The declaration this doc comment documents. The doc comment of a local class is not part of the class but precedes
+ * its declaration statement, where the platform finds it too.
+ */
+private fun PsiDocComment.documentedDeclaration(): PsiElement? = owner
+    ?: (PsiTreeUtil.skipWhitespacesForward(this) as? PsiDeclarationStatement)?.declaredElements?.singleOrNull() as? PsiClass
 
 /** The values of an annotation attribute, one per element of an array initializer. */
 private fun PsiAnnotationMemberValue.ids(): List<PsiAnnotationMemberValue> = if (this is PsiArrayInitializerMemberValue) initializers.toList() else listOf(this)
