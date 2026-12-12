@@ -4,6 +4,7 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
 
 // Shared by the Rule Overview and the rule-file status display so both show the same text for one rule.
@@ -25,6 +26,7 @@ internal fun SubjectKind.label(): String = when (this) {
         "overview.subject.custom",
         description ?: ArchUnitLensBundle.message("overview.subject.unknown"),
     )
+    SubjectKind.NotDetermined -> ArchUnitLensBundle.message("overview.subject.notDetermined")
 }
 
 internal fun AnalyzeScope.label(): String = when (this) {
@@ -63,4 +65,37 @@ internal fun UnsupportedReason.label(): String = when (this) {
         symbol,
     )
     UnsupportedReason.UnsupportedOrAmbiguousRuleChain -> ArchUnitLensBundle.message("overview.unsupported.ambiguous")
+    is UnsupportedReason.UnsupportedDeclaration -> ArchUnitLensBundle.message(shape.labelKey())
+}
+
+/** What the user can change so that ArchUnit Lens evaluates the rule, or null when the reason suggests nothing. */
+internal fun UnsupportedReason.hint(): String? = when (this) {
+    is UnsupportedReason.UnsupportedDeclaration -> ArchUnitLensBundle.message(shape.hintKey())
+    else -> null
+}
+
+private fun UnsupportedDeclarationShape.labelKey(): String = when (this) {
+    UnsupportedDeclarationShape.ARCH_TEST_METHOD -> "overview.unsupported.declaration.archTestMethod"
+    UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION -> "overview.unsupported.declaration.ruleLibraryInclusion"
+    UnsupportedDeclarationShape.NOT_AN_ARCH_RULE_TYPE -> "overview.unsupported.declaration.notAnArchRuleType"
+    UnsupportedDeclarationShape.NOT_STATIC -> "overview.unsupported.declaration.notStatic"
+    UnsupportedDeclarationShape.NOT_FINAL -> "overview.unsupported.declaration.notFinal"
+    UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE -> "overview.unsupported.declaration.archRuleSubtype"
+    UnsupportedDeclarationShape.NO_INITIALIZER -> "overview.unsupported.declaration.noInitializer"
+    UnsupportedDeclarationShape.WRAPPED_INITIALIZER -> "overview.unsupported.declaration.wrappedInitializer"
+    UnsupportedDeclarationShape.REFERENCE_INITIALIZER -> "overview.unsupported.declaration.referenceInitializer"
+    UnsupportedDeclarationShape.OTHER_INITIALIZER -> "overview.unsupported.declaration.otherInitializer"
+}
+
+private fun UnsupportedDeclarationShape.hintKey(): String = when (this) {
+    UnsupportedDeclarationShape.ARCH_TEST_METHOD -> "overview.hint.declaration.archTestMethod"
+    UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION -> "overview.hint.declaration.ruleLibraryInclusion"
+    UnsupportedDeclarationShape.NOT_AN_ARCH_RULE_TYPE -> "overview.hint.declaration.notAnArchRuleType"
+    UnsupportedDeclarationShape.NOT_STATIC -> "overview.hint.declaration.notStatic"
+    UnsupportedDeclarationShape.NOT_FINAL -> "overview.hint.declaration.notFinal"
+    UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE -> "overview.hint.declaration.archRuleSubtype"
+    UnsupportedDeclarationShape.NO_INITIALIZER -> "overview.hint.declaration.noInitializer"
+    UnsupportedDeclarationShape.WRAPPED_INITIALIZER -> "overview.hint.declaration.wrappedInitializer"
+    UnsupportedDeclarationShape.REFERENCE_INITIALIZER -> "overview.hint.declaration.referenceInitializer"
+    UnsupportedDeclarationShape.OTHER_INITIALIZER -> "overview.hint.declaration.otherInitializer"
 }
