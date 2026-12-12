@@ -103,6 +103,10 @@ An `@ArchTest` field that is not `static final` is valid ArchUnit and is not a r
 
 The checks, their leaves, and their limits are listed in the [support matrix](docs/rule-support-matrix.md#rule-lint).
 
+### Suppressing warnings
+
+IDE suppression does not affect the ArchUnit test result. Suppressing `ArchUnitLens` or `ArchUnitLensRuleLint`, for example with `@SuppressWarnings("ArchUnitLens")` or a `//noinspection ArchUnitLens` comment before a statement, hides only the editor warning; the ArchUnit test still reports the violation, and a defective rule stays as written. The platform's suppression actions stay available for both inspections, because ArchUnit Lens does not read freeze stores, `archunit_ignore_patterns.txt`, or every placement of `@ArchIgnore`, so a warning can stand on a violation that the ArchUnit test accepts, and suppression is the way to silence that one place. To keep the difference visible, a third inspection, **Suppressed ArchUnit Lens warning** (`ArchUnitLensSuppression`, weak warning), marks each place where one of the two ids is suppressed in a form that takes effect. Suppressing `ArchUnitLens` does not hide it; suppress `ArchUnitLensSuppression` or turn the inspection off. The forms are listed in the [support matrix](docs/rule-support-matrix.md#suppression).
+
 ## Quick fixes
 
 Every warning includes **Go to ArchUnit rule**. When several rules report the same requirement on the same element, they share one warning, `ArchUnit rule violations: a, b`, that shows the requirement once, the `because` reason of each rule after its name, and one **Go to ArchUnit rule** per rule. Some violations also include a direct fix:
@@ -123,7 +127,7 @@ ArchUnit Lens does not execute ArchUnit rules or user/project code. It intention
 
 - custom `ArchCondition`, `DescribedPredicate`, helper methods, or rule-side lambdas
 - method-style `@ArchTest` rules, `@ArchTest ArchTests` inclusions, and `@ArchTest` fields that are not `static final ArchRule` fields with a rule call chain initializer (listed in the Rule Overview only)
-- Kotlin ArchUnit rule parsing or Kotlin target-source inspection
+- Kotlin ArchUnit rule files (they are not listed in the Rule Overview) or Kotlin target files (a Kotlin class that violates a rule gets no warning). In a project with Java and Kotlin sources, Java files are inspected as usual, and their references to Kotlin classes are evaluated like references to Java classes.
 - unused wildcard import statements without a resolved referenced class
 - unresolved dependency references; resolve failures intentionally produce no warning
 - access `Where` predicates, method references, call graphs, bytecode analysis, and method/constructor access arguments that are not complete literal class schemas
@@ -140,7 +144,7 @@ Use **Settings | Tools | ArchUnit Lens** for per-rule-family enable/disable, ove
 ## Compatibility and local development
 
 - Plugin version: `0.3.3`
-- Supported IDEs: IntelliJ IDEA 2025.2 (build 252) and later. The [compatibility policy](docs/compatibility-policy.md) defines the supported range and when support for a version ends.
+- Supported IDEs: IntelliJ IDEA 2025.3 (build 253) and later. The [compatibility policy](docs/compatibility-policy.md) defines the supported range and when support for a version ends.
 - Gradle toolchain and GitHub Actions CI: use JDK 21.
 - ArchUnit reference sources are pinned by the `archunit` version in `gradle/libs.versions.toml` and unpacked only for local DSL analysis; ArchUnit is not on the plugin compile/runtime classpath.
 

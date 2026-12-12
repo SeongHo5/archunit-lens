@@ -85,9 +85,7 @@ class ArchUnitLensSettings : PersistentStateComponent<ArchUnitLensSettingsState>
         val overviewChanged = previous.overviewPreferences() != updated.overviewPreferences()
         if (inspectionsChanged || discoveryChanged || ruleFileStatusChanged) {
             ProjectManager.getInstance().openProjects.filterNot { it.isDisposed }.forEach {
-                // Keep the no-argument overload for IntelliJ 2025.2 compatibility; restart(reason) was added in 2025.3.
-                // Switch to the reason overload when the minimum supported platform is raised to 253.
-                DaemonCodeAnalyzer.getInstance(it).restart()
+                DaemonCodeAnalyzer.getInstance(it).restart("ArchUnit Lens settings changed")
             }
         }
         if (inspectionsChanged || discoveryChanged || overviewChanged) {

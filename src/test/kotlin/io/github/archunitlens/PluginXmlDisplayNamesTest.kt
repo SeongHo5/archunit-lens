@@ -34,6 +34,14 @@ class PluginXmlDisplayNamesTest : BasePlatformTestCase() {
         assertResolved(ep.getDisplayName(), ep.getGroupDisplayName())
     }
 
+    fun testSuppressionNoticeDisplayAndGroupNamesResolveFromBundle() {
+        val ep = LocalInspectionEP.LOCAL_INSPECTION.extensionList.single { it.shortName == "ArchUnitLensSuppression" }
+
+        assertEquals(ArchUnitLensBundle.message("suppression.display.name"), ep.getDisplayName())
+        assertEquals(ArchUnitLensBundle.message("inspection.group.name"), ep.getGroupDisplayName())
+        assertResolved(ep.getDisplayName(), ep.getGroupDisplayName())
+    }
+
     fun testSettingsPageIsRegisteredUnderToolsWithResolvedName() {
         val ep =
             Configurable.APPLICATION_CONFIGURABLE.extensionList
