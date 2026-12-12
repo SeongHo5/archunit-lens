@@ -1,6 +1,7 @@
 package io.github.archunitlens.inspections
 
 import com.intellij.openapi.components.service
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.util.ClassUtil
@@ -128,6 +129,41 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * `areAssignableFrom(X)` holds for X and its supertypes, but ArchUnit finds X only among the imported classes, so a
+     * supertype is unknown when the rule's `@AnalyzeClasses` scope does not cover X. `implement` holds for classes only. A
+     * class whose superclass does not resolve gets no warning from a negated inheritance leaf.
+     */
+    fun testTypeKindAndInheritanceLeaves() {
+        val files = listOf("Api.java", "Base.java", "Inherit.java", "Extension.java").associateWith(::addSource)
+        addRules("inheritanceRules.java", supported = 7)
+        assertEquals(
+            setOf(
+                "non_implementations_are_not_Api: com.example.inherit.Api",
+            ),
+            warningsIn(files.getValue("Api.java")),
+        )
+        assertEquals(
+            setOf(
+                "supertypes_of_Child_are_interfaces: com.example.inherit.Base",
+                "supertypes_of_Extension_are_interfaces: com.example.inherit.Base",
+                "scoped_supertypes_of_Child_are_interfaces: com.example.inherit.Base",
+            ),
+            warningsIn(files.getValue("Base.java")),
+        )
+        assertEquals(
+            setOf(
+                "supertypes_of_Child_are_interfaces: com.example.inherit.Child",
+                "scoped_supertypes_of_Child_are_interfaces: com.example.inherit.Child",
+                "non_implementations_are_not_Api: com.example.inherit.SubApi",
+                "classes_implement_Api: com.example.inherit.Inherit",
+                "classes_implement_Api: com.example.inherit.Unrelated",
+                "annotations_are_named_Marker: com.example.inherit.Tag",
+            ),
+            warningsIn(files.getValue("Inherit.java")),
+        )
+    }
+
     private fun addRules(
         fileName: String,
         supported: Int,
@@ -137,12 +173,17 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
         assertEquals(discoveries.toString(), supported, discoveries.count { it.liveRule != null })
     }
 
-    /** Each warning as `rule: binary name of the class it is reported on`. */
-    private fun warnings(fileName: String): Set<String> {
+    private fun warnings(fileName: String): Set<String> = warningsIn(addSource(fileName))
+
+    private fun addSource(fileName: String): VirtualFile {
         val text = testData("javaSources/classLeaves/$fileName")
         val packagePath = Regex("""^package ([\w.]+);""", RegexOption.MULTILINE).find(text)!!.groupValues[1].replace('.', '/')
-        val file = myFixture.addFileToProject("src/main/java/$packagePath/$fileName", text)
-        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        return myFixture.addFileToProject("src/main/java/$packagePath/$fileName", text).virtualFile
+    }
+
+    /** Each warning as `rule: binary name of the class it is reported on`. */
+    private fun warningsIn(file: VirtualFile): Set<String> {
+        myFixture.configureFromExistingVirtualFile(file)
         val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
         return myFixture.doHighlighting()
             .filter { it.description?.startsWith(prefix) == true }

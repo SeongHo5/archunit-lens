@@ -57,31 +57,31 @@ cell | innerClass | member | constructCoverage/memberClassMember
 cell | innerClass | codeAccess | constructCoverage/memberClassCodeAccess, codeAccessOwner/inheritedStaticInInnerClass, codeAccessOwner/innerClassConstructor
 cell | innerClass | dependency | constructCoverage/memberClassDependency
 
-cell | localClass | className | nestedTypeName/localClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames
+cell | localClass | className | nestedTypeName/localClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | localClass | classAnnotation | constructCoverage/localClassAnnotation
 cell | localClass | member | constructCoverage/localClassMember
 cell | localClass | codeAccess | constructCoverage/localClassCodeAccess
 cell | localClass | dependency | constructCoverage/localClassDependency
 
-cell | anonymousClass | className | nestedTypeName/anonymousClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames
+cell | anonymousClass | className | nestedTypeName/anonymousClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | anonymousClass | classAnnotation | constructCoverage/anonymousClassAnnotation
 cell | anonymousClass | member | constructCoverage/anonymousClassMember
 cell | anonymousClass | codeAccess | codeAccessOwner/anonymousClassReceiver, implicitMember/anonymousClassConstructorCall
 cell | anonymousClass | dependency | dependencyBan/anonymousClassArgument
 
-cell | record | className | constructCoverage/recordName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames
+cell | record | className | constructCoverage/recordName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | record | classAnnotation | constructCoverage/recordClassAnnotation
 cell | record | member | implicitMember/recordCanonicalConstructor, implicitMember/recordComponentFields, constructCoverage/recordAccessorMember, constructCoverage/recordCompactConstructorMember
 cell | record | codeAccess | constructCoverage/recordCodeAccess
 cell | record | dependency | constructCoverage/recordDependency
 
-cell | enum | className | constructCoverage/enumName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames
+cell | enum | className | constructCoverage/enumName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | enum | classAnnotation | constructCoverage/enumClassAnnotation
 cell | enum | member | implicitMember/enumImplicitMethods, constructCoverage/enumConstantBodyMember
 cell | enum | codeAccess | constantFieldAccess/enumConstantRead, constructCoverage/enumMandatedMethodCall
 cell | enum | dependency | constructCoverage/enumDependency
 
-cell | interface | className | constructCoverage/interfaceName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames
+cell | interface | className | constructCoverage/interfaceName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | interface | classAnnotation | constructCoverage/interfaceClassAnnotation
 cell | interface | member | constructCoverage/interfaceMethodMember
 cell | interface | codeAccess | constructCoverage/interfaceMethodCodeAccess

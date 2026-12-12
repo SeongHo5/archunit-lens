@@ -81,6 +81,11 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ClassConditionViolation.MissingMetaAnnotation("com.example.A"),
             ClassConditionViolation.ForbiddenMetaAnnotation("com.example.A"),
             ClassConditionViolation.MissingAssignableType("com.example.A"),
+            ClassConditionViolation.ForbiddenAssignableType("com.example.A"),
+            ClassConditionViolation.MissingAssignableFrom("com.example.A"),
+            ClassConditionViolation.ForbiddenAssignableFrom("com.example.A"),
+            ClassConditionViolation.MissingImplementation("com.example.A"),
+            ClassConditionViolation.ForbiddenImplementation("com.example.A"),
         )
         assertSamplesCoverSealedLeaves(ClassConditionViolation::class.java, violations)
 

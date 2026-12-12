@@ -762,6 +762,12 @@ object ArchRuleParser {
     }
 
     /** Names the parser accepts as leaves of each position. Every leaf name needs an entry in [ARGUMENT_EXPECTATIONS]. */
+    /** Class predicates and conditions whose argument names a type that must resolve, apart from the annotation leaves. */
+    private val CLASS_TYPE_ARGUMENT_LEAF_NAMES = setOf(
+        "areAssignableTo", "areNotAssignableTo", "areAssignableFrom", "areNotAssignableFrom", "implement", "doNotImplement",
+        "notBeAssignableTo", "beAssignableFrom", "notBeAssignableFrom", "notImplement",
+    )
+
     private val CLASS_POSITION_PREDICATE_NAMES: Map<String, Pair<ClassPosition, Boolean>> = ClassPosition.entries
         .flatMap { listOf(positionPredicateName(it, true) to (it to true), positionPredicateName(it, false) to (it to false)) }
         .toMap()
@@ -805,7 +811,8 @@ object ArchRuleParser {
         "haveSimpleName", "doNotHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
         "haveSimpleNameContaining", "haveSimpleNameNotContaining",
         "haveFullyQualifiedName", "doNotHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
-        "haveModifier", "doNotHaveModifier",
+        "haveModifier", "doNotHaveModifier", "areAnnotations", "areNotAnnotations",
+        "areAssignableTo", "areNotAssignableTo", "areAssignableFrom", "areNotAssignableFrom", "implement", "doNotImplement",
     ) + CLASS_POSITION_PREDICATE_NAMES.keys + CLASS_VISIBILITY_PREDICATE_NAMES.keys
 
     internal val CLASS_CONDITION_LEAF_NAMES = setOf(
@@ -816,6 +823,7 @@ object ArchRuleParser {
         "haveSimpleName", "notHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
         "haveSimpleNameContaining", "haveSimpleNameNotContaining",
         "haveFullyQualifiedName", "notHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
+        "notBeAssignableTo", "beAssignableFrom", "notBeAssignableFrom", "implement", "notImplement",
     ) + CLASS_POSITION_CONDITION_NAMES.keys + CLASS_VISIBILITY_CONDITION_NAMES.keys
 
     internal val MEMBER_PREDICATE_LEAF_NAMES = setOf("areAnnotatedWith", "areMetaAnnotatedWith")
@@ -845,6 +853,7 @@ object ArchRuleParser {
         ).forEach { put(it, ArgumentExpectation.None) }
         (CLASS_POSITION_PREDICATE_NAMES.keys + CLASS_POSITION_CONDITION_NAMES.keys + CLASS_VISIBILITY_PREDICATE_NAMES.keys)
             .forEach { put(it, ArgumentExpectation.None) }
+        listOf("areAnnotations", "areNotAnnotations").forEach { put(it, ArgumentExpectation.None) }
         put("resideInAnyPackage", ArgumentExpectation.Strings(minimum = 1))
         listOf(
             "resideInAPackage",
@@ -871,6 +880,8 @@ object ArchRuleParser {
             "areMetaAnnotatedWith", "areNotMetaAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
             "beAssignableTo",
             "areAssignableTo", "areNotAssignableTo", "implement", "doNotImplement", "haveRawReturnType",
+            "notBeAssignableTo", "areAssignableFrom", "areNotAssignableFrom", "beAssignableFrom", "notBeAssignableFrom",
+            "notImplement",
         ).forEach { put(it, ArgumentExpectation.Annotation) }
         put("accessField", ArgumentExpectation.ExactOwnerAndName)
         put("callMethod", ArgumentExpectation.ExactMethodTarget)
@@ -1148,6 +1159,14 @@ object ArchRuleParser {
             .let { (visibility, expected) -> PredicateExpr.HaveVisibility(visibility, expected) }
         "haveModifier" -> factResolver.modifier(index).resolvedOrNull()?.let { PredicateExpr.HaveModifier(it, expected = true) }
         "doNotHaveModifier" -> factResolver.modifier(index).resolvedOrNull()?.let { PredicateExpr.HaveModifier(it, expected = false) }
+        "areAnnotations" -> PredicateExpr.AreAnnotations(expected = true)
+        "areNotAnnotations" -> PredicateExpr.AreAnnotations(expected = false)
+        "areAssignableTo" -> call.staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableTo(it, expected = true) }
+        "areNotAssignableTo" -> call.staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableTo(it, expected = false) }
+        "areAssignableFrom" -> call.staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableFrom(it, expected = true) }
+        "areNotAssignableFrom" -> call.staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableFrom(it, expected = false) }
+        "implement" -> call.staticallyResolvableType(context)?.let { PredicateExpr.Implement(it, expected = true) }
+        "doNotImplement" -> call.staticallyResolvableType(context)?.let { PredicateExpr.Implement(it, expected = false) }
         "areInterfaces" -> PredicateExpr.AreInterfaces(expected = true)
         "areNotInterfaces" -> PredicateExpr.AreInterfaces(expected = false)
         "areEnums" -> PredicateExpr.AreEnums(expected = true)
@@ -1229,7 +1248,12 @@ object ArchRuleParser {
             ?.let { ConditionExpr.HaveModifier(it, required = true) }
         "notHaveModifier" -> factResolver.modifier(index).resolvedOrNull()
             ?.let { ConditionExpr.HaveModifier(it, required = false) }
-        "beAssignableTo" -> call.staticallyResolvableType(context)?.let(ConditionExpr::BeAssignableTo)
+        "beAssignableTo" -> call.staticallyResolvableType(context)?.let { ConditionExpr.BeAssignableTo(it, required = true) }
+        "notBeAssignableTo" -> call.staticallyResolvableType(context)?.let { ConditionExpr.BeAssignableTo(it, required = false) }
+        "beAssignableFrom" -> call.staticallyResolvableType(context)?.let { ConditionExpr.BeAssignableFrom(it, required = true) }
+        "notBeAssignableFrom" -> call.staticallyResolvableType(context)?.let { ConditionExpr.BeAssignableFrom(it, required = false) }
+        "implement" -> call.staticallyResolvableType(context)?.let { ConditionExpr.Implement(it, required = true) }
+        "notImplement" -> call.staticallyResolvableType(context)?.let { ConditionExpr.Implement(it, required = false) }
         else -> null
     }
 
@@ -1420,14 +1444,14 @@ object ArchRuleParser {
                 "beMetaAnnotatedWith",
                 "notBeMetaAnnotatedWith",
                 "beAssignableTo",
-            ) &&
+            ) + CLASS_TYPE_ARGUMENT_LEAF_NAMES &&
                 if (it.name in setOf(
                         "beAssignableTo",
                         "areMetaAnnotatedWith",
                         "areNotMetaAnnotatedWith",
                         "beMetaAnnotatedWith",
                         "notBeMetaAnnotatedWith",
-                    )
+                    ) + CLASS_TYPE_ARGUMENT_LEAF_NAMES
                 ) {
                     it.staticallyResolvableType(context) == null
                 } else {
@@ -1654,6 +1678,8 @@ object ArchRuleParser {
         is PredicateExpr.HavePosition -> positionPredicateName(position, expected)
         is PredicateExpr.HaveVisibility -> visibilityPredicateName(visibility, expected)
         is PredicateExpr.HaveModifier -> "${if (expected) "haveModifier" else "doNotHaveModifier"}(${modifier.name})"
+        is PredicateExpr.AreAnnotations -> if (expected) "areAnnotations" else "areNotAnnotations"
+        is PredicateExpr.AreAssignableFrom -> "${if (expected) "are" else "areNot"}AssignableFrom($qualifiedName)"
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"

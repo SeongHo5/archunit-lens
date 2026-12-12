@@ -229,6 +229,50 @@ class ClassLeafParserTest : BasePlatformTestCase() {
         )
     }
 
+    fun testTypeKindAndInheritanceLeavesParseAsPredicatesAndConditions() {
+        myFixture.addFileToProject("src/main/java/com/example/Api.java", "package com.example; public interface Api { interface Inner {} }")
+        assertParsed(
+            "areAnnotations()" to PredicateExpr.AreAnnotations(expected = true),
+            "areNotAnnotations()" to PredicateExpr.AreAnnotations(expected = false),
+            "areAssignableTo(com.example.Api.class)" to PredicateExpr.AreAssignableTo("com.example.Api", expected = true),
+            "areNotAssignableTo(\"com.example.Api\")" to PredicateExpr.AreAssignableTo("com.example.Api", expected = false),
+            "areAssignableFrom(com.example.Api.Inner.class)" to PredicateExpr.AreAssignableFrom("com.example.Api\$Inner", expected = true),
+            "areNotAssignableFrom(\"com.example.Api\$Inner\")" to PredicateExpr.AreAssignableFrom("com.example.Api\$Inner", expected = false),
+            "implement(com.example.Api.class)" to PredicateExpr.Implement("com.example.Api", expected = true),
+            "doNotImplement(\"com.example.Api\")" to PredicateExpr.Implement("com.example.Api", expected = false),
+        )
+        assertParsedConditions(
+            "beAssignableTo(com.example.Api.class)" to ConditionExpr.BeAssignableTo("com.example.Api", required = true),
+            "notBeAssignableTo(\"com.example.Api\")" to ConditionExpr.BeAssignableTo("com.example.Api", required = false),
+            "beAssignableFrom(com.example.Api.class)" to ConditionExpr.BeAssignableFrom("com.example.Api", required = true),
+            "notBeAssignableFrom(\"com.example.Api\")" to ConditionExpr.BeAssignableFrom("com.example.Api", required = false),
+            "implement(com.example.Api.class)" to ConditionExpr.Implement("com.example.Api", required = true),
+            "notImplement(\"com.example.Api\")" to ConditionExpr.Implement("com.example.Api", required = false),
+        )
+    }
+
+    /** ArchUnit has no `beAnnotations()` condition. A type argument must resolve, as for `beAssignableTo`. */
+    fun testTypeKindAndInheritanceLeavesRejectUnresolvedTypesAndConditionNamesArchUnitDoesNotDeclare() {
+        assertRejected(
+            "unresolvedString" to Rejected(
+                "that().areAssignableFrom(\"com.example.Missing\").should().beInterfaces()",
+                UnsupportedReason.UnresolvedSymbol("areAssignableFrom", "com.example.Missing"),
+            ),
+            "unresolvedClassLiteral" to Rejected(
+                "should().notImplement(Missing.class)",
+                UnsupportedReason.UnresolvedSymbol("notImplement", "Missing"),
+            ),
+            "describedPredicate" to Rejected(
+                "should().notBeAssignableFrom(prefix())",
+                UnsupportedReason.UnsupportedArgument("notBeAssignableFrom", 0, "helper call"),
+            ),
+            "beAnnotations" to Rejected(
+                "should().beAnnotations()",
+                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+            ),
+        )
+    }
+
     private fun assertParsed(vararg cases: Pair<String, PredicateExpr>) {
         val mismatches = cases.mapNotNull { (predicate, expected) ->
             val rule = parse("that().$predicate.should().beInterfaces()") as? ClassConventionRule

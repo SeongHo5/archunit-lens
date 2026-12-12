@@ -629,6 +629,8 @@ private fun PredicateExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Bool
     is PredicateExpr.HaveVisibility,
     is PredicateExpr.HaveModifier,
     is PredicateExpr.AreAssignableTo,
+    is PredicateExpr.AreAssignableFrom,
+    is PredicateExpr.AreAnnotations,
     is PredicateExpr.Implement,
     -> settings.interfaceRulesEnabled
     is PredicateExpr.And -> left.isEnabledBy(settings) && right.isEnabledBy(settings)
@@ -653,6 +655,8 @@ private fun ConditionExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Bool
     is ConditionExpr.HaveVisibility,
     is ConditionExpr.HaveModifier,
     is ConditionExpr.BeAssignableTo,
+    is ConditionExpr.BeAssignableFrom,
+    is ConditionExpr.Implement,
     -> settings.interfaceRulesEnabled
     is ConditionExpr.BeMetaAnnotatedWith -> settings.annotationRulesEnabled
     is ConditionExpr.And -> left.isEnabledBy(settings) && right.isEnabledBy(settings)

@@ -50,6 +50,11 @@ Visibility leaves (<code>arePublic</code>, <code>areProtected</code>, <code>areP
 class modifiers that ArchUnit reads, <code>PUBLIC</code>, <code>PROTECTED</code>, <code>PRIVATE</code>, <code>STATIC</code>, <code>FINAL</code>,
 <code>ABSTRACT</code>, and <code>SYNTHETIC</code>, including those javac adds implicitly. Local and anonymous classes are package-private.
 An enum with constant bodies that implements an interface and declares no abstract method gets no warning that depends on <code>ABSTRACT</code>.
+<code>areAnnotations</code>, <code>areAssignableTo</code>, <code>areAssignableFrom</code>, <code>implement</code>, <code>beAssignableTo</code>,
+<code>beAssignableFrom</code>, and their negations take one class literal or String naming a type that resolves. <code>implement</code> holds only
+for classes that are assignable to the interface, never for interfaces. A class whose supertype hierarchy does not resolve gets no warning from a
+negated or condition form. <code>areAssignableFrom(X)</code> is unknown for supertypes of X when X is library code or outside the
+<code>@AnalyzeClasses</code> packages, because ArchUnit finds X only among the imported classes.
 </p>
 <p>
 Package identifiers in <code>resideInAPackage(...)</code> and <code>resideInAnyPackage(...)</code> follow ArchUnit 1.4.1

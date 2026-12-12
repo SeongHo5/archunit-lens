@@ -61,6 +61,12 @@ sealed interface PredicateExpr {
 
     /** `haveModifier(JavaModifier.X)`, or `doNotHaveModifier(JavaModifier.X)` when [expected] is `false`. */
     data class HaveModifier(val modifier: ClassModifier, val expected: Boolean) : PredicateExpr
+
+    /** `areAnnotations()`, or `areNotAnnotations()` when [expected] is `false`. */
+    data class AreAnnotations(val expected: Boolean) : PredicateExpr
+
+    /** `areAssignableFrom(type)`, or `areNotAssignableFrom(type)` when [expected] is `false`; [qualifiedName] is a JVM binary name. */
+    data class AreAssignableFrom(val qualifiedName: String, val expected: Boolean) : PredicateExpr
     data class AreInterfaces(val expected: Boolean) : PredicateExpr
     data class AreEnums(val expected: Boolean) : PredicateExpr
     data class AreRecords(val expected: Boolean) : PredicateExpr
@@ -108,7 +114,15 @@ sealed interface ConditionExpr {
     data class BeRecords(val required: Boolean) : ConditionExpr
     data class HaveModifier(val modifier: ClassModifier, val required: Boolean) : ConditionExpr
     data class BeMetaAnnotatedWith(val qualifiedName: String, val required: Boolean) : ConditionExpr
-    data class BeAssignableTo(val qualifiedName: String) : ConditionExpr
+
+    /** `beAssignableTo(type)`, or `notBeAssignableTo(type)` when [required] is `false`. */
+    data class BeAssignableTo(val qualifiedName: String, val required: Boolean) : ConditionExpr
+
+    /** `beAssignableFrom(type)`, or `notBeAssignableFrom(type)` when [required] is `false`. */
+    data class BeAssignableFrom(val qualifiedName: String, val required: Boolean) : ConditionExpr
+
+    /** `implement(type)`, or `notImplement(type)` when [required] is `false`. */
+    data class Implement(val qualifiedName: String, val required: Boolean) : ConditionExpr
     data class AccessField(val ownerQualifiedName: String, val fieldName: String) : ConditionExpr
     data class CallMethod(
         val ownerQualifiedName: String,

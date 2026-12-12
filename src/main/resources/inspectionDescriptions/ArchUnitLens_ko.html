@@ -39,6 +39,11 @@ inner 클래스는 javac가 static으로 표시하지 않은 중첩 클래스이
 <code>PRIVATE</code>, <code>STATIC</code>, <code>FINAL</code>, <code>ABSTRACT</code>, <code>SYNTHETIC</code>을 사용하며, javac가 암묵적으로 붙이는 modifier도 포함합니다.
 local 클래스와 익명 클래스는 package-private입니다. constant body가 있고 interface를 구현하면서 abstract method를 선언하지 않은 enum에는
 <code>ABSTRACT</code>에 의존하는 warning을 표시하지 않습니다.
+<code>areAnnotations</code>, <code>areAssignableTo</code>, <code>areAssignableFrom</code>, <code>implement</code>, <code>beAssignableTo</code>,
+<code>beAssignableFrom</code>과 각각의 부정형은 resolve되는 타입을 가리키는 class literal이나 String 하나를 인자로 받습니다. <code>implement</code>는
+interface에 할당 가능한 클래스에만 성립하고 interface에는 성립하지 않습니다. 상위 타입 계층이 resolve되지 않는 클래스에는 부정형이나 condition으로
+warning을 표시하지 않습니다. ArchUnit은 import한 클래스 중에서만 X를 찾으므로, X가 라이브러리 코드이거나 <code>@AnalyzeClasses</code> package 밖에 있으면
+<code>areAssignableFrom(X)</code>는 X의 상위 타입에 대해 판정하지 않습니다.
 </p>
 <p>
 <code>resideInAPackage(...)</code>와 <code>resideInAnyPackage(...)</code>의 package identifier는 ArchUnit 1.4.1 <code>PackageMatcher</code>와 같이

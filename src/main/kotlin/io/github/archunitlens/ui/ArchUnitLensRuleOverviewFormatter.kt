@@ -285,6 +285,8 @@ internal object ArchUnitLensRuleOverviewFormatter {
         is PredicateExpr.HavePosition -> ArchRuleParser.positionPredicateName(position, expected)
         is PredicateExpr.HaveVisibility -> ArchRuleParser.visibilityPredicateName(visibility, expected)
         is PredicateExpr.HaveModifier -> "${if (expected) "haveModifier" else "doNotHaveModifier"}(${modifier.name})"
+        is PredicateExpr.AreAnnotations -> if (expected) "areAnnotations" else "areNotAnnotations"
+        is PredicateExpr.AreAssignableFrom -> "${if (expected) "are" else "areNot"}AssignableFrom($qualifiedName)"
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"
@@ -328,7 +330,9 @@ internal object ArchUnitLensRuleOverviewFormatter {
         } else {
             "notBeMetaAnnotatedWith($qualifiedName)"
         }
-        is ConditionExpr.BeAssignableTo -> "beAssignableTo($qualifiedName)"
+        is ConditionExpr.BeAssignableTo -> "${if (required) "beAssignableTo" else "notBeAssignableTo"}($qualifiedName)"
+        is ConditionExpr.BeAssignableFrom -> "${if (required) "beAssignableFrom" else "notBeAssignableFrom"}($qualifiedName)"
+        is ConditionExpr.Implement -> "${if (required) "implement" else "notImplement"}($qualifiedName)"
         is ConditionExpr.AccessField -> "accessField($ownerQualifiedName.$fieldName)"
         is ConditionExpr.CallMethod -> "callMethod($ownerQualifiedName.$methodName(${parameterTypeQualifiedNames.joinToString()}))"
         is ConditionExpr.CallConstructor -> "callConstructor($ownerQualifiedName(${parameterTypeQualifiedNames.joinToString()}))"

@@ -50,6 +50,7 @@ internal object PackageInfoFacts {
         is PredicateExpr.HaveVisibility -> (predicate.visibility == ClassVisibility.PACKAGE_PRIVATE) == predicate.expected
         is PredicateExpr.HaveModifier -> (predicate.modifier in MODIFIERS) == predicate.expected
         is PredicateExpr.AreInterfaces -> predicate.expected
+        is PredicateExpr.AreAnnotations -> !predicate.expected
         is PredicateExpr.AreEnums -> !predicate.expected
         is PredicateExpr.AreRecords -> !predicate.expected
         is PredicateExpr.And -> combine(evaluatePredicate(packageName, predicate.left), evaluatePredicate(packageName, predicate.right), Boolean::and)
@@ -59,6 +60,7 @@ internal object PackageInfoFacts {
         is PredicateExpr.AreNotAnnotatedWith,
         is PredicateExpr.AreMetaAnnotatedWith,
         is PredicateExpr.AreAssignableTo,
+        is PredicateExpr.AreAssignableFrom,
         is PredicateExpr.Implement,
         -> null
     }
@@ -133,6 +135,8 @@ internal object PackageInfoFacts {
         is ConditionExpr.BeAnnotatedWith,
         is ConditionExpr.BeMetaAnnotatedWith,
         is ConditionExpr.BeAssignableTo,
+        is ConditionExpr.BeAssignableFrom,
+        is ConditionExpr.Implement,
         is ConditionExpr.AccessField,
         is ConditionExpr.CallMethod,
         is ConditionExpr.CallConstructor,
