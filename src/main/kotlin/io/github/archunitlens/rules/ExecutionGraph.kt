@@ -55,10 +55,13 @@ internal data class ExecutionGraphResult(
  * - An `@ArchTest ArchTests` field includes the members of the class passed to `ArchTests.in(...)`, collected the same
  *   way, transitively, with the scope of the class that runs.
  * - `@ArchIgnore` skips a path when it is on the class that runs, on an inclusion field or an included class on the
- *   route, or on the member; on a superclass it has no effect.
+ *   route, or on the member, directly or as a meta-annotation. A class also counts as ignored when one of its
+ *   interfaces carries it, transitively, or when a superclass carries an `@Inherited` annotation that carries it, as
+ *   JUnit's `AnnotationSupport.findAnnotation` looks it up; `@ArchIgnore` written on a superclass has no effect.
  *
  * With `@RunWith(ArchUnitRunner.class)` on the class or a superclass, members reached only through interfaces are not
- * counted, because the JUnit 4 runner does not collect them.
+ * counted, because the JUnit 4 runner does not collect them. That runner reads `@ArchIgnore` only where it is written
+ * on the class or member; the JUnit 5 lookup above, applied to it too, can only leave rules out.
  *
  * [facts] returns the facts of a class by JVM binary name, or `null` when it does not resolve.
  */
@@ -66,6 +69,7 @@ internal class ExecutionGraph(
     private val facts: (String) -> ClassFacts?,
 ) {
     private val visibleAnnotations = HashMap<String, List<AnnotationFact>>()
+    private val ignoredClasses = HashMap<String, Boolean>()
     private val paths = LinkedHashMap<RuleMemberKey, MutableList<ExecutionPath>>()
     private val ignoredKeys = HashSet<RuleMemberKey>()
 
@@ -79,7 +83,7 @@ internal class ExecutionGraph(
         val scope = scopeOf(runnableFacts) ?: return
         val skipInterfaces = !runnableFacts.isInterface && runsWithJunit4Runner(runnableFacts)
         for ((owner, member) in collectMembers(runnable, skipInterfaces)) {
-            val ignored = runnableFacts.archIgnored || member.archIgnored
+            val ignored = isIgnored(runnableFacts) || member.archIgnored
             val via = if (owner == runnable) ExecutionVia.DECLARED else ExecutionVia.INHERITED
             record(RuleMemberKey(owner, member.kind, member.name), ExecutionPath(runnable, via, emptyList(), scope), ignored)
             val target = member.inclusion as? InclusionTarget.Resolved ?: continue
@@ -108,7 +112,7 @@ internal class ExecutionGraph(
             }
             val includedFacts = facts(step.includedClass) ?: return
             val steps = before + step
-            val ignored = ignoredBefore || includedFacts.archIgnored
+            val ignored = ignoredBefore || isIgnored(includedFacts)
             for ((owner, member) in collectMembers(step.includedClass, skipInterfaces = false)) {
                 val memberIgnored = ignored || member.archIgnored
                 val path = ExecutionPath(runnable, ExecutionVia.INCLUDED, steps, scope)
@@ -131,6 +135,33 @@ internal class ExecutionGraph(
         ignored: Boolean,
     ) {
         if (ignored) ignoredKeys += key else paths.getOrPut(key) { ArrayList() } += path
+    }
+
+    /**
+     * JUnit's `findAnnotation(Class, ArchIgnore.class)`: the class's own annotations, its interfaces transitively, and
+     * the `@Inherited` annotations it gets from its superclasses. `@ArchIgnore` is not `@Inherited`, so the superclasses
+     * themselves are not searched.
+     */
+    private fun isIgnored(classFacts: ClassFacts): Boolean = ignoredClasses.getOrPut(classFacts.binaryName) {
+        classFacts.archIgnored || hasIgnoredInterface(classFacts, HashSet()) || inheritsArchIgnore(classFacts)
+    }
+
+    private fun hasIgnoredInterface(
+        classFacts: ClassFacts,
+        visited: MutableSet<String>,
+    ): Boolean = classFacts.interfaces.any { name ->
+        val interfaceFacts = name?.takeIf(visited::add)?.let(facts) ?: return@any false
+        interfaceFacts.archIgnored || hasIgnoredInterface(interfaceFacts, visited)
+    }
+
+    private fun inheritsArchIgnore(classFacts: ClassFacts): Boolean {
+        val seen = hashSetOf(classFacts.binaryName)
+        var current = classFacts.superclass?.takeIf(seen::add)?.let(facts)
+        while (current != null) {
+            if (current.passesOnArchIgnore) return true
+            current = current.superclass?.takeIf(seen::add)?.let(facts)
+        }
+        return false
     }
 
     /** The scope the class runs with, or `null` when it does not run: no `@AnalyzeClasses` can be proven on it. */

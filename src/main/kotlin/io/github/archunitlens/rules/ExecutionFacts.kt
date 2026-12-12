@@ -102,6 +102,9 @@ internal data class MemberFact(
  * What the execution graph needs of one class. [superclass] and [interfaces] hold binary names in declaration
  * order, `null` for a supertype that does not resolve or, for [superclass], is not declared. [members] is empty for
  * library classes, whose rules are not discovered.
+ *
+ * [archIgnored] tells whether the class's own annotations carry `@ArchIgnore`, directly or as a meta-annotation;
+ * [passesOnArchIgnore] whether one of them is an `@Inherited` annotation that carries it, which subclasses see too.
  */
 internal data class ClassFacts(
     val binaryName: String,
@@ -112,6 +115,7 @@ internal data class ClassFacts(
     val annotations: List<AnnotationFact>,
     val members: List<MemberFact>,
     val archIgnored: Boolean,
+    val passesOnArchIgnore: Boolean,
     val runsWithArchUnitRunner: Boolean,
 )
 
@@ -143,6 +147,7 @@ internal class ExecutionFactsReader(
             annotations = psiClass.modifierList?.annotations.orEmpty().map(::annotationFact),
             members = if (compiled) emptyList() else members(psiClass),
             archIgnored = isArchIgnored(psiClass),
+            passesOnArchIgnore = !psiClass.isInterface && passesOnArchIgnore(psiClass),
             runsWithArchUnitRunner = psiClass.modifierList?.annotations.orEmpty().any(::isRunWithArchUnitRunner),
         )
     }
@@ -254,6 +259,12 @@ internal class ExecutionFactsReader(
         consulted += annotation
         val type = annotation.nameReferenceElement?.resolve() as? PsiClass ?: return@any false
         type.isArchIgnore() || metaAnnotatedWithArchIgnore(type, HashSet())
+    }
+
+    private fun passesOnArchIgnore(psiClass: PsiClass): Boolean = psiClass.modifierList?.annotations.orEmpty().any { annotation ->
+        consulted += annotation
+        val type = annotation.nameReferenceElement?.resolve() as? PsiClass ?: return@any false
+        isInherited(type) && (type.isArchIgnore() || metaAnnotatedWithArchIgnore(type, HashSet()))
     }
 
     private fun metaAnnotatedWithArchIgnore(

@@ -79,6 +79,34 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         assertWarnedPackages("c05_nested_lib_rule")
     }
 
+    fun testArchIgnoreOnAnInterfaceSkipsTheTestClassThatImplementsIt() {
+        addCase("C08ClassIgnoreTests")
+
+        assertWarnedPackages("c08a_own_rule")
+        assertWarnedPackages("c08b_own_rule")
+        assertWarnedPackages("c08e_own_rule")
+        // Positive control: the interface of a superclass is not searched, so this class runs.
+        assertWarnedPackages("c08c_own_rule", "ev.target.a")
+        // Skipped through C08a and C08b, still run through C08c.
+        assertWarnedPackages("c08_rule_in_ignored_interface", "ev.target.a")
+    }
+
+    fun testInheritedAnnotationThatCarriesArchIgnoreSkipsTheSubclass() {
+        addCase("C08ClassIgnoreTests")
+
+        assertWarnedPackages("c08d_own_rule")
+        assertWarnedPackages("c08d_rule_in_inherited_skip_base")
+        assertWarnedPackages("c08c_own_rule", "ev.target.a")
+    }
+
+    fun testIncludedClassIsSkippedThroughItsInterfaceOrAnInheritedAnnotation() {
+        addCase("C08ClassIgnoreTests")
+
+        assertWarnedPackages("c08f_lib_rule")
+        assertWarnedPackages("c08g_lib_rule")
+        assertWarnedPackages("c08f_control_rule", "ev.target.b")
+    }
+
     fun testUnknownScopeAddsNoPackageToTheUnion() {
         addCase("C06UnionTests")
 

@@ -9,7 +9,7 @@ The cases below were run against real ArchUnit 1.4.1 JARs. The inspection tests 
 ## Setup
 
 - Target classes `ev.target.a.A1` and `ev.target.b.B1`. Every rule is `Rec.rule(label)`: `classes().should(condition).allowEmptyShould(true)` whose `init` prints `RAN <label> ON [<target classes it was given>]`, so the printed set is the scope ArchUnit imported for that run.
-- `ScopeA`/`ScopeB`: `@Retention(RUNTIME) @AnalyzeClasses(packages = "ev.target.a"/"ev.target.b")`. `ScopeAViaScopeA`: `@Retention(RUNTIME) @ScopeA`. `ScopeAClassRetention`: `@Retention(CLASS) @AnalyzeClasses(packages = "ev.target.a")`. `InheritedScopeA`: `ScopeA` plus `@Inherited`. `CycleOne` ↔ `CycleTwo` meta-annotate each other and `CycleTwo` carries `@AnalyzeClasses(packages = "ev.target.b")`; `CycleNoScopeOne` ↔ `CycleNoScopeTwo` carry no scope. `SkipRule`: `@Retention(RUNTIME) @ArchIgnore`.
+- `ScopeA`/`ScopeB`: `@Retention(RUNTIME) @AnalyzeClasses(packages = "ev.target.a"/"ev.target.b")`. `ScopeAViaScopeA`: `@Retention(RUNTIME) @ScopeA`. `ScopeAClassRetention`: `@Retention(CLASS) @AnalyzeClasses(packages = "ev.target.a")`. `InheritedScopeA`: `ScopeA` plus `@Inherited`. `CycleOne` ↔ `CycleTwo` meta-annotate each other and `CycleTwo` carries `@AnalyzeClasses(packages = "ev.target.b")`; `CycleNoScopeOne` ↔ `CycleNoScopeTwo` carry no scope. `SkipRule`: `@Retention(RUNTIME) @ArchIgnore`. `InheritedSkip`: `SkipRule` plus `@Inherited`, for types only.
 - JARs: `archunit`, `archunit-junit5-api`, `archunit-junit5-engine-api`, `archunit-junit5-engine`, `archunit-junit4` 1.4.1; `junit-platform-console-standalone` 1.12.2 (the platform version `archunit-junit5-engine-api` 1.4.1 depends on); `junit` 4.13.2 with `hamcrest-core` 1.3; `slf4j-api`/`slf4j-simple` 2.0.17.
 
 ## Rerun
@@ -58,18 +58,25 @@ java -jar lib/junit-platform-console-standalone-1.12.2.jar execute --disable-ban
 | c06a | `@AnalyzeClasses(b) C06a extends C03gBase { c06a_own_rule }` | A: the inherited `@InheritedScopeA` comes before the own annotation in `Class.getAnnotations()` | A |
 | c06b | `InterfaceBase implements BaseInterface { c06_dup }`; `@AnalyzeClasses(a) C06b extends InterfaceBase implements OwnFirstInterface { c06_dup, c06_iface_dup }, OwnSecondInterface { c06_iface_dup }` | `c06_dup` of `BaseInterface`; `c06_iface_dup` of `OwnFirstInterface` | the same (supertype order below) |
 | c06c | `LibraryBase { c06_lib_dup }`; `ShadowingLibrary extends LibraryBase { c06_lib_dup }`; `@AnalyzeClasses(b) C06c { library = in(ShadowingLibrary) }` | the subclass field only, once | the same |
+| c08a | `@ArchIgnore interface IgnoredInterfaceRules { c08_rule_in_ignored_interface }`; `@AnalyzeClasses(a) C08a implements IgnoredInterfaceRules { c08a_own_rule }` | C08a skipped as a whole | left out |
+| c08b | `ExtendsIgnoredInterface extends IgnoredInterfaceRules`; `@AnalyzeClasses(a) C08b implements ExtendsIgnoredInterface { c08b_own_rule }` | C08b skipped | left out |
+| c08c | `abstract BaseImplementsIgnoredInterface implements IgnoredInterfaceRules`; `@AnalyzeClasses(a) C08c extends BaseImplementsIgnoredInterface { c08c_own_rule }` | A: `c08c_own_rule` and `c08_rule_in_ignored_interface` (the interface of a superclass is not searched) | A for both |
+| c08d | `@InheritedSkip abstract InheritedSkipBase { c08d_rule_in_inherited_skip_base }`; `@AnalyzeClasses(a) C08d extends InheritedSkipBase { c08d_own_rule }` | C08d skipped | left out |
+| c08e | `@SkipRule interface MetaIgnoredInterface`; `@AnalyzeClasses(a) C08e implements MetaIgnoredInterface { c08e_own_rule }` | C08e skipped | left out |
+| c08f/g | `LibraryImplementsIgnoredInterface implements ExtendsIgnoredInterface { c08f_lib_rule }`; `LibraryExtendsInheritedSkipBase extends InheritedSkipBase { c08g_lib_rule }`; `@AnalyzeClasses(b) C08f { implementing = in(LibraryImplementsIgnoredInterface); extending = in(LibraryExtendsInheritedSkipBase); c08f_control_rule }` | both included classes skipped; `c08f_control_rule`: B | `c08f_lib_rule`, `c08g_lib_rule` left out; `c08f_control_rule`: B |
 | c07 | `@AnalyzeClasses(a) C07 { cycle = in(CycleA); c07_control }`; `CycleA { next = in(CycleB); c07_rule_in_cycle_a }`; `CycleB { back = in(CycleA) }` | engine discovery fails (`StackOverflowError`); nothing in the package runs | `c07_control`: A; rules under the cyclic inclusion: path with unknown scope, so metadata-only unless another path proves a scope |
 | c03l | `@AnalyzeClasses(a) abstract C03l { instance rule }` | engine discovery fails (`InstantiationException`) | not modeled: A |
 
 ## JUnit 4 runner cases
 
-The JUnit 4 runner (`@RunWith(ArchUnitRunner.class)`) agrees with the engine on meta-annotations, superclass rules, shadowing, and inclusion, and differs in three ways:
+The JUnit 4 runner (`@RunWith(ArchUnitRunner.class)`) agrees with the engine on meta-annotations, superclass rules, shadowing, and inclusion, and differs in four ways:
 
 | Case | ArchUnit 1.4.1 (JUnit 4) | Lens |
 | --- | --- | --- |
 | `d_interface_rule`: interface rule of a `@RunWith(ArchUnitRunner.class)` test class | not run | not counted for that class |
 | `d_meta_ignored_rule`, `d_rule_in_meta_ignored_lib`: `@ArchIgnore` only as a meta-annotation | run | left out, as the JUnit 5 engine does |
 | `d_rule_in_ignored_base`: `@ArchIgnore` on the superclass | run | run (the same as JUnit 5) |
+| `d03a_own_rule`, `d03d_own_rule`, `d03f_lib_rule`, `d03g_lib_rule`: the c08 classes with `@RunWith(ArchUnitRunner.class)`, `@ArchIgnore` on an interface or carried by an `@Inherited` annotation of a superclass | run | left out, as the JUnit 5 engine does |
 | D01g/D02: `@RunWith` without a reachable `@AnalyzeClasses` | `initializationError` | not a test class |
 
 ## Engine source references
@@ -81,8 +88,8 @@ Paths are relative to the `archunit-junit5-engine` 1.4.1 sources, package `com.t
 - `ReflectionUtils` 147-165: `tryFindAnnotation` searches `clazz.getAnnotations()` depth-first with a visited set; only runtime-retained annotations are visible to it.
 - `ReflectionUtils` 43-71: `getAllFields`/`getAllMethods` walk the type, its superclass chain with each superclass's interfaces, then its own interfaces in declaration order, each type once.
 - `ArchUnitTestDescriptor` 93-96, 112-135, 214-251, 282-288: `@ArchTest` members, `ArchTests` fields, and the members of the included class collected with `getAllFields`; `ElementResolver` 59-76, 133-150: member IDs are `field:<name>` and `method:<name>` (no parameter types), and the first member with an ID wins, which hides later same-kind, same-name members.
-- `AbstractArchUnitTestDescriptor` 45-54: `@ArchIgnore` is looked up with JUnit's `AnnotationSupport.findAnnotation`, which follows meta-annotations, on the test class, the inclusion field, the included class, and the member; never on a superclass.
-- `archunit-junit4` `ArchUnitRunnerInternal` 93-105: JUnit 4's `TestClass` collects fields of superclasses only, not interfaces; `ArchRuleDeclaration` 60-63: `@ArchIgnore` through `getAnnotation`, without meta-annotations.
+- `AbstractArchUnitTestDescriptor` 45-54: `@ArchIgnore` is looked up with JUnit's `AnnotationSupport.findAnnotation` on the test class, the inclusion field, the included class, and the member. On a class, `findAnnotation` (`junit-platform-commons` 1.12.2 `AnnotationUtils` 134-206) searches the class's own annotations and their meta-annotations, then its interfaces transitively, then the superclass only for an `@Inherited` annotation type, which `@ArchIgnore` is not, and last the meta-annotations of `getAnnotations()`, which include the `@Inherited` annotations of superclasses. `@ArchIgnore` written on a superclass, or on an interface of a superclass, therefore has no effect, while `@ArchIgnore` on an interface of the class, or carried by an `@Inherited` annotation of a superclass, skips the class.
+- `archunit-junit4` `ArchUnitRunnerInternal` 93-105: JUnit 4's `TestClass` collects fields of superclasses only, not interfaces; `ArchRuleDeclaration` 60-63: `@ArchIgnore` through `getAnnotation` on the class and the member only, without meta-annotations or interfaces.
 - `com.tngtech.archunit.junit.AnalyzeClasses` 47-51: `@Target(TYPE) @Retention(RUNTIME)`, not `@Inherited`.
 
 ## What ArchUnit Lens does not prove
@@ -96,4 +103,4 @@ Paths are relative to the `archunit-junit5-engine` 1.4.1 sources, package `com.t
 | Every path unknown | the rule is metadata-only, as before | each path line |
 | No path | the scope of the `@AnalyzeClasses` on the declaring class, or all packages, as before | `Run by: no test class with @AnalyzeClasses found; …` |
 
-Limits that are documented rather than modeled: a test class in a JUnit 4 project without `@RunWith` is evaluated as a JUnit 5 one; a meta-annotated `@ArchIgnore` is honored although the JUnit 4 runner ignores it; engine-wide discovery failures (c03l, c07) are not modeled; a subclass that is a test class only through an `@Inherited` meta-annotation and declares no `@ArchTest` member is not found, which matters only when that annotation has empty `packages`, whose scope is the subclass's own package.
+Limits that are documented rather than modeled: a test class in a JUnit 4 project without `@RunWith` is evaluated as a JUnit 5 one; a meta-annotated `@ArchIgnore`, or one found through an interface or an `@Inherited` annotation of a superclass, is honored although the JUnit 4 runner ignores it; engine-wide discovery failures (c03l, c07) are not modeled; a subclass that is a test class only through an `@Inherited` meta-annotation and declares no `@ArchTest` member is not found, which matters only when that annotation has empty `packages`, whose scope is the subclass's own package.
