@@ -1,0 +1,38 @@
+<html lang="en">
+<body>
+<p>
+Reports defects in ArchUnit rules themselves, in the initializers of the <code>@ArchTest</code> fields that the Rule Overview lists.
+It never evaluates the classes that the rules check and does not change what the <b>ArchUnit Lens</b> inspection reports;
+each of the two inspections can be turned off on its own. A call is checked only when it resolves to an ArchUnit method
+and the argument is a literal or a compile-time constant; calls inside lambdas and anonymous classes are skipped.
+When a type, a constant, or a retention does not resolve, nothing is reported.
+</p>
+<ul>
+<li><b>Error</b>: a package identifier that ArchUnit 1.4.1 <code>PackageMatcher</code> rejects, such as <code>"com...service"</code>,
+<code>"..(..).."</code>, <code>"[a]"</code>, or an unbalanced bracket, in <code>resideInAPackage</code>, <code>resideInAnyPackage</code>,
+<code>resideOutsideOfPackage(s)</code>, <code>accessClassesThatResideIn(AnyPackage)</code>, <code>onlyBeAccessed().byAnyPackage</code>,
+<code>onlyHaveDependentsInAnyPackage</code>, <code>onlyHaveDependenciesInAnyPackage</code>, layer <code>definedBy</code>,
+<code>consideringOnlyDependenciesInAnyPackage</code>, <code>ensureAllClassesAreContainedInArchitectureIgnoring</code>, the onion
+architecture parts, <code>slices().matching</code>, and <code>definedByPackages</code>. The check uses the port of the <code>PackageMatcher</code>
+validation that the <b>ArchUnit Lens</b> inspection uses, so an identifier reported here is one that keeps a rule metadata-only there.</li>
+<li><b>Warning</b>: an annotation with <code>@Retention(SOURCE)</code> in <code>areAnnotatedWith</code>, <code>beAnnotatedWith</code>,
+their negations, and their meta-annotation forms. As a class literal, ArchUnit rejects it when the rule is created; as a type name,
+the rule never finds it. Nothing is reported when the annotation or its <code>@Retention</code> does not resolve.</li>
+<li><b>Warning</b>: a type name string in dot notation that names a nested type, such as <code>"com.example.Outer.Nested"</code>,
+where ArchUnit compares the binary name <code>com.example.Outer$Nested</code>: annotation, assignability, <code>implement</code>,
+fully qualified name, declaring class, raw type, raw return and parameter type, throws clause, <code>theClass</code>, and the owner and
+parameter types of string code-access targets. Reported only when the dotted name resolves to a nested class and no class has it as its
+binary name. The quick fix replaces the string with the binary name.</li>
+<li><b>Weak warning</b>: an exact owner in <code>callMethod</code>, <code>accessField</code>, <code>getField</code>, or <code>setField</code>
+that is not final and has a subtype. ArchUnit records the static type of the receiver as the owner, so calls and accesses through a
+subtype are not matched; <code>callMethodWhere(target(owner(assignableTo(...))))</code> and its field forms match them. The search
+stops at the first named subtype in the classes visible from the rule file. <code>callConstructor</code> is not reported, because a
+constructor call names the class it creates.</li>
+<li><b>Information</b>, in the editor only: an <code>@ArchTest</code> field that is not <code>static</code> or not <code>final</code>.
+ArchUnit runs it, but ArchUnit Lens does not evaluate it; the text is the one the Rule Overview shows for the field.</li>
+</ul>
+<p>
+The severity of each check is fixed and does not follow the severity chosen for the inspection in the settings.
+</p>
+</body>
+</html>
