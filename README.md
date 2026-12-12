@@ -107,7 +107,7 @@ ArchUnit Lens does not execute ArchUnit rules or user/project code. It intention
 
 - custom `ArchCondition`, `DescribedPredicate`, helper methods, or rule-side lambdas
 - method-style `@ArchTest` rules, `@ArchTest ArchTests` inclusions, and `@ArchTest` fields that are not `static final ArchRule` fields with a rule call chain initializer (listed in the Rule Overview only)
-- Kotlin ArchUnit rule parsing or Kotlin target-source inspection
+- Kotlin ArchUnit rule files (they are not listed in the Rule Overview) or Kotlin target files (a Kotlin class that violates a rule gets no warning). In a project with Java and Kotlin sources, Java files are inspected as usual, and their references to Kotlin classes are evaluated like references to Java classes.
 - unused wildcard import statements without a resolved referenced class
 - unresolved dependency references; resolve failures intentionally produce no warning
 - access `Where` predicates, method references, call graphs, bytecode analysis, and method/constructor access arguments that are not complete literal class schemas
