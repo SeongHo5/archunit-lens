@@ -4,6 +4,9 @@ import com.example.infrastructure.InfraBase;
 import com.example.infrastructure.InfraPort;
 import com.example.infrastructure.InfraSubApi;
 
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
 public class Factory {
     public static <T extends InfraBase & SharedPort> T make() {
         return null;
@@ -23,5 +26,11 @@ public class Factory {
 
     public static <T> T[] arr(T value) {
         return null;
+    }
+
+    public static <T> void each(T value, Consumer<T> action) {
+    }
+
+    public static <T> void later(T value, Supplier<Consumer<T>> action) {
     }
 }

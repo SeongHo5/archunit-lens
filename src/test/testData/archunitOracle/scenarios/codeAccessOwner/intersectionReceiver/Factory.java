@@ -1,5 +1,8 @@
 package com.example.access;
 
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
 public class Factory {
     public static <T extends Base & Port> T make() {
         return null;
@@ -19,5 +22,11 @@ public class Factory {
 
     public static <T> T[] arr(T value) {
         return null;
+    }
+
+    public static <T> void each(T value, Consumer<T> action) {
+    }
+
+    public static <T> void later(T value, Supplier<Consumer<T>> action) {
     }
 }

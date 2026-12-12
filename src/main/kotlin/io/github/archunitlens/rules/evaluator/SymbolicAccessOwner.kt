@@ -16,6 +16,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiEllipsisType
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiExpressionList
+import com.intellij.psi.PsiExpressionStatement
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiForeachStatementBase
@@ -34,14 +35,18 @@ import com.intellij.psi.PsiParameter
 import com.intellij.psi.PsiPatternVariable
 import com.intellij.psi.PsiPrimitiveType
 import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiReturnStatement
 import com.intellij.psi.PsiSuperExpression
 import com.intellij.psi.PsiSwitchBlock
+import com.intellij.psi.PsiSwitchExpression
+import com.intellij.psi.PsiSwitchLabeledRuleStatement
 import com.intellij.psi.PsiThisExpression
 import com.intellij.psi.PsiType
 import com.intellij.psi.PsiTypeCastExpression
 import com.intellij.psi.PsiTypeElement
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.PsiVariable
+import com.intellij.psi.PsiYieldStatement
 import com.intellij.psi.infos.MethodCandidateInfo
 import com.intellij.psi.util.CachedValue
 import com.intellij.psi.util.CachedValueProvider
@@ -106,6 +111,7 @@ internal val SymbolicOwner.binaryNameOrNull: String?
  *   that path, which javac 17 orders by the order in which it reads the names and later javac by the names. Every
  *   qualifier whose type is not read from a declaration also counts every bound written in a cast that may reach it,
  *   because javac keeps a bound that another bound extends, such as `Api` in `(Api & SubApi)`, where the PSI drops it.
+ *   The parameter of a lambda in the result of a switch expression is unknown in a file with such a cast.
  * - An unqualified access found in the current class records the current class.
  * - An unqualified static member found through an enclosing class records its declaring class; an instance
  *   member records the innermost enclosing class that has it.
@@ -569,15 +575,34 @@ private fun PsiVariable.inferenceSource(): PsiElement? = when (this) {
         ?: PsiTreeUtil.getParentOfType(this, PsiSwitchBlock::class.java)?.expression
     is PsiParameter -> when (val scope = declarationScope) {
         is PsiForeachStatementBase -> scope.iteratedValue
-        is PsiLambdaExpression -> scope.outermostExpression()
+        is PsiLambdaExpression -> scope.outermostContext()
         else -> null
     }
     else -> null
 }
 
-/** The expression that contains this one and that is not itself part of an expression, such as the call a lambda is passed to. */
-private fun PsiElement.outermostExpression(): PsiElement {
+/**
+ * The expression that contains this lambda and that is not itself part of an expression, such as the call the lambda
+ * is passed to; for a lambda that another lambda returns, the one that contains the returning lambda. Null for a
+ * lambda in the result of a switch expression, given by a switch rule or `yield`: the IDE does not type its parameter
+ * as javac does when the switch expression is an argument of a generic call, so no source of that type is proven.
+ */
+private fun PsiLambdaExpression.outermostContext(): PsiElement? {
     var outermost: PsiElement = this
-    while (outermost.parent.let { it is PsiExpression || it is PsiExpressionList }) outermost = outermost.parent
+    while (true) {
+        outermost = when (val parent = outermost.parent) {
+            is PsiExpression, is PsiExpressionList -> parent
+            is PsiReturnStatement -> PsiTreeUtil.getParentOfType(parent, PsiLambdaExpression::class.java, true, PsiMember::class.java) ?: break
+            is PsiYieldStatement, is PsiExpressionStatement -> if (parent.isSwitchExpressionResult()) return null else break
+            else -> break
+        }
+    }
     return outermost
+}
+
+/** True for a `yield` statement and for the statement of a switch rule that give the result of a switch expression. */
+private fun PsiElement.isSwitchExpressionResult(): Boolean = when (this) {
+    is PsiYieldStatement -> findEnclosingExpression() != null
+    is PsiExpressionStatement -> (parent as? PsiSwitchLabeledRuleStatement)?.enclosingSwitchBlock is PsiSwitchExpression
+    else -> false
 }

@@ -184,4 +184,49 @@ class IntersectionSources {
         SubApi declared = (Api & SubApi) value;
         declared.call();
     }
+
+    static <T> void each(T value, java.util.function.Consumer<T> action) {
+    }
+
+    static <T> void later(T value, java.util.function.Supplier<java.util.function.Consumer<T>> action) {
+    }
+
+    void lambdaArgument(Object value) {
+        each((Api & SubApi) value, p -> p.call());
+    }
+
+    void lambdaReturnedByLambda(Object value) {
+        var both = (Api & SubApi) value;
+        later(both, () -> {
+            return p -> p.call();
+        });
+    }
+
+    java.util.function.Consumer<SubApi> lambdaReturnedByMethod() {
+        return p -> p.call();
+    }
+
+    // IntelliJ reports the lambda parameter type as incompatible here, although javac compiles it.
+    void lambdaOfSwitchRule(Object value, int k) {
+        var both = (Api & SubApi) value;
+        later(both, () -> switch (k) {
+            default -> p -> p.call();
+        });
+    }
+
+    // IntelliJ reports the lambda parameter type as incompatible here, although javac compiles it.
+    void lambdaYielded(Object value, int k) {
+        var both = (Api & SubApi) value;
+        later(both, () -> switch (k) {
+            default -> {
+                yield p -> p.call();
+            }
+        });
+    }
+
+    void lambdaOfSwitchRuleWithDeclaredType(int k) {
+        java.util.function.Consumer<SubApi> action = switch (k) {
+            default -> p -> p.call();
+        };
+    }
 }

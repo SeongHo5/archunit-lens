@@ -187,7 +187,10 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
      * captured `?`, `? super`, or `? extends` whose declared bound is a subtype of the wildcard bound, and orders the
      * bounds of a type variable that only its bounds constrain by `glb`. An intersection inferred from an argument, for
      * a lambda parameter, or for a `var` may erase to any of its bounds, written ones included, so its owner is unknown;
-     * so may an array element or an assignment that such a type reaches. A variable with a written type keeps that type.
+     * so may an array element or an assignment that such a type reaches, and the parameter of a lambda that another
+     * lambda returns. The parameter of a lambda in the result of a switch expression is unknown in such a file even
+     * with a written target type. A variable with a written type keeps that type, as does the parameter of a lambda
+     * that a method returns.
      */
     fun testIntersectionReceiversFollowTheOrderOfTheirSource() {
         val file = myFixture.addFileToProject("com/example/IntersectionSources.java", testData("IntersectionSources.java"))
@@ -223,6 +226,12 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
                 "assignment" to SymbolicOwner.Unknown,
                 "arrayField" to SymbolicOwner.Unknown,
                 "declaredVariable" to owner("SubApi"),
+                "lambdaArgument" to SymbolicOwner.Unknown,
+                "lambdaReturnedByLambda" to SymbolicOwner.Unknown,
+                "lambdaReturnedByMethod" to owner("SubApi"),
+                "lambdaOfSwitchRule" to SymbolicOwner.Unknown,
+                "lambdaYielded" to SymbolicOwner.Unknown,
+                "lambdaOfSwitchRuleWithDeclaredType" to SymbolicOwner.Unknown,
             ),
             calls,
         )
