@@ -1,5 +1,6 @@
 package io.github.archunitlens.rules
 
+import com.intellij.psi.PsiField
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 
 /** Parses the class predicate and condition leaves of `classes().that()...should()...` rules. */
@@ -342,6 +343,29 @@ class ClassLeafParserTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * The invalid-pattern reason is a class rule reason. A member rule with an invalid pattern keeps the member fallback
+     * reason; only the rule-file gutter, which asks each call for the reasons it causes by itself, sees the new reason.
+     */
+    fun testMemberRuleWithAnInvalidNamePatternKeepsItsReason() {
+        listOf("methods", "noMethods").forEach { entryPoint ->
+            val discovered = discover("should().haveNameMatching(\"[\")", entryPoint)
+            assertNull(entryPoint, discovered.liveRule)
+            assertEquals(
+                entryPoint,
+                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                (discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason,
+            )
+            val call = RawCallExtractor.callsWithSource((discovered.descriptor.sourcePointer.element as PsiField).initializer!!)
+                .map { it.first }
+                .single { it.name == "haveNameMatching" }
+            assertEquals(
+                setOf(UnsupportedReason.UnsupportedArgument("haveNameMatching", 0, "invalid regular expression: Unclosed character class")),
+                ArchRuleParser.callOwnReasons(call),
+            )
+        }
+    }
+
     private fun assertParsed(vararg cases: Pair<String, PredicateExpr>) {
         val mismatches = cases.mapNotNull { (predicate, expected) ->
             val rule = parse("that().$predicate.should().beInterfaces()") as? ClassConventionRule
@@ -375,20 +399,20 @@ class ClassLeafParserTest : BasePlatformTestCase() {
 
     private fun parse(chain: String): LiveArchRule? = discover(chain).liveRule
 
-    private fun discover(chain: String): DiscoveredArchRule {
+    private fun discover(chain: String, entryPoint: String = "classes"): DiscoveredArchRule {
         val file = myFixture.configureByText(
             "ArchitectureRules.java",
             """
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import com.tngtech.archunit.core.domain.JavaModifier;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.$entryPoint;
                 class ArchitectureRules {
                     private static final String NAME = "A";
                     private static final String[] PACKAGES = {"..a..", "..b.."};
                     static final String[] OPEN_PACKAGES = {"..a.."};
                     static Object prefix() { return null; }
-                    @ArchTest static final ArchRule rule = classes().$chain;
+                    @ArchTest static final ArchRule rule = $entryPoint().$chain;
                 }
             """.trimIndent(),
         )
