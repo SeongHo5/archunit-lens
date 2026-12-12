@@ -200,12 +200,16 @@ jobs:
     steps:
       # On the first attempt, a job that failed in Download dependencies makes
       # rerun-refused-downloads.yml run the failed jobs again, and this job runs
-      # again with them; that attempt reports whatever failed. Every other first
-      # attempt and every later attempt is reported here.
+      # again with them; that attempt reports whatever failed. That workflow runs
+      # only a run that concluded as failure, and a job that ran into its timeout
+      # can make the run conclude as cancelled, so with a cancelled job the run is
+      # reported at once (and once more if it is run again after all). Every other
+      # first attempt and every later attempt is reported here.
       - name: Open or update the failure issue
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          CANCELLED_JOB: ${{ contains(needs.*.result, 'cancelled') }}
           # The same test as in rerun-refused-downloads.yml.
           REFUSED_DOWNLOAD: >-
             any(.jobs[]; .conclusion == "failure"
@@ -216,7 +220,7 @@ jobs:
             plugin-verification=${{ needs.plugin-verification.result }},
             performance-smoke=${{ needs.performance-smoke.result }}
         run: |
-          if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+          if [ "$GITHUB_RUN_ATTEMPT" = 1 ] && [ "$CANCELLED_JOB" != true ]; then
             # When the jobs cannot be read, the run is reported as before.
             refused="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/1/jobs?per_page=100" \
               --jq "$REFUSED_DOWNLOAD" || echo unknown)"

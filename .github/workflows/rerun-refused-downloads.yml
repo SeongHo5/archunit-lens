@@ -14,9 +14,12 @@ name: Rerun Refused Downloads
 # commit, the workflow file, and the privileges of the original run (for a fork: no secrets and a read-only token),
 # which is what a maintainer gets with "Re-run failed jobs".
 #
-# If this workflow does not run or fails, the triggering run stays failed in the Actions tab, and a Scheduled Checks
-# run of that kind opens no issue (its report job leaves the report to the second attempt). This run then shows as
-# failed here, and GitHub notifies about the failed scheduled run as it does for any failed run.
+# Only a run that concluded as failure is run again, so a run that a person cancelled is never started again. The
+# report job of Scheduled Checks leaves the report to the second attempt only when a job failed in Download
+# dependencies and no job was cancelled: a job that ran into its timeout can make the run conclude as cancelled, and
+# such a run is reported at once. If this workflow does not run or fails, the triggering run stays failed in the
+# Actions tab, and a Scheduled Checks run of that kind opens no issue. This run then shows as failed here, and GitHub
+# notifies about the failed scheduled run as it does for any failed run.
 
 on:
   workflow_run:
