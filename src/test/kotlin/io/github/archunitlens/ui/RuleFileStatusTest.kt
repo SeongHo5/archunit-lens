@@ -12,6 +12,7 @@ import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiJavaFile
+import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleParser
@@ -23,6 +24,9 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.markContentRoot
+import io.github.archunitlens.testing.withContentRoot
 import java.nio.file.Path
 import javax.swing.JCheckBox
 import javax.swing.JPanel
@@ -304,6 +308,29 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         service<ArchUnitLensSettings>().update { it.excludedPathFragments = "" }
         assertEquals(RULE_FIELDS, statusMarkers().size)
         assertEquals(CALL_HIGHLIGHTS, callHighlights().size)
+    }
+
+    fun testRuleStatusFollowsJavaSourceRootMarkingWithoutEditingTheRuleFile() {
+        myFixture.withContentRoot(module, "rule-file-status-content", ContentRootKind.CONTENT) { root ->
+            val ruleFile = VfsTestUtil.createFile(root, "ArchitectureRules.java", testData("ruleFileStatus/ArchitectureRules.java"))
+
+            fun statusFor(fieldName: String): DiscoveredArchRule? {
+                val file = psiManager.findFile(ruleFile) as PsiJavaFile
+                val field = file.classes.single().fields.single { it.name == fieldName }
+                return RuleFileStatus.discoveryFor(field)
+            }
+
+            assertNull(statusFor("live_rule"))
+            assertNull(statusFor("invalid_arity"))
+
+            module.markContentRoot(root, ContentRootKind.TEST_SOURCE)
+            assertNotNull(statusFor("live_rule")?.liveRule)
+            assertEquals(UnsupportedReason.InvalidArity("constructors", "0", 1), statusFor("invalid_arity")?.let(::reasonOf))
+
+            module.markContentRoot(root, ContentRootKind.PRODUCTION_RESOURCE)
+            assertNull(statusFor("live_rule"))
+            assertNull(statusFor("invalid_arity"))
+        }
     }
 
     fun testSettingTurnsIconsAndHighlightsOffAndOnWithoutSourceEdit() {
