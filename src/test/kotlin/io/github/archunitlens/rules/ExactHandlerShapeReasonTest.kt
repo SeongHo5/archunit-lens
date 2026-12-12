@@ -44,7 +44,7 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
                 "forbidden_annotation_unresolved_literal" to UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "com.example.missing.Entity"),
                 "forbidden_annotation_annotation_selector" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
                 "exclusivity_helper_target" to UnsupportedReason.UnsupportedArgument("notBeAnnotatedWith", 0, "helper call"),
-                "exclusivity_undotted_string" to LIVE,
+                "exclusivity_undotted_string" to UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "Transient"),
                 "exclusivity_unresolved_dotted_string" to LIVE,
                 "interface_naming_unresolved_string" to UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.missing.Base"),
                 "interface_naming_unresolved_literal" to UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.missing.Base"),

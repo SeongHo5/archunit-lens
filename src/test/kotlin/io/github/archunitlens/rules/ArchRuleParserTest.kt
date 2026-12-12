@@ -215,7 +215,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(rule is AnnotationExclusivityRule)
+        assertTrue(rule is ClassConventionRule)
         assertEquals(AnalyzeScope.Packages(listOf("org.example", "com.example")), rule.analyzeScope)
         assertEquals("Primary and secondary mapper annotations must be exclusive.", rule.reason)
     }
@@ -309,11 +309,21 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(rule is AnnotationExclusivityRule)
-        rule as AnnotationExclusivityRule
+        rule as ClassConventionRule
         assertEquals("mapper_annotation_must_be_exclusive", rule.ruleName)
-        assertEquals("org.apache.ibatis.annotations.Mapper", rule.requiredAnnotationQualifiedName)
-        assertEquals("org.example.SecondaryMapper", rule.forbiddenAnnotationQualifiedName)
+        assertEquals(PredicateExpr.AreAnnotatedWith("org.apache.ibatis.annotations.Mapper"), rule.predicate)
+        assertEquals(ConditionExpr.BeAnnotatedWith("org.example.SecondaryMapper", required = false), rule.condition)
+        assertEquals(RulePolarity.POSITIVE, rule.polarity)
+    }
+
+    /** An undotted String can name only an annotation in the default package, which is not resolved from a String. */
+    fun testUndottedAnnotationStringLeavesTheExclusivityShapeUnresolved() {
+        val dotted = discoverSingleRule(classConventionRule("areAnnotatedWith(\"com.example.Mapper\")", "notBeAnnotatedWith(\"com.example.Secondary\")"))
+        assertTrue(dotted.liveRule is ClassConventionRule)
+
+        val undotted = discoverSingleRule(classConventionRule("areAnnotatedWith(\"com.example.Mapper\")", "notBeAnnotatedWith(\"Secondary\")"))
+        assertNull(undotted.liveRule)
+        assertEquals(UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "Secondary"), undotted.unsupportedReason())
     }
 
     fun testDiscoversSupportedRuleDescriptorWithoutChangingLiveRuleParse() {
@@ -442,13 +452,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertTrue(annotationExclusivity.liveRule is AnnotationExclusivityRule)
+        assertTrue(annotationExclusivity.liveRule is ClassConventionRule)
         assertEquals(
-            PredicateExpr.Leaf("areAnnotatedWith(org.apache.ibatis.annotations.Mapper)"),
+            PredicateExpr.AreAnnotatedWith("org.apache.ibatis.annotations.Mapper"),
             annotationExclusivity.descriptor.predicate,
         )
         assertEquals(
-            ConditionExpr.Leaf("notBeAnnotatedWith(org.example.SecondaryMapper)"),
+            ConditionExpr.BeAnnotatedWith("org.example.SecondaryMapper", required = false),
             annotationExclusivity.descriptor.condition,
         )
         assertEquals(SupportStatus.Supported, annotationExclusivity.descriptor.supportStatus)
@@ -1301,15 +1311,16 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.Missing"), discovered.unsupportedReason())
     }
 
+    /** A shape that no exact handler owns any more has no family; discovery still pins its reason. */
     fun testUnresolvedClassLiteralsKeepEveryTypeBearingExactHandlerMetadataOnly() {
         val file = configureJava(testData("archrules/exactUnresolvedClassLiterals.java"))
-        val expectedCases = mapOf(
+        val expectedCases = mapOf<String, Pair<ExactHandlerFamily?, UnsupportedReason>>(
             "unresolved_forbidden_annotation" to Pair(
                 ExactHandlerFamily.FORBIDDEN_ANNOTATION,
                 UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "com.example.missing.Forbidden"),
             ),
             "unresolved_annotation_exclusivity" to Pair(
-                ExactHandlerFamily.ANNOTATION_EXCLUSIVITY,
+                null,
                 UnsupportedReason.UnresolvedSymbol("areAnnotatedWith", "com.example.missing.Required"),
             ),
             "unresolved_interface_assignability" to Pair(
@@ -1331,10 +1342,12 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         expectedCases.forEach { (ruleName, expectedCase) ->
             val (family, expectedReason) = expectedCase
             val source = sources.getValue(ruleName) as ArchRuleSource
-            assertEquals(
-                ExactHandlerDecision.Unsupported(expectedReason),
-                ArchRuleParser.classifyExactHandler(family, source, RawCallExtractor.callsWithSource(source.initializer).map { it.first }),
-            )
+            if (family != null) {
+                assertEquals(
+                    ExactHandlerDecision.Unsupported(expectedReason),
+                    ArchRuleParser.classifyExactHandler(family, source, RawCallExtractor.callsWithSource(source.initializer).map { it.first }),
+                )
+            }
             val discovered = ArchRuleParser.discover(source) ?: error("Expected discovered rule")
             assertNull(discovered.liveRule)
             assertEquals(expectedReason, (discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason)
@@ -2027,10 +2040,6 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         ExactHandlerFamily.FORBIDDEN_ANNOTATION to exactRule(
             "noClasses().that().resideInAPackage(\"..domain..\").should().beAnnotatedWith(com.example.Service.class)",
             "noClasses",
-        ),
-        ExactHandlerFamily.ANNOTATION_EXCLUSIVITY to exactRule(
-            "classes().that().areAnnotatedWith(\"com.example.Mapper\").should().notBeAnnotatedWith(\"com.example.Secondary\")",
-            "classes",
         ),
         ExactHandlerFamily.INTERFACE_NAMING to exactRule(
             "classes().that().haveSimpleNameEndingWith(\"Mapper\").should().beInterfaces().andShould().beAssignableTo(\"com.example.Mapper\")",

@@ -51,7 +51,6 @@ private val PRIMITIVE_TYPE_NAMES = setOf(
 internal enum class ExactHandlerFamily {
     PACKAGE_DEPENDENCY_BAN,
     FORBIDDEN_ANNOTATION,
-    ANNOTATION_EXCLUSIVITY,
     INTERFACE_NAMING,
     CLASS_META_ANNOTATION,
     METHOD_META_ANNOTATION,
@@ -242,7 +241,6 @@ object ArchRuleParser {
         is ClassConventionRule -> copy(reason = reason)
         is PackageDependencyBanRule -> copy(reason = reason)
         is ForbiddenAnnotationRule -> copy(reason = reason)
-        is AnnotationExclusivityRule -> copy(reason = reason)
         is InterfaceNamingRule -> copy(reason = reason)
         is ClassMetaAnnotationRule -> copy(reason = reason)
         is MethodMetaAnnotationRule -> copy(reason = reason)
@@ -302,7 +300,6 @@ object ArchRuleParser {
         val rule = when (family) {
             ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN -> parsePackageDependencyBan(source, calls)
             ExactHandlerFamily.FORBIDDEN_ANNOTATION -> parseForbiddenAnnotation(source, calls)
-            ExactHandlerFamily.ANNOTATION_EXCLUSIVITY -> parseAnnotationExclusivity(source, calls)
             ExactHandlerFamily.INTERFACE_NAMING -> parseInterfaceNaming(source, calls)
             ExactHandlerFamily.CLASS_META_ANNOTATION -> parseClassMetaAnnotation(source, calls)
             ExactHandlerFamily.METHOD_META_ANNOTATION -> parseMethodMetaAnnotation(source, calls)
@@ -474,39 +471,6 @@ object ArchRuleParser {
             ruleName = source.ruleName,
             sourcePackagePattern = sourcePattern,
             forbiddenAnnotationQualifiedName = annotationLiteral.resolvedQualifiedName ?: return null,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
-    }
-
-    private fun parseAnnotationExclusivity(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): AnnotationExclusivityRule? {
-        if (calls.firstOrNull()?.name != "classes") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return null
-        if (!calls.matchesExactShape(
-                predicateNames = listOf("classes", "that", "areAnnotatedWith"),
-                conditionNames = listOf("notBeAnnotatedWith"),
-            )
-        ) {
-            return null
-        }
-
-        val requiredAnnotation = calls
-            .take(shouldIndex)
-            .firstAnnotationArg("areAnnotatedWith", source.initializer)
-            ?: return null
-        val forbiddenAnnotation = calls
-            .drop(shouldIndex + 1)
-            .firstAnnotationArg("notBeAnnotatedWith", source.initializer)
-            ?: return null
-
-        return AnnotationExclusivityRule(
-            ruleName = source.ruleName,
-            requiredAnnotationQualifiedName = requiredAnnotation,
-            forbiddenAnnotationQualifiedName = forbiddenAnnotation,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
         )
@@ -692,8 +656,6 @@ object ArchRuleParser {
                     )
             ExactHandlerFamily.FORBIDDEN_ANNOTATION -> predicateNames == listOf("noClasses", "that", "resideInAPackage") &&
                 conditionNames == listOf("beAnnotatedWith")
-            ExactHandlerFamily.ANNOTATION_EXCLUSIVITY -> predicateNames == listOf("classes", "that", "areAnnotatedWith") &&
-                conditionNames == listOf("notBeAnnotatedWith")
             ExactHandlerFamily.INTERFACE_NAMING -> predicateNames == listOf("classes", "that", "haveSimpleNameEndingWith") &&
                 conditionNames == listOf("beInterfaces", "andShould", "beAssignableTo")
             ExactHandlerFamily.CLASS_META_ANNOTATION -> predicateNames == listOf("classes", "that", "areInterfaces") &&
@@ -1575,15 +1537,6 @@ object ArchRuleParser {
             reason = reason,
             supportStatus = SupportStatus.Supported,
             polarity = calls.rootPolarity(),
-        )
-        is AnnotationExclusivityRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = calls.predicateExpr(source.initializer) ?: PredicateExpr.Leaf("areAnnotatedWith($requiredAnnotationQualifiedName)"),
-            condition = ConditionExpr.Leaf("notBeAnnotatedWith($forbiddenAnnotationQualifiedName)"),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
         )
         is InterfaceNamingRule -> RuleDescriptor(
             subject = SubjectKind.Classes,

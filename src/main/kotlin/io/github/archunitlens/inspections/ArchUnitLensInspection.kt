@@ -27,7 +27,6 @@ import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.PsiUtil
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassMetaAnnotationRule
@@ -114,7 +113,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         }
         val forbiddenExplicitImports = forbiddenImportMatches.values.mapTo(mutableSetOf()) { it.targetQualifiedName }
         val annotationRules = rules.filterIsInstance<ForbiddenAnnotationRule>()
-        val annotationExclusivityRules = rules.filterIsInstance<AnnotationExclusivityRule>()
         val interfaceNamingRules = rules.filterIsInstance<InterfaceNamingRule>()
         val classMetaAnnotationRules = rules.filterIsInstance<ClassMetaAnnotationRule>()
         val methodMetaAnnotationRules = rules.filterIsInstance<MethodMetaAnnotationRule>()
@@ -451,19 +449,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             ),
                         )
                     }
-                annotationExclusivityRules
-                    .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenAnnotation(annotation, rule, annotatedClass) }
-                    ?.let { rule ->
-                        reporter.report(
-                            annotation,
-                            ArchUnitViolation.ForbiddenAnnotation(
-                                rule,
-                                annotationName,
-                                ForbiddenAnnotationKind.CLASS_ANNOTATION,
-                                rule.forbiddenAnnotationQualifiedName,
-                            ),
-                        )
-                    }
                 classMetaAnnotationRules
                     .filter { annotatedClass.isInterface }
                     .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule) }
@@ -632,7 +617,6 @@ private fun LiveArchRule.isEnabledBy(
     is ClassConventionRule -> condition.isEnabledBy(settings)
     is PackageDependencyBanRule -> settings.dependencyRulesEnabled
     is ForbiddenAnnotationRule,
-    is AnnotationExclusivityRule,
     is ClassMetaAnnotationRule,
     is MethodMetaAnnotationRule,
     -> settings.annotationRulesEnabled

@@ -9,7 +9,6 @@ import com.intellij.psi.PsiCompiledElement
 import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiJavaFile
 import io.github.archunitlens.rules.AnalyzeScope
-import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ClassModifier
@@ -215,21 +214,10 @@ object ClassSubjectEvaluator {
     private val PsiClass.isJavaLangObject: Boolean
         get() = qualifiedName == CommonClassNames.JAVA_LANG_OBJECT
 
-    fun hasQualifiedAnnotation(
-        aClass: PsiClass,
-        rule: AnnotationExclusivityRule,
-    ): Boolean = aClass.annotationMatch(rule.requiredAnnotationQualifiedName) == true
-
     fun isForbiddenAnnotation(
         annotation: PsiAnnotation,
         rule: ForbiddenAnnotationRule,
     ): Boolean = annotation.isDeclaredAs(rule.forbiddenAnnotationQualifiedName)
-
-    fun isForbiddenAnnotation(
-        annotation: PsiAnnotation,
-        rule: AnnotationExclusivityRule,
-        annotatedClass: PsiClass,
-    ): Boolean = annotation.isDeclaredAs(rule.forbiddenAnnotationQualifiedName) && hasQualifiedAnnotation(annotatedClass, rule)
 
     private fun PsiAnnotation.isDeclaredAs(qualifiedName: String): Boolean = DeclarationAnnotationFacts.of(this)?.matches(qualifiedName) == true
 

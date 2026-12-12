@@ -72,19 +72,6 @@ data class ForbiddenAnnotationRule(
 }
 
 /**
- * Rule forbidding [forbiddenAnnotationQualifiedName] when a class already has
- * [requiredAnnotationQualifiedName].
- */
-data class AnnotationExclusivityRule(
-    override val ruleName: String,
-    val requiredAnnotationQualifiedName: String,
-    val forbiddenAnnotationQualifiedName: String,
-    override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
-    override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
-    override val reason: String? = null,
-) : LiveArchRule
-
-/**
  * Rule requiring classes with [requiredSuffix] to be interfaces and, when the
  * target type can be resolved, assignable to [assignableToQualifiedName].
  */

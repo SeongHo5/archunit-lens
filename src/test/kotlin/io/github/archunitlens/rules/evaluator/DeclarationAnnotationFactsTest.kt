@@ -2,12 +2,13 @@ package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMember
 import com.intellij.psi.SmartPointerManager
+import com.intellij.psi.SmartPsiElementPointer
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ConditionExpr
@@ -125,7 +126,7 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         }
         val exact = ForbiddenAnnotationRule("decl", "..decl..", qualifiedName, pointer)
         assertFalse(ClassSubjectEvaluator.isForbiddenAnnotation(aClass.modifierList!!.annotations.single(), exact))
-        assertFalse(ClassSubjectEvaluator.hasQualifiedAnnotation(aClass, AnnotationExclusivityRule("decl", qualifiedName, "$PACKAGE.Marker", pointer)))
+        assertFalse(ClassSubjectEvaluator.matches(exclusivityRule(qualifiedName, pointer), aClass, PACKAGE))
 
         val withResolved = configureTarget("@$PACKAGE.Missing @$PACKAGE.DefaultKept")
         val forbidden = ClassConventionRule("decl", PredicateExpr.All, ConditionExpr.BeAnnotatedWith("$PACKAGE.DefaultKept", false), pointer)
@@ -162,9 +163,16 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
         aClass.modifierList!!.annotations.forEach { annotation ->
             assertEquals(label, expected == true, ClassSubjectEvaluator.isForbiddenAnnotation(annotation, exact))
         }
-        val exclusivity = AnnotationExclusivityRule("decl", qualifiedName, "$PACKAGE.Marker", pointer)
-        assertEquals(label, expected == true, ClassSubjectEvaluator.hasQualifiedAnnotation(aClass, exclusivity))
+        assertEquals(label, expected == true, ClassSubjectEvaluator.matches(exclusivityRule(qualifiedName, pointer), aClass, PACKAGE))
     }
+
+    /** `classes().that().areAnnotatedWith(qualifiedName).should().notBeAnnotatedWith(Marker)`. */
+    private fun exclusivityRule(qualifiedName: String, pointer: SmartPsiElementPointer<out PsiElement>) = ClassConventionRule(
+        "decl",
+        PredicateExpr.AreAnnotatedWith(qualifiedName),
+        ConditionExpr.BeAnnotatedWith("$PACKAGE.Marker", required = false),
+        pointer,
+    )
 
     private fun assertMemberFacts(member: PsiMember, subject: MemberSubjectKind, qualifiedName: String, expected: Boolean?, label: String) {
         val pointer = SmartPointerManager.createPointer(member)
