@@ -231,7 +231,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class $className {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class $className {
             """.trimIndent() + targets.joinToString("") { target ->
                 "\n    @ArchTest static final ArchRule mappers_are_$target = classes().that().haveSimpleNameEndingWith(\"Mapper\")" +
                     ".should().beInterfaces().andShould().beAssignableTo(\"com.example.targets.$target\");"
