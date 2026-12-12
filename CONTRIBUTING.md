@@ -21,7 +21,7 @@ On Unix-like shells, use the same task names with `./gradlew`.
 
 ### Other IntelliJ Platform versions
 
-The build compiles and tests against the compile target, the `intellijIdea(...)` version in `build.gradle.kts`, and derives the `since-build` of the plugin from it (see the [compatibility policy](docs/compatibility-policy.md)). The `platformVersion` property replaces the compile target with another IntelliJ IDEA release to run the tests on it. The `since-build` then follows that release, so such a build is for tests only and is never published; do not build a distribution with it. The bytecode level stays the same: the compiler stays on the JDK 21 toolchain, and the tests run on the JetBrains Runtime bundled with the selected release.
+The build compiles and tests against the compile target, the `intellijIdea(...)` version in `build.gradle.kts`, and derives the `since-build` of the plugin from it (see the [compatibility policy](docs/compatibility-policy.md)). The `platformVersion` property replaces the compile target with another IntelliJ IDEA release to run the tests on it. The `since-build` then follows that release, so such a build is for tests only: `signPlugin` and `publishPlugin` refuse it. The bytecode level stays the same: the compiler stays on the JDK 21 toolchain, and the tests run on the JetBrains Runtime bundled with the selected release.
 
 ```powershell
 .\gradlew.bat test "-PplatformVersion=2026.3.1"

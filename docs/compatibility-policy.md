@@ -22,7 +22,7 @@ The release lines are those of IntelliJ IDEA. Other IntelliJ-based IDEs that bun
 
 ## Build targets
 
-- Compile target: the latest patch of the `since-build` release line.
+- Compile target: the latest patch of the `since-build` release line. A build that replaces it with the `platformVersion` property runs tests only and cannot be signed or published, because `signPlugin` and `publishPlugin` refuse it.
 - Kotlin `apiVersion`: the Kotlin standard library bundled with the `since-build` release line, because the plugin ships without its own.
 - JDK: 21 runs Gradle, compiles the plugin, and runs Plugin Verifier. The tests run on the JetBrains Runtime bundled with the IntelliJ IDEA release under test.
 
