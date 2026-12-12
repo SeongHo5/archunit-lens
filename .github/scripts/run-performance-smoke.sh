@@ -31,7 +31,7 @@ collect_diagnostics() {
     jcmd="$(dirname "$(readlink -f "/proc/$pid/exe" 2>/dev/null || echo /nonexistent)")/jcmd"
     [ -x "$jcmd" ] || jcmd="${JAVA_HOME:-/nonexistent}/bin/jcmd"
     if [ -x "$jcmd" ]; then
-      timeout 60 "$jcmd" "$pid" Thread.print -l > "$diagnostics/thread-dump-$pid.txt" 2>&1 ||
+      timeout 30 "$jcmd" "$pid" Thread.print -l > "$diagnostics/thread-dump-$pid.txt" 2>&1 ||
         echo "::warning::jcmd could not dump the threads of process $pid"
     else
       echo "::warning::No jcmd found for process $pid"
@@ -41,7 +41,7 @@ collect_diagnostics() {
   done
 
   if [ -n "${DISPLAY:-}" ] && command -v java > /dev/null; then
-    timeout 60 java "$script_dir/Screenshot.java" "$diagnostics/screen.png" ||
+    timeout 30 java "$script_dir/Screenshot.java" "$diagnostics/screen.png" ||
       echo "::warning::No screenshot of display $DISPLAY"
   else
     echo "::warning::No screenshot: DISPLAY is not set or java is not on the PATH"
@@ -59,7 +59,7 @@ stop_build() {
   pids="$(ide_pids)"
   # shellcheck disable=SC2086 # one PID per word
   [ -n "$pids" ] && kill $pids 2>/dev/null
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 15); do
     kill -0 "$build" 2>/dev/null || return 0
     sleep 2
   done
