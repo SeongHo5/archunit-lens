@@ -1,21 +1,47 @@
 # Dependabot configuration:
-# https://docs.github.com/en/free-pro-team@latest/github/administering-a-repository/configuration-options-for-dependency-updates
+# https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+#
+# A group holds only updates that the checks of the update pull request cover completely and that cannot change
+# verdicts or IntelliJ Platform compatibility. Every other update matches no group and gets its own pull request.
 
 version: 2
 
 updates:
-  # Maintain dependencies for Gradle dependencies
   - package-ecosystem: "gradle"
     directory: "/"
     schedule:
-      interval: "daily"
+      interval: "weekly"
+      day: "monday"
       time: "09:00"
       timezone: "Asia/Seoul"
-    open-pull-requests-limit: 5
+    # Room for all individual pull requests at once, so that open toolchain updates never hold back ArchUnit.
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     labels:
       - "type: dependency"
+    # Not grouped on purpose, one pull request each:
+    # - com.tngtech.archunit:archunit is the reference version, and any release can change verdicts. Follow
+    #   "Bumping the ArchUnit reference version" in CONTRIBUTING.md.
+    # - org.jetbrains.kotlin.jvm must keep supporting the apiVersion of the since-build release line
+    #   (docs/compatibility-policy.md).
+    # - org.jetbrains.intellij.platform.settings changes verification, sandbox, and test classpath behavior in
+    #   minor releases. The Plugin Verification workflow must pass.
+    # - gradle-wrapper must stay in the Gradle range that the Kotlin and IntelliJ Platform Gradle plugins support.
+    groups:
+      # Formatter, changelog, toolchain resolver, and test runner: `./gradlew check buildPlugin` covers them.
+      # Their major updates match no group.
+      build-tooling:
+        patterns:
+          - "org.jlleitschuh.gradle.ktlint"
+          - "org.jetbrains.changelog"
+          - "org.gradle.toolchains.foojay-resolver-convention"
+          - "junit:junit"
+        update-types:
+          - "minor"
+          - "patch"
 
-  # Maintain dependencies for GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
@@ -23,6 +49,31 @@ updates:
       day: "monday"
       time: "09:00"
       timezone: "Asia/Seoul"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     labels:
       - "type: dependency"
+    # Major updates match no group and get one pull request for each action.
+    groups:
+      # Run by the CI and Plugin Verification workflows of the update pull request.
+      ci-verified:
+        patterns:
+          - "actions/checkout"
+          - "actions/setup-java"
+          - "actions/upload-artifact"
+          - "gradle/actions"
+        update-types:
+          - "minor"
+          - "patch"
+      # Run only on release tags (Publish Plugin) or skipped for Dependabot (Labeler). No check of the update
+      # pull request runs them, so read the release notes before merging.
+      release-and-labeler:
+        patterns:
+          - "actions/attest"
+          - "actions/download-artifact"
+          - "actions/github-script"
+          - "actions/labeler"
+        update-types:
+          - "minor"
+          - "patch"

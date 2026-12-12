@@ -15,10 +15,11 @@ plugins {
     id("org.jlleitschuh.gradle.ktlint")
 }
 
-group = "io.github.archunitlens"
+/** The JDK the plugin builds with, which is also the javac of the oracle baseline. */
+val pluginJavaVersion = 21
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(pluginJavaVersion)
 
     compilerOptions {
         // The plugin ships without a Kotlin stdlib (kotlin.stdlib.default.dependency = false) and runs on the one
@@ -28,7 +29,7 @@ kotlin {
     }
 }
 
-val archUnitReferenceSources by configurations.creating {
+val archUnitReferenceSources: NamedDomainObjectProvider<Configuration> = configurations.register("archUnitReferenceSources") {
     description = "ArchUnit source JAR for local DSL reference only; not used on plugin compile/runtime classpaths."
     isCanBeConsumed = false
     isCanBeResolved = true
@@ -36,12 +37,12 @@ val archUnitReferenceSources by configurations.creating {
 }
 // Selects the version that compareArchUnitDsl compares with the reference version; the latest stable release when absent.
 val archUnitComparedVersion = providers.gradleProperty("archUnitCompareVersion")
-val archUnitDslPinned: Configuration = configurations.create("archUnitDslPinned") {
+val archUnitDslPinned: NamedDomainObjectProvider<Configuration> = configurations.register("archUnitDslPinned") {
     description = "ArchUnit JAR of the reference version, read by compareArchUnitDsl only."
     isCanBeConsumed = false
     isTransitive = false
 }
-val archUnitDslCompared: Configuration = configurations.create("archUnitDslCompared") {
+val archUnitDslCompared: NamedDomainObjectProvider<Configuration> = configurations.register("archUnitDslCompared") {
     description = "ArchUnit JAR that compareArchUnitDsl compares with the reference version; read by that task only."
     isCanBeConsumed = false
     isTransitive = false
@@ -75,12 +76,12 @@ dependencies {
     // Brings the SLF4J API transitively; approved for the oracle source set only (issue #143).
     "oracleImplementation"(libs.archunit)
     "oracleTestImplementation"(oracle.output)
-    "oracleTestImplementation"("junit:junit:4.13.2")
+    "oracleTestImplementation"(libs.junit)
 
     archUnitDslPinned(libs.archunit)
     archUnitDslCompared("${libs.archunit.get().module}:${archUnitComparedVersion.getOrElse("+")}")
 
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
 
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
@@ -99,7 +100,7 @@ tasks.register<Copy>("unpackArchUnitReferenceSources") {
     group = "documentation"
     description = "Unpack ArchUnit source reference into build/reference-sources/archunit/<version>."
 
-    from({ archUnitReferenceSources.files.map { zipTree(it) } })
+    from({ archUnitReferenceSources.get().files.map { zipTree(it) } })
     include(
         "com/tngtech/archunit/lang/syntax/**",
         "com/tngtech/archunit/lang/conditions/**",
@@ -113,8 +114,8 @@ tasks.register<JavaExec>("compareArchUnitDsl") {
     description = "Compare the public DSL surface of the ArchUnit reference version with -ParchUnitCompareVersion=<version> " +
         "or the latest stable release in build/reports/archunit-dsl/comparison.md."
 
-    val pinnedJar: FileCollection = archUnitDslPinned
-    val comparedJar: FileCollection = archUnitDslCompared
+    val pinnedJar: FileCollection = files(archUnitDslPinned)
+    val comparedJar: FileCollection = files(archUnitDslCompared)
     val report = layout.buildDirectory.file("reports/archunit-dsl/comparison.md")
     // The classes alone: the resources of the oracle source set depend on the patched plugin.xml, which would make
     // the task download the IntelliJ Platform.
@@ -138,7 +139,7 @@ val oracleTestTask = tasks.register<Test>("oracleTest") {
 val archUnitOracleCorpus = layout.projectDirectory.dir("src/test/testData/archunitOracle")
 
 /** The javac versions the oracle compiles the corpus with. The first is the baseline of the differential test. */
-val archUnitOracleJavacVersions = listOf(21, 17, 25)
+val archUnitOracleJavacVersions = listOf(pluginJavaVersion, 17, 25)
 val archUnitOracleBaselineJavacVersion = archUnitOracleJavacVersions.first()
 
 tasks.named<JavaCompile>(oracle.compileJavaTaskName) {
@@ -213,9 +214,11 @@ tasks.test {
     jvmArgumentProviders.add(
         ArchUnitOracleVerdicts(verdictFiles, archUnitOracleBaselineJavacVersion, objects.fileCollection().from(verdictFiles.values)),
     )
+    val archUnitGroup = libs.archunit.get().module.group
+    val archUnitName = libs.archunit.get().module.name
     val archUnitJar = configurations.named(oracle.runtimeClasspathConfigurationName).map { oracleRuntime ->
         oracleRuntime.incoming.artifactView {
-            componentFilter { id -> id is ModuleComponentIdentifier && id.group == "com.tngtech.archunit" && id.module == "archunit" }
+            componentFilter { id -> id is ModuleComponentIdentifier && id.group == archUnitGroup && id.module == archUnitName }
         }.files
     }
     jvmArgumentProviders.add(ArchUnitOracleLibrary(objects.fileCollection().from(archUnitJar)))
@@ -229,8 +232,8 @@ val verifyArchUnitOracleIsolation = tasks.register("verifyArchUnitOracleIsolatio
     group = "verification"
     description = "Fail when ArchUnit or SLF4J reaches a plugin compile, runtime, or test classpath."
 
-    val oracleOnlyGroups = setOf("com.tngtech.archunit", "org.slf4j")
-    val archUnitJarName = Regex("""archunit-\d.*\.jar""")
+    val oracleOnlyGroups = setOf(libs.archunit.get().module.group, "org.slf4j")
+    val archUnitJarName = Regex("""${Regex.escape(libs.archunit.get().module.name)}-\d.*\.jar""")
     val pluginClasspaths = listOf("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath")
         .associateWith { name -> configurations.named(name).flatMap { it.incoming.resolutionResult.rootComponent } }
     // Files added to a source set or test task classpath directly never show up in a dependency graph, so they

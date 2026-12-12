@@ -794,7 +794,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertNull(ArchRuleParser.discover(source)?.liveRule)
     }
 
-    fun testUnsupportedMethodStyleArchTestIsIgnored() {
+    fun testMethodStyleArchTestIsListedAsMetadataOnlyWhenTheAnnotationResolvesToArchUnit() {
         val file = configureJava(
             """
                 import com.tngtech.archunit.junit.ArchTest;
@@ -809,6 +809,16 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertTrue(ArchRuleSourceFinder.findInFile(file).isEmpty())
+
+        addArchTestAnnotation()
+        val source = ArchRuleSourceFinder.findInFile(file).single() as UnsupportedArchTestSource
+        assertEquals(UnsupportedDeclarationShape.ARCH_TEST_METHOD, source.shape)
+        val discovered = ArchRuleParser.discover(source) ?: error("Expected metadata for the method")
+        assertNull(discovered.liveRule)
+        assertEquals(
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_TEST_METHOD)),
+            discovered.descriptor.supportStatus,
+        )
     }
 
     fun testAmbiguousSimpleArchTestAndArchRuleWithoutImportsAreIgnored() {
@@ -824,7 +834,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertTrue(ArchRuleSourceFinder.findInFile(file).isEmpty())
     }
 
-    fun testNonStaticOrNonFinalArchRuleFieldsAreIgnored() {
+    fun testNonStaticOrNonFinalArchRuleFieldsAreMetadataOnlyWhenTheAnnotationResolvesToArchUnit() {
         val file = configureJava(
             """
                 import com.tngtech.archunit.junit.ArchTest;
@@ -846,6 +856,27 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertTrue(ArchRuleSourceFinder.findInFile(file).isEmpty())
+
+        addArchTestAnnotation()
+        val discoveries = ArchRuleSourceFinder.findInFile(file).mapNotNull(ArchRuleParser::discover)
+        assertEquals(
+            mapOf(
+                "non_static_rule" to UnsupportedDeclarationShape.NOT_STATIC,
+                "non_final_rule" to UnsupportedDeclarationShape.NOT_FINAL,
+            ),
+            discoveries.associate { discovery ->
+                assertNull(discovery.liveRule)
+                val reason = (discovery.descriptor.supportStatus as SupportStatus.Unsupported).reason
+                discovery.ruleName to (reason as UnsupportedReason.UnsupportedDeclaration).shape
+            },
+        )
+    }
+
+    private fun addArchTestAnnotation() {
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+        )
     }
 
     fun testSupportsClassConventionWithResideInAnyPackage() {
@@ -1274,7 +1305,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(expectedCases.keys, sources.keys)
         expectedCases.forEach { (ruleName, expectedCase) ->
             val (family, expectedReason) = expectedCase
-            val source = sources.getValue(ruleName)
+            val source = sources.getValue(ruleName) as ArchRuleSource
             assertEquals(
                 ExactHandlerDecision.Unsupported(expectedReason),
                 ArchRuleParser.classifyExactHandler(family, source, RawCallExtractor.callsWithSource(source.initializer).map { it.first }),
@@ -2106,7 +2137,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         val file = configureJava(code)
         val sources = ArchRuleSourceFinder.findInFile(file)
         assertEquals(1, sources.size)
-        return sources.single()
+        return sources.single() as ArchRuleSource
     }
 
     private fun configureJava(code: String): PsiFile = myFixture.configureByText("ArchitectureRules.java", code)

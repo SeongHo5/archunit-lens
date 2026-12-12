@@ -15,6 +15,9 @@ sealed interface SubjectKind {
     data object Constructors : SubjectKind
     data object Methods : SubjectKind
     data class CustomTransformer(val description: String?) : SubjectKind
+
+    /** The declaration has no rule call chain to read the subject from, such as an `@ArchTest` method. */
+    data object NotDetermined : SubjectKind
 }
 
 /**
@@ -175,6 +178,49 @@ sealed interface UnsupportedReason {
     ) : UnsupportedReason
 
     data object UnsupportedOrAmbiguousRuleChain : UnsupportedReason
+
+    /** The `@ArchTest` member itself has a [shape] that ArchUnit runs but ArchUnit Lens does not evaluate. */
+    data class UnsupportedDeclaration(val shape: UnsupportedDeclarationShape) : UnsupportedReason
+}
+
+/**
+ * Shapes of `@ArchTest` declarations that ArchUnit runs but ArchUnit Lens only lists. ArchUnit Lens evaluates only
+ * `static final` fields declared as `ArchRule` whose initializer is a rule call chain.
+ *
+ * The declaration order is the reporting priority: a declaration with several of these shapes is reported with the
+ * first one, so the shape that decides what the member is (a method, a rule library, a field of another type) comes
+ * before the modifiers, and the modifiers come before the initializer.
+ */
+enum class UnsupportedDeclarationShape {
+    /** `@ArchTest` method, which ArchUnit calls with the imported `JavaClasses`. */
+    ARCH_TEST_METHOD,
+
+    /** `@ArchTest ArchTests` field, which includes the `@ArchTest` members of another class through `ArchTests.in(...)`. */
+    RULE_LIBRARY_INCLUSION,
+
+    /** Field whose declared type is neither `ArchRule` nor a subtype of it, or does not resolve. */
+    NOT_AN_ARCH_RULE_TYPE,
+
+    /** Field that is not `static`; ArchUnit reads it from a new instance of the declaring class. */
+    NOT_STATIC,
+
+    /** Field that is `static` but not `final`. */
+    NOT_FINAL,
+
+    /** Field declared as a subtype of `ArchRule`, such as `ClassesShouldConjunction`, `SliceRule`, or `LayeredArchitecture`. */
+    ARCH_RULE_SUBTYPE,
+
+    /** Field without an initializer. */
+    NO_INITIALIZER,
+
+    /** Initializer wrapped in a cast or a conditional expression. */
+    WRAPPED_INITIALIZER,
+
+    /** Initializer that refers to another field or constant, such as a `GeneralCodingRules` constant. */
+    REFERENCE_INITIALIZER,
+
+    /** Any other initializer that is not a method call chain, such as an object creation or a lambda. */
+    OTHER_INITIALIZER,
 }
 
 /**

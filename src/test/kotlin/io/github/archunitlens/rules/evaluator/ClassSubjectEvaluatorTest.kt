@@ -547,7 +547,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         val file = configureJava(code)
         val sources = ArchRuleSourceFinder.findInFile(file)
         assertEquals(1, sources.size)
-        return sources.single()
+        return sources.single() as ArchRuleSource
     }
 
     private fun configureJava(code: String): PsiFile = myFixture.configureByText("ArchitectureRules.java", code)

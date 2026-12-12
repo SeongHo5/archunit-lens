@@ -389,6 +389,52 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertEmpty(search("HaveSimpleNameEndingWith(suffix="))
     }
 
+    fun testSearchSkipsThePlaceholdersOfAnEntryWithoutARuleCallChain() {
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/com/example/MixedRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                class MixedRules {
+                    @ArchTest
+                    static void method_rule(Object classes) {}
+
+                    // A chain without should() shows the condition "unknown".
+                    @ArchTest
+                    final ArchRule instance_rule = classes().that().areInterfaces();
+                }
+            """.trimIndent(),
+        )
+        val items = project.service<ArchRuleProjectService>().discoveries().toOverviewItems("MixedRules.java")
+        fun search(query: String): List<String> = ArchUnitLensRuleOverviewFormatter
+            .filteredDiscoveries(items, RuleOverviewFilter(searchQuery = query))
+            .map { it.discovery.ruleName }
+        val methodDetails = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = items.filter { it.discovery.ruleName == "method_rule" },
+            metrics = ArchRuleScanMetrics(),
+            filter = RuleOverviewFilter(showDiagnostics = false),
+        )
+
+        assertEquals(listOf("instance_rule", "method_rule"), search("").sorted())
+        assertTrue(methodDetails.contains(ArchUnitLensBundle.message("overview.subject.notDetermined")))
+        assertFalse(methodDetails.contains("unknown", ignoreCase = true))
+        val instanceDetails = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = items.filter { it.discovery.ruleName == "instance_rule" },
+            metrics = ArchRuleScanMetrics(),
+            filter = RuleOverviewFilter(showDiagnostics = false),
+        )
+        assertTrue(instanceDetails.contains(ArchUnitLensBundle.message("overview.condition", "unknown")))
+        assertEquals(listOf("instance_rule"), search("unknown"))
+        assertEquals(listOf("method_rule"), search(ArchUnitLensBundle.message("overview.unsupported.declaration.archTestMethod")))
+        assertEquals(listOf("method_rule"), search(ArchUnitLensBundle.message("overview.hint.declaration.archTestMethod")))
+    }
+
     private fun structuredPredicateRule(
         className: String,
         ruleName: String,

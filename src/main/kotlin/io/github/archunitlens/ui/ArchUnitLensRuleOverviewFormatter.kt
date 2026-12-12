@@ -6,6 +6,7 @@ import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
 
 /**
@@ -194,11 +195,16 @@ internal object ArchUnitLensRuleOverviewFormatter {
         val descriptor = discovery.descriptor
         appendLine(ArchUnitLensBundle.message("overview.rule.index", index, discovery.ruleName))
         appendLine(indented("overview.status", descriptor.supportStatus.label()))
+        discovery.hint()?.let { appendLine(indented("overview.hint", it)) }
         appendLine(indented("overview.subject", descriptor.subject.label()))
-        appendLine(indented("overview.polarity", descriptor.polarity.label()))
+        if (discovery.hasRuleCallChain()) {
+            appendLine(indented("overview.polarity", descriptor.polarity.label()))
+        }
         appendLine(indented("overview.scope", descriptor.scope.label()))
-        appendLine(indented("overview.predicate", descriptor.predicate.display()))
-        appendLine(indented("overview.condition", descriptor.condition.display()))
+        if (discovery.hasRuleCallChain()) {
+            appendLine(indented("overview.predicate", descriptor.predicate.display()))
+            appendLine(indented("overview.condition", descriptor.condition.display()))
+        }
         descriptor.reason?.let { appendLine(indented("overview.reason", it)) }
         appendLine(indented("overview.source", item.sourceFileName ?: discovery.ruleName))
         if (includeDiagnostic) {
@@ -223,20 +229,28 @@ internal object ArchUnitLensRuleOverviewFormatter {
         val query = searchQuery.trim()
         if (query.isEmpty()) return true
         val descriptor = discovery.descriptor
+        val callChainLines = if (discovery.hasRuleCallChain()) {
+            listOf(descriptor.polarity.label(), descriptor.predicate.display(), descriptor.condition.display())
+        } else {
+            emptyList()
+        }
         val haystack = listOfNotNull(
             discovery.ruleName,
             descriptor.subject.label(),
-            descriptor.polarity.label(),
             descriptor.scope.label(),
-            descriptor.predicate.display(),
-            descriptor.condition.display(),
             descriptor.reason,
             descriptor.supportStatus.label(),
             discovery.unsupportedReasonLabel(),
+            discovery.hint(),
             sourceFileName,
-        )
+        ) + callChainLines
         return haystack.any { it.contains(query, ignoreCase = true) }
     }
+
+    /** Without a rule call chain the polarity, predicate, and condition are placeholders, so they are neither shown nor searched. */
+    private fun DiscoveredArchRule.hasRuleCallChain(): Boolean = descriptor.subject != SubjectKind.NotDetermined
+
+    private fun DiscoveredArchRule.hint(): String? = (descriptor.supportStatus as? SupportStatus.Unsupported)?.reason?.hint()
 
     private fun DiscoveredArchRule.unsupportedReasonLabel(): String? = when (val status = descriptor.supportStatus) {
         SupportStatus.Supported -> null
