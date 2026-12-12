@@ -55,5 +55,9 @@ modifier 뒤에 다른 호출이 이어지면 rule 전체를 metadata로만 보�
 access predicate, method reference, unsupported sibling은 metadata-only로 유지합니다. 지원/미지원 rule, scope, reason, unsupported reason,
 scan metrics는 ArchUnit Lens tool window에서 확인할 수 있습니다.
 </p>
+<p>
+IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가하지 않고 Rule Overview도 새로 고치지 않습니다.
+인덱싱 전에 표시된 warning은 인덱싱이 끝날 때까지 갱신되지 않습니다.
+</p>
 </body>
 </html>

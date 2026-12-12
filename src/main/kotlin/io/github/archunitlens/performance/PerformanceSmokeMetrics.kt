@@ -41,9 +41,7 @@ class PerformanceSmokeMetrics {
                 "archRuleSources=${metrics.archRuleSources}, " +
                 "packageLookupCacheEntries=${metrics.packageLookupCacheEntries}, " +
                 "packageLookupCacheHits=${metrics.packageLookupCacheHits}, " +
-                "packageLookupCacheMisses=${metrics.packageLookupCacheMisses}, " +
-                "indexingStatus=${metrics.indexingStatus}, " +
-                "staleCacheFallback=${metrics.staleCacheFallback}",
+                "packageLookupCacheMisses=${metrics.packageLookupCacheMisses}",
         )
         performanceSmokeMetricsLog.info("Performance smoke metric for ${project.name}: $elapsedMillis ms")
         performanceSmokeMetricsLog.info(metricLine)

@@ -3,7 +3,6 @@ package io.github.archunitlens.inspections
 import com.intellij.codeInspection.LocalInspectionTool
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
-import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.PsiAnnotation
@@ -75,7 +74,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             .filter { it.isEnabledBy(settings) }
 
         val dependencyRules = rules.filterIsInstance<PackageDependencyBanRule>()
-        val dependencyChecksAllowedAtBuild = dependencyRules.isNotEmpty() && !DumbService.isDumb(holder.project)
+        val dependencyChecksAllowedAtBuild = dependencyRules.isNotEmpty()
         val forbiddenImportMatches: Map<String, ForbiddenDependencyMatch> = if (!dependencyChecksAllowedAtBuild) {
             emptyMap()
         } else {
@@ -107,7 +106,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val methodMetaAnnotationRules = rules.filterIsInstance<MethodMetaAnnotationRule>()
         val memberConventionRules = rules.filterIsInstance<MemberConventionRule>()
         val classConventionRules = rules.filterIsInstance<ClassConventionRule>()
-            .filterNot { rule -> DumbService.isDumb(holder.project) && rule.suppressDuringDumbMode }
         val codeAccessRules = rules.filterIsInstance<NoClassesCodeAccessRule>()
         val fieldAccessRulesByName = codeAccessRules
             .flatMap { rule -> rule.condition.codeAccessLeaves().filterIsInstance<ConditionExpr.AccessField>().map { rule to it } }
@@ -120,13 +118,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val constructorCallRulesByClassName = constructorCallRules.groupBy { (_, condition) ->
             condition.ownerQualifiedName.substringAfterLast('.').substringAfterLast('$')
         }
-        val codeAccessAllowedAtBuild = !DumbService.isDumb(holder.project)
         val codeAccessReporter = CodeAccessReporter(holder)
         val memberClassPredicateCache = ClassPredicateEvaluationCache()
 
         return object : JavaElementVisitor() {
             override fun visitReferenceExpression(expression: PsiReferenceExpression) {
-                if (!codeAccessAllowedAtBuild || DumbService.isDumb(holder.project)) return
                 if (expression.parent is PsiMethodCallExpression) return
                 if (PsiTreeUtil.getParentOfType(expression, PsiImportStatement::class.java) != null) return
                 val candidates = fieldAccessRulesByName[expression.referenceName] ?: return
@@ -144,7 +140,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
-                if (!codeAccessAllowedAtBuild || DumbService.isDumb(holder.project)) return
                 val referenceName = expression.methodExpression.referenceName
                 if (referenceName == "this" || referenceName == "super") {
                     if (constructorCallRules.isEmpty()) return
@@ -176,7 +171,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitNewExpression(expression: PsiNewExpression) {
-                if (!codeAccessAllowedAtBuild || DumbService.isDumb(holder.project)) return
                 if (expression.anonymousClass != null) return
                 val classReference = expression.classReference ?: return
                 val candidates = constructorCallRulesByClassName[classReference.referenceName] ?: return
@@ -194,7 +188,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitImportStatement(statement: PsiImportStatement) {
-                if (!dependencyChecksAllowedAtBuild || DumbService.isDumb(holder.project) || statement.isOnDemand) return
+                if (!dependencyChecksAllowedAtBuild || statement.isOnDemand) return
                 forbiddenImportMatches[statement.qualifiedName]
                     ?.let { match ->
                         val violation = ArchUnitViolation.ForbiddenDependency(
@@ -212,7 +206,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitReferenceElement(reference: PsiJavaCodeReferenceElement) {
-                if (!dependencyChecksAllowedAtBuild || DumbService.isDumb(holder.project)) return
+                if (!dependencyChecksAllowedAtBuild) return
                 if (PsiTreeUtil.getParentOfType(reference, PsiImportStatement::class.java) != null) return
                 val targetClass = reference.resolve() as? PsiClass ?: return
                 val targetQualifiedName = targetClass.qualifiedName ?: return
@@ -281,9 +275,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             *violation.quickFixes(),
                         )
                     }
-                if (!DumbService.isDumb(holder.project)) {
-                    reportImplicitMembers(aClass)
-                }
+                reportImplicitMembers(aClass)
                 interfaceNamingRules
                     .filter {
                         aClass.isInterface &&
@@ -425,7 +417,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitMethod(method: PsiMethod) {
-                if (!DumbService.isDumb(holder.project) && !method.isConstructor) {
+                if (!method.isConstructor) {
                     memberConventionRules
                         .filter { it.subject == MemberSubjectKind.Methods }
                         .filter {
@@ -446,7 +438,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                                 )
                             }
                         }
-                } else if (!DumbService.isDumb(holder.project)) {
+                } else {
                     memberConventionRules
                         .filter { it.subject == MemberSubjectKind.Constructors }
                         .filter {
@@ -490,7 +482,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitField(field: PsiField) {
-                if (DumbService.isDumb(holder.project)) return
                 memberConventionRules
                     .filter { it.subject == MemberSubjectKind.Fields }
                     .filter {

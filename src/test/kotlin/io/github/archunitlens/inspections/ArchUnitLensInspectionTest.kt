@@ -26,7 +26,6 @@ import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.SmartPointerManager
 import com.intellij.psi.util.PsiTreeUtil
-import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
@@ -2374,16 +2373,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningHighlights().isEmpty())
 
         myFixture.configureByText(
-            "DumbImplicitCall.java",
-            "package com.example; class DumbImplicitCall { void run() { new org.example.ImplicitTarget(); } }",
+            "ImplicitCall.java",
+            "package com.example; class ImplicitCall { void run() { new org.example.ImplicitTarget(); } }",
         )
-        DumbModeTestUtils.runInDumbModeSynchronously(project) {
-            val file = myFixture.file as PsiJavaFile
-            val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
-            val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
-            PsiTreeUtil.findChildrenOfType(file, PsiNewExpression::class.java).forEach(visitor::visitNewExpression)
-            assertTrue(holder.results.isEmpty())
-        }
+        assertEquals(1, warningHighlights().size)
     }
 
     fun testExactCodeAccessIncludesAccessesInsideTargetClassLambdas() {
@@ -2407,7 +2400,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals("printStackTrace", myFixture.file.text.substring(warnings.single().startOffset, warnings.single().endOffset))
     }
 
-    fun testExactCodeAccessFailsClosedForUnresolvedAndDumbMode() {
+    fun testExactCodeAccessFailsClosedForUnresolvedSymbols() {
         addCodeAccessJdkStubs()
         addArchitectureRulesFixture("exactCodeAccess")
         myFixture.configureByText(
@@ -2417,21 +2410,13 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningHighlights().isEmpty())
 
         myFixture.configureByText(
-            "DumbAccess.java",
-            "package com.example; class DumbAccess { void run(java.lang.Throwable failure) { java.lang.System.out.println(); failure.printStackTrace(); } }",
+            "ResolvedAccess.java",
+            "package com.example; class ResolvedAccess { void run(java.lang.Throwable failure) { java.lang.System.out.println(); failure.printStackTrace(); } }",
         )
         assertEquals(listOf("out", "printStackTrace"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
-        DumbModeTestUtils.runInDumbModeSynchronously(project) {
-            val file = myFixture.file as PsiJavaFile
-            val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
-            val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
-            PsiTreeUtil.findChildrenOfType(file, PsiReferenceExpression::class.java).forEach(visitor::visitReferenceExpression)
-            PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java).forEach(visitor::visitMethodCallExpression)
-            assertTrue(holder.results.isEmpty())
-        }
     }
 
-    fun testSignatureCodeAccessFailsClosedForUnresolvedAndDumbMode() {
+    fun testSignatureCodeAccessFailsClosedForUnresolvedSymbols() {
         addSignatureCodeAccessStubs()
         addArchitectureRulesFixture("signatureCodeAccessPerformance")
         myFixture.configureByText(
@@ -2442,21 +2427,12 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningHighlights().isEmpty())
 
         myFixture.configureByText(
-            "DumbSignatureAccess.java",
-            "package com.example; class DumbSignatureAccess { void run(java.lang.Throwable failure, java.util.List items) { " +
+            "ResolvedSignatureAccess.java",
+            "package com.example; class ResolvedSignatureAccess { void run(java.lang.Throwable failure, java.util.List items) { " +
                 "java.lang.System.out.println(); failure.printStackTrace(); " +
                 "new org.springframework.data.domain.PageImpl(items); } }",
         )
         assertTrue(warningHighlights().isNotEmpty())
-        DumbModeTestUtils.runInDumbModeSynchronously(project) {
-            val file = myFixture.file as PsiJavaFile
-            val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
-            val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
-            PsiTreeUtil.findChildrenOfType(file, PsiReferenceExpression::class.java).forEach(visitor::visitReferenceExpression)
-            PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java).forEach(visitor::visitMethodCallExpression)
-            PsiTreeUtil.findChildrenOfType(file, PsiNewExpression::class.java).forEach(visitor::visitNewExpression)
-            assertTrue(holder.results.isEmpty())
-        }
     }
 
     fun testSignatureCodeAccessFailsClosedWhenAnyRuleSiblingUsesCustomWhere() {
@@ -2797,36 +2773,6 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningDescriptions().isEmpty())
     }
 
-    fun testStaticClassFactsDoNotWarnDuringDumbModeWhileExistingRulesStillDo() {
-        addArchitectureRules(
-            """
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class ArchitectureRules {
-                    @ArchTest static final ArchRule existing_interface = classes().should().beInterfaces();
-                    @ArchTest static final ArchRule new_record = classes().should().beRecords();
-                }
-            """.trimIndent(),
-        )
-        val candidateFile = myFixture.configureByText(
-            "Candidate.java",
-            "package com.example; class Candidate {}",
-        ) as PsiJavaFile
-        val service = project.service<ArchRuleProjectService>()
-        assertEquals(2, service.rulesForPackage(candidateFile.packageName).size)
-
-        DumbModeTestUtils.runInDumbModeSynchronously(project) {
-            val holder = ProblemsHolder(InspectionManager.getInstance(project), candidateFile, false)
-            val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
-            visitor.visitClass(candidateFile.classes.single())
-
-            val problems = holder.results
-            assertEquals(1, problems.size)
-            assertTrue(problems.single().descriptionTemplate.contains(ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")))
-        }
-    }
-
     fun testMethodAndConstructorDeclarationConventionsHighlightExplicitAndImplicitUtilityDeclarations() {
         addMemberConventionStubs()
         addArchitectureRulesFixture("methodConstructorConventions")
@@ -2968,29 +2914,6 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
 
         assertTrue(warningDescriptions().isEmpty())
-    }
-
-    fun testMemberConventionDoesNotRegisterWarningsDuringDumbMode() {
-        addMemberConventionStubs()
-        addArchitectureRulesFixture("methodConstructorConventions")
-        addControllerSuffixRule("SuffixRules.java")
-        myFixture.configureByText(
-            "Utility.java",
-            "package com.example.util.controller; class Utility { void notStatic() {} }",
-        )
-        assertEquals(3, warningDescriptions().size)
-
-        DumbModeTestUtils.runInDumbModeSynchronously(project) {
-            val file = myFixture.file as PsiJavaFile
-            val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
-            val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
-            val utilityClass = file.classes.single()
-            visitor.visitClass(utilityClass)
-            utilityClass.methods.forEach(visitor::visitMethod)
-
-            assertEquals(1, holder.results.size)
-            assertTrue(holder.results.single().descriptionTemplate.contains("controller_classes_should_end_with_controller"))
-        }
     }
 
     fun testUnsupportedMemberConventionSiblingProducesNoWarning() {
@@ -3204,35 +3127,6 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
         assertTrue(project.service<ArchRuleProjectService>().rulesForPackage("com.example").any { it is MemberConventionRule })
         assertTrue(warningDescriptions().isEmpty())
-    }
-
-    fun testCachedNegativeMemberRuleProducesNoWarningDuringDumbMode() {
-        addNegativeMemberStubs()
-        addArchitectureRules(
-            """
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-                class ArchitectureRules {
-                    @ArchTest static final ArchRule no_value_fields = noFields().should()
-                            .beAnnotatedWith(com.example.Value.class);
-                }
-            """.trimIndent(),
-        )
-        myFixture.configureByText(
-            "Candidate.java",
-            "package com.example; class Candidate { @com.example.Value String field; }",
-        )
-        assertEquals(1, warningDescriptions().size)
-
-        DumbModeTestUtils.runInDumbModeSynchronously(project) {
-            val file = myFixture.file as PsiJavaFile
-            val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
-            val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
-            visitor.visitField(file.classes.single().fields.single())
-
-            assertTrue(holder.results.isEmpty())
-        }
     }
 
     fun testNegativeBeanFieldInjectionRuleSupportsDeclaringAndMemberMetaAnnotations() {

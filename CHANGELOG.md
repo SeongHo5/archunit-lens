@@ -15,6 +15,7 @@
 - Showed "No rules apply to this package (N in total)" in the Rule Overview when **Current file only** is on and the project has rules but none applies to the current package, instead of the "not discovered" text. The empty overview no longer asks to open rule sources, since discovery searches the whole project through the index; it now describes the discovered declaration form, the scan exclusions, and the support matrix, and lists likely causes: ArchUnit missing from the project libraries, candidate files skipped by scan exclusions, and `@ArchTest` files without a `static final ArchRule` field.
 - Skipped rule files in source roots marked as generated sources regardless of the scan exclusion setting, so generated roots that a build import registers as content roots of their own (for example Gradle annotation-processor output below `build/generated`) stay excluded.
 - Changed the scan exclusion default from `build/generated,generated` to `generated`, which excludes the same directories under whole-directory matching. A stored value equal to the previous default is migrated on load; customized values are kept and read as directory names.
+- Removed the `indexing` and `stale fallback` values from the Rule Overview scan line and the `ArchUnit Lens scan completed` log line. ArchUnit Lens does not evaluate rules or refresh the Rule Overview while the IDE indexes, so these values were always `smart` and `no`.
 
 ### Fixed
 
