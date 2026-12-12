@@ -336,9 +336,10 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             createPanel = {
                 ArchUnitLensRuleOverviewPanel(
                     project,
-                    readDiscoveries = { packageName ->
+                    readDiscoveries = { currentFile ->
                         reads.incrementAndGet()
-                        project.service<ArchRuleProjectService>().discoverySnapshot(packageName)
+                        val service = project.service<ArchRuleProjectService>()
+                        if (currentFile == null) service.discoverySnapshot() else service.discoverySnapshot(currentFile.file, currentFile.packageName)
                     },
                     isOverviewVisible = { true },
                 )
@@ -378,9 +379,10 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             createPanel = {
                 ArchUnitLensRuleOverviewPanel(
                     project,
-                    readDiscoveries = { packageName ->
+                    readDiscoveries = { currentFile ->
                         reads.incrementAndGet()
-                        project.service<ArchRuleProjectService>().discoverySnapshot(packageName)
+                        val service = project.service<ArchRuleProjectService>()
+                        if (currentFile == null) service.discoverySnapshot() else service.discoverySnapshot(currentFile.file, currentFile.packageName)
                     },
                 )
             },

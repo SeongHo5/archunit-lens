@@ -79,7 +79,7 @@ private fun statusMarker(
             else -> "ruleFile.marker.metadataOnly"
         },
     )
-    val tooltip = ruleStatusTooltip(headline, discovery)
+    val tooltip = ruleStatusTooltip(headline, discovery, identifier.project.hasSeveralModules())
     return LineMarkerInfo(
         identifier,
         identifier.textRange,
@@ -94,6 +94,7 @@ private fun statusMarker(
 private fun ruleStatusTooltip(
     headline: String,
     discovery: DiscoveredArchRule,
+    showModules: Boolean,
 ): String {
     val descriptor = discovery.descriptor
     val hint = discovery.statusHint()
@@ -106,6 +107,10 @@ private fun ruleStatusTooltip(
         .append(ArchUnitLensBundle.message("overview.subject", descriptor.subject.label()))
         .br()
         .apply { if (!discovery.executionPathUnconfirmed) append(ArchUnitLensBundle.message("overview.scope", descriptor.scope.label())).br() }
+        .apply {
+            val modulesShown = discovery.executionPaths.isNotEmpty() && (showModules || discovery.executionPaths.any { it.module == null })
+            if (modulesShown) append(ArchUnitLensBundle.message("overview.modules", discovery.moduleLabel())).br()
+        }
         .append(ArchUnitLensBundle.message("ruleFile.marker.showInOverview"))
         .wrapWithHtmlBody()
         .toString()

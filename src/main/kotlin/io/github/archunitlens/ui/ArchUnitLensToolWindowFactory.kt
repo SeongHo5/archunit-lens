@@ -32,6 +32,7 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.declaringModuleName
 import io.github.archunitlens.settings.ARCH_UNIT_LENS_SETTINGS_CHANGED
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsListener
@@ -85,8 +86,9 @@ class ArchUnitLensToolWindowFactory : ToolWindowFactory {
  */
 internal class ArchUnitLensRuleOverviewPanel(
     private val project: Project,
-    private val readDiscoveries: (packageName: String?) -> ArchRuleDiscoverySnapshot = { packageName ->
-        project.service<ArchRuleProjectService>().discoverySnapshot(packageName)
+    private val readDiscoveries: (currentFile: CurrentJavaFile?) -> ArchRuleDiscoverySnapshot = { currentFile ->
+        val service = project.service<ArchRuleProjectService>()
+        if (currentFile == null) service.discoverySnapshot() else service.discoverySnapshot(currentFile.file, currentFile.packageName)
     },
     private val isOverviewVisible: (() -> Boolean)? = null,
 ) : JPanel(BorderLayout()),
@@ -341,12 +343,14 @@ internal class ArchUnitLensRuleOverviewPanel(
     }
 
     private fun readRuleOverviewSnapshot(request: RuleOverviewRefreshRequest): RuleOverviewSnapshot {
-        val currentPackage = packageNameForJavaFile(project, request.selectedFile)
-        val discoverySnapshot = readDiscoveries(currentPackage?.takeIf { request.currentFileOnly })
+        val currentFile = currentJavaFile(project, request.selectedFile)
+        val discoverySnapshot = readDiscoveries(currentFile?.takeIf { request.currentFileOnly })
         return RuleOverviewSnapshot(
-            currentPackage = currentPackage,
+            currentPackage = currentFile?.packageName,
             currentFileOnly = request.currentFileOnly,
-            discoveries = discoverySnapshot.discoveries.map { it.toOverviewItem() }.withShownNames(),
+            discoveries = project.hasSeveralModules().let { several ->
+                discoverySnapshot.discoveries.map { it.toOverviewItem(several) }.withShownNames()
+            },
             metrics = discoverySnapshot.scanMetrics,
             emptyStateDiagnosis = diagnoseEmptyState(discoverySnapshot.scanMetrics),
         )
@@ -429,15 +433,21 @@ internal class ArchUnitLensRuleOverviewPanel(
     }
 }
 
-private fun packageNameForJavaFile(
+/** The Java file selected in the editor, whose rules the "current file only" filter lists. */
+internal class CurrentJavaFile(
+    val file: VirtualFile,
+    val packageName: String,
+)
+
+private fun currentJavaFile(
     project: Project,
     selectedFile: VirtualFile?,
-): String? {
+): CurrentJavaFile? {
     if (project.isDisposed || selectedFile?.isValid != true) {
         return null
     }
     val psiFile = selectedFile.let { PsiManager.getInstance(project).findFile(it) } as? PsiJavaFile ?: return null
-    return psiFile.packageName
+    return CurrentJavaFile(selectedFile, psiFile.packageName)
 }
 
 /** Checks the whole project scope, including libraries. */
@@ -493,7 +503,13 @@ private fun RuleOverviewItem.selectionKey(): RuleOverviewSelectionKey = RuleOver
     id = discovery.id,
 )
 
-private fun DiscoveredArchRule.toOverviewItem(): RuleOverviewItem {
+private fun DiscoveredArchRule.toOverviewItem(showPathModules: Boolean): RuleOverviewItem {
     val sourceFile = descriptor.sourcePointer.virtualFile
-    return RuleOverviewItem(this, sourceFileName = sourceFile?.name, sourceFileUrl = sourceFile?.url)
+    return RuleOverviewItem(
+        this,
+        sourceFileName = sourceFile?.name,
+        sourceFileUrl = sourceFile?.url,
+        showPathModules = showPathModules,
+        declaringModule = descriptor.sourcePointer.declaringModuleName(),
+    )
 }

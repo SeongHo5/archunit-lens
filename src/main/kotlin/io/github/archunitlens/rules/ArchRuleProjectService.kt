@@ -9,6 +9,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.roots.ProjectRootModificationTracker
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiMember
@@ -41,16 +42,44 @@ class ArchRuleProjectService(private val project: Project) {
     private val cache = AtomicReference(ArchRuleCacheSnapshot())
 
     /**
-     * Returns live rules that apply to [packageName]. The caller must hold an IntelliJ read action.
+     * Returns live rules that apply to some file of [packageName]: an execution path includes the package, and the rule's
+     * selector can select a class of it. Whether a path imports a given file of the package also depends on the file's
+     * module, see [fileRules]. The caller must hold an IntelliJ read action.
      */
     @RequiresReadLock
     fun rulesForPackage(packageName: String): List<LiveArchRule> = discoverySnapshot(packageName).discoveries.mapNotNull { it.liveRule }
 
     /**
-     * Returns discovered rules that apply to [packageName]. The caller must hold an IntelliJ read action.
+     * Returns discovered rules that apply to some file of [packageName], as [rulesForPackage] does. The caller must hold
+     * an IntelliJ read action.
      */
     @RequiresReadLock
     fun discoveriesForPackage(packageName: String): List<DiscoveredArchRule> = discoverySnapshot(packageName).discoveries
+
+    /**
+     * The rules that apply to [file], whose package is [packageName], with what each imports besides it: a rule applies
+     * when one of its execution paths imports the file, because the file's package is in the path's scope and the file
+     * is on the test runtime classpath of the module the path's test class runs in. The package step is cached per package; the
+     * file step reads the file's source root once and answers each module's classpath from a cache that lives until the
+     * next collection.
+     */
+    @RequiresReadLock
+    internal fun fileRules(
+        file: VirtualFile,
+        packageName: String,
+    ): FileRules {
+        currentDiscoverySnapshot()
+        val (snapshot, packageDiscoveries) = packageDiscoveries(packageName)
+        val context = fileContextOf(project, file, packageName)
+        val classpaths = snapshot.classpaths ?: ModuleClasspaths(project)
+        return FileRules(
+            project = project,
+            file = context,
+            discoveries = packageDiscoveries.filter { discovery -> discovery.executionPaths.any { it.importsFile(context, classpaths) } },
+            classpaths = classpaths,
+            scanMetrics = snapshot.scanMetrics,
+        )
+    }
 
     /**
      * Returns all discovered rules. The caller must hold an IntelliJ read action.
@@ -82,9 +111,17 @@ class ArchRuleProjectService(private val project: Project) {
         return if (packageName == null) {
             snapshot.toDiscoverySnapshot()
         } else {
-            packageDiscoverySnapshot(packageName)
+            val (packageSnapshot, discoveries) = packageDiscoveries(packageName)
+            ArchRuleDiscoverySnapshot(discoveries, packageSnapshot.scanMetrics)
         }
     }
+
+    /** The discoveries that apply to [file], whose package is [packageName], with the current scan metrics. */
+    @RequiresReadLock
+    internal fun discoverySnapshot(
+        file: VirtualFile,
+        packageName: String,
+    ): ArchRuleDiscoverySnapshot = fileRules(file, packageName).let { ArchRuleDiscoverySnapshot(it.discoveries, it.scanMetrics) }
 
     private fun currentDiscoverySnapshot(): ArchRuleCacheSnapshot {
         while (true) {
@@ -115,6 +152,7 @@ class ArchRuleProjectService(private val project: Project) {
                 executionGraph = discoveryResult.executionGraph,
                 packageLookupModificationCount = currentModificationCount,
                 scanMetrics = discoveryResult.scanMetrics,
+                classpaths = ModuleClasspaths(project),
             )
             if (cache.compareAndSet(cachedSnapshot, nextSnapshot)) {
                 return nextSnapshot
@@ -122,7 +160,7 @@ class ArchRuleProjectService(private val project: Project) {
         }
     }
 
-    private fun packageDiscoverySnapshot(packageName: String): ArchRuleDiscoverySnapshot {
+    private fun packageDiscoveries(packageName: String): Pair<ArchRuleCacheSnapshot, List<DiscoveredArchRule>> {
         while (true) {
             val cachedSnapshot = cache.get()
             val currentModificationCount = PsiModificationTracker.getInstance(project).modificationCount
@@ -147,7 +185,7 @@ class ArchRuleProjectService(private val project: Project) {
                 ).withUpdatedPackageLookupMetrics()
             }
             if (cache.compareAndSet(cachedSnapshot, nextSnapshot)) {
-                return nextSnapshot.toDiscoverySnapshot(packageName)
+                return nextSnapshot to nextSnapshot.packageDiscoveries.getValue(packageName)
             }
         }
     }
@@ -193,7 +231,7 @@ class ArchRuleProjectService(private val project: Project) {
                     scanExclusions.exclusionReason(file, projectFileIndex) == null
             },
         )
-        val graph = executionGraph.result
+        val graph = ExecutionPathsWithModules(executionGraph.result, projectFileIndex)
         val nextRuleFiles = mutableMapOf<String, CachedRuleFile>()
         val rules = mutableListOf<DiscoveredArchRule>()
         pendingFiles.forEach { pending ->
@@ -259,7 +297,7 @@ class ArchRuleProjectService(private val project: Project) {
     private fun parseRuleFile(
         pending: PendingRuleFile,
         sources: List<ArchTestSource>,
-        graph: ExecutionGraphResult,
+        graph: ExecutionPathsWithModules,
         environment: ArchRuleFileEnvironment,
     ): CachedRuleFile {
         val members = sources.map { RuleMemberIdentity(it, pending.fileUrl) }
@@ -346,6 +384,8 @@ private data class ArchRuleCacheSnapshot(
     val packageLookupCacheHits: Int = 0,
     val packageLookupCacheMisses: Int = 0,
     val scanMetrics: ArchRuleScanMetrics = ArchRuleScanMetrics(),
+    /** Answers about module classpaths, valid for the project roots this snapshot was collected with. */
+    val classpaths: ModuleClasspaths? = null,
 )
 
 private data class IndexedRuleCandidates(
@@ -392,12 +432,42 @@ private fun ArchRuleScanMetrics.withPackageLookupMetrics(
     packageLookupCacheMisses = packageLookupCacheMisses,
 )
 
-private fun ArchRuleCacheSnapshot.toDiscoverySnapshot(
-    packageName: String? = null,
-): ArchRuleDiscoverySnapshot = ArchRuleDiscoverySnapshot(
-    discoveries = packageName?.let { packageDiscoveries.getValue(it) } ?: discoveries,
+private fun ArchRuleCacheSnapshot.toDiscoverySnapshot(): ArchRuleDiscoverySnapshot = ArchRuleDiscoverySnapshot(
+    discoveries = discoveries,
     scanMetrics = scanMetrics,
 )
+
+/**
+ * The rules that apply to one inspected [file], in discovery order, and what each of them imports besides that file.
+ * It holds PSI-free values only, but it is meant for one inspection pass.
+ */
+internal class FileRules(
+    private val project: Project,
+    val file: FileContext,
+    val discoveries: List<DiscoveredArchRule>,
+    private val classpaths: ModuleClasspaths,
+    val scanMetrics: ArchRuleScanMetrics,
+) {
+    /**
+     * The classes that [rule] imports together with [file]: a class whose file is imported by one of the rule's paths
+     * that import [file] too.
+     */
+    @RequiresReadLock
+    fun importedClasses(rule: LiveArchRule): ImportedClasses {
+        val paths = discoveries.firstOrNull { it.liveRule === rule }?.executionPaths.orEmpty().filter { it.importsFile(file, classpaths) }
+        if (paths.isEmpty()) return ImportedClasses { false }
+        return ImportedClasses { aClass ->
+            val javaFile = aClass.containingFile as? PsiJavaFile
+            val virtualFile = javaFile?.virtualFile
+            if (virtualFile == null) {
+                false
+            } else {
+                val context = fileContextOf(project, virtualFile, javaFile.packageName)
+                paths.any { it.importsFile(context, classpaths) }
+            }
+        }
+    }
+}
 
 internal data class ArchRuleScanMetrics(
     val indexedJavaCandidateFiles: Int = 0,
@@ -463,7 +533,7 @@ private class CachedRuleFile(
     }
 
     /** This entry with the execution paths [graph] gives its discoveries, which do not change how a rule is parsed. */
-    fun withExecutionPaths(graph: ExecutionGraphResult): CachedRuleFile {
+    fun withExecutionPaths(graph: ExecutionPathsWithModules): CachedRuleFile {
         val updated = discoveries.mapIndexed { index, discovery ->
             val paths = graph.pathsOf(members[discoveryMembers[index]])
             if (paths == discovery.executionPaths) discovery else discovery.copy(executionPaths = paths)
@@ -515,14 +585,33 @@ private sealed interface MemberStatus {
     data object Ignored : MemberStatus
 }
 
-private fun ExecutionGraphResult.statusOf(member: RuleMemberIdentity): MemberStatus {
-    val paths = pathsOf(member)
-    if (paths.isNotEmpty()) return MemberStatus.Runs(AnalyzeScope.union(paths.map(ExecutionPath::scope)))
-    val ignored = member.declaringClassIgnored || member.key in ignoredKeys
-    return if (ignored) MemberStatus.Ignored else MemberStatus.Unconfirmed
-}
+/**
+ * The paths of an [ExecutionGraphResult] with the module of each path's test class, looked up once per file in this
+ * collection. The graph itself holds no module, so a root change that moves a file to another module changes only this
+ * step, which every collection repeats.
+ */
+private class ExecutionPathsWithModules(
+    private val graph: ExecutionGraphResult,
+    private val projectFileIndex: ProjectFileIndex,
+) {
+    private val modules = HashMap<String, String?>()
+    private val resolved = HashMap<DeclaredRuleKey, List<ExecutionPath>>()
 
-private fun ExecutionGraphResult.pathsOf(member: RuleMemberIdentity): List<ExecutionPath> = paths[member.key].orEmpty()
+    fun pathsOf(member: RuleMemberIdentity): List<ExecutionPath> = resolved.getOrPut(member.key) {
+        graph.paths[member.key].orEmpty().map { path -> path.copy(module = moduleOf(path.runnableFileUrl)) }
+    }
+
+    fun statusOf(member: RuleMemberIdentity): MemberStatus {
+        val paths = graph.paths[member.key].orEmpty()
+        if (paths.isNotEmpty()) return MemberStatus.Runs(AnalyzeScope.union(paths.map(ExecutionPath::scope)))
+        val ignored = member.declaringClassIgnored || member.key in graph.ignoredKeys
+        return if (ignored) MemberStatus.Ignored else MemberStatus.Unconfirmed
+    }
+
+    private fun moduleOf(fileUrl: String): String? = modules.getOrPut(fileUrl) {
+        VirtualFileManager.getInstance().findFileByUrl(fileUrl)?.let(projectFileIndex::getModuleForFile)?.name
+    }
+}
 
 private val LOG = Logger.getInstance(ArchRuleProjectService::class.java)
 

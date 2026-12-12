@@ -1,5 +1,10 @@
 package io.github.archunitlens.rules
 
+import com.intellij.openapi.roots.ProjectFileIndex
+import com.intellij.psi.PsiElement
+import com.intellij.psi.SmartPsiElementPointer
+import com.intellij.util.concurrency.annotations.RequiresReadLock
+
 /**
  * Identity of one `@ArchTest` declaration: the JVM binary name of its declaring class, the kind of the member, and its
  * name. ArchUnit's JUnit 5 engine builds the unique id of a rule from the same parts (its `class`, `field`, and `method`
@@ -49,9 +54,7 @@ data class RuleId(
  * packages are told apart, and every other rule keeps its short name.
  *
  * Equal ids get the same name: a class of the same binary name declared in two files (in two modules), or members of
- * the same name in local or anonymous classes. The user then sees two entries of the same text: two Rule Overview rows
- * that select and open their own files, or a warning that names both rules but whose Alt+Enter popup shows only one
- * "Go to ArchUnit rule" fix, because the platform merges fixes of the same class and text into one entry. Two qualified
+ * the same name in local or anonymous classes. The overload for rules tells the first apart by module. Two qualified
  * labels can also be equal when a `$` is part of a class's own name, see [RuleId.label].
  */
 fun shownRuleNames(ids: Collection<RuleId>): Map<RuleId, String> {
@@ -59,3 +62,35 @@ fun shownRuleNames(ids: Collection<RuleId>): Map<RuleId, String> {
     val idsPerLabel = distinctIds.groupingBy { it.label }.eachCount()
     return distinctIds.associateWith { if (idsPerLabel.getValue(it.label) > 1) it.qualifiedLabel else it.label }
 }
+
+/**
+ * The names under which the distinct [rules] are shown together: the [shownRuleNames] of their ids, and for rules of
+ * equal ids, such as a class of one binary name declared in two modules, that name followed by the module that
+ * declares each, `ArchitectureTest.rule [app]`. Without the module, the user would see two Rule Overview rows of one
+ * text, or a warning that names both rules under one name and whose two "Go to ArchUnit rule" fixes the platform
+ * merges into one entry, because they have the same class and text. [module] is asked only for rules of equal ids;
+ * rules of equal ids in one module, as two files of one class in one module or members of the same name in local or
+ * anonymous classes, keep one name and are told apart by file.
+ */
+fun <T> shownRuleNames(
+    rules: Collection<T>,
+    id: (T) -> RuleId,
+    module: (T) -> String?,
+): Map<T, String> {
+    val distinctRules = rules.distinct()
+    val names = shownRuleNames(distinctRules.map(id))
+    val modules = distinctRules.groupBy(id).values
+        .filter { it.size > 1 }
+        .flatMap { equalIds -> equalIds.map { it to module(it) }.takeIf { pairs -> pairs.map { it.second }.distinct().size > 1 }.orEmpty() }
+        .toMap()
+    return distinctRules.associateWith { rule ->
+        val name = names.getValue(id(rule))
+        modules[rule]?.let { "$name [$it]" } ?: name
+    }
+}
+
+/** The name of the module whose file declares the element of this pointer, or `null` when it is not in a module. */
+@RequiresReadLock
+fun SmartPsiElementPointer<out PsiElement>.declaringModuleName(): String? = virtualFile
+    ?.let { ProjectFileIndex.getInstance(project).getModuleForFile(it) }
+    ?.name

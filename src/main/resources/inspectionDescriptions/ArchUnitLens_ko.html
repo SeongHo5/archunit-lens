@@ -78,7 +78,8 @@ rule 전체를 metadata로만 보존합니다. 프로젝트 provider와 option�
 <p>
 rule은 ArchUnit JUnit 5 engine처럼 그 rule을 실행하는 test class 범위의 합집합에 적용됩니다.
 <code>@AnalyzeClasses</code>를 직접 또는 runtime에 유지되는 meta-annotation으로 붙인 class는 자기 rule, superclass와 interface에서 상속한 rule,
-<code>@ArchTest ArchTests</code> field로 포함한 class의 rule을 실행합니다. 범위를 증명할 수 없는 test class는 아무것도 더하지 않으며,
+<code>@ArchTest ArchTests</code> field로 포함한 class의 rule을 실행합니다. test class는 자기 module의 test runtime classpath에 있는 class만 가져오므로,
+그 rule은 그 module과 그 module이 의존하는 module의 파일에서만 경고합니다. 범위나 module을 증명할 수 없는 test class는 아무것도 더하지 않으며,
 ArchUnit Lens가 실행하는 test class를 찾지 못한 rule은 평가하지 않고, Rule Overview에 실행 경로 미확인으로 표시합니다.
 ArchUnit은 <code>@AnalyzeClasses</code>가 있는 class에서만 <code>@ArchTest</code> member를 실행합니다. test class는 project의 Java 소스에서만 읽으며 Kotlin이나 compiled class는 읽지 않고, 해석할 수 없는 annotation을 거쳐야만 <code>@AnalyzeClasses</code>에 닿는 class는 아무 rule도 실행하지 않는 것으로 봅니다.
 평가하려면 <code>@AnalyzeClasses</code>가 있는 Java test class에서 rule class를 상속하거나 <code>@ArchTest ArchTests.in(...)</code> field로 포함하세요.
