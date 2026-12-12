@@ -9,6 +9,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiManager
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.search.searches.AnnotatedElementsSearch
+import com.intellij.util.Processor
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 
 /**
@@ -89,17 +90,19 @@ internal class CachedExecutionGraph(
             val seen = hashSetOf<PsiClass>(analyzeClasses)
             val result = sortedSetOf<String>()
             while (annotationTypes.isNotEmpty()) {
-                AnnotatedElementsSearch.searchPsiClasses(annotationTypes.removeFirst(), scope).forEach { annotated ->
-                    if (annotated.isAnnotationType) {
-                        if (seen.add(annotated)) annotationTypes.addLast(annotated)
-                    } else {
-                        val file = annotated.containingFile?.virtualFile
-                        if (file != null && file.fileType == JavaFileType.INSTANCE && isDiscoverable(file)) {
-                            annotated.jvmBinaryName?.let(result::add)
+                AnnotatedElementsSearch.searchPsiClasses(annotationTypes.removeFirst(), scope).forEach(
+                    Processor { annotated ->
+                        if (annotated.isAnnotationType) {
+                            if (seen.add(annotated)) annotationTypes.addLast(annotated)
+                        } else {
+                            val file = annotated.containingFile?.virtualFile
+                            if (file != null && file.fileType == JavaFileType.INSTANCE && isDiscoverable(file)) {
+                                annotated.jvmBinaryName?.let(result::add)
+                            }
                         }
-                    }
-                    true
-                }
+                        true
+                    },
+                )
             }
             return result.toList()
         }
