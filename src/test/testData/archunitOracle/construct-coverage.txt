@@ -1,0 +1,101 @@
+# Java language construct x rule family coverage table of the ArchUnit oracle corpus (#150).
+#
+# Every row (a construct of the Java code under inspection) must have a cell for every column (a rule family),
+# and a cell either names the oracle scenarios that cover it or states why the combination does not exist.
+# ConstructCoverageTableTest fails for a missing or empty cell, a scenario that is not a directory under
+# scenarios/ with an ArchitectureRules.java, and a scenario whose sources do not hold the construct of the row
+# or whose rules do not belong to the rule family of the column. The expected values of a scenario are the
+# verdicts of real ArchUnit; where ArchUnit Lens differs, known-differences.txt lists the difference.
+#
+# Add a construct: add a `row` line and one `cell` line per column.
+# Add a rule family: add a `column` line and one `cell` line per row.
+#
+# Format (fields are separated by ' | '; the last field of a row or column line is a regular expression, so it
+# may contain '|'):
+#   row | <id> | <description> | <regex that must match the sources of every scenario of the row>
+#   column | <id> | <description> | <regex that must match the ArchitectureRules.java of every scenario of the column>
+#   cell | <row id> | <column id> | <scenario>[, <scenario>...]     scenario = path below scenarios/
+#   cell | <row id> | <column id> | n/a: <reason>
+# The row regex is matched against every non-rule source of the scenario, each preceded by a line
+# '// file: <name>', so that it can name a package-info.java. Both regular expressions are Java regular
+# expressions that must be found in the text, not match all of it.
+
+column | className | Class names | \bhaveSimpleName
+column | classAnnotation | Class annotations | (?s)\b(?:classes|noClasses)\(\)(?:(?!@ArchTest).)*?[aA]nnotatedWith\(
+column | member | Members | \b(?:constructors|fields|methods|noConstructors|noFields|noMethods)\(\)
+column | codeAccess | Code access | \b(?:callMethod|callConstructor|accessField|getField|setField)\(
+column | dependency | Dependencies | \bdependOnClassesThat\(
+
+row | typeParameter | Classes with type parameters | (?:class|interface|record)\s+\w+<[A-Z]|\s<[A-Z]\w*(?:\s+extends\s+[^>]+)?>\s+\w
+row | nestedClass | Static nested classes | \bstatic\s+(?:final\s+|abstract\s+)?class\s+\w+
+row | innerClass | Inner classes | (?m)^ {4}(?:(?:public|private|protected|final|abstract)\s+)*class\s+\w+
+row | localClass | Local classes | (?m)^ {8,}(?:(?:final|abstract)\s+)?class\s+\w+
+row | anonymousClass | Anonymous classes | \bnew\s+[\w.<>]+\s*\(.*\)\s*\{
+row | record | Records: accessors, canonical and compact constructors | \brecord\s+\w+\s*\(
+row | enum | Enums: mandated methods, constant bodies | \benum\s+\w+
+row | interface | Interfaces: default, private and static methods | (?<!@)\binterface\s+\w+
+row | sealed | Sealed types | \bsealed\s+\w+|\bpermits\s+\w+
+row | packageInfo | package-info | // file: package-info\.java
+
+# Classes with type parameters. ArchUnit has no class for a type parameter (#132).
+cell | typeParameter | className | typeParameter/classTypeParameter, typeParameter/methodTypeParameter
+cell | typeParameter | classAnnotation | constructCoverage/typeParameterClassAnnotation
+cell | typeParameter | member | typeParameter/genericClassImplicitConstructor
+cell | typeParameter | codeAccess | constructCoverage/typeParameterCodeAccess
+cell | typeParameter | dependency | typeParameter/upperBoundDependency
+
+# Nested and inner classes share the memberClass* scenarios, which hold one class of each kind.
+cell | nestedClass | className | constructCoverage/memberClassName
+cell | nestedClass | classAnnotation | constructCoverage/memberClassAnnotation
+cell | nestedClass | member | constructCoverage/memberClassMember
+cell | nestedClass | codeAccess | constructCoverage/memberClassCodeAccess
+cell | nestedClass | dependency | constructCoverage/memberClassDependency
+
+cell | innerClass | className | constructCoverage/memberClassName
+cell | innerClass | classAnnotation | constructCoverage/memberClassAnnotation
+cell | innerClass | member | constructCoverage/memberClassMember
+cell | innerClass | codeAccess | constructCoverage/memberClassCodeAccess, codeAccessOwner/inheritedStaticInInnerClass, codeAccessOwner/innerClassConstructor
+cell | innerClass | dependency | constructCoverage/memberClassDependency
+
+cell | localClass | className | nestedTypeName/localClassSimpleName
+cell | localClass | classAnnotation | constructCoverage/localClassAnnotation
+cell | localClass | member | constructCoverage/localClassMember
+cell | localClass | codeAccess | constructCoverage/localClassCodeAccess
+cell | localClass | dependency | constructCoverage/localClassDependency
+
+cell | anonymousClass | className | nestedTypeName/anonymousClassSimpleName
+cell | anonymousClass | classAnnotation | constructCoverage/anonymousClassAnnotation
+cell | anonymousClass | member | constructCoverage/anonymousClassMember
+cell | anonymousClass | codeAccess | codeAccessOwner/anonymousClassReceiver, implicitMember/anonymousClassConstructorCall
+cell | anonymousClass | dependency | dependencyBan/anonymousClassArgument
+
+cell | record | className | constructCoverage/recordName
+cell | record | classAnnotation | constructCoverage/recordClassAnnotation
+cell | record | member | implicitMember/recordCanonicalConstructor, implicitMember/recordComponentFields, constructCoverage/recordAccessorMember, constructCoverage/recordCompactConstructorMember
+cell | record | codeAccess | constructCoverage/recordCodeAccess
+cell | record | dependency | constructCoverage/recordDependency
+
+cell | enum | className | constructCoverage/enumName
+cell | enum | classAnnotation | constructCoverage/enumClassAnnotation
+cell | enum | member | implicitMember/enumImplicitMethods, constructCoverage/enumConstantBodyMember
+cell | enum | codeAccess | constantFieldAccess/enumConstantRead, constructCoverage/enumMandatedMethodCall
+cell | enum | dependency | constructCoverage/enumDependency
+
+cell | interface | className | constructCoverage/interfaceName
+cell | interface | classAnnotation | constructCoverage/interfaceClassAnnotation
+cell | interface | member | constructCoverage/interfaceMethodMember
+cell | interface | codeAccess | constructCoverage/interfaceMethodCodeAccess
+cell | interface | dependency | constructCoverage/interfaceDependency
+
+cell | sealed | className | constructCoverage/sealedName
+cell | sealed | classAnnotation | constructCoverage/sealedClassAnnotation
+cell | sealed | member | constructCoverage/sealedMember
+cell | sealed | codeAccess | constructCoverage/sealedCodeAccess
+cell | sealed | dependency | constructCoverage/sealedDependency
+
+# javac writes package-info.class only for an annotated package, so the scenarios annotate it.
+cell | packageInfo | className | constructCoverage/packageInfoName
+cell | packageInfo | classAnnotation | constructCoverage/packageInfoClassAnnotation
+cell | packageInfo | member | n/a: the package-info class declares no field, method or constructor
+cell | packageInfo | codeAccess | n/a: the package-info class holds no code that could call a method or access a field
+cell | packageInfo | dependency | constructCoverage/packageInfoDependency

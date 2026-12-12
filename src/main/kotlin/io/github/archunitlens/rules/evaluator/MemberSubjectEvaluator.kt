@@ -13,6 +13,7 @@ import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.jvmBinaryName
 import java.util.IdentityHashMap
 
 internal sealed interface MemberConditionViolation {
@@ -110,7 +111,7 @@ internal object MemberSubjectEvaluator {
             MemberConditionExpr.BeStatic -> modifierResult(member, PsiModifier.STATIC, true, MemberConditionViolation.MustBeStatic)
             is MemberConditionExpr.HaveRawReturnType -> {
                 val returnType = (member as? PsiMethod)?.returnType ?: return null
-                val resolved = (returnType as? PsiClassType)?.rawType()?.resolve()?.qualifiedName
+                val resolved = (returnType as? PsiClassType)?.rawType()?.resolve()?.jvmBinaryName
                 if (returnType is PsiClassType && resolved == null) return null
                 conditionResult(resolved == condition.qualifiedName, MemberConditionViolation.WrongRawReturnType(condition.qualifiedName))
             }
