@@ -1,13 +1,17 @@
 package io.github.archunitlens.inspections
 
+import com.intellij.openapi.components.service
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
+import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
+import io.github.archunitlens.ui.RuleOverviewItem
 import java.nio.file.Path
 
 /**
@@ -22,9 +26,14 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         STUBS.forEach { (path, file) -> myFixture.addFileToProject(path, testData("stubs/$file")) }
+        myFixture.addFileToProject("ev/support/Dep.java", "package ev.support; public class Dep {}")
+        myFixture.addFileToProject("ev/other/Other.java", "package ev.other; public class Other {}")
         TARGET_PACKAGES.forEach { packageName ->
             val simpleName = packageName.substringAfterLast('.').uppercase() + "1"
-            myFixture.addFileToProject("${packageName.replace('.', '/')}/$simpleName.java", "package $packageName; public class $simpleName {}")
+            myFixture.addFileToProject(
+                "${packageName.replace('.', '/')}/$simpleName.java",
+                "package $packageName; import ev.support.Dep; import ev.other.Other; public class $simpleName { Dep dep; Other other; }",
+            )
         }
         myFixture.enableInspections(ArchUnitLensInspection())
     }
@@ -172,6 +181,72 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         assertWarnedPackages("c07_rule_in_cycle_a")
     }
 
+    fun testRuleClassThatNothingIncludesOrExtendsWarnsInEveryPackage() {
+        addCase("C10NoPathTests")
+
+        assertWarnedPackages("c10_unreferenced_rule", *TARGET_PACKAGES.toTypedArray())
+        assertWarnedPackages("c10_unreferenced_suffix", *TARGET_PACKAGES.toTypedArray())
+        assertWarnedPackages("c10_unreferenced_dependency", *TARGET_PACKAGES.toTypedArray())
+        assertNoPathControlsWarnOnlyInTheirScope()
+    }
+
+    fun testAbstractRuleClassWithoutSubclassWarnsInEveryPackage() {
+        addCase("C10NoPathTests")
+
+        assertWarnedPackages("c10_abstract_base_rule", *TARGET_PACKAGES.toTypedArray())
+        assertNoPathControlsWarnOnlyInTheirScope()
+    }
+
+    fun testRuleClassIncludedOnlyByAClassWithoutPathWarnsInEveryPackage() {
+        addCase("C10NoPathTests")
+
+        assertWarnedPackages("c10_included_rule", *TARGET_PACKAGES.toTypedArray())
+        assertNoPathControlsWarnOnlyInTheirScope()
+    }
+
+    fun testInclusionCycleWithoutAnnotatedClassWarnsInEveryPackage() {
+        addCase("C10NoPathTests")
+
+        assertWarnedPackages("c10_cycle_rule", *TARGET_PACKAGES.toTypedArray())
+        assertNoPathControlsWarnOnlyInTheirScope()
+    }
+
+    fun testRulesWithoutExecutionPathAreListedWithoutPathInTheOverview() {
+        addCase("C10NoPathTests")
+
+        val overview = renderOverview()
+        NO_PATH_RULES.forEach { ruleName ->
+            val section = overviewSection(overview, ruleName)
+            assertTrue(section, section.contains(ArchUnitLensBundle.message("overview.executionPath.none")))
+            assertTrue(section, section.contains(ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.supported"))))
+        }
+        val control = overviewSection(overview, "c10_control_rule")
+        assertFalse(control, control.contains(ArchUnitLensBundle.message("overview.executionPath.none")))
+    }
+
+    private fun assertNoPathControlsWarnOnlyInTheirScope() {
+        assertWarnedPackages("c10_control_rule", "ev.target.a")
+        // A class gets the warning of the first suffix rule it misses only, so c10_unreferenced_suffix hides this one.
+        assertWarnedPackages("c10_control_suffix")
+        assertWarnedPackages("c10_control_dependency", "ev.target.a")
+    }
+
+    private fun renderOverview(): String {
+        val service = project.service<ArchRuleProjectService>()
+        return ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = service.discoveries().map { RuleOverviewItem(it, sourceFileName = null) },
+            metrics = service.scanMetrics(),
+        )
+    }
+
+    private fun overviewSection(
+        overview: String,
+        ruleName: String,
+    ): String {
+        assertTrue(ruleName, overview.contains(" $ruleName\n"))
+        return overview.substringAfter(" $ruleName\n").substringBefore("\n\n")
+    }
+
     fun testTestClassesWithTheSameBinaryNameKeepTheScopeTheyDeclare() {
         module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addFileToProject("ev/dup/ArchitectureTest.java", duplicatedTestClass("ev.target.a"))
@@ -232,6 +307,14 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
 
     private companion object {
         val TARGET_PACKAGES = listOf("ev.target.a", "ev.target.b", "ev.target.c")
+        val NO_PATH_RULES = listOf(
+            "c10_unreferenced_rule",
+            "c10_unreferenced_suffix",
+            "c10_unreferenced_dependency",
+            "c10_abstract_base_rule",
+            "c10_included_rule",
+            "c10_cycle_rule",
+        )
         val MUST_BE_INTERFACE: String = ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")
         val MUST_BE_ENUM: String = ArchUnitLensBundle.message("inspection.problem.class.mustBeEnum")
         val STUBS = listOf(
