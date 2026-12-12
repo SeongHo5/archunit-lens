@@ -103,6 +103,10 @@ rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이
 
 검사별 대상 메서드와 한계는 [support matrix](docs/rule-support-matrix.md#rule-lint)에 정리되어 있습니다.
 
+### 경고 억제
+
+IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. `@SuppressWarnings("ArchUnitLens")`나 statement 앞의 `//noinspection ArchUnitLens` 주석 등으로 `ArchUnitLens` 또는 `ArchUnitLensRuleLint`를 억제하면 에디터의 경고만 숨겨집니다. ArchUnit 테스트는 여전히 위반을 보고하고, 결함이 있는 rule도 쓰인 그대로 남습니다. ArchUnit Lens는 freeze store, `archunit_ignore_patterns.txt`, 모든 위치의 `@ArchIgnore`를 읽지 않아 ArchUnit 테스트가 받아들이는 위반에도 경고가 남을 수 있고, 그 한 곳을 조용히 하려면 억제가 필요하므로 두 inspection 모두 플랫폼의 억제 동작을 그대로 제공합니다. 이 차이가 보이도록 세 번째 inspection인 **억제된 ArchUnit Lens 경고**(`ArchUnitLensSuppression`, weak warning)가 두 id 중 하나를 실제로 효과가 있는 형태로 억제한 위치를 표시합니다. `ArchUnitLens`를 억제해도 이 알림은 숨겨지지 않습니다. 숨기려면 `ArchUnitLensSuppression`을 억제하거나 inspection을 끄세요. 해당하는 형태는 [support matrix](docs/rule-support-matrix.md#suppression)에 정리되어 있습니다.
+
 ## Quick Fix
 
 모든 warning에는 **Go to ArchUnit rule**이 붙습니다. 일부 위반에는 직접 수정 action도 붙습니다.
@@ -121,7 +125,7 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 
 - custom `ArchCondition`, `DescribedPredicate`, helper method, rule-side lambda
 - method-style `@ArchTest` rule, `@ArchTest ArchTests` 포함, initializer가 rule call chain인 `static final ArchRule` field가 아닌 `@ArchTest` field(Rule Overview에 표시만 함)
-- Kotlin ArchUnit rule parsing 또는 Kotlin target-source inspection
+- Kotlin ArchUnit rule 파일(Rule Overview에 나오지 않음)과 Kotlin target 파일(rule을 위반한 Kotlin class에도 warning이 없음). Java와 Kotlin 소스가 함께 있는 프로젝트에서도 Java 파일은 그대로 검사하며, Java 코드가 Kotlin class를 참조하는 부분은 Java class 참조와 똑같이 평가합니다.
 - resolved referenced class가 없는 unused wildcard import statement
 - resolve되지 않는 dependency reference. resolve 실패는 의도적으로 warning을 만들지 않습니다.
 - access `Where` predicate, method reference, call graph, bytecode 분석, 완전한 literal class schema가 아닌 method/constructor access argument

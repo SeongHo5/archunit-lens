@@ -88,5 +88,12 @@ IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가�
 <code>ArchRule</code>의 하위 타입으로 선언된 field, initializer가 참조이거나 cast 또는 조건 연산식인 field 같이 annotation이 ArchUnit의 <code>@ArchTest</code>로 resolve되는 나머지 선언은
 Rule Overview에 형태를 알려 주는 reason과 함께 표시되지만, 평가하지 않으며 warning을 만들지 않습니다.
 </p>
+<p>
+IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. <code>@SuppressWarnings("ArchUnitLens")</code> 등으로
+<code>ArchUnitLens</code>를 억제하면 에디터의 warning만 숨겨지고, ArchUnit 테스트는 여전히 위반을 보고합니다. ArchUnit Lens는
+freeze store, <code>archunit_ignore_patterns.txt</code>, 모든 위치의 <code>@ArchIgnore</code>를 읽지 않아 ArchUnit 테스트가 받아들이는
+위반에도 warning이 남을 수 있으므로 억제 동작은 그대로 제공합니다. 별도 inspection인 <b>억제된 ArchUnit Lens 경고</b>
+(<code>ArchUnitLensSuppression</code>)가 이 id를 억제한 위치를 표시합니다.
+</p>
 </body>
 </html>

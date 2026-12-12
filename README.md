@@ -103,6 +103,10 @@ An `@ArchTest` field that is not `static final` is valid ArchUnit and is not a r
 
 The checks, their leaves, and their limits are listed in the [support matrix](docs/rule-support-matrix.md#rule-lint).
 
+### Suppressing warnings
+
+IDE suppression does not affect the ArchUnit test result. Suppressing `ArchUnitLens` or `ArchUnitLensRuleLint`, for example with `@SuppressWarnings("ArchUnitLens")` or a `//noinspection ArchUnitLens` comment before a statement, hides only the editor warning; the ArchUnit test still reports the violation, and a defective rule stays as written. The platform's suppression actions stay available for both inspections, because ArchUnit Lens does not read freeze stores, `archunit_ignore_patterns.txt`, or every placement of `@ArchIgnore`, so a warning can stand on a violation that the ArchUnit test accepts, and suppression is the way to silence that one place. To keep the difference visible, a third inspection, **Suppressed ArchUnit Lens warning** (`ArchUnitLensSuppression`, weak warning), marks each place where one of the two ids is suppressed in a form that takes effect. Suppressing `ArchUnitLens` does not hide it; suppress `ArchUnitLensSuppression` or turn the inspection off. The forms are listed in the [support matrix](docs/rule-support-matrix.md#suppression).
+
 ## Quick fixes
 
 Every warning includes **Go to ArchUnit rule**. Some violations also include a direct fix:
@@ -121,7 +125,7 @@ ArchUnit Lens does not execute ArchUnit rules or user/project code. It intention
 
 - custom `ArchCondition`, `DescribedPredicate`, helper methods, or rule-side lambdas
 - method-style `@ArchTest` rules, `@ArchTest ArchTests` inclusions, and `@ArchTest` fields that are not `static final ArchRule` fields with a rule call chain initializer (listed in the Rule Overview only)
-- Kotlin ArchUnit rule parsing or Kotlin target-source inspection
+- Kotlin ArchUnit rule files (they are not listed in the Rule Overview) or Kotlin target files (a Kotlin class that violates a rule gets no warning). In a project with Java and Kotlin sources, Java files are inspected as usual, and their references to Kotlin classes are evaluated like references to Java classes.
 - unused wildcard import statements without a resolved referenced class
 - unresolved dependency references; resolve failures intentionally produce no warning
 - access `Where` predicates, method references, call graphs, bytecode analysis, and method/constructor access arguments that are not complete literal class schemas

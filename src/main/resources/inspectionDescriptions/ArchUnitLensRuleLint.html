@@ -47,5 +47,10 @@ An <code>@ArchTest</code> field that is not <code>static final</code> is valid A
 rule file shows that ArchUnit Lens does not evaluate it.
 The severity of each check is fixed and does not follow the severity chosen for the inspection in the settings.
 </p>
+<p>
+IDE suppression does not affect the ArchUnit test result. Suppressing <code>ArchUnitLensRuleLint</code> hides only the editor warning;
+the rule stays as written, so ArchUnit still rejects it or runs it without matching what it names. The separate
+<b>Suppressed ArchUnit Lens warning</b> inspection (<code>ArchUnitLensSuppression</code>) marks each place where the id is suppressed.
+</p>
 </body>
 </html>
