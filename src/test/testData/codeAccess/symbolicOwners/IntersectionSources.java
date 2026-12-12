@@ -90,4 +90,64 @@ class IntersectionSources {
     void inferredInterfaces() {
         inferred().call();
     }
+
+    static class ApiBox<T extends SubApi> {
+        T get() {
+            return null;
+        }
+    }
+
+    static class ValueBox<T> {
+        ValueBox(T value) {
+        }
+
+        T get() {
+            return null;
+        }
+    }
+
+    static <T> T id(T value) {
+        return value;
+    }
+
+    void declaredBelowOneWildcard(ApiBox<? extends Api> box) {
+        box.get().call();
+    }
+
+    void explicitTypeArgument() {
+        IntersectionSources.<Both>inferred().call();
+    }
+
+    void inferredFromArgument(Object value) {
+        id((Port & SubApi) value).call();
+    }
+
+    void inferredThroughOptional(Object value) {
+        java.util.Optional.of((Port & SubApi) value).get().call();
+    }
+
+    void inferredThroughDiamond(Object value) {
+        new ValueBox<>((Port & SubApi) value).get().call();
+    }
+
+    void lambdaParameter(Object value) {
+        java.util.stream.Stream.of((Port & SubApi) value).forEach(each -> each.call());
+    }
+
+    void redundantCast(Object value) {
+        ((Api & SubApi) value).call();
+    }
+
+    void redundantCastSubApiFirst(Object value) {
+        ((SubApi & Api) value).call();
+    }
+
+    void redundantInferred(Object value) {
+        id((Api & SubApi) value).call();
+    }
+
+    void redundantThroughVar(Object value) {
+        var both = (Api & SubApi) value;
+        both.call();
+    }
 }

@@ -16,4 +16,8 @@ public class Factory {
     public static <T extends SharedPort & InfraSubApi> T makeInterfaces() {
         return null;
     }
+
+    public static <T> T id(T value) {
+        return value;
+    }
 }

@@ -12,4 +12,8 @@ public class Factory {
     public static <T extends Port & SubApi> T makeInterfaces() {
         return null;
     }
+
+    public static <T> T id(T value) {
+        return value;
+    }
 }
