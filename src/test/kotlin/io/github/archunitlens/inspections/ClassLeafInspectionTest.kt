@@ -250,7 +250,9 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
     /** Each rule of each warning as `rule: binary name of the class it is reported on`. */
     private fun warningsIn(file: VirtualFile): Set<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        return myFixture.doHighlighting()
+        val highlights = myFixture.doHighlighting()
+        assertOneWarningPerElementAndRequirement(highlights)
+        return highlights
             .flatMapTo(mutableSetOf()) { info ->
                 val rules = violatedRuleNames(info.description) ?: return@flatMapTo emptyList()
                 val element = checkNotNull(myFixture.file.findElementAt(info.startOffset))

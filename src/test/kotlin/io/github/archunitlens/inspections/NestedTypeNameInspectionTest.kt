@@ -118,7 +118,9 @@ class NestedTypeNameInspectionTest : BasePlatformTestCase() {
     /** Each rule of each warning as `highlighted text to rule`, in the order of the warnings. */
     private fun warnings(path: String): List<Pair<String, String>> {
         myFixture.configureFromTempProjectFile(path)
-        return myFixture.doHighlighting()
+        val highlights = myFixture.doHighlighting()
+        assertOneWarningPerElementAndRequirement(highlights)
+        return highlights
             .filter { violatedRuleNames(it.description) != null }
             .sortedWith(compareBy({ it.startOffset }, { it.description }))
             .flatMap { warning ->

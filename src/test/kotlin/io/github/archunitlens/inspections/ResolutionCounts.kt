@@ -12,7 +12,8 @@ import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.util.PsiTreeUtil
 
 /**
- * Resolution calls that one inspection pass over a file made, and the problems it registered on method calls.
+ * Resolution calls that one inspection pass over a file made, and the problems it registered on method calls:
+ * [methodCallProblems] counts each rule of a shared warning, [methodCallWarnings] the warnings themselves.
  *
  * The inspection only needs to resolve the references whose name can match a code-access rule, so these counts
  * depend on the rules and not on how many unrelated references the file holds.
@@ -22,6 +23,7 @@ internal data class ResolutionCounts(
     val methodResolves: Int,
     val constructorResolves: Int,
     val methodCallProblems: Int,
+    val methodCallWarnings: Int,
 ) {
     val total: Int get() = fieldResolves + methodResolves + constructorResolves
 }
@@ -67,8 +69,7 @@ internal fun countInspectionResolutions(file: PsiJavaFile): ResolutionCounts {
     constructions.forEach(visitor::visitNewExpression)
 
     // A warning that several rules share counts once per rule, as a warning per rule did before rules shared warnings.
-    val methodCallProblems = holder.results
-        .filter { it.psiElement?.parent?.parent is PsiMethodCallExpression }
-        .sumOf { violatedRuleNames(it.descriptionTemplate).orEmpty().size }
-    return ResolutionCounts(fieldResolves, methodResolves, constructorResolves, methodCallProblems)
+    val methodCallResults = holder.results.filter { it.psiElement?.parent?.parent is PsiMethodCallExpression }
+    val methodCallProblems = methodCallResults.sumOf { violatedRuleNames(it.descriptionTemplate).orEmpty().size }
+    return ResolutionCounts(fieldResolves, methodResolves, constructorResolves, methodCallProblems, methodCallResults.size)
 }

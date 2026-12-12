@@ -3549,7 +3549,11 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         .filter { violatedRuleNames(it.description) != null }
 
     /** The rules of every warning, once for each warning that names them. */
-    private fun warnedRuleNames(): List<String> = warningHighlights().flatMap { violatedRuleNames(it.description).orEmpty() }
+    private fun warnedRuleNames(): List<String> {
+        val warnings = warningHighlights()
+        assertOneWarningPerElementAndRequirement(warnings)
+        return warnings.flatMap { violatedRuleNames(it.description).orEmpty() }
+    }
 
     private fun warningDescriptions(): List<String> = warningHighlights().mapNotNull { it.description }
 
