@@ -1,0 +1,53 @@
+name: Rerun Refused Downloads
+
+# Runs the failed jobs of a CI, Plugin Verification, or Scheduled Checks run once more when one of them failed in its
+# "Download dependencies" step. Maven Central refuses a runner (its IP address) with HTTP 429 for longer than the pauses
+# of that step (.github/scripts/retry.sh), while the other runners of the same run download without a refusal, so the
+# jobs run again on other runners. Only the first attempt is run again; a second refusal stays a failure.
+#
+# Publish Plugin is left out: a release run stays under the control of a person, who runs it again from the tag.
+#
+# Safety: workflow_run runs this file from the default branch with a token that can write. The job gets actions: write
+# and nothing else, checks out nothing, downloads no artifact, and runs nothing of the triggering run. The run id comes
+# from the event through env, and the job and step names read from the API are only compared inside jq. A run of a pull
+# request from a fork triggers this workflow too; running its failed jobs again is harmless, because a rerun uses the
+# commit, the workflow file, and the privileges of the original run (for a fork: no secrets and a read-only token),
+# which is what a maintainer gets with "Re-run failed jobs".
+#
+# If this workflow does not run or fails, the triggering run stays failed in the Actions tab, and a Scheduled Checks
+# run of that kind opens no issue (its report job leaves the report to the second attempt). This run then shows as
+# failed here, and GitHub notifies about the failed scheduled run as it does for any failed run.
+
+on:
+  workflow_run:
+    workflows: [CI, Plugin Verification, Scheduled Checks]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Run failed jobs again after a refused download
+    if: ${{ github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Run the failed jobs again when a download was refused
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          # The same test as in the report job of scheduled-checks.yml: a failed job with a failed step of that name.
+          REFUSED_DOWNLOAD: >-
+            any(.jobs[]; .conclusion == "failure"
+            and any(.steps[]?; .name == "Download dependencies" and .conclusion == "failure"))
+        run: |
+          refused="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" --jq "$REFUSED_DOWNLOAD")"
+          if [ "$refused" != true ]; then
+            echo "No job of run $RUN_ID failed in Download dependencies; nothing to run again."
+            exit 0
+          fi
+          echo "::notice::A job of run $RUN_ID failed in Download dependencies; running its failed jobs again."
+          gh run rerun "$RUN_ID" --failed
