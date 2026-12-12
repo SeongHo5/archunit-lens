@@ -905,6 +905,9 @@ object ArchRuleParser {
 
     internal val ARGUMENT_EXPECTATION_NAMES: Set<String> get() = ARGUMENT_EXPECTATIONS.keys
 
+    /** DSL methods whose argument names a type, which the parser may look up as a qualified class name. */
+    internal val TYPE_NAME_ARGUMENT_NAMES: Set<String> = ARGUMENT_EXPECTATIONS.filterValues { it == ArgumentExpectation.Annotation }.keys
+
     private sealed interface ArgumentExpectation {
         fun validate(call: RawCall): UnsupportedReason?
 

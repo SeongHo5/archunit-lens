@@ -49,6 +49,24 @@ class ArchRuleParserLeafNameTableTest {
         )
     }
 
+    /**
+     * `ArchRuleFileDependencies` tracks the String arguments of these methods as qualified class names, so a rule is
+     * re-evaluated when the named class appears or disappears. The set follows the type-name argument expectation.
+     */
+    @Test
+    fun typeNameArgumentNamesFollowTheTypeNameExpectation() {
+        assertEquals(
+            setOf(
+                "areAnnotatedWith", "areNotAnnotatedWith", "beAnnotatedWith", "notBeAnnotatedWith",
+                "areMetaAnnotatedWith", "areNotMetaAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
+                "beAssignableTo", "notBeAssignableTo", "areAssignableTo", "areNotAssignableTo",
+                "areAssignableFrom", "areNotAssignableFrom", "beAssignableFrom", "notBeAssignableFrom",
+                "implement", "doNotImplement", "notImplement", "haveRawReturnType",
+            ),
+            ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES,
+        )
+    }
+
     private fun missingExpectations(sets: Map<String, Set<String>>, table: Set<String>): Map<String, Set<String>> = sets
         .mapValues { (setName, names) -> names - table - NAMES_WITHOUT_EXPECTATION[setName].orEmpty() }
         .filterValues { it.isNotEmpty() }
