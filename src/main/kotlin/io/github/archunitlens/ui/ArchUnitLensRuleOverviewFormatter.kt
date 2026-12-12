@@ -2,6 +2,7 @@ package io.github.archunitlens.ui
 
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleIndexingStatus
+import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
@@ -281,6 +282,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
         is PredicateExpr.HaveFullyQualifiedName ->
             "${if (expected) "haveFullyQualifiedName" else "doNotHaveFullyQualifiedName"}($name)"
         is PredicateExpr.HaveNameMatching -> "${if (expected) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
+        is PredicateExpr.HavePosition -> ArchRuleParser.positionPredicateName(position, expected)
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"
@@ -309,6 +311,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
         is ConditionExpr.HaveFullyQualifiedName ->
             "${if (required) "haveFullyQualifiedName" else "notHaveFullyQualifiedName"}($name)"
         is ConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
+        is ConditionExpr.HavePosition -> ArchRuleParser.positionConditionName(position, required)
         is ConditionExpr.BeInterfaces -> if (required) "beInterfaces" else "notBeInterfaces"
         is ConditionExpr.BeEnums -> if (required) "beEnums" else "notBeEnums"
         is ConditionExpr.BeRecords -> if (required) "beRecords" else "notBeRecords"

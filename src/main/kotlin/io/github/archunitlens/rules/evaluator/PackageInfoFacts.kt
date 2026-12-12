@@ -5,6 +5,7 @@ import com.intellij.psi.PsiPackageStatement
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
 
@@ -41,6 +42,7 @@ internal object PackageInfoFacts {
         is PredicateExpr.HaveSimpleNameContaining -> SIMPLE_NAME.contains(predicate.infix) == predicate.expected
         is PredicateExpr.HaveFullyQualifiedName -> (binaryName(packageName) == predicate.name) == predicate.expected
         is PredicateExpr.HaveNameMatching -> predicate.compiledPattern.matches(binaryName(packageName)) == predicate.expected
+        is PredicateExpr.HavePosition -> (predicate.position == ClassPosition.TOP_LEVEL) == predicate.expected
         is PredicateExpr.AreInterfaces -> predicate.expected
         is PredicateExpr.AreEnums -> !predicate.expected
         is PredicateExpr.AreRecords -> !predicate.expected
@@ -94,6 +96,12 @@ internal object PackageInfoFacts {
             condition.required,
             ClassConditionViolation.MissingNamePattern(condition.pattern),
             ClassConditionViolation.ForbiddenNamePattern(condition.pattern),
+        )
+        is ConditionExpr.HavePosition -> requirement(
+            condition.position == ClassPosition.TOP_LEVEL,
+            condition.required,
+            ClassConditionViolation.MissingPosition(condition.position),
+            ClassConditionViolation.ForbiddenPosition(condition.position),
         )
         is ConditionExpr.BeInterfaces -> violationUnless(condition.required, ClassConditionViolation.MustNotBeInterface)
         is ConditionExpr.BeEnums -> violationUnless(!condition.required, ClassConditionViolation.MustBeEnum)

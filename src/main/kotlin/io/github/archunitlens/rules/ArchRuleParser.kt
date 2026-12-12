@@ -762,6 +762,24 @@ object ArchRuleParser {
     }
 
     /** Names the parser accepts as leaves of each position. Every leaf name needs an entry in [ARGUMENT_EXPECTATIONS]. */
+    private val CLASS_POSITION_PREDICATE_NAMES: Map<String, Pair<ClassPosition, Boolean>> = ClassPosition.entries
+        .flatMap { listOf(positionPredicateName(it, true) to (it to true), positionPredicateName(it, false) to (it to false)) }
+        .toMap()
+
+    private val CLASS_POSITION_CONDITION_NAMES: Map<String, Pair<ClassPosition, Boolean>> = ClassPosition.entries
+        .flatMap { listOf(positionConditionName(it, true) to (it to true), positionConditionName(it, false) to (it to false)) }
+        .toMap()
+
+    internal fun positionPredicateName(
+        position: ClassPosition,
+        expected: Boolean,
+    ): String = "${if (expected) "are" else "areNot"}${position.dslName}Classes"
+
+    internal fun positionConditionName(
+        position: ClassPosition,
+        required: Boolean,
+    ): String = "${if (required) "be" else "notBe"}${position.dslName}Classes"
+
     internal val CLASS_PREDICATE_LEAF_NAMES = setOf(
         "areAnnotatedWith", "areNotAnnotatedWith", "areMetaAnnotatedWith", "areNotMetaAnnotatedWith",
         "resideInAPackage", "resideInAnyPackage", "haveSimpleNameEndingWith", "haveSimpleNameNotEndingWith",
@@ -769,7 +787,7 @@ object ArchRuleParser {
         "haveSimpleName", "doNotHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
         "haveSimpleNameContaining", "haveSimpleNameNotContaining",
         "haveFullyQualifiedName", "doNotHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
-    )
+    ) + CLASS_POSITION_PREDICATE_NAMES.keys
 
     internal val CLASS_CONDITION_LEAF_NAMES = setOf(
         "beAnnotatedWith", "notBeAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
@@ -779,7 +797,7 @@ object ArchRuleParser {
         "haveSimpleName", "notHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
         "haveSimpleNameContaining", "haveSimpleNameNotContaining",
         "haveFullyQualifiedName", "notHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
-    )
+    ) + CLASS_POSITION_CONDITION_NAMES.keys
 
     internal val MEMBER_PREDICATE_LEAF_NAMES = setOf("areAnnotatedWith", "areMetaAnnotatedWith")
 
@@ -806,6 +824,7 @@ object ArchRuleParser {
             "bePrivate", "notBePrivate", "bePublic", "notBePublic", "beProtected", "notBeProtected",
             "bePackagePrivate", "notBePackagePrivate", "beStatic", "notBeStatic", "beFinal", "notBeFinal",
         ).forEach { put(it, ArgumentExpectation.None) }
+        (CLASS_POSITION_PREDICATE_NAMES.keys + CLASS_POSITION_CONDITION_NAMES.keys).forEach { put(it, ArgumentExpectation.None) }
         put("resideInAnyPackage", ArgumentExpectation.Strings(minimum = 1))
         listOf(
             "resideInAPackage",
@@ -1103,6 +1122,8 @@ object ArchRuleParser {
             ?.let { PredicateExpr.HaveNameMatching(it, expected = true) }
         "haveNameNotMatching" -> call.stringArgs.singleOrNull()?.takeIf(::isValidRegex)
             ?.let { PredicateExpr.HaveNameMatching(it, expected = false) }
+        in CLASS_POSITION_PREDICATE_NAMES -> CLASS_POSITION_PREDICATE_NAMES.getValue(call.name)
+            .let { (position, expected) -> PredicateExpr.HavePosition(position, expected) }
         "areInterfaces" -> PredicateExpr.AreInterfaces(expected = true)
         "areNotInterfaces" -> PredicateExpr.AreInterfaces(expected = false)
         "areEnums" -> PredicateExpr.AreEnums(expected = true)
@@ -1174,6 +1195,8 @@ object ArchRuleParser {
         "notBeInterfaces" -> ConditionExpr.BeInterfaces(required = false)
         "beEnums" -> ConditionExpr.BeEnums(required = true)
         "notBeEnums" -> ConditionExpr.BeEnums(required = false)
+        in CLASS_POSITION_CONDITION_NAMES -> CLASS_POSITION_CONDITION_NAMES.getValue(call.name)
+            .let { (position, required) -> ConditionExpr.HavePosition(position, required) }
         "beRecords" -> ConditionExpr.BeRecords(required = true)
         "notBeRecords" -> ConditionExpr.BeRecords(required = false)
         "haveModifier" -> factResolver.modifier(index).resolvedOrNull()
@@ -1602,6 +1625,7 @@ object ArchRuleParser {
         is PredicateExpr.HaveFullyQualifiedName ->
             "${if (expected) "haveFullyQualifiedName" else "doNotHaveFullyQualifiedName"}($name)"
         is PredicateExpr.HaveNameMatching -> "${if (expected) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
+        is PredicateExpr.HavePosition -> positionPredicateName(position, expected)
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"

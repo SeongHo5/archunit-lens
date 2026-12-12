@@ -52,6 +52,9 @@ sealed interface PredicateExpr {
     data class HaveNameMatching(val pattern: String, val expected: Boolean) : PredicateExpr {
         internal val compiledPattern = Regex(pattern)
     }
+
+    /** `are<Position>Classes()`, or `areNot<Position>Classes()` when [expected] is `false`. */
+    data class HavePosition(val position: ClassPosition, val expected: Boolean) : PredicateExpr
     data class AreInterfaces(val expected: Boolean) : PredicateExpr
     data class AreEnums(val expected: Boolean) : PredicateExpr
     data class AreRecords(val expected: Boolean) : PredicateExpr
@@ -88,6 +91,9 @@ sealed interface ConditionExpr {
     data class HaveNameMatching(val pattern: String, val required: Boolean) : ConditionExpr {
         internal val compiledPattern = Regex(pattern)
     }
+
+    /** `be<Position>Classes()`, or `notBe<Position>Classes()` when [required] is `false`. */
+    data class HavePosition(val position: ClassPosition, val required: Boolean) : ConditionExpr
     data class BeInterfaces(val required: Boolean) : ConditionExpr
     data class BeEnums(val required: Boolean) : ConditionExpr
     data class BeRecords(val required: Boolean) : ConditionExpr
@@ -161,6 +167,21 @@ sealed interface MemberSubjectKind {
  * Class-level ArchUnit modifier facts that Java PSI can prove without loading
  * bytecode-only metadata or interpreting user code.
  */
+/**
+ * Where a class is declared, as ArchUnit 1.4.1 derives it from the class file: a nested class has an enclosing class
+ * (a member, local, or anonymous class), a member class has an `InnerClasses` entry naming its outer class, and an inner
+ * class is a nested class without the `STATIC` modifier. [dslName] is the part of the DSL method name, as in
+ * `areMemberClasses()`.
+ */
+enum class ClassPosition(val dslName: String) {
+    TOP_LEVEL("TopLevel"),
+    NESTED("Nested"),
+    MEMBER("Member"),
+    INNER("Inner"),
+    ANONYMOUS("Anonymous"),
+    LOCAL("Local"),
+}
+
 enum class ClassModifier {
     FINAL,
 }

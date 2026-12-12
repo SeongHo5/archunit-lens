@@ -6,6 +6,7 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.quickfix.AppendClassSuffixQuickFix
 import io.github.archunitlens.inspections.quickfix.GoToArchRuleQuickFix
 import io.github.archunitlens.inspections.quickfix.RemoveAnnotationQuickFix
+import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
@@ -273,6 +274,17 @@ private fun MemberConditionViolation.message(): String = when (this) {
     is MemberConditionViolation.ForbiddenCondition -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", description)
 }
 
+private fun ClassPosition.message(): String = ArchUnitLensBundle.message(
+    when (this) {
+        ClassPosition.TOP_LEVEL -> "inspection.problem.class.position.topLevel"
+        ClassPosition.NESTED -> "inspection.problem.class.position.nested"
+        ClassPosition.MEMBER -> "inspection.problem.class.position.member"
+        ClassPosition.INNER -> "inspection.problem.class.position.inner"
+        ClassPosition.ANONYMOUS -> "inspection.problem.class.position.anonymous"
+        ClassPosition.LOCAL -> "inspection.problem.class.position.local"
+    },
+)
+
 private fun ClassConditionViolation.message(): String = when (this) {
     is ClassConditionViolation.MissingAnnotation -> ArchUnitLensBundle.message("inspection.problem.class.missingAnnotation", qualifiedName)
     is ClassConditionViolation.ForbiddenAnnotation -> ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", qualifiedName)
@@ -292,6 +304,8 @@ private fun ClassConditionViolation.message(): String = when (this) {
     is ClassConditionViolation.ForbiddenFullyQualifiedName -> ArchUnitLensBundle.message("inspection.problem.class.forbiddenFullyQualifiedName", name)
     is ClassConditionViolation.MissingNamePattern -> ArchUnitLensBundle.message("inspection.problem.class.missingNamePattern", pattern)
     is ClassConditionViolation.ForbiddenNamePattern -> ArchUnitLensBundle.message("inspection.problem.class.forbiddenNamePattern", pattern)
+    is ClassConditionViolation.MissingPosition -> ArchUnitLensBundle.message("inspection.problem.class.missingPosition", position.message())
+    is ClassConditionViolation.ForbiddenPosition -> ArchUnitLensBundle.message("inspection.problem.class.forbiddenPosition", position.message())
     ClassConditionViolation.MustBeInterface -> ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")
     ClassConditionViolation.MustNotBeInterface -> ArchUnitLensBundle.message("inspection.problem.class.mustNotBeInterface")
     ClassConditionViolation.MustBeEnum -> ArchUnitLensBundle.message("inspection.problem.class.mustBeEnum")

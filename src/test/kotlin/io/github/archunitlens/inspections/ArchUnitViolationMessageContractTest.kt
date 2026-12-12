@@ -10,6 +10,7 @@ import io.github.archunitlens.assertSamplesCoverSealedLeaves
 import io.github.archunitlens.inspections.quickfix.GoToArchRuleQuickFix
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
@@ -48,6 +49,18 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ClassConditionViolation.ForbiddenFullyQualifiedName("a.B"),
             ClassConditionViolation.MissingNamePattern(".*B"),
             ClassConditionViolation.ForbiddenNamePattern(".*B"),
+            ClassConditionViolation.MissingPosition(ClassPosition.TOP_LEVEL),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.TOP_LEVEL),
+            ClassConditionViolation.MissingPosition(ClassPosition.NESTED),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.NESTED),
+            ClassConditionViolation.MissingPosition(ClassPosition.MEMBER),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.MEMBER),
+            ClassConditionViolation.MissingPosition(ClassPosition.INNER),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.INNER),
+            ClassConditionViolation.MissingPosition(ClassPosition.ANONYMOUS),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.ANONYMOUS),
+            ClassConditionViolation.MissingPosition(ClassPosition.LOCAL),
+            ClassConditionViolation.ForbiddenPosition(ClassPosition.LOCAL),
             ClassConditionViolation.MustBeInterface,
             ClassConditionViolation.MustNotBeInterface,
             ClassConditionViolation.MustBeEnum,

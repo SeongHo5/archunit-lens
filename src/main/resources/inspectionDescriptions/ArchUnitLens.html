@@ -41,6 +41,10 @@ anonymous class is empty, and the fully qualified name is the binary name, such 
 A top-level class whose name contains <code>$</code> gets no simple-name warning, and local and anonymous classes and the classes
 inside them get no full-name warning, because the source does not determine those names. A pattern that is not a valid Java
 regular expression keeps the rule metadata-only.
+Declaration position leaves (<code>areTopLevelClasses</code>, <code>areNestedClasses</code>, <code>areMemberClasses</code>,
+<code>areInnerClasses</code>, <code>areAnonymousClasses</code>, <code>areLocalClasses</code>, the matching <code>be...Classes</code> conditions,
+and their negations) follow ArchUnit: an inner class is a nested class that javac does not mark static, so local enums and
+local interfaces are inner, while records and the members of interfaces are not.
 </p>
 <p>
 Package identifiers in <code>resideInAPackage(...)</code> and <code>resideInAnyPackage(...)</code> follow ArchUnit 1.4.1

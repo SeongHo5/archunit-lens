@@ -31,6 +31,9 @@ string literal 하나를 받고, ArchUnit이 클래스 파일에서 읽는 이�
 fully qualified name은 <code>com.example.Outer$Nested</code> 같은 binary name입니다. 소스만으로는 이름을 확정할 수 없으므로
 이름에 <code>$</code>가 들어간 top-level 클래스에는 단순 이름 warning을, local 클래스와 익명 클래스 및 그 안에 선언한 클래스에는
 fully qualified name warning을 표시하지 않습니다. 올바른 Java 정규식이 아닌 pattern은 rule 전체를 metadata-only로 유지합니다.
+선언 위치 leaf(<code>areTopLevelClasses</code>, <code>areNestedClasses</code>, <code>areMemberClasses</code>, <code>areInnerClasses</code>,
+<code>areAnonymousClasses</code>, <code>areLocalClasses</code>, 이에 대응하는 <code>be...Classes</code> condition과 각각의 부정형)는 ArchUnit을 따릅니다.
+inner 클래스는 javac가 static으로 표시하지 않은 중첩 클래스이므로 local enum과 local interface는 inner 클래스이고, record와 interface의 멤버는 inner 클래스가 아닙니다.
 </p>
 <p>
 <code>resideInAPackage(...)</code>와 <code>resideInAnyPackage(...)</code>의 package identifier는 ArchUnit 1.4.1 <code>PackageMatcher</code>와 같이

@@ -6,6 +6,7 @@ import io.github.archunitlens.assertSamplesCoverSealedLeaves
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ClassModifier
+import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.PredicateExpr
@@ -93,6 +94,18 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             PredicateExpr.HaveFullyQualifiedName("a.B", false),
             PredicateExpr.HaveNameMatching(".*B", true),
             PredicateExpr.HaveNameMatching(".*B", false),
+            PredicateExpr.HavePosition(ClassPosition.TOP_LEVEL, true),
+            PredicateExpr.HavePosition(ClassPosition.TOP_LEVEL, false),
+            PredicateExpr.HavePosition(ClassPosition.NESTED, true),
+            PredicateExpr.HavePosition(ClassPosition.NESTED, false),
+            PredicateExpr.HavePosition(ClassPosition.MEMBER, true),
+            PredicateExpr.HavePosition(ClassPosition.MEMBER, false),
+            PredicateExpr.HavePosition(ClassPosition.INNER, true),
+            PredicateExpr.HavePosition(ClassPosition.INNER, false),
+            PredicateExpr.HavePosition(ClassPosition.ANONYMOUS, true),
+            PredicateExpr.HavePosition(ClassPosition.ANONYMOUS, false),
+            PredicateExpr.HavePosition(ClassPosition.LOCAL, true),
+            PredicateExpr.HavePosition(ClassPosition.LOCAL, false),
             PredicateExpr.AreInterfaces(true),
             PredicateExpr.AreEnums(true),
             PredicateExpr.AreRecords(true),
@@ -121,6 +134,18 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             ConditionExpr.HaveFullyQualifiedName("a.B", false),
             ConditionExpr.HaveNameMatching(".*B", true),
             ConditionExpr.HaveNameMatching(".*B", false),
+            ConditionExpr.HavePosition(ClassPosition.TOP_LEVEL, true),
+            ConditionExpr.HavePosition(ClassPosition.TOP_LEVEL, false),
+            ConditionExpr.HavePosition(ClassPosition.NESTED, true),
+            ConditionExpr.HavePosition(ClassPosition.NESTED, false),
+            ConditionExpr.HavePosition(ClassPosition.MEMBER, true),
+            ConditionExpr.HavePosition(ClassPosition.MEMBER, false),
+            ConditionExpr.HavePosition(ClassPosition.INNER, true),
+            ConditionExpr.HavePosition(ClassPosition.INNER, false),
+            ConditionExpr.HavePosition(ClassPosition.ANONYMOUS, true),
+            ConditionExpr.HavePosition(ClassPosition.ANONYMOUS, false),
+            ConditionExpr.HavePosition(ClassPosition.LOCAL, true),
+            ConditionExpr.HavePosition(ClassPosition.LOCAL, false),
             ConditionExpr.BeInterfaces(true),
             ConditionExpr.BeEnums(true),
             ConditionExpr.BeRecords(true),

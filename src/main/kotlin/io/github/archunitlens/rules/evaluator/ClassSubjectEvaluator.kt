@@ -11,6 +11,7 @@ import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.InterfaceNamingRule
@@ -36,6 +37,8 @@ internal sealed interface ClassConditionViolation {
     data class ForbiddenFullyQualifiedName(val name: String) : ClassConditionViolation
     data class MissingNamePattern(val pattern: String) : ClassConditionViolation
     data class ForbiddenNamePattern(val pattern: String) : ClassConditionViolation
+    data class MissingPosition(val position: ClassPosition) : ClassConditionViolation
+    data class ForbiddenPosition(val position: ClassPosition) : ClassConditionViolation
     data object MustBeInterface : ClassConditionViolation
     data object MustNotBeInterface : ClassConditionViolation
     data object MustBeEnum : ClassConditionViolation
@@ -208,6 +211,8 @@ object ClassSubjectEvaluator {
             ?.let { (it == predicate.name) == predicate.expected }
         is PredicateExpr.HaveNameMatching -> ClassDeclarationFacts.binaryName(aClass)
             ?.let { predicate.compiledPattern.matches(it) == predicate.expected }
+        is PredicateExpr.HavePosition -> ClassDeclarationFacts.hasPosition(aClass, predicate.position)
+            ?.let { it == predicate.expected }
         is PredicateExpr.AreInterfaces -> aClass.isInterface == predicate.expected
         is PredicateExpr.AreEnums -> aClass.archUnitIsEnum == predicate.expected
         is PredicateExpr.AreRecords -> aClass.isRecord == predicate.expected
@@ -287,6 +292,12 @@ object ClassSubjectEvaluator {
             condition.required,
             ClassConditionViolation.MissingNamePattern(condition.pattern),
             ClassConditionViolation.ForbiddenNamePattern(condition.pattern),
+        )
+        is ConditionExpr.HavePosition -> requirement(
+            ClassDeclarationFacts.hasPosition(aClass, condition.position),
+            condition.required,
+            ClassConditionViolation.MissingPosition(condition.position),
+            ClassConditionViolation.ForbiddenPosition(condition.position),
         )
         is ConditionExpr.BeInterfaces -> if (aClass.isInterface == condition.required) {
             emptyList()

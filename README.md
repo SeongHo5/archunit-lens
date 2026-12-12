@@ -56,6 +56,7 @@ The initial live-warning subset includes:
 - annotation exclusivity
 - static class conventions for positive/negative annotations and literal meta-annotations, single/any package patterns (including safe private static-final literal package arrays), suffix/not-suffix, interface/non-interface, enum/non-enum, record/non-record, and `JavaModifier.FINAL` checks
 - class selectors and conditions on the simple name (`haveSimpleName`, `haveSimpleNameStartingWith`, `haveSimpleNameContaining`) and on the fully qualified name (`haveFullyQualifiedName`, `haveNameMatching`), and their negations, with the names that ArchUnit reads from the class file: the simple name is empty for anonymous classes, and the fully qualified name is the binary name such as `com.example.Outer$Nested`. A top-level class whose name contains `$` gets no simple-name warning, and local and anonymous classes get no full-name warning, because the source does not determine those names
+- class selectors and conditions on the declaration position: top-level, nested, member, inner, anonymous, and local classes (`areTopLevelClasses()` ... `areLocalClasses()`, `beTopLevelClasses()` ... `beLocalClasses()`, and their negations), with ArchUnit's definition of an inner class as a nested class that javac does not mark static
 - left-associative class predicate `and()` / `or()` and independent `andShould()` conditions when every leaf is statically supported
 - QueryMapper-style interface rules with resolvable `beAssignableTo(...)`
 - literal class and method meta-annotation rules, including direct and transitively composed annotations retained in class files (CLASS/RUNTIME or default CLASS; SOURCE edges are excluded)
@@ -94,7 +95,7 @@ Every warning includes **Go to ArchUnit rule**. Some violations also include a d
 
 Dependency violations stay navigation/explanation-only; the plugin does not rewrite imports or architecture dependencies automatically.
 
-Warnings on an anonymous class, a `package-info` class, or an implicit member such as a record accessor offer navigation only: there is no declaration to rename or annotation to remove. ArchUnit's `areNotAnonymousClasses()` is not supported yet ([#165](https://github.com/SeongHo5/archunit-lens/issues/165)), so a class rule with only a package selector, such as a suffix rule, also warns on every anonymous class in that package, as the rule fails in ArchUnit.
+Warnings on an anonymous class, a `package-info` class, or an implicit member such as a record accessor offer navigation only: there is no declaration to rename or annotation to remove. A class rule with only a package selector, such as a suffix rule, therefore also warns on every anonymous class in that package, as the rule fails in ArchUnit; add `.and().areNotAnonymousClasses()` to the selector to exclude them.
 
 ## Known limitations
 

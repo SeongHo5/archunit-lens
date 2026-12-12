@@ -625,6 +625,7 @@ private fun PredicateExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Bool
     is PredicateExpr.AreInterfaces,
     is PredicateExpr.AreEnums,
     is PredicateExpr.AreRecords,
+    is PredicateExpr.HavePosition,
     is PredicateExpr.AreAssignableTo,
     is PredicateExpr.Implement,
     -> settings.interfaceRulesEnabled
@@ -646,6 +647,7 @@ private fun ConditionExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Bool
     is ConditionExpr.BeInterfaces,
     is ConditionExpr.BeEnums,
     is ConditionExpr.BeRecords,
+    is ConditionExpr.HavePosition,
     is ConditionExpr.HaveModifier,
     is ConditionExpr.BeAssignableTo,
     -> settings.interfaceRulesEnabled

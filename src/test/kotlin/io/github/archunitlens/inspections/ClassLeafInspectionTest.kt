@@ -65,6 +65,41 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * Nested classes are member, local, or anonymous classes. A nested class is inner unless javac marks it static: local
+     * enums and interfaces are inner, local records and the members of an interface are not.
+     */
+    fun testDeclarationPositionLeaves() {
+        addRules("positionRules.java", supported = 3)
+        assertEquals(
+            setOf(
+                "nested_classes_are_member_classes: com.example.position.Shapes\$1",
+                "nested_classes_are_member_classes: com.example.position.Shapes\$2",
+                "nested_classes_are_member_classes: com.example.position.Shapes\$1LocalClass",
+                "nested_classes_are_member_classes: com.example.position.Shapes\$1LocalRecord",
+                "nested_classes_are_member_classes: com.example.position.Shapes\$1LocalEnum",
+                "nested_classes_are_member_classes: com.example.position.Shapes\$1LocalInterface",
+                "classes_are_not_inner: com.example.position.Shapes\$Inner",
+                "classes_are_not_inner: com.example.position.Shapes\$1",
+                "classes_are_not_inner: com.example.position.Shapes\$2",
+                "classes_are_not_inner: com.example.position.Shapes\$1LocalClass",
+                "classes_are_not_inner: com.example.position.Shapes\$1LocalEnum",
+                "classes_are_not_inner: com.example.position.Shapes\$1LocalInterface",
+                "named_classes_are_top_level: com.example.position.Shapes\$StaticNested",
+                "named_classes_are_top_level: com.example.position.Shapes\$Inner",
+                "named_classes_are_top_level: com.example.position.Shapes\$Api",
+                "named_classes_are_top_level: com.example.position.Shapes\$Api\$InInterface",
+                "named_classes_are_top_level: com.example.position.Shapes\$Mode",
+                "named_classes_are_top_level: com.example.position.Shapes\$Point",
+                "named_classes_are_top_level: com.example.position.Shapes\$1LocalClass",
+                "named_classes_are_top_level: com.example.position.Shapes\$1LocalRecord",
+                "named_classes_are_top_level: com.example.position.Shapes\$1LocalEnum",
+                "named_classes_are_top_level: com.example.position.Shapes\$1LocalInterface",
+            ),
+            warnings("Shapes.java"),
+        )
+    }
+
     private fun addRules(
         fileName: String,
         supported: Int,

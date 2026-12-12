@@ -108,6 +108,54 @@ class ClassLeafParserTest : BasePlatformTestCase() {
         )
     }
 
+    fun testDeclarationPositionLeavesParseAsPredicatesAndConditions() {
+        assertParsed(
+            "areTopLevelClasses()" to PredicateExpr.HavePosition(ClassPosition.TOP_LEVEL, expected = true),
+            "areNotTopLevelClasses()" to PredicateExpr.HavePosition(ClassPosition.TOP_LEVEL, expected = false),
+            "areNestedClasses()" to PredicateExpr.HavePosition(ClassPosition.NESTED, expected = true),
+            "areNotNestedClasses()" to PredicateExpr.HavePosition(ClassPosition.NESTED, expected = false),
+            "areMemberClasses()" to PredicateExpr.HavePosition(ClassPosition.MEMBER, expected = true),
+            "areNotMemberClasses()" to PredicateExpr.HavePosition(ClassPosition.MEMBER, expected = false),
+            "areInnerClasses()" to PredicateExpr.HavePosition(ClassPosition.INNER, expected = true),
+            "areNotInnerClasses()" to PredicateExpr.HavePosition(ClassPosition.INNER, expected = false),
+            "areAnonymousClasses()" to PredicateExpr.HavePosition(ClassPosition.ANONYMOUS, expected = true),
+            "areNotAnonymousClasses()" to PredicateExpr.HavePosition(ClassPosition.ANONYMOUS, expected = false),
+            "areLocalClasses()" to PredicateExpr.HavePosition(ClassPosition.LOCAL, expected = true),
+            "areNotLocalClasses()" to PredicateExpr.HavePosition(ClassPosition.LOCAL, expected = false),
+        )
+        assertParsedConditions(
+            "beTopLevelClasses()" to ConditionExpr.HavePosition(ClassPosition.TOP_LEVEL, required = true),
+            "notBeTopLevelClasses()" to ConditionExpr.HavePosition(ClassPosition.TOP_LEVEL, required = false),
+            "beNestedClasses()" to ConditionExpr.HavePosition(ClassPosition.NESTED, required = true),
+            "notBeNestedClasses()" to ConditionExpr.HavePosition(ClassPosition.NESTED, required = false),
+            "beMemberClasses()" to ConditionExpr.HavePosition(ClassPosition.MEMBER, required = true),
+            "notBeMemberClasses()" to ConditionExpr.HavePosition(ClassPosition.MEMBER, required = false),
+            "beInnerClasses()" to ConditionExpr.HavePosition(ClassPosition.INNER, required = true),
+            "notBeInnerClasses()" to ConditionExpr.HavePosition(ClassPosition.INNER, required = false),
+            "beAnonymousClasses()" to ConditionExpr.HavePosition(ClassPosition.ANONYMOUS, required = true),
+            "notBeAnonymousClasses()" to ConditionExpr.HavePosition(ClassPosition.ANONYMOUS, required = false),
+            "beLocalClasses()" to ConditionExpr.HavePosition(ClassPosition.LOCAL, required = true),
+            "notBeLocalClasses()" to ConditionExpr.HavePosition(ClassPosition.LOCAL, required = false),
+        )
+    }
+
+    fun testDeclarationPositionLeavesRejectArgumentsAndConditionNamesAsPredicates() {
+        assertRejected(
+            "argument" to Rejected(
+                "that().areNestedClasses(\"x\").should().beInterfaces()",
+                UnsupportedReason.InvalidArity("areNestedClasses", "0", 1),
+            ),
+            "conditionNameAsPredicate" to Rejected(
+                "that().beInnerClasses().should().beInterfaces()",
+                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+            ),
+            "predicateNameAsCondition" to Rejected(
+                "should().areLocalClasses()",
+                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+            ),
+        )
+    }
+
     private fun assertParsed(vararg cases: Pair<String, PredicateExpr>) {
         val mismatches = cases.mapNotNull { (predicate, expected) ->
             val rule = parse("that().$predicate.should().beInterfaces()") as? ClassConventionRule
