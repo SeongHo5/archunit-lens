@@ -162,8 +162,21 @@ Before opening a PR, record the commands that match your change scope:
 - [ ] `./gradlew check`
 - [ ] `./gradlew verifyPlugin` when claiming release/plugin compatibility
 - [ ] Documentation diff review when support status, README, inspection descriptions, or release notes changed
+- [ ] Platform contract checks below when the change adds a feature, changes plugin runtime behavior (inspections, quick fixes, tool windows, settings, caches, parser support), or touches `plugin.xml`
 
 Do not add external dependencies unless the change explicitly requires and justifies them.
+
+### Platform contract checks
+
+These are the checks of the IntelliJ Platform audit gate in `AGENTS.md`, which agent workflows run as `intellij-platform-auditor`. The rules behind them are in [`.codex/rules/intellij-plugin-contract.md`](.codex/rules/intellij-plugin-contract.md); [`.codex/rules/testing.md`](.codex/rules/testing.md) covers the tests. Open every changed Kotlin file, `plugin.xml`, and resource that affects runtime behavior, and do not tick an item from the diff summary alone. A failed item blocks the pull request.
+
+- [ ] Threading and read actions: PSI, VFS, and project model reads run inside a read action, and writes inside a write action from a write-safe EDT context. No long-running PSI scan, resolve loop, index query, IO, or verification work runs on the EDT. PSI, VFS, project, and module objects that cross a read-action boundary are checked for validity before use.
+- [ ] Hot paths: inspections, annotators, line markers, and other editor callbacks do no broad resolve loops, document loading, or repeated expensive PSI calls, and use a narrower text API than `getText()` where one is enough, unless the result is cached as described in the next item.
+- [ ] Cache invalidation: every cache is invalidated by every input it depends on (PSI, settings, project state, the right modification tracker), stores `SmartPsiElementPointer` instead of raw PSI elements, and has a regression test that fails when stale data is reused.
+- [ ] Dynamic unload safety: nothing that lives as long as the plugin holds PSI, extension instances, or other classloader-owned objects. Services, listeners, and background work are tied to a `Disposable` and cleaned up. Service instances are not kept in static fields or long-lived properties, and service constructors do no heavy initialization.
+- [ ] Extension registration: every implementation registered in `plugin.xml` is a Kotlin `class`, not an `object` (`RegisteredExtensionClassKindTest` enforces this). Its `companion object` holds only simple constants or a logger; state, caches, `Regex` and `TokenSet` values, factories, and heavy helpers live in top-level declarations, services, or non-registered utility objects. Extension instances of dynamic extension points are not kept in long-lived collections.
+
+`ArchUnitLensRuleOverviewFormatterPsiIndependenceTest` enforces that the Rule Overview formatter references no `com.intellij.psi` type. The JetBrains pages the gate follows are [Services](https://plugins.jetbrains.com/docs/intellij/plugin-services.html), [Threading Model](https://plugins.jetbrains.com/docs/intellij/threading-model.html), [Dynamic Plugins](https://plugins.jetbrains.com/docs/intellij/dynamic-plugins.html), [PSI Performance](https://plugins.jetbrains.com/docs/intellij/psi-performance.html), and [Extension Points](https://plugins.jetbrains.com/docs/intellij/plugin-extension-points.html).
 
 ## Labels
 
