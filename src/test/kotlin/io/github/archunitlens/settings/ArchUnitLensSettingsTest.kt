@@ -2,8 +2,6 @@ package io.github.archunitlens.settings
 
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.codeInsight.daemon.impl.DaemonCodeAnalyzerImpl
-import com.intellij.configurationStore.deserializeState
-import com.intellij.configurationStore.serialize
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.RoamingType
 import com.intellij.openapi.components.State
@@ -11,6 +9,8 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.util.JDOMUtil
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.util.xmlb.SkipDefaultsSerializationFilter
+import com.intellij.util.xmlb.XmlSerializer
 import io.github.archunitlens.rules.ScanExclusions
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.awt.Component
@@ -278,17 +278,15 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
     private fun Component.allComponents(): List<Component> = listOf(this) + ((this as? Container)?.components?.flatMap { it.allComponents() } ?: emptyList())
 
     /** Deserializes the component element of `archUnitLens.xml` the way the platform does before calling `loadState`. */
-    private fun storedState(options: String): ArchUnitLensSettingsState = checkNotNull(
-        deserializeState(
-            JDOMUtil.load("""<component name="ArchUnitLensSettings">$options</component>"""),
-            ArchUnitLensSettingsState::class.java,
-        ),
+    private fun storedState(options: String): ArchUnitLensSettingsState = XmlSerializer.deserialize(
+        JDOMUtil.load("""<component name="ArchUnitLensSettings">$options</component>"""),
+        ArchUnitLensSettingsState::class.java,
     )
 
     /** Returns the options the platform writes back on the next save, which omits values equal to the default. */
-    private fun persistedOptions(state: ArchUnitLensSettingsState): Map<String, String> = serialize(state)
-        ?.getChildren("option")
-        .orEmpty()
+    private fun persistedOptions(state: ArchUnitLensSettingsState): Map<String, String> = XmlSerializer
+        .serialize(state, SkipDefaultsSerializationFilter())
+        .getChildren("option")
         .associate { it.getAttributeValue("name") to it.getAttributeValue("value") }
 
     /** Returns the exclusion value the platform would write back, which omits values equal to the default. */
