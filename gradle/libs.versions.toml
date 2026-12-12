@@ -2,7 +2,7 @@
 # ArchUnit reference version: the single declaration for the unpacked DSL reference sources, the oracle source set of
 # the differential tests, and the baseline of the DSL surface comparison. ArchUnit is never a plugin dependency.
 # Dependabot updates this file. Follow "Bumping the ArchUnit reference version" in CONTRIBUTING.md before merging.
-archunit = "1.4.1"
+archunit = "1.5.1"
 junit = "4.13.2"
 
 [libraries]
