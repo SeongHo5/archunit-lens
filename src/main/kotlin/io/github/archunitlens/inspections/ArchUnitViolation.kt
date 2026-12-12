@@ -72,8 +72,8 @@ internal sealed interface ArchUnitViolation {
     ) : ArchUnitViolation
 
     /**
-     * [removableAnnotation] is the annotation the warning is reported on when the rule forbids only that annotation, so
-     * removing it resolves [detail]; the removal quick fix is offered for it.
+     * [removableAnnotation] is the annotation the warning is reported on when removing it alone resolves [detail]; the
+     * removal quick fix is offered for it.
      */
     data class MemberConvention(
         override val rule: LiveArchRule,
@@ -200,7 +200,6 @@ private fun ConditionExpr.requiresAnnotation(): Boolean = (this is ConditionExpr
  */
 internal enum class ForbiddenAnnotationKind {
     CLASS_ANNOTATION,
-    METHOD_META_ANNOTATION,
 }
 
 /**
@@ -313,10 +312,6 @@ internal fun ArchUnitViolation.detailMessage(): String = when (this) {
             "inspection.problem.class.forbiddenAnnotation",
             forbiddenQualifiedName,
         )
-        ForbiddenAnnotationKind.METHOD_META_ANNOTATION -> ArchUnitLensBundle.message(
-            "inspection.problem.member.forbiddenMetaAnnotation",
-            forbiddenQualifiedName,
-        )
     }
     is ArchUnitViolation.ClassConvention -> detail.message()
     is ArchUnitViolation.ForbiddenFieldAccess -> ArchUnitLensBundle.message(
@@ -354,6 +349,7 @@ private fun MemberConditionViolation.message(): String = when (this) {
     )
     is MemberConditionViolation.MissingAnnotation -> ArchUnitLensBundle.message("inspection.problem.member.missingAnnotation", qualifiedName)
     is MemberConditionViolation.ForbiddenAnnotation -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenAnnotation", qualifiedName)
+    is MemberConditionViolation.ForbiddenMetaAnnotation -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenMetaAnnotation", qualifiedName)
     is MemberConditionViolation.RequiredModifier -> ArchUnitLensBundle.message("inspection.problem.member.requiredModifier", modifier)
     is MemberConditionViolation.ForbiddenModifier -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenModifier", modifier)
     is MemberConditionViolation.RequiredName -> ArchUnitLensBundle.message("inspection.problem.member.requiredName", name)

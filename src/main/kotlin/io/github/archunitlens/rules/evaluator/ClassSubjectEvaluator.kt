@@ -15,7 +15,6 @@ import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ForbiddenAnnotationRule
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.effectiveCondition
@@ -208,11 +207,6 @@ object ClassSubjectEvaluator {
     private fun PsiAnnotation.isDeclaredAs(qualifiedName: String): Boolean = DeclarationAnnotationFacts.of(this)?.matches(qualifiedName) == true
 
     private fun PsiClass.metaAnnotationState(qualifiedName: String): Boolean? = MetaAnnotationFacts.matches(this, qualifiedName)
-
-    fun isForbiddenMetaAnnotation(
-        annotation: PsiAnnotation,
-        rule: MethodMetaAnnotationRule,
-    ): Boolean = MetaAnnotationFacts.matches(annotation, rule.forbiddenMetaAnnotationQualifiedName) == true
 
     /** [scope] is the import scope of the rule; it decides whether ArchUnit sees a subclass for `areAssignableFrom`. */
     private fun evaluatePredicate(

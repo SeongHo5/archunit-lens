@@ -504,7 +504,6 @@ private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyz
         is PackageDependencyBanRule -> compiledSourcePackagePatterns.any { it.matches(packageName) }
         is ForbiddenAnnotationRule -> compiledSourcePackagePattern.matches(packageName)
         is ClassConventionRule -> predicate.mayMatchPackage(packageName)
-        is MethodMetaAnnotationRule,
         is NoClassesCodeAccessRule,
         is MemberConventionRule,
         -> true

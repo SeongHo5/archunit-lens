@@ -35,7 +35,6 @@ import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberSubjectKind
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.RulePolarity
@@ -111,7 +110,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         }
         val forbiddenExplicitImports = forbiddenImportMatches.values.mapTo(mutableSetOf()) { it.targetQualifiedName }
         val annotationRules = rules.filterIsInstance<ForbiddenAnnotationRule>()
-        val methodMetaAnnotationRules = rules.filterIsInstance<MethodMetaAnnotationRule>()
         val memberConventionRules = rules.filterIsInstance<MemberConventionRule>()
         val classConventionRules = rules.filterIsInstance<ClassConventionRule>()
         val codeAccessRules = rules.filterIsInstance<NoClassesCodeAccessRule>()
@@ -381,9 +379,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             /**
-             * A `noFields()`/`noMethods()` rule whose only condition is an annotation is reported on each annotation of
-             * [member] that is certain to carry it, so the removal quick fix can delete it; any other violation, on
-             * [nameAnchor] with navigation only.
+             * A `noFields()`/`noMethods()` rule whose only condition is an annotation, and a forbidden meta-annotation of a
+             * `methods()` rule, are reported on each annotation of [member] that is certain to carry it, so the removal
+             * quick fix can delete it; any other violation, on [nameAnchor] with navigation only.
              */
             private fun reportMemberConvention(
                 member: PsiModifierListOwner,
@@ -392,22 +390,28 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 detail: MemberConditionViolation,
             ) {
                 val condition = rule.condition
-                val offending = if (
+                val offending = when {
                     rule.polarity == RulePolarity.NEGATIVE &&
-                    condition is MemberConditionExpr.BeAnnotatedWith &&
-                    condition.required &&
-                    detail is MemberConditionViolation.ForbiddenCondition
-                ) {
-                    offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated)
-                } else {
-                    emptyList()
+                        condition is MemberConditionExpr.BeAnnotatedWith &&
+                        condition.required &&
+                        detail is MemberConditionViolation.ForbiddenCondition ->
+                        offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated)
+                    detail is MemberConditionViolation.ForbiddenMetaAnnotation ->
+                        offendingAnnotations(member, detail.qualifiedName, metaAnnotated = true)
+                    else -> emptyList()
                 }
                 if (offending.isEmpty()) {
                     reporter.report(nameAnchor, ArchUnitViolation.MemberConvention(rule, detail))
                     return
                 }
+                // With more conditions, removing one of several such annotations leaves the reported violation in place.
+                val removalResolves = offending.size == 1 ||
+                    (condition !is MemberConditionExpr.And && condition !is MemberConditionExpr.Or)
                 offending.forEach { (annotation, annotationName) ->
-                    reporter.report(annotation, ArchUnitViolation.MemberConvention(rule, detail, annotationName))
+                    reporter.report(
+                        annotation,
+                        ArchUnitViolation.MemberConvention(rule, detail, annotationName.takeIf { removalResolves }),
+                    )
                 }
             }
 
@@ -465,23 +469,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             MemberSubjectEvaluator.violations(rule, method).forEach { detail ->
                                 reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
                             }
-                        }
-                }
-                if (method.containingClass?.isInterface != true) return
-                method.modifierList.annotations.forEach { annotation ->
-                    val annotationName = annotation.qualifiedName ?: return@forEach
-                    methodMetaAnnotationRules
-                        .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule) }
-                        ?.let { rule ->
-                            reporter.report(
-                                annotation,
-                                ArchUnitViolation.ForbiddenAnnotation(
-                                    rule,
-                                    annotationName,
-                                    ForbiddenAnnotationKind.METHOD_META_ANNOTATION,
-                                    rule.forbiddenMetaAnnotationQualifiedName,
-                                ),
-                            )
                         }
                 }
             }
@@ -584,9 +571,7 @@ private fun LiveArchRule.isEnabledBy(
     // The selector only narrows which classes are checked; the conditions decide which family a rule belongs to.
     is ClassConventionRule -> condition.isEnabledBy(settings)
     is PackageDependencyBanRule -> settings.dependencyRulesEnabled
-    is ForbiddenAnnotationRule,
-    is MethodMetaAnnotationRule,
-    -> settings.annotationRulesEnabled
+    is ForbiddenAnnotationRule -> settings.annotationRulesEnabled
     is MemberConventionRule -> settings.memberDeclarationRulesEnabled
     is NoClassesCodeAccessRule -> settings.dependencyRulesEnabled
 }

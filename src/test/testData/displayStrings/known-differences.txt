@@ -15,4 +15,3 @@
 * | resideInAnyPackage({args}) | resideInPackages({args}) | on purpose: resideInAPackage and resideInAnyPackage are one node, documented as resideInPackages (CONTRIBUTING.md, Adding a DSL leaf, item 6)
 * | resideOutsideOfPackage({args}) | resideOutsideOfPackages({args}) | on purpose: resideOutsideOfPackage and resideOutsideOfPackages are one node (RuleIr.kt)
 descriptor-exact | resideInAPackage({args}) | resideInAPackage({args}) | #180: the exact handlers assemble their own strings instead of rendering the node
-descriptor-exact | areDeclaredInClassesThat({args}) | areDeclaredInClassesThat.{args} | #180: the exact handlers assemble their own strings instead of rendering the node

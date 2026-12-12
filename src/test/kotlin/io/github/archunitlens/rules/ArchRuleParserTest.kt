@@ -343,6 +343,17 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(UnsupportedReason.UnresolvedSymbol("beAssignableTo", "Target"), undotted.unsupportedReason())
     }
 
+    fun testUndottedMetaAnnotationStringLeavesTheMethodMetaShapeUnresolved() {
+        myFixture.addFileToProject("com/example/Proxy.java", "package com.example; public @interface Proxy {}")
+        val selector = "methods().that().areDeclaredInClassesThat().areInterfaces()"
+        val dotted = discoverSingleRule(exactRule("$selector.should().notBeMetaAnnotatedWith(\"com.example.Proxy\")", "methods"))
+        assertTrue(dotted.liveRule is MemberConventionRule)
+
+        val undotted = discoverSingleRule(exactRule("$selector.should().notBeMetaAnnotatedWith(\"Proxy\")", "methods"))
+        assertNull(undotted.liveRule)
+        assertEquals(UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "Proxy"), undotted.unsupportedReason())
+    }
+
     fun testDiscoversSupportedRuleDescriptorWithoutChangingLiveRuleParse() {
         val source = findSingleSource(
             """
@@ -741,16 +752,46 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertTrue(methodRule.liveRule is MethodMetaAnnotationRule)
+        assertEquals(
+            MemberConditionExpr.BeAnnotatedWith("com.example.Proxy", metaAnnotated = true, required = false),
+            (methodRule.liveRule as MemberConventionRule).condition,
+        )
         assertEquals(SubjectKind.Methods, methodRule.descriptor.subject)
         assertEquals(
-            PredicateExpr.Leaf("areDeclaredInClassesThat.areInterfaces"),
+            PredicateExpr.Leaf("areDeclaredInClassesThat(areInterfaces)"),
             methodRule.descriptor.predicate,
         )
         assertEquals(
             ConditionExpr.Leaf("notBeMetaAnnotatedWith(com.example.Proxy)"),
             methodRule.descriptor.condition,
         )
+    }
+
+    fun testPositiveNotBeMetaAnnotatedWithIsLiveForMethodsOnly() {
+        myFixture.addFileToProject("com/example/Proxy.java", "package com.example; public @interface Proxy {}")
+        val selectors = listOf(
+            "methods()",
+            "methods().that().areDeclaredInClassesThat().resideInAPackage(\"..service..\")",
+            "methods().that().areMetaAnnotatedWith(com.example.Proxy.class)",
+        )
+        selectors.forEach { selector ->
+            val rule = parseSingleRule(exactRule("$selector.should().notBeMetaAnnotatedWith(com.example.Proxy.class)", "methods"))
+            assertEquals(
+                selector,
+                MemberConditionExpr.BeAnnotatedWith("com.example.Proxy", metaAnnotated = true, required = false),
+                (rule as MemberConventionRule).condition,
+            )
+            assertEquals(selector, RulePolarity.POSITIVE, rule.polarity)
+        }
+
+        mapOf(
+            "fields" to UnsupportedReason.CustomOrMetaAnnotationPredicates,
+            "constructors" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+        ).forEach { (entryPoint, reason) ->
+            val discovery = discoverSingleRule(exactRule("$entryPoint().should().notBeMetaAnnotatedWith(com.example.Proxy.class)", entryPoint))
+            assertNull(entryPoint, discovery.liveRule)
+            assertEquals(entryPoint, SupportStatus.Unsupported(reason), discovery.descriptor.supportStatus)
+        }
     }
 
     fun testCustomPredicateHelperIsUnsupportedForFirstSlice() {
@@ -1350,7 +1391,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
             ),
             "unresolved_method_meta_annotation" to Pair(
-                ExactHandlerFamily.METHOD_META_ANNOTATION,
+                null,
                 UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
             ),
         )
@@ -1836,7 +1877,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             val invalidArity = UnsupportedReason.InvalidArity(calls[0].name, "0", 1)
             assertEquals(
                 "$family should preserve its exact invalid-arity reason",
-                ExactHandlerDecision.Unsupported(family.expectedExactReason(invalidArity)),
+                ExactHandlerDecision.Unsupported(invalidArity),
                 ArchRuleParser.classifyExactHandler(family, source, malformedCalls),
             )
             val argumentCallIndex = calls.indexOfFirst { it.arguments.isNotEmpty() }
@@ -1851,7 +1892,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             val unsupportedArgument = UnsupportedReason.UnsupportedArgument(calls[argumentCallIndex].name, 0, "lambda")
             assertEquals(
                 "$family should preserve its exact unsupported-argument reason",
-                ExactHandlerDecision.Unsupported(family.expectedExactReason(unsupportedArgument)),
+                ExactHandlerDecision.Unsupported(unsupportedArgument),
                 ArchRuleParser.classifyExactHandler(family, source, wrongKindCalls),
             )
         }
@@ -2059,10 +2100,6 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             "noClasses().that().resideInAPackage(\"..domain..\").should().beAnnotatedWith(com.example.Service.class)",
             "noClasses",
         ),
-        ExactHandlerFamily.METHOD_META_ANNOTATION to exactRule(
-            "methods().that().areDeclaredInClassesThat().areInterfaces().should().notBeMetaAnnotatedWith(\"com.example.Proxy\")",
-            "methods",
-        ),
         ExactHandlerFamily.CODE_ACCESS to exactRule(
             "noClasses().should().callMethod(java.lang.Throwable.class, \"printStackTrace\")",
             "noClasses",
@@ -2108,12 +2145,6 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         val discovery = discoverSingleRule(exactRule("noMethods().should().notHaveNameMatching(\"^set.*\")", "noMethods"))
         assertNull(discovery.liveRule)
         assertEquals(SupportStatus.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain), discovery.descriptor.supportStatus)
-    }
-
-    private fun ExactHandlerFamily.expectedExactReason(reason: UnsupportedReason): UnsupportedReason = when {
-        this == ExactHandlerFamily.METHOD_META_ANNOTATION && reason !is UnsupportedReason.UnresolvedSymbol ->
-            UnsupportedReason.CustomOrMetaAnnotationPredicates
-        else -> reason
     }
 
     private class LivePackagePatternCase(

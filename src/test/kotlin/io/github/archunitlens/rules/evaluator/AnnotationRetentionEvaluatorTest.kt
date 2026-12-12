@@ -12,7 +12,6 @@ import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
@@ -76,9 +75,7 @@ class AnnotationRetentionEvaluatorTest : BasePlatformTestCase() {
             assertEquals(target.name, if (expected == null || expected == required) 0 else 1, violations.size)
         }
         assertEquals(target.name, expected == true, MetaAnnotationFacts.matches(target.modifierList!!.annotations.single(), qualifiedName) == true)
-        val methodRule = MethodMetaAnnotationRule(RuleId(null, RuleMemberKind.FIELD, "retention"), qualifiedName, pointer)
         val method = target.methods.single { !it.isConstructor }
-        assertEquals(target.name, expected == true, ClassSubjectEvaluator.isForbiddenMetaAnnotation(method.modifierList.annotations.single(), methodRule))
         assertMemberFacts(target.fields.single(), MemberSubjectKind.Fields, expected, qualifiedName)
         assertMemberFacts(method, MemberSubjectKind.Methods, expected, qualifiedName)
         assertMemberFacts(target.constructors.single(), MemberSubjectKind.Constructors, expected, qualifiedName)

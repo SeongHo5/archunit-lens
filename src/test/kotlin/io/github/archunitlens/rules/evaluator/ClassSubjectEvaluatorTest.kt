@@ -11,8 +11,8 @@ import io.github.archunitlens.rules.ArchRuleSource
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
@@ -163,7 +163,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
 
     fun testEvaluatesMethodMetaAnnotationConditionRecursively() {
         addMetaAnnotationGraph()
-        val rule = parseRule<MethodMetaAnnotationRule>(
+        val rule = parseRule<MemberConventionRule>(
             """
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
@@ -196,8 +196,14 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
+        assertEquals(MemberConditionExpr.BeAnnotatedWith("com.example.Proxy", metaAnnotated = true, required = false), rule.condition)
+        assertEquals(
+            listOf(MemberConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")),
+            MemberSubjectEvaluator.violations(rule, gateway.methods.single()),
+        )
+        // The convention reporter anchors the warning on each annotation that this fact proves.
         assertMetaAnnotationResults(gateway.methods.single().modifierList.annotations) { annotation ->
-            ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule)
+            MetaAnnotationFacts.matches(annotation, "com.example.Proxy") == true
         }
     }
 

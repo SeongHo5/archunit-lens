@@ -51,7 +51,6 @@ private val PRIMITIVE_TYPE_NAMES = setOf(
 internal enum class ExactHandlerFamily {
     PACKAGE_DEPENDENCY_BAN,
     FORBIDDEN_ANNOTATION,
-    METHOD_META_ANNOTATION,
     CODE_ACCESS,
 }
 
@@ -239,7 +238,6 @@ object ArchRuleParser {
         is ClassConventionRule -> copy(reason = reason)
         is PackageDependencyBanRule -> copy(reason = reason)
         is ForbiddenAnnotationRule -> copy(reason = reason)
-        is MethodMetaAnnotationRule -> copy(reason = reason)
         is NoClassesCodeAccessRule -> copy(reason = reason)
         is MemberConventionRule -> copy(reason = reason)
     }
@@ -280,12 +278,7 @@ object ArchRuleParser {
     ): ExactHandlerDecision {
         if (!family.owns(calls)) return ExactHandlerDecision.NotApplicable
         calls.validateStaticArguments()?.let { reason ->
-            val stableReason = if (family == ExactHandlerFamily.METHOD_META_ANNOTATION && reason !is UnsupportedReason.UnresolvedSymbol) {
-                UnsupportedReason.CustomOrMetaAnnotationPredicates
-            } else {
-                reason
-            }
-            return ExactHandlerDecision.Unsupported(stableReason)
+            return ExactHandlerDecision.Unsupported(reason)
         }
         exactHandlerPackagePatternReason(family, calls)?.let { reason ->
             return ExactHandlerDecision.Unsupported(reason)
@@ -294,7 +287,6 @@ object ArchRuleParser {
         val rule = when (family) {
             ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN -> parsePackageDependencyBan(source, calls)
             ExactHandlerFamily.FORBIDDEN_ANNOTATION -> parseForbiddenAnnotation(source, calls)
-            ExactHandlerFamily.METHOD_META_ANNOTATION -> parseMethodMetaAnnotation(source, calls)
             ExactHandlerFamily.CODE_ACCESS -> parseNoClassesCodeAccess(source, calls)
         }
         return rule?.let(ExactHandlerDecision::Matched)
@@ -468,37 +460,6 @@ object ArchRuleParser {
         )
     }
 
-    private fun parseMethodMetaAnnotation(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): MethodMetaAnnotationRule? {
-        if (calls.firstOrNull()?.name != "methods") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return null
-        if (!calls.matchesExactShape(
-                predicateNames = listOf("methods", "that", "areDeclaredInClassesThat", "areInterfaces"),
-                conditionNames = listOf("notBeMetaAnnotatedWith"),
-            )
-        ) {
-            return null
-        }
-        val predicateCalls = calls.take(shouldIndex)
-        if (predicateCalls.none { it.name == "areDeclaredInClassesThat" }) return null
-        if (predicateCalls.none { it.name == "areInterfaces" }) return null
-
-        val forbiddenMetaAnnotation = calls
-            .drop(shouldIndex + 1)
-            .firstAnnotationArg("notBeMetaAnnotatedWith", source.initializer)
-            ?: return null
-
-        return MethodMetaAnnotationRule(
-            id = source.id,
-            forbiddenMetaAnnotationQualifiedName = forbiddenMetaAnnotation,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
-    }
-
     private fun parseNoClassesCodeAccess(
         source: ArchRuleSource,
         calls: List<RawCall>,
@@ -584,9 +545,6 @@ object ArchRuleParser {
                     )
             ExactHandlerFamily.FORBIDDEN_ANNOTATION -> predicateNames == listOf("noClasses", "that", "resideInAPackage") &&
                 conditionNames == listOf("beAnnotatedWith")
-            ExactHandlerFamily.METHOD_META_ANNOTATION ->
-                predicateNames == listOf("methods", "that", "areDeclaredInClassesThat", "areInterfaces") &&
-                    conditionNames == listOf("notBeMetaAnnotatedWith")
             ExactHandlerFamily.CODE_ACCESS ->
                 predicateNames.firstOrNull() in setOf("classes", "noClasses") &&
                     conditionNames.any { it in CODE_ACCESS_CONDITION_NAMES }
@@ -1243,7 +1201,8 @@ object ArchRuleParser {
         "beAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, false, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "notBeAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, false, false) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "beMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, true, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
-        "notBeMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, true, false) }.takeIf { polarity == RulePolarity.NEGATIVE }
+        "notBeMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, true, false) }
+            .takeIf { polarity == RulePolarity.NEGATIVE || subject == MemberSubjectKind.Methods }
         "haveName" -> stringArgs.singleOrNull()?.let { MemberConditionExpr.HaveName(it, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "notHaveName" -> stringArgs.singleOrNull()?.let { MemberConditionExpr.HaveName(it, false) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "haveNameMatching" -> stringArgs.singleOrNull()?.takeIf(::isValidRegex)?.let { MemberConditionExpr.HaveNameMatching(it, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
@@ -1462,15 +1421,6 @@ object ArchRuleParser {
             supportStatus = SupportStatus.Supported,
             polarity = calls.rootPolarity(),
         )
-        is MethodMetaAnnotationRule -> RuleDescriptor(
-            subject = SubjectKind.Methods,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = PredicateExpr.Leaf("areDeclaredInClassesThat.areInterfaces"),
-            condition = ConditionExpr.Leaf("notBeMetaAnnotatedWith($forbiddenMetaAnnotationQualifiedName)"),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
-        )
         is NoClassesCodeAccessRule -> RuleDescriptor(
             subject = SubjectKind.Classes,
             sourcePointer = sourcePointer,
@@ -1617,15 +1567,6 @@ object ArchRuleParser {
             "resideInAPackage", "resideInAnyPackage" -> call.stringArgs
             else -> emptyList()
         }
-    }
-
-    private fun List<RawCall>.firstAnnotationArg(
-        methodName: String,
-        context: PsiExpression,
-    ): String? {
-        val call = firstOrNull { it.name == methodName } ?: return null
-        return call.stringArgs.firstOrNull()
-            ?: call.arguments.filterIsInstance<RawArgument.ClassLiteral>().firstOrNull()?.resolvedQualifiedName
     }
 
     private fun List<RawCall>.predicateExpr(context: PsiExpression): PredicateExpr? {

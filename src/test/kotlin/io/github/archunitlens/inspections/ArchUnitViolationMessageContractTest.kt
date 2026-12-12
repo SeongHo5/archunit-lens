@@ -99,6 +99,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             MemberConditionViolation.WrongRawReturnType("java.lang.String"),
             MemberConditionViolation.MissingAnnotation("com.example.A"),
             MemberConditionViolation.ForbiddenAnnotation("com.example.A"),
+            MemberConditionViolation.ForbiddenMetaAnnotation("com.example.A"),
             MemberConditionViolation.RequiredModifier("final"),
             MemberConditionViolation.ForbiddenModifier("final"),
             MemberConditionViolation.RequiredName("name"),
@@ -116,7 +117,6 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         val violations = listOf(
             ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", "import"),
             ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_ANNOTATION, "com.example.A"),
-            ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.METHOD_META_ANNOTATION, "com.example.Meta"),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeEnum),
             ArchUnitViolation.ForbiddenFieldAccess(rule, ConditionExpr.AccessField("com.example.A", "field")),
             ArchUnitViolation.ForbiddenMethodCall(
@@ -165,12 +165,8 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ) to ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.Service"),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")) to
                 ArchUnitLensBundle.message("inspection.problem.class.forbiddenMetaAnnotation", "com.example.Proxy"),
-            ArchUnitViolation.ForbiddenAnnotation(
-                rule,
-                "com.example.Transactional",
-                ForbiddenAnnotationKind.METHOD_META_ANNOTATION,
-                "com.example.Proxy",
-            ) to ArchUnitLensBundle.message("inspection.problem.member.forbiddenMetaAnnotation", "com.example.Proxy"),
+            ArchUnitViolation.MemberConvention(rule, MemberConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")) to
+                ArchUnitLensBundle.message("inspection.problem.member.forbiddenMetaAnnotation", "com.example.Proxy"),
         )
 
         expectedDetails.forEach { (violation, detail) ->
