@@ -121,7 +121,7 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 
 - custom `ArchCondition`, `DescribedPredicate`, helper method, rule-side lambda
 - method-style `@ArchTest` rule, `@ArchTest ArchTests` 포함, initializer가 rule call chain인 `static final ArchRule` field가 아닌 `@ArchTest` field(Rule Overview에 표시만 함)
-- Kotlin ArchUnit rule parsing 또는 Kotlin target-source inspection
+- Kotlin ArchUnit rule 파일(Rule Overview에 나오지 않음)과 Kotlin target 파일(rule을 위반한 Kotlin class에도 warning이 없음). Java와 Kotlin 소스가 함께 있는 프로젝트에서도 Java 파일은 그대로 검사하며, Java 코드가 Kotlin class를 참조하는 부분은 Java class 참조와 똑같이 평가합니다.
 - resolved referenced class가 없는 unused wildcard import statement
 - resolve되지 않는 dependency reference. resolve 실패는 의도적으로 warning을 만들지 않습니다.
 - access `Where` predicate, method reference, call graph, bytecode 분석, 완전한 literal class schema가 아닌 method/constructor access argument
