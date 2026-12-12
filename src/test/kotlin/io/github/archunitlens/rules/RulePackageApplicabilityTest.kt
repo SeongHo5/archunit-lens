@@ -1,15 +1,21 @@
 package io.github.archunitlens.rules
 
+import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
+import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.nio.file.Path
 
 /**
  * Pins which rules `rulesForPackage` and `discoveriesForPackage` return for a package: the suffix, forbidden
- * annotation, and dependency shapes are restricted by their source package selector, every other live rule applies to
+ * annotation, and dependency shapes are restricted by their source package selector, a class convention rule by the
+ * package leaves of its selector (each conjunct of `and()`, both sides of `or()`), every other live rule applies to
  * every package, and a metadata-only rule is restricted by its analysis scope only.
  */
 class RulePackageApplicabilityTest : BasePlatformTestCase() {
+    private lateinit var rulesFile: PsiFile
+
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
@@ -27,10 +33,10 @@ class RulePackageApplicabilityTest : BasePlatformTestCase() {
             "src/test/java/com/example/applicability/Util.java",
             "package com.example.applicability; public class Util { public static void reset() {} }",
         )
-        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("archrules/rulePackageApplicability.java"))
+        rulesFile = myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("archrules/rulePackageApplicability.java"))
     }
 
-    fun testSourcePackageSelectorsRestrictOnlyTheSuffixForbiddenAnnotationAndDependencyShapes() {
+    fun testSourcePackageSelectorsRestrictTheRulesTheySelectFor() {
         val service = project.service<ArchRuleProjectService>()
         assertEquals(
             setOf("unsupported_package_selector"),
@@ -43,14 +49,16 @@ class RulePackageApplicabilityTest : BasePlatformTestCase() {
             "exact_class_meta_annotation",
             "exact_method_meta_annotation",
             "exact_code_access",
-            "convention_package_selector",
             "convention_without_package_selector",
+            "convention_or_without_package_selector",
+            "convention_outside_package_selector",
         )
+        val inSvc = setOf("exact_suffix", "convention_package_selector", "convention_package_selectors_or")
         val expectedLiveRules = mapOf(
-            "com.example.svc" to everyPackage + "exact_suffix",
-            "com.example.svc.impl" to everyPackage + "exact_suffix",
+            "com.example.svc" to everyPackage + inSvc,
+            "com.example.svc.impl" to everyPackage + inSvc + "convention_package_selectors_and",
             "com.example.domain" to everyPackage + setOf("exact_forbidden_annotation", "exact_dependency_ban"),
-            "com.example.app" to everyPackage + "exact_dependency_ban",
+            "com.example.app" to everyPackage + setOf("exact_dependency_ban", "convention_package_selectors_or"),
             "com.example.other" to everyPackage,
             "" to everyPackage,
         )
@@ -63,6 +71,24 @@ class RulePackageApplicabilityTest : BasePlatformTestCase() {
 
         assertEquals(expectedLiveRules, actualLiveRules)
         assertEquals(expectedLiveRules.mapValues { (_, rules) -> rules + "unsupported_package_selector" }, actualDiscoveries)
+    }
+
+    /** The package lookup of a class convention rule follows an edit of its selector instead of reusing the old result. */
+    fun testEditedSelectorChangesThePackagesOfAClassConventionRule() {
+        val service = project.service<ArchRuleProjectService>()
+        assertFalse(service.rulesForPackage("com.example.other").any { it.ruleName == "convention_package_selector" })
+
+        val document = PsiDocumentManager.getInstance(project).getDocument(rulesFile) ?: error("Expected a document for the rule file")
+        val selector = "convention_package_selector = classes().that().resideInAPackage(\"..svc..\")"
+        val offset = document.text.indexOf(selector)
+        assertTrue(offset >= 0)
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.replaceString(offset, offset + selector.length, selector.replace("..svc..", "..other.."))
+            PsiDocumentManager.getInstance(project).commitDocument(document)
+        }
+
+        assertTrue(service.rulesForPackage("com.example.other").any { it.ruleName == "convention_package_selector" })
+        assertFalse(service.rulesForPackage("com.example.svc").any { it.ruleName == "convention_package_selector" })
     }
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()

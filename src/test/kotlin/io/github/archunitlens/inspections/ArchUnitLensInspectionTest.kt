@@ -140,7 +140,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         val documentManager = PsiDocumentManager.getInstance(project)
         val document = documentManager.getDocument(ruleFile) ?: error("Expected rule document")
         myFixture.configureByText("Target.java", testData("archIgnore/Target.java"))
-        assertEquals(2, warningDescriptions().size)
+        assertEquals(2, warnedRuleNames().size)
 
         listOf("// FIELD_IGNORE", "// CLASS_IGNORE").forEach { marker ->
             WriteCommandAction.runWriteCommandAction(project) {
@@ -148,12 +148,12 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 documentManager.commitDocument(document)
             }
             val expectedCount = if (marker == "// FIELD_IGNORE") 1 else 0
-            assertEquals(expectedCount, warningDescriptions().size)
+            assertEquals(expectedCount, warnedRuleNames().size)
             WriteCommandAction.runWriteCommandAction(project) {
                 document.setText(initialSource)
                 documentManager.commitDocument(document)
             }
-            assertEquals(2, warningDescriptions().size)
+            assertEquals(2, warnedRuleNames().size)
         }
     }
 
@@ -162,10 +162,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         myFixture.addFileToProject("src/test/java/com/example/fake/ArchIgnore.java", testData("archIgnore/UnrelatedArchIgnore.java"))
         addArchitectureRules(testData("archIgnore/UnrelatedRules.java"))
         myFixture.configureByText("Target.java", testData("archIgnore/Target.java"))
-        val warnings = warningDescriptions()
-        assertEquals(2, warnings.size)
-        assertTrue(warnings.any { it.startsWith(problemMessage("active_unrelated")) })
-        assertTrue(warnings.any { it.startsWith(problemMessage("active_shadowed")) })
+        assertEquals(listOf("active_shadowed", "active_unrelated"), warnedRuleNames().sorted())
     }
 
     private fun addArchIgnoreAnnotation() {
@@ -634,7 +631,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             analyzeScope = AnalyzeScope.All,
         )
 
-        val suffixFixes = ArchUnitViolation.MissingClassNameSuffix(suffixRule, "Controller").quickFixes { true }
+        val suffixFixes = ArchUnitViolation.MissingClassNameSuffix(suffixRule, "Controller", canAppendSuffix = true).quickFixes()
         assertTrue(suffixFixes.first().name.contains(appendControllerSuffixFixText()))
         assertTrue(suffixFixes.last() is LowPriorityAction)
         assertTrue(suffixFixes.last().name.contains(goToRuleFixText("sample_rule")))
@@ -1386,6 +1383,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
             "BadCase2",
             ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.Forbidden"),
+            expectedText = "@com.example.Forbidden",
         )
         assertNoClassWarning("package com.example.case3.required; class GoodCase3 {}")
         assertSingleClassWarning(
@@ -1993,7 +1991,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .single { it.ruleName == "no_page_impl_constructors" }
         assertEquals(2, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
-        val warnings = allHighlights.filter { it.description?.startsWith(problemMessage("")) == true }
+        val warnings = allHighlights.archUnitLensWarnings()
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 2, warnings.size)
         assertEquals(listOf("PageImpl", "PageImpl"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         assertEquals(
@@ -2132,7 +2130,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .single { it.ruleName == "exact_owners" }
         assertEquals(3, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
-        val warnings = allHighlights.filter { it.description?.startsWith(problemMessage("")) == true }
+        val warnings = allHighlights.archUnitLensWarnings()
             .sortedWith(compareBy({ it.startOffset }, { it.description }))
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 8, warnings.size)
         val document = myFixture.editor.document
@@ -2150,7 +2148,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             warnings.map { warning ->
                 val line = document.getLineNumber(warning.startOffset)
                 document.text.substring(document.getLineStartOffset(line), document.getLineEndOffset(line)).trim() to
-                    warning.description.orEmpty().removePrefix(problemMessage("")).substringBefore('\n')
+                    violatedRuleNames(warning.description).orEmpty().joinToString()
             },
         )
     }
@@ -2187,7 +2185,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .single { it.ruleName == "exact_constructor_delegation" }
         assertEquals(2, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
-        val warnings = allHighlights.filter { it.description?.startsWith(problemMessage("")) == true }
+        val warnings = allHighlights.archUnitLensWarnings()
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 2, warnings.size)
         assertEquals(listOf("this", "super"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
     }
@@ -3096,7 +3094,8 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             "rules=$rules class=${candidate.qualifiedName} implements=${candidate.implementsListTypes.toList()} method=${candidate.methods.first().name}",
             rules.any { MemberSubjectEvaluator.matches(it, candidate.methods.first(), "com.example") },
         )
-        assertEquals(listOf("secret", "setName"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
+        // The annotation rule reports on the annotation that it forbids; the name rule on the method name.
+        assertEquals(listOf("@com.example.Value", "setName"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
     }
 
     fun testNegativeRootNegatesEntireConditionTreeExactlyOnce() {
@@ -3305,7 +3304,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertEquals(listOf("dependency"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
+        assertEquals(listOf("@com.example.Inject"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
     }
 
     private fun addPackageDependencyBanRule() {
@@ -3631,22 +3630,30 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    private fun warningHighlights(): List<HighlightInfo> = myFixture.doHighlighting()
-        .filter { it.description?.startsWith(problemMessage("")) == true }
+    private fun warningHighlights(): List<HighlightInfo> = myFixture.doHighlighting().archUnitLensWarnings()
+
+    /** The rules of every warning, once for each warning that names them. */
+    private fun warnedRuleNames(): List<String> {
+        val warnings = warningHighlights()
+        assertOneWarningPerElementAndRequirement(warnings)
+        return warnings.flatMap { violatedRuleNames(it.description).orEmpty() }
+    }
 
     private fun warningDescriptions(): List<String> = warningHighlights().mapNotNull { it.description }
 
+    /** [expectedText] is the reported range, the class name unless the warning is on another element such as an annotation. */
     private fun assertSingleClassWarning(
         code: String,
         expectedIdentifier: String,
         expectedDetail: String,
+        expectedText: String = expectedIdentifier,
     ) {
         myFixture.configureByText("$expectedIdentifier.java", code)
         val warnings = warningHighlights()
         assertEquals(warnings.mapNotNull { it.description }.toString(), 1, warnings.size)
         val warning = warnings.single()
         assertTrue(warning.description.orEmpty().contains(expectedDetail))
-        assertEquals(expectedIdentifier, myFixture.file.text.substring(warning.startOffset, warning.endOffset))
+        assertEquals(expectedText, myFixture.file.text.substring(warning.startOffset, warning.endOffset))
     }
 
     private fun assertNoClassWarning(code: String) {

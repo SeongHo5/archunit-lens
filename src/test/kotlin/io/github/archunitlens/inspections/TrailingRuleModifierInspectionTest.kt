@@ -1,6 +1,5 @@
 package io.github.archunitlens.inspections
 
-import com.intellij.codeInsight.daemon.impl.HighlightInfo
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.psi.PsiDocumentManager
@@ -81,14 +80,13 @@ class TrailingRuleModifierInspectionTest : BasePlatformTestCase() {
     )
 
     private fun warningsByRule(): Map<String, List<RuleWarning>> {
-        val messagePrefix = ArchUnitLensBundle.message("inspection.problem.message", "")
         val reasonPrefix = ArchUnitLensBundle.message("inspection.problem.reason", "")
         return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(messagePrefix) == true }
-            .sortedBy(HighlightInfo::getStartOffset)
+            .archUnitLensWarningsByRule()
+            .sortedBy { (_, highlight) -> highlight.startOffset }
             .groupBy(
-                { it.description.orEmpty().lineSequence().first().removePrefix(messagePrefix) },
-                { highlight ->
+                { (rule, _) -> rule },
+                { (_, highlight) ->
                     RuleWarning(
                         range = highlight.startOffset until highlight.endOffset,
                         text = myFixture.file.text.substring(highlight.startOffset, highlight.endOffset),

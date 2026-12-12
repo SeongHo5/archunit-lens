@@ -6,7 +6,6 @@ import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.CaseRandom
 import io.github.archunitlens.testing.GeneratedCases
@@ -76,16 +75,13 @@ class CodeAccessUnresolvedCallGeneratedTest : BasePlatformTestCase() {
     private fun warnings(chains: List<List<String>>): Map<String, Set<String>> {
         writeRules(rulesSource(chains))
         myFixture.configureFromTempProjectFile("com/example/Subjects.java")
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
         val warned = chains.indices.associate { ruleName(it) to mutableSetOf<String>() }
-        myFixture.doHighlighting()
-            .filter { it.description?.startsWith(prefix) == true }
-            .forEach { warning ->
-                val rule = warning.description.orEmpty().removePrefix(prefix).substringBefore('\n')
-                val element = myFixture.file.findElementAt(warning.startOffset)
-                val subject = PsiTreeUtil.getParentOfType(element, PsiClass::class.java)?.name ?: error("Warning outside a class")
-                warned.getValue(rule) += subject
-            }
+        // Rules that forbid the same call share its warning.
+        myFixture.doHighlighting().archUnitLensWarningsByRule().forEach { (rule, warning) ->
+            val element = myFixture.file.findElementAt(warning.startOffset)
+            val subject = PsiTreeUtil.getParentOfType(element, PsiClass::class.java)?.name ?: error("Warning outside a class")
+            warned.getValue(rule) += subject
+        }
         return warned
     }
 

@@ -6,7 +6,6 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensSettings
@@ -60,11 +59,7 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
 
     private fun warnedRules(file: VirtualFile): Set<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
-        return myFixture.doHighlighting()
-            .mapNotNull { it.description }
-            .filter { it.startsWith(prefix) }
-            .mapTo(mutableSetOf()) { it.lineSequence().first().removePrefix(prefix) }
+        return myFixture.doHighlighting().archUnitLensWarningsByRule().mapTo(mutableSetOf()) { (rule, _) -> rule }
     }
 
     /** Adds [source] at the path its package declaration implies. */
@@ -105,7 +100,7 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
             "twin_method_meta_annotation" to "LegacyApi",
         )
 
-        /** Today's mapping: an exact shape follows its rule type, a convention class rule needs the family of every leaf. */
+        /** An exact shape follows its rule type, a convention class rule needs the family of every condition leaf. */
         val EXPECTED_DISABLING_SETTINGS = mapOf(
             "exact_suffix" to setOf(RuleFamilySetting.CLASS_NAMING),
             "exact_forbidden_annotation" to setOf(RuleFamilySetting.ANNOTATION),
@@ -115,8 +110,8 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
             "exact_method_meta_annotation" to setOf(RuleFamilySetting.ANNOTATION),
             "exact_dependency_ban" to setOf(RuleFamilySetting.DEPENDENCY),
             "exact_code_access" to setOf(RuleFamilySetting.DEPENDENCY),
-            "twin_forbidden_annotation" to setOf(RuleFamilySetting.CLASS_NAMING, RuleFamilySetting.ANNOTATION),
-            "twin_interface_naming" to setOf(RuleFamilySetting.CLASS_NAMING, RuleFamilySetting.INTERFACE),
+            "twin_forbidden_annotation" to setOf(RuleFamilySetting.ANNOTATION),
+            "twin_interface_naming" to setOf(RuleFamilySetting.INTERFACE),
             "twin_method_meta_annotation" to setOf(RuleFamilySetting.MEMBER_DECLARATION),
         )
     }
