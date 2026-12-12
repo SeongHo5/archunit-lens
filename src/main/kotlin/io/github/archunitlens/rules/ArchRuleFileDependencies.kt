@@ -22,6 +22,7 @@ import com.intellij.psi.PsiJavaCodeReferenceElement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiLiteralExpression
 import com.intellij.psi.PsiManager
+import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiPackage
 import com.intellij.psi.PsiParenthesizedExpression
@@ -150,14 +151,30 @@ internal class ArchRuleFileDependencies private constructor(
         ): ArchRuleFileDependencies {
             val collector = DependencyCollector(file)
             collector.collect(sources)
-            return ArchRuleFileDependencies(
-                sourceFileStamps = collector.sourceFileStamps,
-                absentClassNames = collector.absentClassNames,
-                dependsOnJavaChanges = collector.dependsOnJavaChanges,
-                dependsOnAllPsiChanges = collector.dependsOnAllPsiChanges,
-                parsedIn = environment,
-            )
+            return collector.toDependencies(environment)
         }
+
+        /**
+         * Records the declarations that [consulted] PSI resolved into, as [ExecutionFactsReader] reports them.
+         * Must run in the read action that consulted them, with [environment] captured before.
+         */
+        @RequiresReadLock
+        fun collectConsulted(
+            consulted: Collection<PsiElement>,
+            environment: ArchRuleFileEnvironment,
+        ): ArchRuleFileDependencies {
+            val collector = DependencyCollector(null)
+            collector.collectConsulted(consulted)
+            return collector.toDependencies(environment)
+        }
+
+        private fun DependencyCollector.toDependencies(environment: ArchRuleFileEnvironment) = ArchRuleFileDependencies(
+            sourceFileStamps = sourceFileStamps,
+            absentClassNames = absentClassNames,
+            dependsOnJavaChanges = dependsOnJavaChanges,
+            dependsOnAllPsiChanges = dependsOnAllPsiChanges,
+            parsedIn = environment,
+        )
     }
 }
 
@@ -175,11 +192,12 @@ internal data class SourceFileStamp(
 )
 
 /**
- * Walks the references whose resolution [ArchRuleSourceFinder] and [ArchRuleParser] consult. Keep it in
- * sync with new resolution sites in those classes, or their cached results can become stale.
+ * Walks the references whose resolution [ArchRuleSourceFinder], [ArchRuleParser], and [ExecutionFactsReader] consult.
+ * Keep it in sync with new resolution sites in those classes, or their cached results can become stale. Without a
+ * [ruleFile], every file consulted is recorded.
  */
-private class DependencyCollector(private val ruleFile: PsiJavaFile) {
-    private val ruleVirtualFile = ruleFile.virtualFile
+private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
+    private val ruleVirtualFile = ruleFile?.virtualFile
     private val trackedClasses = HashSet<PsiClass>()
     private val staticImportFiles = HashSet<PsiJavaFile>()
     private val visitedFields = HashSet<PsiField>()
@@ -197,14 +215,62 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
         PsiTreeUtil.findChildrenOfType(ruleFile, PsiField::class.java)
             .filter { field -> field.modifierList?.annotations?.any { it.nameReferenceElement?.referenceName == ARCH_TEST_NAME } == true }
             .forEach(::trackDeclaredType)
+        trackArchIgnoreLookups()
         sources.forEach { source ->
             when (source) {
                 is ArchRuleSource -> trackInitializer(source.initializer)
                 is UnsupportedArchTestSource -> source.initializer?.let(::trackInitializer)
             }
         }
+        flushSuperReferences()
+    }
+
+    /** Follows what [ExecutionFactsReader] consulted. */
+    fun collectConsulted(consulted: Collection<PsiElement>) {
+        consulted.forEach(::trackConsulted)
+        flushSuperReferences()
+    }
+
+    private fun flushSuperReferences() {
         while (pendingSuperReferences.isNotEmpty()) {
             trackTypeReference(pendingSuperReferences.removeFirst())
+        }
+    }
+
+    /**
+     * `@ArchIgnore` counts on an `@ArchTest` member and on every enclosing class, directly or as a meta-annotation, so
+     * every annotation type there and the meta-annotations followed from it are inputs.
+     */
+    private fun trackArchIgnoreLookups() {
+        val consulted = ArrayList<PsiElement>()
+        val reader = ExecutionFactsReader(consulted)
+        PsiTreeUtil.findChildrenOfAnyType(ruleFile, PsiField::class.java, PsiMethod::class.java)
+            .filter { member -> member.modifierList?.annotations?.any { it.nameReferenceElement?.referenceName == ARCH_TEST_NAME } == true }
+            .forEach { member ->
+                reader.isArchIgnored(member)
+                var enclosing = member.containingClass
+                while (enclosing != null) {
+                    reader.isArchIgnored(enclosing)
+                    enclosing = enclosing.containingClass
+                }
+            }
+        consulted.forEach(::trackConsulted)
+    }
+
+    private fun trackConsulted(element: PsiElement) {
+        when (element) {
+            is PsiAnnotation -> {
+                element.nameReferenceElement?.let(::trackTypeReference)
+                PsiTreeUtil.findChildrenOfType(element.parameterList, PsiClassObjectAccessExpression::class.java).forEach(::trackClassLiteral)
+                PsiTreeUtil.findChildrenOfType(element.parameterList, PsiReferenceExpression::class.java).forEach(::trackValueReference)
+                trackCastTypes(element.parameterList)
+            }
+            is PsiJavaCodeReferenceElement -> trackTypeReference(element)
+            is PsiExpression -> {
+                element.selfAndDescendants<PsiClassObjectAccessExpression>().forEach(::trackClassLiteral)
+                element.selfAndDescendants<PsiMethodCallExpression>().forEach { trackMethodReference(it.methodExpression) }
+            }
+            else -> trackDeclaration(element)
         }
     }
 

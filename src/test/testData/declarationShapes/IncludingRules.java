@@ -1,5 +1,7 @@
 package com.example.rules;
 
+// The fixture directories do not match the package, so the import resolves the included class.
+import com.example.rules.LibraryRules;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.junit.ArchTests;
 
@@ -7,4 +9,7 @@ import com.tngtech.archunit.junit.ArchTests;
 class IncludingRules {
     @ArchTest
     static final ArchTests included = ArchTests.in(LibraryRules.class);
+
+    @ArchTest
+    static final ArchTests unresolved = ArchTests.in(MissingRules.class);
 }

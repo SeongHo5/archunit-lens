@@ -26,7 +26,9 @@ import java.util.concurrent.atomic.AtomicReference
  * until project PSI changes, then using IntelliJ's text index to avoid resolving
  * ordinary Java files to PSI during rule discovery. Only likely `@ArchTest`
  * files are inspected further, and a rule file is parsed again only when its
- * content or an input recorded in [ArchRuleFileDependencies] changed.
+ * content or an input recorded in [ArchRuleFileDependencies] changed, or when the
+ * [ExecutionGraph] gives one of its rules another effective scope. The graph is
+ * reused while the files it was read from are unchanged ([CachedExecutionGraph]).
  *
  * Discovery needs the indexes, so it must run in smart mode. Its callers, the inspection and the Rule Overview
  * refresh, are not dumb-aware, so the platform does not run them while the IDE indexes, and the inspection returns
@@ -88,7 +90,8 @@ class ArchRuleProjectService(private val project: Project) {
 
             val discoveryResult = collectDiscoveries(
                 cachedRuleFiles = cachedSnapshot.ruleFiles,
-                scanExclusions = ScanExclusions.parse(settingsFingerprint),
+                cachedExecutionGraph = cachedSnapshot.executionGraph,
+                settingsFingerprint = settingsFingerprint,
             )
             val nextSnapshot = ArchRuleCacheSnapshot(
                 modificationCount = currentModificationCount,
@@ -96,6 +99,7 @@ class ArchRuleProjectService(private val project: Project) {
                 discoverySettingsFingerprint = settingsFingerprint,
                 discoveries = discoveryResult.discoveries,
                 ruleFiles = discoveryResult.ruleFiles,
+                executionGraph = discoveryResult.executionGraph,
                 packageLookupModificationCount = currentModificationCount,
                 scanMetrics = discoveryResult.scanMetrics,
             )
@@ -137,27 +141,56 @@ class ArchRuleProjectService(private val project: Project) {
 
     private fun collectDiscoveries(
         cachedRuleFiles: Map<String, CachedRuleFile>,
-        scanExclusions: ScanExclusions,
+        cachedExecutionGraph: CachedExecutionGraph?,
+        settingsFingerprint: String,
     ): ArchRuleDiscoveryResult {
         val startedAt = System.nanoTime()
         val psiManager = PsiManager.getInstance(project)
         val projectFileIndex = ProjectFileIndex.getInstance(project)
+        val scanExclusions = ScanExclusions.parse(settingsFingerprint)
         val environment = ArchRuleFileEnvironment.capture(project)
         var indexedJavaCandidateFileCount = 0
         var candidateFileCount = 0
         var parsedCandidateFileCount = 0
         var ruleSourceCount = 0
+        val candidates = indexedArchTestJavaFiles(projectFileIndex, scanExclusions)
+        val pendingFiles = candidates.files.mapNotNull { virtualFile ->
+            val file = psiManager.findFile(virtualFile) as? PsiJavaFile ?: return@mapNotNull null
+            indexedJavaCandidateFileCount++
+            val contentStamp = file.viewProvider.modificationStamp
+            val cached = cachedRuleFiles[virtualFile.path]?.revalidated(contentStamp, psiManager, environment)
+            when {
+                cached != null -> PendingRuleFile(virtualFile.path, file, cached, sources = null)
+                !ArchRuleSourceFinder.mayContainArchRuleSources(file) ->
+                    PendingRuleFile(virtualFile.path, file, CachedRuleFile(contentStamp, dependencies = null), sources = null)
+                else -> PendingRuleFile(virtualFile.path, file, cached = null, sources = ArchRuleSourceFinder.findInFile(file))
+            }
+        }
+        val executionGraph = CachedExecutionGraph.current(
+            project = project,
+            cached = cachedExecutionGraph,
+            ruleClassNames = pendingFiles.flatMap { it.declaringClassNames() },
+            environment = environment,
+            searchSettings = settingsFingerprint,
+            isDiscoverable = { file ->
+                !projectFileIndex.isInLibrary(file) &&
+                    projectFileIndex.isInJavaSourceRoot(file) &&
+                    scanExclusions.exclusionReason(file, projectFileIndex) == null
+            },
+        )
+        val graph = executionGraph.result
         val nextRuleFiles = mutableMapOf<String, CachedRuleFile>()
         val rules = mutableListOf<DiscoveredArchRule>()
-        val candidates = indexedArchTestJavaFiles(projectFileIndex, scanExclusions)
-        candidates.files.forEach { virtualFile ->
-            val file = psiManager.findFile(virtualFile) as? PsiJavaFile ?: return@forEach
-            indexedJavaCandidateFileCount++
-            val cacheKey = virtualFile.path
-            val contentStamp = file.viewProvider.modificationStamp
-            val ruleFile = cachedRuleFiles[cacheKey]?.revalidated(contentStamp, psiManager, environment)
-                ?: parseRuleFile(file, contentStamp, environment).also { if (it.isCandidate) parsedCandidateFileCount++ }
-            nextRuleFiles[cacheKey] = ruleFile
+        pendingFiles.forEach { pending ->
+            val cached = pending.cached
+            val ruleFile = when {
+                pending.sources != null -> parseRuleFile(pending.file, pending.sources, graph, environment).also { parsedCandidateFileCount++ }
+                cached == null || !cached.isCandidate -> cached
+                cached.effectiveScopes == cached.members.map { graph.effectiveScopeOf(it) } -> cached.withExecutionPaths(graph)
+                else -> parseRuleFile(pending.file, ArchRuleSourceFinder.findInFile(pending.file), graph, environment)
+                    .also { parsedCandidateFileCount++ }
+            } ?: return@forEach
+            nextRuleFiles[pending.cacheKey] = ruleFile
             if (ruleFile.isCandidate) {
                 candidateFileCount++
                 ruleSourceCount += ruleFile.ruleSourceCount
@@ -193,25 +226,35 @@ class ArchRuleProjectService(private val project: Project) {
         return ArchRuleDiscoveryResult(
             discoveries = rules.toList(),
             ruleFiles = nextRuleFiles.toMap(),
+            executionGraph = executionGraph,
             scanMetrics = scanMetrics,
         )
     }
 
+    /** Parses [sources] of [file] with the effective scope of each member, leaving out the members [graph] ignores. */
     private fun parseRuleFile(
         file: PsiJavaFile,
-        contentStamp: Long,
+        sources: List<ArchTestSource>,
+        graph: ExecutionGraphResult,
         environment: ArchRuleFileEnvironment,
     ): CachedRuleFile {
-        if (!ArchRuleSourceFinder.mayContainArchRuleSources(file)) {
-            return CachedRuleFile(contentStamp = contentStamp, dependencies = null)
+        val members = sources.map(::RuleMemberIdentity)
+        val effectiveScopes = members.map { graph.effectiveScopeOf(it) }
+        val discoveries = ArrayList<DiscoveredArchRule>()
+        val discoveryMembers = ArrayList<Int>()
+        sources.forEachIndexed { index, source ->
+            val scope = effectiveScopes[index] ?: return@forEachIndexed
+            val discovery = ArchRuleParser.discover(source.withAnalyzeScope(scope)) ?: return@forEachIndexed
+            discoveries += discovery.copy(executionPaths = graph.pathsOf(members[index]))
+            discoveryMembers += index
         }
-        val sources = ArchRuleSourceFinder.findInFile(file)
-        val discoveries = sources.mapNotNull(ArchRuleParser::discover)
         return CachedRuleFile(
-            contentStamp = contentStamp,
+            contentStamp = file.viewProvider.modificationStamp,
             dependencies = ArchRuleFileDependencies.collect(file, sources, environment),
-            ruleSourceCount = sources.size,
+            members = members,
+            effectiveScopes = effectiveScopes,
             discoveries = discoveries,
+            discoveryMembers = discoveryMembers,
         )
     }
 
@@ -267,6 +310,7 @@ private data class ArchRuleCacheSnapshot(
     val discoverySettingsFingerprint: String = "",
     val discoveries: List<DiscoveredArchRule> = emptyList(),
     val ruleFiles: Map<String, CachedRuleFile> = emptyMap(),
+    val executionGraph: CachedExecutionGraph? = null,
     val packageLookupModificationCount: Long = -1,
     val packageDiscoveries: Map<String, List<DiscoveredArchRule>> = emptyMap(),
     val packageLookupCacheHits: Int = 0,
@@ -284,6 +328,7 @@ private data class IndexedRuleCandidates(
 private data class ArchRuleDiscoveryResult(
     val discoveries: List<DiscoveredArchRule>,
     val ruleFiles: Map<String, CachedRuleFile>,
+    val executionGraph: CachedExecutionGraph,
     val scanMetrics: ArchRuleScanMetrics,
 )
 
@@ -346,17 +391,27 @@ internal data class ArchRuleScanMetrics(
 }
 
 /**
- * Discovery result of one indexed Java file, reusable while [contentStamp] and [dependencies] are current.
- * Files rejected by the text prefilter have no [dependencies] because only their content was read.
+ * Discovery result of one indexed Java file, reusable while [contentStamp] and [dependencies] are current and the
+ * execution graph gives its [members] the same [effectiveScopes]. Files rejected by the text prefilter have no
+ * [dependencies] because only their content was read.
+ *
+ * [effectiveScopes] holds, per member, the scope its rule was parsed with, or `null` for a member left out because
+ * every execution path ignores it; [discoveryMembers] holds the member index of each discovery.
  */
 private class CachedRuleFile(
     val contentStamp: Long,
     val dependencies: ArchRuleFileDependencies?,
-    val ruleSourceCount: Int = 0,
+    val members: List<RuleMemberIdentity> = emptyList(),
+    val effectiveScopes: List<AnalyzeScope?> = emptyList(),
     val discoveries: List<DiscoveredArchRule> = emptyList(),
+    private val discoveryMembers: List<Int> = emptyList(),
 ) {
     val isCandidate: Boolean
         get() = dependencies != null
+
+    /** Members whose rules discovery reports; a member that every execution path ignores is not counted. */
+    val ruleSourceCount: Int
+        get() = effectiveScopes.count { it != null }
 
     /** Returns this entry, or a re-stamped copy, while it is valid; `null` when the file must be parsed again. */
     fun revalidated(
@@ -367,9 +422,61 @@ private class CachedRuleFile(
         if (contentStamp != currentContentStamp) return null
         val current = dependencies ?: return this
         val revalidated = current.revalidate(psiManager, environment) ?: return null
-        return if (revalidated === current) this else CachedRuleFile(contentStamp, revalidated, ruleSourceCount, discoveries)
+        return if (revalidated === current) this else copy(dependencies = revalidated)
     }
+
+    /** This entry with the execution paths [graph] gives its discoveries, which do not change how a rule is parsed. */
+    fun withExecutionPaths(graph: ExecutionGraphResult): CachedRuleFile {
+        val updated = discoveries.mapIndexed { index, discovery ->
+            val paths = graph.pathsOf(members[discoveryMembers[index]])
+            if (paths == discovery.executionPaths) discovery else discovery.copy(executionPaths = paths)
+        }
+        return if (updated == discoveries) this else copy(discoveries = updated)
+    }
+
+    private fun copy(
+        dependencies: ArchRuleFileDependencies? = this.dependencies,
+        discoveries: List<DiscoveredArchRule> = this.discoveries,
+    ) = CachedRuleFile(contentStamp, dependencies, members, effectiveScopes, discoveries, discoveryMembers)
 }
+
+/** A candidate file of one collection: a reusable [cached] entry, or the [sources] found in it to be parsed. */
+private class PendingRuleFile(
+    val cacheKey: String,
+    val file: PsiJavaFile,
+    val cached: CachedRuleFile?,
+    val sources: List<ArchTestSource>?,
+) {
+    fun declaringClassNames(): List<String> = sources?.mapNotNull { it.declaringClassName }
+        ?: cached?.members?.mapNotNull { it.key?.declaringClass }.orEmpty()
+}
+
+/** What the execution graph needs of one found `@ArchTest` member, without PSI. */
+private data class RuleMemberIdentity(
+    val key: RuleMemberKey?,
+    val declaringClassIgnored: Boolean,
+    val declaredScope: AnalyzeScope,
+) {
+    constructor(source: ArchTestSource) : this(
+        key = source.declaringClassName?.let { RuleMemberKey(it, source.memberKind, source.ruleName) },
+        declaringClassIgnored = source.declaringClassIgnored,
+        declaredScope = source.analyzeScope,
+    )
+}
+
+/**
+ * The scope a member's rule is parsed with: the union of its execution path scopes; without a path, the scope of the
+ * `@AnalyzeClasses` on its own class. `null` leaves the member out: every path ignores it, or it has no path and its
+ * class is `@ArchIgnore`d.
+ */
+private fun ExecutionGraphResult.effectiveScopeOf(member: RuleMemberIdentity): AnalyzeScope? {
+    val paths = pathsOf(member)
+    if (paths.isNotEmpty()) return AnalyzeScope.union(paths.map(ExecutionPath::scope))
+    val ignored = member.declaringClassIgnored || (member.key != null && member.key in ignoredKeys)
+    return if (ignored) null else member.declaredScope
+}
+
+private fun ExecutionGraphResult.pathsOf(member: RuleMemberIdentity): List<ExecutionPath> = member.key?.let { paths[it] }.orEmpty()
 
 private val LOG = Logger.getInstance(ArchRuleProjectService::class.java)
 

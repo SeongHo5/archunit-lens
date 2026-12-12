@@ -1,17 +1,12 @@
 package io.github.archunitlens.rules
 
-import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiAnnotation
-import com.intellij.psi.PsiAnnotationMemberValue
-import com.intellij.psi.PsiArrayInitializerMemberValue
 import com.intellij.psi.PsiClass
-import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiConditionalExpression
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiFile
-import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
@@ -34,11 +29,13 @@ object ArchRuleSourceFinder {
      * mentions `ArchTest` is a candidate only when it holds an annotation written as `ArchTest`, so a file that only
      * declares or imports the annotation is not. The precise checks stay in [findInFile].
      */
-    fun mayContainArchRuleSources(file: PsiJavaFile): Boolean = file.text.contains(ARCH_TEST_NAME) &&
-        !PsiTreeUtil.processElements(file, PsiAnnotation::class.java) { it.nameReferenceElement?.referenceName != ARCH_TEST_NAME }
+    fun mayContainArchRuleSources(file: PsiJavaFile): Boolean = file.text.contains(ARCH_TEST_SIMPLE_NAME) &&
+        !PsiTreeUtil.processElements(file, PsiAnnotation::class.java) { it.nameReferenceElement?.referenceName != ARCH_TEST_SIMPLE_NAME }
 
     /**
-     * Returns one source per `@ArchTest` field or method of [file] that is not `@ArchIgnore`d, in source order.
+     * Returns one source per `@ArchTest` field or method of [file] that does not carry `@ArchIgnore` itself, directly or
+     * as a meta-annotation, in source order. A member of an `@ArchIgnore`d class is returned with
+     * [ArchTestSource.declaringClassIgnored], because a test class that inherits or includes it still runs it.
      *
      * Only a `static final` field declared as `ArchRule` whose initializer is a method call chain becomes an
      * [ArchRuleSource]; every other shape becomes an [UnsupportedArchTestSource]. Those are reported only when the
@@ -51,17 +48,23 @@ object ArchRuleSourceFinder {
     private fun sourceOf(member: PsiMember): ArchTestSource? {
         if (member is PsiMethod && member.isConstructor) return null
         val annotation = member.modifierList?.annotations?.firstOrNull { it.isArchTestAnnotation() } ?: return null
-        if (member.isArchIgnored()) return null
+        val ignoreReader = ExecutionFactsReader()
+        if (ignoreReader.isArchIgnored(member)) return null
         val name = member.name ?: return null
         val field = member as? PsiField
         val shape = field?.unsupportedShape() ?: UnsupportedDeclarationShape.ARCH_TEST_METHOD.takeIf { member is PsiMethod }
-        val analyzeScope = member.containingClass?.analyzeScope() ?: AnalyzeScope.All
+        val declaringClass = member.containingClass
+        val analyzeScope = declaringClass?.analyzeScope() ?: AnalyzeScope.All
+        val declaringClassName = declaringClass?.jvmBinaryName
+        val declaringClassIgnored = declaringClass?.let(ignoreReader::isArchIgnored) == true
         if (field != null && shape == null) {
             return ArchRuleSource(
                 ruleName = name,
                 fieldPointer = SmartPointerManager.createPointer(field),
                 initializer = field.initializer ?: return null,
                 analyzeScope = analyzeScope,
+                declaringClassName = declaringClassName,
+                declaringClassIgnored = declaringClassIgnored,
             )
         }
         if (shape == null || !annotation.resolvesTo(ARCH_TEST_FQN)) return null
@@ -71,6 +74,9 @@ object ArchRuleSourceFinder {
             shape = shape,
             initializer = field?.initializer,
             analyzeScope = analyzeScope,
+            declaringClassName = declaringClassName,
+            memberKind = if (member is PsiMethod) RuleMemberKind.METHOD else RuleMemberKind.FIELD,
+            declaringClassIgnored = declaringClassIgnored,
         )
     }
 
@@ -78,7 +84,10 @@ object ArchRuleSourceFinder {
     private fun PsiField.unsupportedShape(): UnsupportedDeclarationShape? {
         val declaredType = declaredRuleType()
         return when {
-            declaredType == DeclaredRuleType.ARCH_TESTS -> UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION
+            declaredType == DeclaredRuleType.ARCH_TESTS -> when (initializer?.let(::archTestsInclusionTarget)) {
+                is InclusionTarget.Resolved -> UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION
+                else -> UnsupportedDeclarationShape.UNRESOLVED_RULE_LIBRARY_INCLUSION
+            }
             declaredType == DeclaredRuleType.OTHER -> UnsupportedDeclarationShape.NOT_AN_ARCH_RULE_TYPE
             !hasModifierProperty(PsiModifier.STATIC) -> UnsupportedDeclarationShape.NOT_STATIC
             !hasModifierProperty(PsiModifier.FINAL) -> UnsupportedDeclarationShape.NOT_FINAL
@@ -119,11 +128,6 @@ object ArchRuleSourceFinder {
         OTHER,
     }
 
-    private fun PsiMember.isArchIgnored(): Boolean = modifierList?.annotations?.any { it.isArchIgnoreAnnotation() } == true ||
-        containingClass?.modifierList?.annotations?.any { it.isArchIgnoreAnnotation() } == true
-
-    private fun PsiAnnotation.isArchIgnoreAnnotation(): Boolean = resolvesTo(ARCH_IGNORE_FQN)
-
     private fun PsiAnnotation.resolvesTo(annotationQualifiedName: String): Boolean {
         val reference = nameReferenceElement ?: return false
         if (reference.referenceName != annotationQualifiedName.substringAfterLast('.')) return false
@@ -131,60 +135,14 @@ object ArchRuleSourceFinder {
         return annotationClass.isAnnotationType && annotationClass.qualifiedName == annotationQualifiedName
     }
 
-    /** Recognizes `@ArchTest` by its resolved or written name; [sourceOf] requires resolution for unsupported shapes. */
-    private fun PsiAnnotation.isArchTestAnnotation(): Boolean {
-        val name = qualifiedName ?: text.removePrefix("@").substringBefore("(")
-        return name == ARCH_TEST_FQN || (name == ARCH_TEST_NAME && containingJavaFile().imports(ARCH_TEST_FQN))
-    }
-
-    private fun PsiAnnotation.isAnalyzeClassesAnnotation(): Boolean {
-        val name = qualifiedName ?: text.removePrefix("@").substringBefore("(")
-        return name == ANALYZE_CLASSES_FQN || (name == "AnalyzeClasses" && containingJavaFile().imports(ANALYZE_CLASSES_FQN))
-    }
-
+    /**
+     * Scope of the `@AnalyzeClasses` placed directly on this class, or [AnalyzeScope.All] without one. Project discovery
+     * replaces it with the effective scope of the rule's execution paths.
+     */
     private fun PsiClass.analyzeScope(): AnalyzeScope {
-        val annotation = modifierList?.annotations?.firstOrNull { it.isAnalyzeClassesAnnotation() }
-            ?: return AnalyzeScope.All
-        val attributes = annotation.parameterList.attributes
-        if (attributes.any { it.name !in ANALYZE_CLASSES_ATTRIBUTES || it.value == null } || attributes.map { it.name }.distinct().size != attributes.size) {
-            return AnalyzeScope.Unknown
-        }
-        if (listOf("locations", "importOptions", "classes").any { !annotation.hasEmptyAttribute(it) }) {
-            return AnalyzeScope.Unknown
-        }
-        val wholeClasspath = annotation.findDeclaredAttributeValue("wholeClasspath")
-        if (wholeClasspath != null && wholeClasspath.constantValue() != false) return AnalyzeScope.Unknown
-
-        val packages = annotation.packageValues("packages") { it.constantValue() as? String }
-            ?: return AnalyzeScope.Unknown
-        val packagesOf = annotation.packageValues("packagesOf") { value ->
-            val classLiteral = value as? PsiClassObjectAccessExpression ?: return@packageValues null
-            val packageClass = PsiUtil.resolveClassInClassTypeOnly(classLiteral.operand.type) ?: return@packageValues null
-            (packageClass.containingFile as? PsiJavaFile)?.packageName
-        } ?: return AnalyzeScope.Unknown
-        val configured = (packages + packagesOf).distinct()
-        val packageNames = configured.ifEmpty {
-            listOf((containingFile as? PsiJavaFile)?.packageName ?: return AnalyzeScope.Unknown)
-        }
-        return AnalyzeScope.Packages(packageNames)
-    }
-
-    private fun PsiAnnotation.hasEmptyAttribute(name: String): Boolean {
-        val value = findDeclaredAttributeValue(name) ?: return true
-        return value is PsiArrayInitializerMemberValue && value.initializers.isEmpty()
-    }
-
-    private fun PsiAnnotation.packageValues(
-        name: String,
-        extract: (PsiAnnotationMemberValue) -> String?,
-    ): List<String>? {
-        val value = findDeclaredAttributeValue(name) ?: return emptyList()
-        val values = if (value is PsiArrayInitializerMemberValue) value.initializers.toList() else listOf(value)
-        return values.map { extract(it) ?: return null }
-    }
-
-    private fun PsiAnnotationMemberValue.constantValue(): Any? = (this as? PsiExpression)?.let {
-        JavaPsiFacade.getInstance(project).constantEvaluationHelper.computeConstantExpression(it)
+        val annotation = modifierList?.annotations?.firstOrNull { it.isAnalyzeClassesAnnotation() } ?: return AnalyzeScope.All
+        val packageName = (containingFile as? PsiJavaFile)?.packageName ?: return AnalyzeScope.Unknown
+        return annotation.analyzeScopeTemplate().resolveFor(packageName)
     }
 
     private fun PsiField.isWrittenAsArchRule(): Boolean {
@@ -192,21 +150,7 @@ object ArchRuleSourceFinder {
         return typeText == ARCH_RULE_FQN || (typeText == "ArchRule" && containingJavaFile().imports(ARCH_RULE_FQN))
     }
 
-    private fun PsiAnnotation.containingJavaFile(): PsiJavaFile? = containingFile as? PsiJavaFile
-
     private fun PsiField.containingJavaFile(): PsiJavaFile? = containingFile as? PsiJavaFile
 
-    private fun PsiJavaFile?.imports(qualifiedName: String): Boolean = this?.importList
-        ?.allImportStatements
-        ?.filterIsInstance<PsiImportStatement>()
-        ?.any { it.qualifiedName == qualifiedName } == true
-
-    private val ANALYZE_CLASSES_ATTRIBUTES = setOf("packages", "packagesOf", "locations", "importOptions", "wholeClasspath", "cacheMode", "classes")
-
-    private const val ARCH_IGNORE_FQN = "com.tngtech.archunit.junit.ArchIgnore"
-    private const val ARCH_TEST_FQN = "com.tngtech.archunit.junit.ArchTest"
-    private const val ARCH_TEST_NAME = "ArchTest"
     private const val ARCH_RULE_FQN = "com.tngtech.archunit.lang.ArchRule"
-    private const val ARCH_TESTS_FQN = "com.tngtech.archunit.junit.ArchTests"
-    private const val ANALYZE_CLASSES_FQN = "com.tngtech.archunit.junit.AnalyzeClasses"
 }

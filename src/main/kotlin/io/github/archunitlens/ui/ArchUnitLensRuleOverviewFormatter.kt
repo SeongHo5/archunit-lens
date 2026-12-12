@@ -201,6 +201,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
             appendLine(indented("overview.polarity", descriptor.polarity.label()))
         }
         appendLine(indented("overview.scope", descriptor.scope.label()))
+        discovery.executionPathLines().forEach { appendLine("   $it") }
         if (discovery.hasRuleCallChain()) {
             appendLine(indented("overview.predicate", descriptor.predicate.display()))
             appendLine(indented("overview.condition", descriptor.condition.display()))
@@ -243,9 +244,12 @@ internal object ArchUnitLensRuleOverviewFormatter {
             discovery.unsupportedReasonLabel(),
             discovery.hint(),
             sourceFileName,
-        ) + callChainLines
+        ) + callChainLines + discovery.executionPaths.map { it.label() }
         return haystack.any { it.contains(query, ignoreCase = true) }
     }
+
+    private fun DiscoveredArchRule.executionPathLines(): List<String> = executionPaths.map { it.label() }
+        .ifEmpty { listOf(ArchUnitLensBundle.message("overview.executionPath.none")) }
 
     /** Without a rule call chain the polarity, predicate, and condition are placeholders, so they are neither shown nor searched. */
     private fun DiscoveredArchRule.hasRuleCallChain(): Boolean = descriptor.subject != SubjectKind.NotDetermined

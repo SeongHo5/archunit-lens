@@ -2,6 +2,8 @@ package io.github.archunitlens.ui
 
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnalyzeScope
+import io.github.archunitlens.rules.ExecutionPath
+import io.github.archunitlens.rules.ExecutionVia
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedDeclarationShape
@@ -33,6 +35,20 @@ internal fun AnalyzeScope.label(): String = when (this) {
     AnalyzeScope.All -> ArchUnitLensBundle.message("overview.scope.all")
     AnalyzeScope.Unknown -> ArchUnitLensBundle.message("overview.scope.unknown")
     is AnalyzeScope.Packages -> ArchUnitLensBundle.message("overview.scope.packages", packageNames.joinToString(separator = ","))
+}
+
+/** One "Run by" line of the Rule Overview: the test class, how it reaches the rule, and the scope it runs it with. */
+internal fun ExecutionPath.label(): String {
+    val how = when (via) {
+        ExecutionVia.DECLARED -> ArchUnitLensBundle.message("overview.executionPath.declared")
+        ExecutionVia.INHERITED -> ArchUnitLensBundle.message("overview.executionPath.inherited")
+        ExecutionVia.INCLUDED -> ArchUnitLensBundle.message(
+            "overview.executionPath.included",
+            inclusions.joinToString(" > ") { "${it.fieldOwner.substringAfterLast('.')}.${it.fieldName}" },
+        )
+    }
+    val scopeLabel = if (inclusionCycle) ArchUnitLensBundle.message("overview.executionPath.inclusionCycle") else scope.label()
+    return ArchUnitLensBundle.message("overview.executionPath", runnableClass, how, scopeLabel)
 }
 
 /** Unsupported reason text shown by the Rule Overview and by rule-file tooltips and call highlights. */
@@ -77,6 +93,7 @@ internal fun UnsupportedReason.hint(): String? = when (this) {
 private fun UnsupportedDeclarationShape.labelKey(): String = when (this) {
     UnsupportedDeclarationShape.ARCH_TEST_METHOD -> "overview.unsupported.declaration.archTestMethod"
     UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION -> "overview.unsupported.declaration.ruleLibraryInclusion"
+    UnsupportedDeclarationShape.UNRESOLVED_RULE_LIBRARY_INCLUSION -> "overview.unsupported.declaration.unresolvedRuleLibraryInclusion"
     UnsupportedDeclarationShape.NOT_AN_ARCH_RULE_TYPE -> "overview.unsupported.declaration.notAnArchRuleType"
     UnsupportedDeclarationShape.NOT_STATIC -> "overview.unsupported.declaration.notStatic"
     UnsupportedDeclarationShape.NOT_FINAL -> "overview.unsupported.declaration.notFinal"
@@ -90,6 +107,7 @@ private fun UnsupportedDeclarationShape.labelKey(): String = when (this) {
 private fun UnsupportedDeclarationShape.hintKey(): String = when (this) {
     UnsupportedDeclarationShape.ARCH_TEST_METHOD -> "overview.hint.declaration.archTestMethod"
     UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION -> "overview.hint.declaration.ruleLibraryInclusion"
+    UnsupportedDeclarationShape.UNRESOLVED_RULE_LIBRARY_INCLUSION -> "overview.hint.declaration.unresolvedRuleLibraryInclusion"
     UnsupportedDeclarationShape.NOT_AN_ARCH_RULE_TYPE -> "overview.hint.declaration.notAnArchRuleType"
     UnsupportedDeclarationShape.NOT_STATIC -> "overview.hint.declaration.notStatic"
     UnsupportedDeclarationShape.NOT_FINAL -> "overview.hint.declaration.notFinal"

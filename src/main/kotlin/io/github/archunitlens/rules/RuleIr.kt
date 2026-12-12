@@ -195,8 +195,14 @@ enum class UnsupportedDeclarationShape {
     /** `@ArchTest` method, which ArchUnit calls with the imported `JavaClasses`. */
     ARCH_TEST_METHOD,
 
-    /** `@ArchTest ArchTests` field, which includes the `@ArchTest` members of another class through `ArchTests.in(...)`. */
+    /**
+     * `@ArchTest ArchTests` field that includes the `@ArchTest` members of another class through `ArchTests.in(X.class)`;
+     * those members run with the scope of the including test class and are listed where they are declared.
+     */
     RULE_LIBRARY_INCLUSION,
+
+    /** `@ArchTest ArchTests` field whose included class is not a class literal of a resolvable class. */
+    UNRESOLVED_RULE_LIBRARY_INCLUSION,
 
     /** Field whose declared type is neither `ArchRule` nor a subtype of it, or does not resolve. */
     NOT_AN_ARCH_RULE_TYPE,
@@ -263,9 +269,14 @@ data class RuleDescriptor(
  *
  * [liveRule] stays null for unsupported shapes so current inspections keep
  * reporting only the rules they can evaluate safely.
+ *
+ * The rule is identified by its declaration. [executionPaths] lists the test classes that run it, in discovery order;
+ * the scope in [descriptor] and [liveRule] is the [AnalyzeScope.union] of their scopes. Without any path the rule keeps
+ * the scope of the `@AnalyzeClasses` placed directly on its class, or all packages.
  */
 data class DiscoveredArchRule(
     val ruleName: String,
     val descriptor: RuleDescriptor,
     val liveRule: LiveArchRule?,
+    val executionPaths: List<ExecutionPath> = emptyList(),
 )

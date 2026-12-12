@@ -1,5 +1,6 @@
 package io.github.archunitlens.rules
 
+import com.intellij.openapi.components.service
 import com.intellij.psi.PsiFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.nio.file.Path
@@ -63,8 +64,12 @@ class ArchRuleParserTest : BasePlatformTestCase() {
     fun testArchIgnoreOmitsFieldAndDeclaringClassRulesButKeepsActiveSiblings() {
         addArchIgnoreAnnotation()
         val sources = ArchRuleSourceFinder.findInFile(configureJava(testData("archIgnore/Rules.java")))
-        assertEquals(listOf("active_sibling", "active_nested"), sources.map { it.ruleName })
+        // Members of an @ArchIgnore class stay found, flagged, because a test class that inherits or includes them
+        // still runs them; project discovery leaves them out when nothing else runs them.
+        assertEquals(listOf("active_sibling", "active_nested"), sources.filterNot { it.declaringClassIgnored }.map { it.ruleName })
+        assertEquals(listOf("ignored_class", "ignored_nested"), sources.filter { it.declaringClassIgnored }.map { it.ruleName })
         assertTrue(sources.all { ArchRuleParser.discover(it)?.liveRule != null })
+        assertEquals(listOf("active_sibling", "active_nested"), project.service<ArchRuleProjectService>().discoveries().map { it.ruleName })
     }
 
     fun testArchIgnoreDoesNotDisableRulesForUnrelatedOrShadowedAnnotations() {

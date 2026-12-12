@@ -1,0 +1,212 @@
+package io.github.archunitlens.rules
+
+import com.intellij.openapi.components.service
+import com.intellij.psi.PsiFile
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import java.nio.file.Path
+
+/**
+ * The effective scope of a rule follows every edit that changes which test classes run it, and nothing else is parsed
+ * again. Each test edits one input of the execution graph back and forth and asserts the scope a stale graph would get
+ * wrong, then compares with a fresh collection.
+ *
+ * `BaseRules` declares `base_rule` in its own file, so a scope change shows up in a file that was not edited.
+ */
+class ExecutionScopeCacheTest : BasePlatformTestCase() {
+    private val service: ArchRuleProjectService
+        get() = project.service()
+
+    override fun setUp() {
+        super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+        myFixture.addArchUnitEntryPointDeclarations()
+        STUBS.forEach { (path, file) ->
+            myFixture.addFileToProject(path, Path.of("src/test/testData/executionScope/stubs/$file").toFile().readText())
+        }
+        addJava(
+            "BaseRules",
+            """
+            public class BaseRules {
+                @ArchTest
+                static final ArchRule base_rule = classes().should().beInterfaces();
+            }
+            """,
+        )
+    }
+
+    fun testInclusionAddedAndRemoved() {
+        val runner = addJava(
+            "IncludingTest",
+            """
+            @AnalyzeClasses(packages = "ev.target.a")
+            public class IncludingTest {
+                @ArchTest
+                static final ArchRule own_rule = classes().should().beInterfaces();
+                // inclusion
+            }
+            """,
+        )
+        assertScope(AnalyzeScope.All)
+
+        runner.editText { it.replace("// inclusion", "@ArchTest static final ArchTests included = ArchTests.in(BaseRules.class);") }
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+        assertEquals(listOf(ExecutionVia.INCLUDED), service.discovery("base_rule").executionPaths.map { it.via })
+
+        runner.editText { it.replace("@ArchTest static final ArchTests included = ArchTests.in(BaseRules.class);", "// inclusion") }
+        assertScope(AnalyzeScope.All)
+    }
+
+    fun testExtendsAddedAndRemoved() {
+        val subclass = addJava(
+            "SubTest",
+            """
+            @AnalyzeClasses(packages = "ev.target.b")
+            public class SubTest /* extends */ {
+            }
+            """,
+        )
+        assertScope(AnalyzeScope.All)
+
+        subclass.editText { it.replace("/* extends */", "extends BaseRules") }
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.b")))
+        assertEquals(listOf(ExecutionVia.INHERITED), service.discovery("base_rule").executionPaths.map { it.via })
+
+        subclass.editText { it.replace("extends BaseRules", "/* extends */") }
+        assertScope(AnalyzeScope.All)
+    }
+
+    fun testAnalyzeClassesAddedChangedAndRemovedOnTheRunnableClass() {
+        val subclass = addJava(
+            "SubTest",
+            """
+            /* annotation */
+            public class SubTest extends BaseRules {
+            }
+            """,
+        )
+        assertScope(AnalyzeScope.All)
+
+        subclass.editText { it.replace("/* annotation */", "@AnalyzeClasses(packages = \"ev.target.a\")") }
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+
+        subclass.editText { it.replace("ev.target.a", "ev.target.b") }
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.b")))
+
+        subclass.editText { it.replace("@AnalyzeClasses(packages = \"ev.target.b\")", "/* annotation */") }
+        assertScope(AnalyzeScope.All)
+    }
+
+    fun testMetaAnnotationOwnAnalyzeClassesChanged() {
+        val metaAnnotation = addJava(
+            "ScopeX",
+            """
+            @Retention(RetentionPolicy.RUNTIME)
+            @AnalyzeClasses(packages = "ev.target.a")
+            public @interface ScopeX {
+            }
+            """,
+        )
+        addJava(
+            "MetaTest",
+            """
+            @ScopeX
+            public class MetaTest extends BaseRules {
+            }
+            """,
+        )
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+
+        metaAnnotation.editText { it.replace("ev.target.a", "ev.target.b") }
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.b")))
+
+        metaAnnotation.editText { it.replace("RetentionPolicy.RUNTIME", "RetentionPolicy.CLASS") }
+        assertScope(AnalyzeScope.All)
+    }
+
+    fun testIntermediateClassChanged() {
+        val intermediate = addJava(
+            "MidRules",
+            """
+            public class MidRules extends BaseRules {
+            }
+            """,
+        )
+        addJava(
+            "SubTest",
+            """
+            @AnalyzeClasses(packages = "ev.target.a")
+            public class SubTest extends MidRules {
+            }
+            """,
+        )
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+
+        intermediate.editText { it.replace("extends BaseRules", "") }
+        assertScope(AnalyzeScope.All)
+
+        intermediate.editText { it.replace("class MidRules", "class MidRules extends BaseRules") }
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+    }
+
+    fun testUnrelatedEditParsesNoRuleFile() {
+        val subclass = addJava(
+            "SubTest",
+            """
+            @AnalyzeClasses(packages = "ev.target.a")
+            public class SubTest extends BaseRules {
+            }
+            """,
+        )
+        val unrelated = myFixture.addFileToProject("ev/app/Unrelated.java", "package ev.app; public class Unrelated { void run() {} }")
+        assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+
+        unrelated.editText { it.replace("void run() {}", "void run() { int changed = 1; }") }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+        myFixture.addFileToProject("ev/app/AnotherUnrelated.java", "package ev.app; public class AnotherUnrelated {}")
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+        assertCachedDiscoveriesMatchFreshCollection(project)
+
+        // Positive control: a scope change of the runnable class parses the rule file that BaseRules declares.
+        subclass.editText { it.replace("ev.target.a", "ev.target.b") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(AnalyzeScope.Packages(listOf("ev.target.b")), service.discovery("base_rule").descriptor.scope)
+    }
+
+    private fun assertScope(expected: AnalyzeScope) {
+        val discovery = service.discovery("base_rule")
+        assertEquals(expected, discovery.descriptor.scope)
+        assertEquals(expected, discovery.liveRule?.analyzeScope)
+        assertCachedDiscoveriesMatchFreshCollection(project)
+    }
+
+    private fun addJava(
+        name: String,
+        body: String,
+    ): PsiFile = myFixture.addFileToProject("ev/tests/$name.java", "$HEADER\n${body.trimIndent()}\n")
+
+    private fun ArchRuleProjectService.discovery(ruleName: String): DiscoveredArchRule = discoveries().single { it.ruleName == ruleName }
+
+    private companion object {
+        val HEADER = """
+            package ev.tests;
+
+            import com.tngtech.archunit.junit.AnalyzeClasses;
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.junit.ArchTests;
+            import com.tngtech.archunit.lang.ArchRule;
+            import java.lang.annotation.Retention;
+            import java.lang.annotation.RetentionPolicy;
+
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+        """.trimIndent()
+
+        val STUBS = listOf(
+            "com/tngtech/archunit/junit/AnalyzeClasses.java" to "AnalyzeClasses.java",
+            "com/tngtech/archunit/junit/ArchTest.java" to "ArchTest.java",
+            "com/tngtech/archunit/junit/ArchTests.java" to "ArchTests.java",
+            "java/lang/annotation/Retention.java" to "Retention.java",
+            "java/lang/annotation/RetentionPolicy.java" to "RetentionPolicy.java",
+        )
+    }
+}

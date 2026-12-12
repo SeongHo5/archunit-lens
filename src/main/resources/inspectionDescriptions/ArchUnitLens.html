@@ -5,8 +5,9 @@ Reports violations for the conservative ArchUnit rule subset that ArchUnit Lens 
 ArchUnit tests remain the final authority; this inspection is early editor feedback only.
 Verdicts that are known to differ from ArchUnit are listed in
 <a href="https://github.com/SeongHo5/archunit-lens/blob/main/docs/rule-support-matrix.md#known-differences-from-archunit">Known differences from ArchUnit</a>.
-Rules with the resolved ArchUnit <code>@ArchIgnore</code> annotation on their field, method, or declaring test class
-are excluded from live warnings and Rule Overview. Removing the annotation restores discovery after PSI refresh;
+Rules with the resolved ArchUnit <code>@ArchIgnore</code> annotation, directly or as a meta-annotation, on their field or method
+are excluded from live warnings and Rule Overview. On the test class that runs a rule, on an <code>ArchTests</code> inclusion field,
+or on an included class, it skips only that way of running the rule; on a superclass it has no effect, as in ArchUnit. Removing the annotation restores discovery after PSI refresh;
 unrelated annotations with the same name do not disable rules.
 Only Java files under production or test source roots are rule sources and inspected files; Java files elsewhere in the project
 (for example templates in resource directories) are ignored because ArchUnit analyzes compiled classes only.
@@ -50,9 +51,16 @@ target but whose <code>extends</code>/<code>implements</code> hierarchy has an u
 </p>
 <p>
 Package scope combines literal/Java constant <code>@AnalyzeClasses(packages = ...)</code> and resolved
-<code>packagesOf</code> class literals. A bare annotation or empty arrays use the annotated class package.
+<code>packagesOf</code> class literals. A bare annotation or empty arrays use the package of the test class that runs the rule.
 Unresolved scope entries, nonempty location providers/import options/individual classes, and whole-classpath imports
 keep the whole rule metadata-only; project providers and options are never executed.
+</p>
+<p>
+A rule applies in the union of the scopes of the test classes that run it, as ArchUnit's JUnit 5 engine runs them:
+classes with <code>@AnalyzeClasses</code> placed directly or as a runtime-retained meta-annotation run their own rules,
+the rules they inherit from superclasses and interfaces, and the rules of classes they include through
+<code>@ArchTest ArchTests</code> fields. A test class whose scope cannot be proven adds nothing; a rule that no test class runs keeps
+the scope of the <code>@AnalyzeClasses</code> on its own class, or all packages. The Rule Overview lists each test class that runs a rule.
 </p>
 <p>
 Trailing <code>because(...)</code>, <code>as(...)</code>, and <code>allowEmptyShould(...)</code> calls, in any order and count,
@@ -73,7 +81,7 @@ Warnings shown before indexing are not updated until indexing finishes.
 </p>
 <p>
 Only <code>static final</code> fields declared as <code>ArchRule</code> whose initializer is a rule call chain are evaluated.
-Every other <code>@ArchTest</code> field or method whose annotation resolves to ArchUnit's <code>@ArchTest</code>, such as an <code>@ArchTest</code> method, an <code>@ArchTest ArchTests</code> inclusion,
+Every other <code>@ArchTest</code> field or method whose annotation resolves to ArchUnit's <code>@ArchTest</code>, such as an <code>@ArchTest</code> method, an <code>@ArchTest ArchTests</code> inclusion field (whose included rules are listed where they are declared),
 a field that is not <code>static</code> or not <code>final</code>, a field declared as a subtype of <code>ArchRule</code>, or a field whose
 initializer is a reference, a cast, or a conditional expression, is listed in the Rule Overview with a reason that names its shape,
 but is not evaluated and never produces a warning.
