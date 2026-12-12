@@ -170,6 +170,9 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
             ),
             warnings("com/example/annotated/package-info.java"),
         )
+        // The supported exclusion of package-info keeps the rule live: it still warns on a class of the package.
+        assertTrue(warnings("com/example/annotated/Tagged.java").any { it.second == "annotated_classes_are_not_Marker" })
+        myFixture.configureFromTempProjectFile("com/example/annotated/package-info.java")
         val warning = myFixture.doHighlighting().archUnitLensWarnings().first()
         assertTrue(
             warning.description.orEmpty().contains(ArchUnitLensBundle.message("inspection.problem.target.packageInfo", "com.example.annotated")),
@@ -358,6 +361,7 @@ private val implicitMemberSources = listOf(
     "com/example/pkg/PkgService.java" to "PkgService.java",
     "com/example/annotated/package-info.java" to "annotated-package-info.java",
     "com/example/ctor/Factory.java" to "Factory.java",
+    "com/example/annotated/Tagged.java" to "Tagged.java",
     "com/example/ctor/SuppressedFactory.java" to "SuppressedFactory.java",
     "com/example/support/Base.java" to "Base.java",
     "com/tngtech/archunit/core/domain/JavaModifier.java" to "JavaModifier.java",

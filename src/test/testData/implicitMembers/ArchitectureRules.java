@@ -46,6 +46,9 @@ class ArchitectureRules {
     @ArchTest static final ArchRule interfaces_must_not_be_marked = classes()
             .that().areInterfaces()
             .should().notBeMetaAnnotatedWith(Marker.class);
+    @ArchTest static final ArchRule annotated_classes_are_not_Marker = classes()
+            .that().resideInAPackage("..annotated..").and().doNotHaveSimpleName("package-info")
+            .should().notBeAnnotatedWith(Marker.class);
     @ArchTest static final ArchRule plain_end_with_Service = classes()
             .that().resideInAPackage("..plain..")
             .should().haveSimpleNameEndingWith("Service");
