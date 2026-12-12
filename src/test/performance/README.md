@@ -20,7 +20,10 @@ smoke check into a tight benchmark.
 - The 180 s `%assertTimeout` fails the run when the whole script does not finish in time. It catches an IDE that hangs
   or an indexing regression, not a slower plugin.
 - The discovery and cache counters written to `idea.log` (`parsedRuleCandidateFiles` and the others) are logged for a
-  reader. The script asserts none of them.
+  reader. The script asserts none of them. `PerformanceSmokeMetrics.report` writes them at INFO in the
+  `Performance smoke scan metrics for <project>:` line. The `ArchUnit Lens scan completed` line of each rule scan is a
+  debug record and is not in the smoke log unless the `#io.github.archunitlens.rules.ArchRuleProjectService` category
+  is enabled.
 
 ## What it does not measure
 

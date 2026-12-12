@@ -105,7 +105,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
             val component = configurable.createComponent() as JPanel
             component.components.filterIsInstance<JCheckBox>().single {
-                it.text == ArchUnitLensBundle.message("settings.metrics.logging")
+                it.text == ArchUnitLensBundle.message("settings.overview.showDiagnostics")
             }.isSelected = false
             component.components.filterIsInstance<JCheckBox>().single {
                 it.text == ArchUnitLensBundle.message("settings.overview.showSupported")

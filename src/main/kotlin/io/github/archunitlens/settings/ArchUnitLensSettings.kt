@@ -108,7 +108,6 @@ class ArchUnitLensSettingsState {
     var showSupportedRulesInOverview: Boolean = true
     var showUnsupportedRulesInOverview: Boolean = true
     var showDiagnosticsInOverview: Boolean = true
-    var metricsLoggingEnabled: Boolean = true
     var excludedPathFragments: String = DEFAULT_EXCLUDED_PATH_FRAGMENTS
     var showRuleStatusInRuleFiles: Boolean = true
 }
@@ -151,7 +150,6 @@ private fun ArchUnitLensSettingsState.copy(): ArchUnitLensSettingsState = ArchUn
     it.showSupportedRulesInOverview = showSupportedRulesInOverview
     it.showUnsupportedRulesInOverview = showUnsupportedRulesInOverview
     it.showDiagnosticsInOverview = showDiagnosticsInOverview
-    it.metricsLoggingEnabled = metricsLoggingEnabled
     it.excludedPathFragments = excludedPathFragments
     it.showRuleStatusInRuleFiles = showRuleStatusInRuleFiles
 }
