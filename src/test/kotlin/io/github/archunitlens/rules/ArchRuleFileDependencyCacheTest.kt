@@ -221,6 +221,46 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertNull(service.discoveries().single().liveRule)
     }
 
+    fun testDefaultPackageInterfaceTargetReparsesWhenItAppearsAndChanges() {
+        myFixture.addFileToProject("InterfaceTargetRules.java", testData("InterfaceTargetRules.java"))
+        val service = project.service<ArchRuleProjectService>()
+        assertNull(service.discoveries().single().liveRule)
+
+        val target = myFixture.addFileToProject("Target.java", "public interface Target {}")
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNotNull(service.discoveries().single().liveRule)
+
+        target.edit { it.replace("interface Target", "interface RenamedTarget") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNull(service.discoveries().single().liveRule)
+    }
+
+    fun testNestedBinaryTargetTracksTheOuterFileWithoutReparsingOnUnrelatedEdits() {
+        myFixture.addFileToProject(
+            "com/example/rules/StringTargetRules.java",
+            testData("StringTargetRules.java").replace("targets.StringTarget", "targets.Outer\$Nested"),
+        )
+        val outer = myFixture.addFileToProject("com/example/targets/Outer.java", testData("Outer.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertNotNull(service.discoveries().single().liveRule)
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        outer.edit { it.replace("class Nested", "class Renamed") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNull(service.discoveries().single().liveRule)
+    }
+
+    fun testBinaryLookupPreservesDollarIdentifiersAndIgnoresNumberedClasses() {
+        val file = myFixture.addFileToProject("com/example/targets/Outer.java", testData("Outer.java"))
+        fun lookup(name: String) = findClassByBinaryName(project, "com.example.targets.$name", file.resolveScope)?.jvmBinaryName
+        assertEquals("com.example.targets.Outer\$Part\$42", lookup("Outer\$Part\$42"))
+        assertEquals("com.example.targets.Outer\$Nested", lookup("Outer\$Nested"))
+        assertNull(lookup("Outer.Nested"))
+        assertNull(lookup("Outer\$9999999999999"))
+    }
+
     fun testExternalConstantEditsReparseAnalyzeClassesScope() {
         addAnalyzeClassesDeclaration()
         myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))

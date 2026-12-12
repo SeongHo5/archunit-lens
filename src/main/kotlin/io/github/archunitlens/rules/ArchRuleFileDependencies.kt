@@ -69,8 +69,8 @@ internal data class ArchRuleFileEnvironment(
  *
  * Besides the rule file itself, the result depends on the content of every project Java source file that a
  * consulted name resolved into: `@ArchTest`, `@ArchIgnore`, and `@AnalyzeClasses` declarations,
- * the declared types of `@ArchTest` fields and their supertypes, entry-point owners, class-literal targets, constants and the constants their
- * initializers use, qualified string type lookups, the supertypes searched for inherited members, and
+ * the declared types of `@ArchTest` fields and their supertypes, entry-point owners, class-literal targets, constants
+ * and the constants their initializers use, binary string type lookups, the supertypes searched for inherited members, and
  * static-import owners. Compiled library classes change only with the project roots. Dumb-mode
  * transitions invalidate results that may have been computed while indexes were incomplete.
  *
@@ -247,7 +247,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
             .forEach { call ->
                 call.argumentList.expressions.forEach { argument ->
                     val literal = argument.unwrapped() as? PsiLiteralExpression ?: return@forEach
-                    trackQualifiedTypeLookup(literal.value as? String, initializer)
+                    trackBinaryTypeLookup(literal.value as? String, initializer)
                 }
             }
     }
@@ -256,12 +256,12 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile) {
         literal.operand.innermostComponentReferenceElement?.let(::trackTypeReference)
     }
 
-    private fun trackQualifiedTypeLookup(
-        qualifiedName: String?,
+    private fun trackBinaryTypeLookup(
+        binaryName: String?,
         context: PsiElement,
     ) {
-        if (qualifiedName == null || '.' !in qualifiedName) return
-        val found = JavaPsiFacade.getInstance(context.project).findClass(qualifiedName, context.resolveScope)
+        if (binaryName.isNullOrEmpty()) return
+        val found = findClassByBinaryName(context.project, binaryName, context.resolveScope)
         if (found == null) dependsOnJavaChanges = true else trackDeclaration(found)
     }
 

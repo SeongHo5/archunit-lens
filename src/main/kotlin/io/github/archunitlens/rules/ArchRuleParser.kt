@@ -496,15 +496,16 @@ object ArchRuleParser {
 
         val sourcePattern = calls.take(shouldIndex)
             .firstStringArg("resideInAPackage") ?: return null
-        val annotationName = calls.firstOrNull { it.name == "beAnnotatedWith" }
-            ?.classLiteralArgs
+        val annotationLiteral = calls.firstOrNull { it.name == "beAnnotatedWith" }
+            ?.arguments
+            ?.filterIsInstance<RawArgument.ClassLiteral>()
             ?.firstOrNull()
             ?: return null
 
         return ForbiddenAnnotationRule(
             ruleName = source.ruleName,
             sourcePackagePattern = sourcePattern,
-            forbiddenAnnotationQualifiedName = qualifyClassLiteral(annotationName, source.initializer) ?: return null,
+            forbiddenAnnotationQualifiedName = annotationLiteral.resolvedQualifiedName ?: return null,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
         )
@@ -566,6 +567,7 @@ object ArchRuleParser {
         if (conditionCalls.none { it.name == "beInterfaces" }) return null
         val assignableTo = conditionCalls
             .firstAnnotationArg("beAssignableTo", source.initializer)
+            ?.let { findClassByBinaryName(source.initializer.project, it, source.initializer.resolveScope)?.jvmBinaryName }
             ?: return null
 
         return InterfaceNamingRule(
@@ -1017,6 +1019,8 @@ object ArchRuleParser {
                 .firstOrNull { it.resolvedQualifiedName == null }
                 ?.let { return UnsupportedReason.UnresolvedSymbol(call.name, it.canonicalName) }
         }
+        firstOrNull { it.name == "beAssignableTo" && it.stringArgs.isNotEmpty() }
+            ?.let { return UnsupportedReason.UnresolvedSymbol(it.name, it.stringArgs.first()) }
         return UnsupportedReason.UnsupportedOrAmbiguousRuleChain
     }
 
@@ -1296,10 +1300,8 @@ object ArchRuleParser {
     }
 
     private fun RawCall.staticallyResolvableType(context: PsiExpression): String? {
-        val qualifiedName = staticQualifiedType(context) ?: return null
-        return JavaPsiFacade.getInstance(context.project)
-            .findClass(qualifiedName, context.resolveScope)
-            ?.qualifiedName
+        val binaryName = staticQualifiedType(context) ?: return null
+        return findClassByBinaryName(context.project, binaryName, context.resolveScope)?.jvmBinaryName
     }
 
     private fun List<RawCall>.classFallbackReason(context: PsiExpression): UnsupportedReason {
@@ -1353,7 +1355,7 @@ object ArchRuleParser {
                 "beAnnotatedWith", "notBeAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
                 "areAssignableTo", "areNotAssignableTo", "implement", "doNotImplement", "haveRawReturnType",
             ) &&
-                it.staticQualifiedType(context) == null
+                it.staticallyResolvableType(context) == null
         }
         if (typeCall != null) {
             val symbol = typeCall.arguments.singleOrNull()?.let { argument ->
@@ -1647,7 +1649,7 @@ object ArchRuleParser {
     ): String? {
         val call = firstOrNull { it.name == methodName } ?: return null
         return call.stringArgs.firstOrNull()
-            ?: call.classLiteralArgs.firstOrNull()?.let { qualifyClassLiteral(it, context) }
+            ?: call.arguments.filterIsInstance<RawArgument.ClassLiteral>().firstOrNull()?.resolvedQualifiedName
     }
 
     private fun List<RawCall>.predicateExpr(context: PsiExpression): PredicateExpr? {
@@ -1705,7 +1707,8 @@ object ArchRuleParser {
     }
 
     private fun RawCall.annotationArg(context: PsiExpression): String? = stringArgs.firstOrNull()
-        ?: classLiteralArgs.firstOrNull()?.let { qualifyClassLiteral(it, context) }
+        ?: arguments.filterIsInstance<RawArgument.ClassLiteral>().firstOrNull()
+            ?.let { it.resolvedQualifiedName ?: qualifyClassLiteral(it.canonicalName, context) }
 
     private fun qualifyClassLiteral(name: String, context: PsiExpression): String? {
         if (name.contains('.')) return name
