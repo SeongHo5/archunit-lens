@@ -109,6 +109,9 @@ class ArchUnitLensConfigurable(project: Project? = null) : BoundConfigurable(Arc
     /**
      * Shows the stored values in the group that the switch now hides. Apply runs for every modified field, shown or
      * not, so an edit left in a hidden group would otherwise be written although the user no longer sees it.
+     *
+     * A project without values of its own starts from the applied values for all projects, so that turning the switch
+     * on alone changes no result and keeps the user's scan exclusions.
      */
     private fun switchToggled(
         useProjectSettings: Boolean,
@@ -119,6 +122,9 @@ class ArchUnitLensConfigurable(project: Project? = null) : BoundConfigurable(Arc
         if (useProjectSettings) {
             val application = service<ArchUnitLensSettings>().state
             applicationFields.show({ it.application.get(application) }, application.excludedPathFragments)
+            if (!project.service<ArchUnitLensProjectSettings>().state.hasOwnValues()) {
+                projectFields.show({ it.application.get(application) }, application.excludedPathFragments)
+            }
         } else {
             val own = project.service<ArchUnitLensProjectSettings>().state
             projectFields.show({ it.project.get(own) }, own.excludedPathFragments)

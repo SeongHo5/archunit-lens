@@ -136,6 +136,11 @@ private fun ArchUnitLensProjectSettingsState.inspectionPreferences(): List<Boole
     memberDeclarationRulesEnabled,
 )
 
+/** Whether the state differs from the default state, which a project that never stored values of its own has. */
+internal fun ArchUnitLensProjectSettingsState.hasOwnValues(): Boolean = allValues() != ArchUnitLensProjectSettingsState().allValues()
+
+private fun ArchUnitLensProjectSettingsState.allValues(): List<Any> = listOf(useProjectSettings) + inspectionPreferences() + excludedPathFragments
+
 internal fun ArchUnitLensProjectSettingsState.copy(): ArchUnitLensProjectSettingsState = ArchUnitLensProjectSettingsState().also {
     it.useProjectSettings = useProjectSettings
     it.classNamingRulesEnabled = classNamingRulesEnabled

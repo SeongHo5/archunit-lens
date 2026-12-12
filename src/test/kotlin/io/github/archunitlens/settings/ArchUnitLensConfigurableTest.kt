@@ -90,7 +90,7 @@ class ArchUnitLensConfigurableTest : BasePlatformTestCase() {
             switch.doClick()
             assertTrue(configurable.isModified)
             assertFalse("The fields for all projects are hidden", applicationField.isVisibleOnPage())
-            assertTrue("The project fields show the project values", page.familyCheckBox("settings.ruleFamily.dependencies").isSelected)
+            assertFalse("The project fields start from the values for all projects", page.familyCheckBox("settings.ruleFamily.dependencies").isSelected)
             page.familyCheckBox("settings.ruleFamily.classNaming").isSelected = false
             page.exclusionField().text = "gen"
             configurable.apply()
@@ -164,6 +164,70 @@ class ArchUnitLensConfigurableTest : BasePlatformTestCase() {
             switch.doClick()
             assertTrue("The project fields show the stored values again", page.familyCheckBox("settings.ruleFamily.dependencies").isSelected)
             assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, page.exclusionField().text)
+        } finally {
+            configurable.disposeUIResources()
+        }
+    }
+
+    fun testFirstOptInStartsFromTheValuesForAllProjects() {
+        service<ArchUnitLensSettings>().update {
+            it.dependencyRulesEnabled = false
+            it.excludedPathFragments = "gen,out"
+        }
+        val holdingBefore = archUnitLensSettingsFor(project).ruleValues()
+        val configurable = ArchUnitLensConfigurable(project)
+        try {
+            val page = configurable.createComponent()
+            page.checkBoxOrNull(ArchUnitLensBundle.message("settings.project.useProjectSettings"))!!.doClick()
+
+            assertFalse(page.familyCheckBox("settings.ruleFamily.dependencies").isSelected)
+            assertTrue(page.familyCheckBox("settings.ruleFamily.annotations").isSelected)
+            assertEquals("gen,out", page.exclusionField().text)
+            configurable.apply()
+
+            assertTrue(projectState.useProjectSettings)
+            assertFalse(projectState.dependencyRulesEnabled)
+            assertEquals("gen,out", projectState.excludedPathFragments)
+            assertEquals("Opting in alone changes no value that holds", holdingBefore, archUnitLensSettingsFor(project).ruleValues())
+        } finally {
+            configurable.disposeUIResources()
+        }
+    }
+
+    fun testOptInKeepsTheValuesTheProjectAlreadyHas() {
+        service<ArchUnitLensSettings>().update { it.dependencyRulesEnabled = false }
+        project.service<ArchUnitLensProjectSettings>().update {
+            it.interfaceRulesEnabled = false
+            it.excludedPathFragments = "own"
+        }
+        val configurable = ArchUnitLensConfigurable(project)
+        try {
+            val page = configurable.createComponent()
+            page.checkBoxOrNull(ArchUnitLensBundle.message("settings.project.useProjectSettings"))!!.doClick()
+
+            assertTrue("Not prefilled from the values for all projects", page.familyCheckBox("settings.ruleFamily.dependencies").isSelected)
+            assertFalse(page.familyCheckBox("settings.ruleFamily.interfaces").isSelected)
+            assertEquals("own", page.exclusionField().text)
+        } finally {
+            configurable.disposeUIResources()
+        }
+    }
+
+    fun testFirstOptInWritesNothingWhenTheSwitchIsTurnedOffAgain() {
+        service<ArchUnitLensSettings>().update { it.dependencyRulesEnabled = false }
+        val configurable = ArchUnitLensConfigurable(project)
+        try {
+            val page = configurable.createComponent()
+            val switch = page.checkBoxOrNull(ArchUnitLensBundle.message("settings.project.useProjectSettings"))!!
+            switch.doClick()
+            assertFalse("The project fields are prefilled", page.familyCheckBox("settings.ruleFamily.dependencies").isSelected)
+            assertTrue(configurable.isModified)
+
+            switch.doClick()
+            assertFalse(configurable.isModified)
+            configurable.apply()
+
+            assertEquals(ArchUnitLensProjectSettingsState().allValues(), projectState.allValues())
         } finally {
             configurable.disposeUIResources()
         }
