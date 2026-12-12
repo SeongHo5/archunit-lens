@@ -22,29 +22,38 @@ import com.intellij.psi.util.InheritanceUtil
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.PsiUtil
 import com.intellij.psi.util.TypeConversionUtil
+import io.github.archunitlens.rules.jvmBinaryName
 
 /**
  * Symbolic owner of a field access, method call, or method/constructor reference as javac records it.
  */
 internal sealed interface SymbolicOwner {
-    /** A class or interface, named by its PSI qualified name (nested classes use `.`, not `$`). */
-    data class Type(val qualifiedName: String) : SymbolicOwner
+    /** A class or interface, named by its JVM binary name (`pkg.Outer$Nested`). */
+    data class Type(val binaryName: String) : SymbolicOwner
 
     /**
-     * An erased array type such as `java.lang.String[]`; [elementQualifiedName] is the erased innermost component
-     * class, or `null` for a primitive component.
+     * An erased array type. [elementTypeName] is the innermost component as a primitive keyword ([primitiveElement])
+     * or a JVM binary name, and [dimensions] is the array depth.
      */
-    data class Array(val canonicalText: String, val elementQualifiedName: String?) : SymbolicOwner
+    data class Array(
+        val elementTypeName: String,
+        val dimensions: Int,
+        val primitiveElement: Boolean,
+    ) : SymbolicOwner {
+        /** The type name in the form exact access rules store for array parameter types, such as `pkg.Outer$Nested[]` or `int[][]`. */
+        val typeName: String
+            get() = elementTypeName + "[]".repeat(dimensions)
+    }
 
     /** The owner cannot be proven, so callers must fail closed. */
     data object Unknown : SymbolicOwner
 }
 
-/** The name exact access rules compare: a class qualified name, an array's canonical text, or `null` when unknown. */
-internal val SymbolicOwner.qualifiedNameOrNull: String?
+/** The name exact access rules compare: a class binary name, an array type name, or `null` when unknown. */
+internal val SymbolicOwner.binaryNameOrNull: String?
     get() = when (this) {
-        is SymbolicOwner.Type -> qualifiedName
-        is SymbolicOwner.Array -> canonicalText
+        is SymbolicOwner.Type -> binaryName
+        is SymbolicOwner.Array -> typeName
         SymbolicOwner.Unknown -> null
     }
 
@@ -68,8 +77,8 @@ internal val SymbolicOwner.qualifiedNameOrNull: String?
  * another package and intersection or union functional-interface parameters, which still record the declaring class
  * here (#133). Constructor references record the constructed class or array type.
  *
- * Owners are PSI qualified names, matching the names rules store today. Anonymous and local classes have no
- * qualified name and their javac binary names depend on attribution order, so such owners stay unknown.
+ * Owners are JVM binary names, matching the names rules store. Anonymous and local class binary names depend on
+ * javac attribution order, so such owners stay unknown.
  */
 internal object SymbolicAccessOwner {
     /**
@@ -120,12 +129,12 @@ internal object SymbolicAccessOwner {
             return PsiUtil.resolveClassInClassTypeOnly(erasedType)?.owner() ?: SymbolicOwner.Unknown
         }
         val component = erasedType.deepComponentType
-        val elementQualifiedName = if (component is PsiPrimitiveType) {
-            null
+        val elementTypeName = if (component is PsiPrimitiveType) {
+            component.canonicalText
         } else {
-            PsiUtil.resolveClassInClassTypeOnly(component)?.qualifiedName ?: return SymbolicOwner.Unknown
+            PsiUtil.resolveClassInClassTypeOnly(component)?.jvmBinaryName ?: return SymbolicOwner.Unknown
         }
-        return SymbolicOwner.Array(erasedType.canonicalText, elementQualifiedName)
+        return SymbolicOwner.Array(elementTypeName, erasedType.arrayDimensions, component is PsiPrimitiveType)
     }
 
     private fun unqualifiedOwner(
@@ -156,7 +165,7 @@ internal object SymbolicAccessOwner {
         site.owner()
     }
 
-    private fun PsiClass.owner(): SymbolicOwner = qualifiedName?.let(SymbolicOwner::Type) ?: SymbolicOwner.Unknown
+    private fun PsiClass.owner(): SymbolicOwner = jvmBinaryName?.let(SymbolicOwner::Type) ?: SymbolicOwner.Unknown
 
     private fun PsiElement.enclosingClass(): PsiClass? {
         var candidate = PsiTreeUtil.getParentOfType(this, PsiClass::class.java)

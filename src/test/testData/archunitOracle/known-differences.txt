@@ -23,10 +23,6 @@ dependencyBan/onDemandImportStaticCall | domain_must_not_depend_on_infrastructur
 dependencyBan/chainedCall | domain_must_not_depend_on_infrastructure | com.example.domain.ChainedCall | archunit-only | #133: the owner of a chained call target is never named in the source
 dependencyBan/methodReference | domain_must_not_depend_on_infrastructure | com.example.domain.MethodReference | archunit-only | #133: the qualifier of a method reference is not checked
 
-# Nested type names (#134, #138)
-nestedTypeName/nestedAnnotationName | handlers_selected_by_binary_name | com.example.tagged.Tagged | archunit-only | #134: ArchUnit matches the binary name Outer$Nested, Lens does not
-nestedTypeName/nestedAnnotationName | handlers_selected_by_canonical_name | com.example.tagged.Tagged | lens-only | #134: ArchUnit does not match the canonical name Outer.Nested and selects no class, Lens does
-
 # Implicit members (#138, #139)
 implicitMember/implicitSuperConstructorCall | no_Base_constructor | com.example.access.Child | archunit-only | #139: the implicit default constructor calls the superclass constructor
 implicitMember/anonymousClassConstructorCall | no_Thread_constructor | com.example.access.AnonymousSubclass$1 | archunit-only | #139: the anonymous class constructor calls the superclass constructor
