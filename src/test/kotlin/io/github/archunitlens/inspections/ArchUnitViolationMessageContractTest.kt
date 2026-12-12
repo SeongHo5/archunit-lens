@@ -214,6 +214,54 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         assertTrue(ArchUnitViolation.UndeclaredTarget(wrapped, targets.first()).quickFixes().all { it is GoToArchRuleQuickFix })
     }
 
+    /**
+     * Rules that report the same detail on the same element share one warning: a line that names every rule in
+     * order, the detail once, the reason of each rule that has one, each shared corrective fix once, and the
+     * navigation to every rule. A group of one rule keeps the message and fixes of its violation.
+     */
+    fun testViolationsOfSeveralRulesWithTheSameDetailShareOneMessage() {
+        fun suffixRule(name: String, reason: String?) = ClassNameSuffixRule(
+            ruleName = name,
+            sourcePackagePattern = "..p..",
+            requiredSuffix = "Suffix",
+            sourcePointer = unresolvedSourcePointer(),
+            reason = reason,
+        )
+        val second = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_b", "keep names uniform"), "Suffix")
+        val first = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_a", null), "Suffix")
+        val third = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_c", "ADR #12"), "Suffix")
+        val group = listOf(second, first, third)
+
+        assertEquals(
+            listOf(
+                ArchUnitLensBundle.message("inspection.problem.message.multiple", "rule_a, rule_b, rule_c"),
+                ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Suffix"),
+                ArchUnitLensBundle.message("inspection.problem.reason.named", "rule_b", "keep names uniform"),
+                ArchUnitLensBundle.message("inspection.problem.reason.named", "rule_c", "ADR #12"),
+            ),
+            render(group.problemMessage()).lines(),
+        )
+        assertEquals(
+            listOf(
+                ArchUnitLensBundle.message("quickfix.appendSuffix.name", "Suffix"),
+                ArchUnitLensBundle.message("quickfix.goto.name", "rule_a"),
+                ArchUnitLensBundle.message("quickfix.goto.name", "rule_b"),
+                ArchUnitLensBundle.message("quickfix.goto.name", "rule_c"),
+            ),
+            group.quickFixes().map { it.name },
+        )
+
+        // A corrective fix that not every rule of the warning offers is left out.
+        val mixed = listOf(first, ArchUnitViolation.ClassConvention(suffixRule("rule_d", null), ClassConditionViolation.MissingSuffix("Suffix")))
+        assertEquals(
+            listOf(ArchUnitLensBundle.message("quickfix.goto.name", "rule_a"), ArchUnitLensBundle.message("quickfix.goto.name", "rule_d")),
+            mixed.quickFixes().map { it.name },
+        )
+
+        assertEquals(second.problemMessage(), listOf(second, second).problemMessage())
+        assertEquals(second.quickFixes().map { it.name }, listOf(second, second).quickFixes().map { it.name })
+    }
+
     private fun assertDistinctResolvedMessages(violations: List<Pair<Any, ArchUnitViolation>>) {
         val detailLines = violations.associate { (detail, violation) ->
             val lines = violation.renderedMessage().lines()
@@ -226,11 +274,13 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
     }
 
     /** Message as the platform displays it, so samples with template markers are compared by what users see. */
-    private fun ArchUnitViolation.renderedMessage(): String {
+    private fun ArchUnitViolation.renderedMessage(): String = render(problemMessage())
+
+    private fun render(template: String): String {
         val element = renderTarget
         val descriptor = InspectionManager.getInstance(project).createProblemDescriptor(
             element,
-            problemMessage(),
+            template,
             null as LocalQuickFix?,
             ProblemHighlightType.GENERIC_ERROR_OR_WARNING,
             true,

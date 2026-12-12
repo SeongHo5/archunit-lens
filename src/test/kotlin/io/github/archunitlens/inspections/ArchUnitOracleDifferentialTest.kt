@@ -16,7 +16,6 @@ import com.intellij.psi.util.ClassUtil
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
@@ -152,26 +151,23 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     ): Set<RuleClass> {
         myFixture.configureFromExistingVirtualFile(target)
         val file = myFixture.file as PsiJavaFile
-        val ruleByMessage = scenario.rules.associateBy { ArchUnitLensBundle.message("inspection.problem.message", it) }
-        val anyRuleMessage = ArchUnitLensBundle.message("inspection.problem.message", "")
         val violations = mutableSetOf<RuleClass>()
         myFixture.doHighlighting().forEach { info ->
             val description = info.description.orEmpty()
             if (info.severity == HighlightSeverity.ERROR) {
                 harnessProblems += "${target.name} does not compile in the fixture although javac accepted it: $description"
             }
-            if (!description.startsWith(anyRuleMessage)) return@forEach
-            val rule = ruleByMessage[description.lineSequence().first()]
-            if (rule == null) {
+            val rules = violatedRuleNames(description) ?: return@forEach
+            if (rules.any { it !in scenario.rules }) {
                 harnessProblems += "${target.name}: warning of a rule outside the scenario: $description"
                 return@forEach
             }
             file.blamedClassNames(info.startOffset).forEach { className ->
                 // A type parameter is a class for PSI only, so it never has a compiled counterpart.
                 if (className !in scenario.classNames && TYPE_PARAMETER_MARKER !in className) {
-                    harnessProblems += "${target.name}: warning of $rule in $className, which javac did not compile to a class"
+                    harnessProblems += "${target.name}: warning of ${rules.joinToString()} in $className, which javac did not compile to a class"
                 }
-                violations += RuleClass(rule, className)
+                rules.forEach { rule -> violations += RuleClass(rule, className) }
             }
         }
         return violations

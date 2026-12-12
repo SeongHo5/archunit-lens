@@ -115,15 +115,15 @@ class NestedTypeNameInspectionTest : BasePlatformTestCase() {
 
     private fun warnedRules(path: String): Set<String> = warnings(path).mapTo(mutableSetOf()) { it.second }
 
+    /** Each rule of each warning as `highlighted text to rule`, in the order of the warnings. */
     private fun warnings(path: String): List<Pair<String, String>> {
         myFixture.configureFromTempProjectFile(path)
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
         return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(prefix) == true }
+            .filter { violatedRuleNames(it.description) != null }
             .sortedWith(compareBy({ it.startOffset }, { it.description }))
-            .map { warning ->
-                myFixture.file.text.substring(warning.startOffset, warning.endOffset) to
-                    warning.description.orEmpty().removePrefix(prefix).substringBefore('\n')
+            .flatMap { warning ->
+                val text = myFixture.file.text.substring(warning.startOffset, warning.endOffset)
+                violatedRuleNames(warning.description).orEmpty().map { rule -> text to rule }
             }
     }
 

@@ -66,6 +66,9 @@ internal fun countInspectionResolutions(file: PsiJavaFile): ResolutionCounts {
     calls.forEach(visitor::visitMethodCallExpression)
     constructions.forEach(visitor::visitNewExpression)
 
-    val methodCallProblems = holder.results.count { it.psiElement?.parent?.parent is PsiMethodCallExpression }
+    // A warning that several rules share counts once per rule, as a warning per rule did before rules shared warnings.
+    val methodCallProblems = holder.results
+        .filter { it.psiElement?.parent?.parent is PsiMethodCallExpression }
+        .sumOf { violatedRuleNames(it.descriptionTemplate).orEmpty().size }
     return ResolutionCounts(fieldResolves, methodResolves, constructorResolves, methodCallProblems)
 }

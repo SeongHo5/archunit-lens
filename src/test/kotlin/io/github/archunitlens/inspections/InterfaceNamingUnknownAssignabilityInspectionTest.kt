@@ -50,18 +50,49 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
         )
     }
 
-    /** Each warning as `rule: enclosing class: detail`, sorted, keeping duplicates. */
-    private fun warnings(): List<String> {
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
-        return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(prefix) == true }
+    /**
+     * The exact shape and the convention rule report the same detail on the same class name, so they share one warning
+     * that names both rules and navigates to each, while the detail only the convention rule reports stays separate.
+     */
+    fun testRulesReportingTheSameDetailOnTheSameNameShareOneWarning() {
+        myFixture.configureByText("Ports.java", testData("javaSources/interfaceNamingUnknownAssignability/Ports.java"))
+
+        val onPlainPort = myFixture.doHighlighting()
+            .filter { violatedRuleNames(it.description) != null }
+            .filter { myFixture.file.text.substring(it.startOffset, it.endOffset) == "PlainPort" }
             .map { info ->
-                val lines = info.description!!.lines()
-                val owner = PsiTreeUtil.getParentOfType(myFixture.file.findElementAt(info.startOffset), PsiClass::class.java)
-                "${lines.first().removePrefix(prefix)}: ${owner?.name}: ${lines.drop(1).joinToString(" / ")}"
+                val fixes = mutableListOf<String>()
+                info.findRegisteredQuickFix { descriptor, _ ->
+                    fixes += descriptor.action.text
+                    null
+                }
+                info.description.orEmpty().lines() to fixes.sorted()
             }
-            .sorted()
+            .sortedBy { it.first.first() }
+
+        assertEquals(
+            listOf(
+                listOf(ArchUnitLensBundle.message("inspection.problem.message", "ports_are_base_ports_twin"), MUST_BE_ASSIGNABLE) to
+                    listOf(ArchUnitLensBundle.message("quickfix.goto.name", "ports_are_base_ports_twin")),
+                listOf(ArchUnitLensBundle.message("inspection.problem.message.multiple", "ports_are_base_ports, ports_are_base_ports_twin"), MUST_BE_INTERFACE) to
+                    listOf(
+                        ArchUnitLensBundle.message("quickfix.goto.name", "ports_are_base_ports"),
+                        ArchUnitLensBundle.message("quickfix.goto.name", "ports_are_base_ports_twin"),
+                    ),
+            ),
+            onPlainPort,
+        )
     }
+
+    /** Each rule of each warning as `rule: enclosing class: detail`, sorted, keeping duplicates. */
+    private fun warnings(): List<String> = myFixture.doHighlighting()
+        .flatMap { info ->
+            val rules = violatedRuleNames(info.description).orEmpty()
+            val details = info.description.orEmpty().lines().drop(1).joinToString(" / ")
+            val owner = PsiTreeUtil.getParentOfType(myFixture.file.findElementAt(info.startOffset), PsiClass::class.java)
+            rules.map { rule -> "$rule: ${owner?.name}: $details" }
+        }
+        .sorted()
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 

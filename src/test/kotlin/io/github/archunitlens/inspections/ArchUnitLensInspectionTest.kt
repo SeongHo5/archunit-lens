@@ -139,7 +139,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         val documentManager = PsiDocumentManager.getInstance(project)
         val document = documentManager.getDocument(ruleFile) ?: error("Expected rule document")
         myFixture.configureByText("Target.java", testData("archIgnore/Target.java"))
-        assertEquals(2, warningDescriptions().size)
+        assertEquals(2, warnedRuleNames().size)
 
         listOf("// FIELD_IGNORE", "// CLASS_IGNORE").forEach { marker ->
             WriteCommandAction.runWriteCommandAction(project) {
@@ -147,12 +147,12 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 documentManager.commitDocument(document)
             }
             val expectedCount = if (marker == "// FIELD_IGNORE") 1 else 0
-            assertEquals(expectedCount, warningDescriptions().size)
+            assertEquals(expectedCount, warnedRuleNames().size)
             WriteCommandAction.runWriteCommandAction(project) {
                 document.setText(initialSource)
                 documentManager.commitDocument(document)
             }
-            assertEquals(2, warningDescriptions().size)
+            assertEquals(2, warnedRuleNames().size)
         }
     }
 
@@ -161,10 +161,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         myFixture.addFileToProject("src/test/java/com/example/fake/ArchIgnore.java", testData("archIgnore/UnrelatedArchIgnore.java"))
         addArchitectureRules(testData("archIgnore/UnrelatedRules.java"))
         myFixture.configureByText("Target.java", testData("archIgnore/Target.java"))
-        val warnings = warningDescriptions()
-        assertEquals(2, warnings.size)
-        assertTrue(warnings.any { it.startsWith(problemMessage("active_unrelated")) })
-        assertTrue(warnings.any { it.startsWith(problemMessage("active_shadowed")) })
+        assertEquals(listOf("active_shadowed", "active_unrelated"), warnedRuleNames().sorted())
     }
 
     private fun addArchIgnoreAnnotation() {
@@ -3506,7 +3503,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     private fun warningHighlights(): List<HighlightInfo> = myFixture.doHighlighting()
-        .filter { it.description?.startsWith(problemMessage("")) == true }
+        .filter { violatedRuleNames(it.description) != null }
+
+    /** The rules of every warning, once for each warning that names them. */
+    private fun warnedRuleNames(): List<String> = warningHighlights().flatMap { violatedRuleNames(it.description).orEmpty() }
 
     private fun warningDescriptions(): List<String> = warningHighlights().mapNotNull { it.description }
 

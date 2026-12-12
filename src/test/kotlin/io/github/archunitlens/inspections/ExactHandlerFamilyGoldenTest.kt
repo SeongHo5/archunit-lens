@@ -98,13 +98,12 @@ class ExactHandlerFamilyGoldenTest : BasePlatformTestCase() {
             val (ruleSources, targetSources) = sources.partition { it.name == RULES_FILE_NAME }
             ruleSources.forEach { added += addToFixture(it) }
             val targets = targetSources.map { addToFixture(it).also(added::add) }
-            val problemPrefix = ArchUnitLensBundle.message("inspection.problem.message", "")
             return targets.sortedBy { it.name }.flatMap { target ->
                 myFixture.configureFromExistingVirtualFile(target)
                 val text = myFixture.file.text
                 val document = myFixture.editor.document
                 myFixture.doHighlighting()
-                    .filter { it.description.orEmpty().startsWith(problemPrefix) }
+                    .filter { violatedRuleNames(it.description) != null }
                     .sortedWith(compareBy({ it.startOffset }, { it.endOffset }, { it.description }))
                     .map { info ->
                         val fixes = mutableListOf<String>()

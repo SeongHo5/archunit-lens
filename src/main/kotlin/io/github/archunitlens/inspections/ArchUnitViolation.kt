@@ -106,28 +106,52 @@ internal sealed interface ViolationTarget {
     data class ImplicitMember(val signature: String) : ViolationTarget
 }
 
+/** The name under which warnings and their quick fixes show [this] rule. */
+internal val LiveArchRule.label: String
+    get() = ruleName
+
 /**
- * Builds quick fixes from condition semantics.
+ * Builds quick fixes from condition semantics: the fixes that correct the violation, then the navigation to the rule.
  */
-internal fun ArchUnitViolation.quickFixes(): Array<LocalQuickFix> = when (this) {
-    is ArchUnitViolation.ForbiddenDependency -> navigationFixes()
-    is ArchUnitViolation.MissingClassNameSuffix -> arrayOf(
-        AppendClassSuffixQuickFix(requiredSuffix),
-        GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer),
-    )
-    is ArchUnitViolation.ForbiddenAnnotation -> arrayOf(
-        RemoveAnnotationQuickFix(annotationName),
-        GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer),
-    )
-    is ArchUnitViolation.MissingInterface -> navigationFixes()
-    is ArchUnitViolation.MissingAssignableType -> navigationFixes()
-    is ArchUnitViolation.ClassConvention -> navigationFixes()
-    is ArchUnitViolation.ForbiddenFieldAccess -> navigationFixes()
-    is ArchUnitViolation.ForbiddenMethodCall -> navigationFixes()
-    is ArchUnitViolation.ForbiddenConstructorCall -> navigationFixes()
-    is ArchUnitViolation.MemberConvention -> navigationFixes()
+internal fun ArchUnitViolation.quickFixes(): Array<LocalQuickFix> = (correctiveFixes() + navigationFix()).toTypedArray()
+
+/**
+ * Quick fixes of one warning that reports the same detail on the same element for every violation in [this]: with a
+ * single rule those of [ArchUnitViolation.quickFixes]; with several, each corrective fix that every violation offers,
+ * once, then the navigation to every rule in the order of [problemMessage].
+ */
+internal fun List<ArchUnitViolation>.quickFixes(): Array<LocalQuickFix> {
+    val rules = reportedRules()
+    if (rules.size == 1) return first().quickFixes()
+    val fixesPerViolation = map { it.correctiveFixes().map(::FixIdentity) }
+    val sharedFixes = fixesPerViolation.first().distinct().filter { fix -> fixesPerViolation.all { fix in it } }
+    return (sharedFixes.map { it.fix } + rules.map { GoToArchRuleQuickFix(it.label, it.sourcePointer) }).toTypedArray()
+}
+
+/** Quick fixes of the same type and text change the code in the same way. */
+private class FixIdentity(val fix: LocalQuickFix) {
+    private val key = fix.javaClass to fix.name
+
+    override fun equals(other: Any?): Boolean = other is FixIdentity && other.key == key
+
+    override fun hashCode(): Int = key.hashCode()
+}
+
+/** Fixes that change the code so that this violation is gone. */
+private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (this) {
+    is ArchUnitViolation.MissingClassNameSuffix -> listOf(AppendClassSuffixQuickFix(requiredSuffix))
+    is ArchUnitViolation.ForbiddenAnnotation -> listOf(RemoveAnnotationQuickFix(annotationName))
+    is ArchUnitViolation.ForbiddenDependency,
+    is ArchUnitViolation.MissingInterface,
+    is ArchUnitViolation.MissingAssignableType,
+    is ArchUnitViolation.ClassConvention,
+    is ArchUnitViolation.ForbiddenFieldAccess,
+    is ArchUnitViolation.ForbiddenMethodCall,
+    is ArchUnitViolation.ForbiddenConstructorCall,
+    is ArchUnitViolation.MemberConvention,
+    -> emptyList()
     // A rename or annotation removal on the reported element would change a different declaration.
-    is ArchUnitViolation.UndeclaredTarget -> navigationFixes()
+    is ArchUnitViolation.UndeclaredTarget -> emptyList()
 }
 
 /**
@@ -147,10 +171,31 @@ internal enum class ForbiddenAnnotationKind {
 @InspectionMessage
 internal fun ArchUnitViolation.problemMessage(): String = literalProblemDescriptionTemplate(
     listOfNotNull(
-        ArchUnitLensBundle.message("inspection.problem.message", rule.ruleName),
+        ArchUnitLensBundle.message("inspection.problem.message", rule.label),
         detailMessage(),
         rule.reason?.let { ArchUnitLensBundle.message("inspection.problem.reason", it) },
     ).joinToString(separator = "\n"),
+)
+
+/**
+ * Description of one warning for the violations in [this], which all report the same [detailMessage] on the same
+ * element: with a single rule that of [ArchUnitViolation.problemMessage]; with several, a line that names every rule,
+ * the detail once, and the reason of each rule that has one, named after its rule.
+ */
+@InspectionMessage
+internal fun List<ArchUnitViolation>.problemMessage(): String {
+    val rules = reportedRules()
+    if (rules.size == 1) return first().problemMessage()
+    val lines = listOf(
+        ArchUnitLensBundle.message("inspection.problem.message.multiple", rules.joinToString { it.label }),
+        first().detailMessage(),
+    ) + rules.mapNotNull { rule -> rule.reason?.let { ArchUnitLensBundle.message("inspection.problem.reason.named", rule.label, it) } }
+    return literalProblemDescriptionTemplate(lines.joinToString(separator = "\n"))
+}
+
+/** The distinct rules of [this], ordered by label and then by where they are declared, so the order is stable. */
+private fun List<ArchUnitViolation>.reportedRules(): List<LiveArchRule> = map { it.rule }.distinct().sortedWith(
+    compareBy<LiveArchRule>({ it.label }, { it.sourcePointer.virtualFile?.path.orEmpty() }, { it.sourcePointer.range?.startOffset ?: -1 }),
 )
 
 /**
@@ -199,11 +244,10 @@ private val RENDERER_TAGS = listOf("<code>", "</code>", "<xml-code>")
 private fun startsRendererTag(text: String, index: Int): Boolean = RENDERER_TAGS.any { text.startsWith(it, index) } ||
     (index == 0 && text.startsWith("<html>", ignoreCase = true))
 
-private fun ArchUnitViolation.navigationFixes(): Array<LocalQuickFix> = arrayOf(
-    GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer),
-)
+private fun ArchUnitViolation.navigationFix(): LocalQuickFix = GoToArchRuleQuickFix(rule.label, rule.sourcePointer)
 
-private fun ArchUnitViolation.detailMessage(): String = when (this) {
+/** The requirement that [this] violates, without the rule; violations of several rules with the same detail are reported together. */
+internal fun ArchUnitViolation.detailMessage(): String = when (this) {
     is ArchUnitViolation.ForbiddenDependency -> ArchUnitLensBundle.message(
         "inspection.problem.dependency",
         referenceKind,

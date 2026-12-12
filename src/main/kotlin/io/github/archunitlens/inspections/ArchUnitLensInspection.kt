@@ -18,7 +18,6 @@ import com.intellij.psi.PsiJavaCodeReferenceElement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
-import com.intellij.psi.PsiModifierList
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiPackageStatement
 import com.intellij.psi.PsiReferenceExpression
@@ -125,13 +124,29 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val constructorCallRulesByClassName = constructorCallRules.groupBy { (_, condition) ->
             condition.ownerQualifiedName.substringAfterLast('.').substringAfterLast('$')
         }
-        val codeAccessReporter = CodeAccessReporter(holder)
+        val reporter = ViolationReporter(holder)
+        val codeAccessReporter = CodeAccessReporter(reporter)
         val memberClassPredicateCache = ClassPredicateEvaluationCache { aClass, classPackageName, predicate ->
             ClassSubjectEvaluator.matchesPredicate(aClass, classPackageName, predicate, hierarchySession)
         }
 
         return object : JavaElementVisitor() {
             override fun visitReferenceExpression(expression: PsiReferenceExpression) {
+                reportFieldAccess(expression)
+                reporter.flush()
+            }
+
+            override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
+                reportMethodCall(expression)
+                reporter.flush()
+            }
+
+            override fun visitNewExpression(expression: PsiNewExpression) {
+                reportNewExpression(expression)
+                reporter.flush()
+            }
+
+            private fun reportFieldAccess(expression: PsiReferenceExpression) {
                 if (expression.parent is PsiMethodCallExpression) return
                 if (PsiTreeUtil.getParentOfType(expression, PsiImportStatement::class.java) != null) return
                 val candidates = fieldAccessRulesByName[expression.referenceName] ?: return
@@ -148,7 +163,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     }
             }
 
-            override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
+            private fun reportMethodCall(expression: PsiMethodCallExpression) {
                 val referenceName = expression.methodExpression.referenceName
                 if (referenceName == "this" || referenceName == "super") {
                     if (constructorCallRules.isEmpty()) return
@@ -179,7 +194,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     }
             }
 
-            override fun visitNewExpression(expression: PsiNewExpression) {
+            private fun reportNewExpression(expression: PsiNewExpression) {
                 if (expression.anonymousClass != null) return
                 val classReference = expression.classReference ?: return
                 val candidates = constructorCallRulesByClassName[classReference.referenceName] ?: return
@@ -244,46 +259,48 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitClass(aClass: PsiClass) {
+                reportClass(aClass)
+                reporter.flush()
+            }
+
+            override fun visitPackageStatement(statement: PsiPackageStatement) {
+                reportPackageInfo(statement)
+                reporter.flush()
+            }
+
+            override fun visitMethod(method: PsiMethod) {
+                reportMethod(method)
+                reporter.flush()
+            }
+
+            override fun visitField(field: PsiField) {
+                reportField(field)
+                reporter.flush()
+            }
+
+            private fun reportClass(aClass: PsiClass) {
                 if (aClass is PsiTypeParameter) return
                 if (aClass is PsiAnonymousClass) {
                     reportAnonymousClass(aClass)
                     return
                 }
+                aClass.modifierList?.annotations?.forEach { annotation -> reportClassAnnotation(aClass, annotation) }
                 val nameIdentifier = aClass.nameIdentifier ?: return
                 val className = aClass.name ?: return
                 classConventionRules
                     .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession) }
                     .forEach { rule ->
                         ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession).forEach { detail ->
-                            val violation = ArchUnitViolation.ClassConvention(rule, detail)
-                            holder.registerProblem(
-                                nameIdentifier,
-                                violation.problemMessage(),
-                                *violation.quickFixes(),
-                            )
+                            reporter.report(nameIdentifier, ArchUnitViolation.ClassConvention(rule, detail))
                         }
                     }
                 suffixRules
                     .firstOrNull { ClassSubjectEvaluator.isMissingRequiredSuffix(aClass, it) }
-                    ?.let { rule ->
-                        val violation = ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix)
-                        holder.registerProblem(
-                            nameIdentifier,
-                            violation.problemMessage(),
-                            *violation.quickFixes(),
-                        )
-                    }
+                    ?.let { rule -> reporter.report(nameIdentifier, ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix)) }
                 interfaceNamingRules
                     .filter { className.endsWith(it.requiredSuffix) }
                     .firstOrNull { ClassSubjectEvaluator.isMissingInterface(aClass) }
-                    ?.let { rule ->
-                        val violation = ArchUnitViolation.MissingInterface(rule)
-                        holder.registerProblem(
-                            nameIdentifier,
-                            violation.problemMessage(),
-                            *violation.quickFixes(),
-                        )
-                    }
+                    ?.let { rule -> reporter.report(nameIdentifier, ArchUnitViolation.MissingInterface(rule)) }
                 reportImplicitMembers(aClass)
                 interfaceNamingRules
                     .filter {
@@ -292,16 +309,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     }
                     .firstOrNull { rule -> ClassSubjectEvaluator.isMissingAssignableType(aClass, rule, hierarchySession) }
                     ?.let { rule ->
-                        val violation = ArchUnitViolation.MissingAssignableType(rule, rule.assignableToQualifiedName)
-                        holder.registerProblem(
-                            nameIdentifier,
-                            violation.problemMessage(),
-                            *violation.quickFixes(),
-                        )
+                        reporter.report(nameIdentifier, ArchUnitViolation.MissingAssignableType(rule, rule.assignableToQualifiedName))
                     }
             }
 
-            override fun visitPackageStatement(statement: PsiPackageStatement) {
+            private fun reportPackageInfo(statement: PsiPackageStatement) {
                 if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
                 if (!PackageInfoFacts.isCompiledToClass(statement)) return
                 val anchor = statement.packageReference ?: return
@@ -369,63 +381,55 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             private fun reportUndeclared(anchor: PsiElement, violation: ArchUnitViolation, target: ViolationTarget) {
-                val undeclared = ArchUnitViolation.UndeclaredTarget(violation, target)
-                holder.registerProblem(anchor, undeclared.problemMessage(), *undeclared.quickFixes())
+                reporter.report(anchor, ArchUnitViolation.UndeclaredTarget(violation, target))
             }
 
-            override fun visitAnnotation(annotation: PsiAnnotation) {
-                val annotationOwner = annotation.owner as? PsiModifierList ?: return
-                val annotatedClass = annotationOwner.parent as? PsiClass ?: return
+            /** The exact annotation shapes report on the annotation of [annotatedClass] that they forbid. */
+            private fun reportClassAnnotation(annotatedClass: PsiClass, annotation: PsiAnnotation) {
                 val annotationName = annotation.qualifiedName ?: return
                 annotationRules
                     .firstOrNull { ClassSubjectEvaluator.isForbiddenAnnotation(annotation, it) }
                     ?.let { rule ->
-                        val violation = ArchUnitViolation.ForbiddenAnnotation(
-                            rule,
-                            annotationName,
-                            ForbiddenAnnotationKind.CLASS_ANNOTATION,
-                            rule.forbiddenAnnotationQualifiedName,
-                        )
-                        holder.registerProblem(
+                        reporter.report(
                             annotation,
-                            violation.problemMessage(),
-                            *violation.quickFixes(),
+                            ArchUnitViolation.ForbiddenAnnotation(
+                                rule,
+                                annotationName,
+                                ForbiddenAnnotationKind.CLASS_ANNOTATION,
+                                rule.forbiddenAnnotationQualifiedName,
+                            ),
                         )
                     }
                 annotationExclusivityRules
                     .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenAnnotation(annotation, rule, annotatedClass) }
                     ?.let { rule ->
-                        val violation = ArchUnitViolation.ForbiddenAnnotation(
-                            rule,
-                            annotationName,
-                            ForbiddenAnnotationKind.CLASS_ANNOTATION,
-                            rule.forbiddenAnnotationQualifiedName,
-                        )
-                        holder.registerProblem(
+                        reporter.report(
                             annotation,
-                            violation.problemMessage(),
-                            *violation.quickFixes(),
+                            ArchUnitViolation.ForbiddenAnnotation(
+                                rule,
+                                annotationName,
+                                ForbiddenAnnotationKind.CLASS_ANNOTATION,
+                                rule.forbiddenAnnotationQualifiedName,
+                            ),
                         )
                     }
                 classMetaAnnotationRules
                     .filter { annotatedClass.isInterface }
                     .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule) }
                     ?.let { rule ->
-                        val violation = ArchUnitViolation.ForbiddenAnnotation(
-                            rule,
-                            annotationName,
-                            ForbiddenAnnotationKind.CLASS_META_ANNOTATION,
-                            rule.forbiddenMetaAnnotationQualifiedName,
-                        )
-                        holder.registerProblem(
+                        reporter.report(
                             annotation,
-                            violation.problemMessage(),
-                            *violation.quickFixes(),
+                            ArchUnitViolation.ForbiddenAnnotation(
+                                rule,
+                                annotationName,
+                                ForbiddenAnnotationKind.CLASS_META_ANNOTATION,
+                                rule.forbiddenMetaAnnotationQualifiedName,
+                            ),
                         )
                     }
             }
 
-            override fun visitMethod(method: PsiMethod) {
+            private fun reportMethod(method: PsiMethod) {
                 if (!method.isConstructor) {
                     memberConventionRules
                         .filter { it.subject == MemberSubjectKind.Methods }
@@ -439,12 +443,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         }
                         .forEach { rule ->
                             MemberSubjectEvaluator.violations(rule, method).forEach { detail ->
-                                val violation = ArchUnitViolation.MemberConvention(rule, detail)
-                                holder.registerProblem(
-                                    method.nameIdentifier ?: method,
-                                    violation.problemMessage(),
-                                    *violation.quickFixes(),
-                                )
+                                reporter.report(method.nameIdentifier ?: method, ArchUnitViolation.MemberConvention(rule, detail))
                             }
                         }
                 } else {
@@ -460,12 +459,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         }
                         .forEach { rule ->
                             MemberSubjectEvaluator.violations(rule, method).forEach { detail ->
-                                val violation = ArchUnitViolation.MemberConvention(rule, detail)
-                                holder.registerProblem(
-                                    method.nameIdentifier ?: method,
-                                    violation.problemMessage(),
-                                    *violation.quickFixes(),
-                                )
+                                reporter.report(method.nameIdentifier ?: method, ArchUnitViolation.MemberConvention(rule, detail))
                             }
                         }
                 }
@@ -475,22 +469,20 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     methodMetaAnnotationRules
                         .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule) }
                         ?.let { rule ->
-                            val violation = ArchUnitViolation.ForbiddenAnnotation(
-                                rule,
-                                annotationName,
-                                ForbiddenAnnotationKind.METHOD_META_ANNOTATION,
-                                rule.forbiddenMetaAnnotationQualifiedName,
-                            )
-                            holder.registerProblem(
+                            reporter.report(
                                 annotation,
-                                violation.problemMessage(),
-                                *violation.quickFixes(),
+                                ArchUnitViolation.ForbiddenAnnotation(
+                                    rule,
+                                    annotationName,
+                                    ForbiddenAnnotationKind.METHOD_META_ANNOTATION,
+                                    rule.forbiddenMetaAnnotationQualifiedName,
+                                ),
                             )
                         }
                 }
             }
 
-            override fun visitField(field: PsiField) {
+            private fun reportField(field: PsiField) {
                 memberConventionRules
                     .filter { it.subject == MemberSubjectKind.Fields }
                     .filter {
@@ -503,12 +495,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     }
                     .forEach { rule ->
                         MemberSubjectEvaluator.violations(rule, field).forEach { detail ->
-                            val violation = ArchUnitViolation.MemberConvention(rule, detail)
-                            holder.registerProblem(
-                                field.nameIdentifier ?: field,
-                                violation.problemMessage(),
-                                *violation.quickFixes(),
-                            )
+                            reporter.report(field.nameIdentifier ?: field, ArchUnitViolation.MemberConvention(rule, detail))
                         }
                     }
             }
@@ -526,7 +513,7 @@ private data class ForbiddenDependencyMatch(
 )
 
 private class CodeAccessReporter(
-    private val holder: ProblemsHolder,
+    private val reporter: ViolationReporter,
 ) {
     private val observationsByClass = mutableMapOf<PsiClass, MutableMap<NoClassesCodeAccessRule, MutableList<CodeAccessObservation>>>()
 
@@ -550,11 +537,7 @@ private class CodeAccessReporter(
             .filter { !it.reported && it.condition in contributingConditions }
             .forEach { observation ->
                 observation.reported = true
-                holder.registerProblem(
-                    observation.element,
-                    observation.violation.problemMessage(),
-                    *observation.violation.quickFixes(),
-                )
+                reporter.report(observation.element, observation.violation)
             }
     }
 }

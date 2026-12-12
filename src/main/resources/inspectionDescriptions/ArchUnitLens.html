@@ -87,6 +87,10 @@ rule text, <code>as(...)</code> replaces the description, so only <code>because<
 provide the reason. A modifier followed by any other call keeps the whole rule metadata-only.
 </p>
 <p>
+When several rules report the same requirement on the same element, they share one warning that names every rule, shows
+the requirement once and the reason of each rule after its name, and offers navigation to each rule.
+</p>
+<p>
 Unsupported, custom, or ambiguous helper-based rules are retained as Rule Overview metadata when possible
 but do not produce warnings. Unsupported field/method/constructor declarations, non-literal method/constructor access schemas,
 access predicates, method references, and unsupported siblings remain metadata-only. Open the ArchUnit Lens tool window to review supported and unsupported

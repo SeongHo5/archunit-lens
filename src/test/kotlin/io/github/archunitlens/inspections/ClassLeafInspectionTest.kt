@@ -7,7 +7,6 @@ import com.intellij.psi.PsiClass
 import com.intellij.psi.util.ClassUtil
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
@@ -248,19 +247,17 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
         return myFixture.addFileToProject("src/main/java/$packagePath/$fileName", text).virtualFile
     }
 
-    /** Each warning as `rule: binary name of the class it is reported on`. */
+    /** Each rule of each warning as `rule: binary name of the class it is reported on`. */
     private fun warningsIn(file: VirtualFile): Set<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
         return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(prefix) == true }
-            .mapTo(mutableSetOf()) { info ->
-                val rule = info.description!!.lineSequence().first().removePrefix(prefix)
+            .flatMapTo(mutableSetOf()) { info ->
+                val rules = violatedRuleNames(info.description) ?: return@flatMapTo emptyList()
                 val element = checkNotNull(myFixture.file.findElementAt(info.startOffset))
                 val owner = generateSequence(PsiTreeUtil.getParentOfType(element, PsiClass::class.java, false)) {
                     PsiTreeUtil.getParentOfType(it, PsiClass::class.java, true)
                 }.first { it !is PsiAnonymousClass || !PsiTreeUtil.isAncestor(it.argumentList, element, false) }
-                "$rule: ${owner.binaryName()}"
+                rules.map { rule -> "$rule: ${owner.binaryName()}" }
             }
     }
 

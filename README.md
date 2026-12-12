@@ -92,7 +92,7 @@ In the Java file that declares the rules, each discovered `@ArchTest` field or m
 
 ## Quick fixes
 
-Every warning includes **Go to ArchUnit rule**. Some violations also include a direct fix:
+Every warning includes **Go to ArchUnit rule**. When several rules report the same requirement on the same element, they share one warning, `ArchUnit rule violations: a, b`, that shows the requirement once, the `because` reason of each rule after its name, and one **Go to ArchUnit rule** per rule. Some violations also include a direct fix:
 
 - Missing class suffix -> rename the class by appending the required suffix.
 - Forbidden annotation / `notBeAnnotatedWith(...)` violation -> remove the forbidden annotation.

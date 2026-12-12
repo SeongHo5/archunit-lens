@@ -92,7 +92,7 @@ rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이
 
 ## Quick Fix
 
-모든 warning에는 **Go to ArchUnit rule**이 붙습니다. 일부 위반에는 직접 수정 action도 붙습니다.
+모든 warning에는 **Go to ArchUnit rule**이 붙습니다. 여러 rule이 같은 요소에서 같은 요구 사항 위반을 보고하면 `여러 ArchUnit rule 위반: a, b` 형태의 warning 하나로 합칩니다. 이 warning은 요구 사항을 한 번만 보여 주고, 각 rule의 `because` reason은 rule 이름과 함께 표시하며, rule마다 **Go to ArchUnit rule**을 붙입니다. 일부 위반에는 직접 수정 action도 붙습니다.
 
 - class suffix 누락 -> 필요한 suffix를 붙이도록 class 이름 변경
 - forbidden annotation / `notBeAnnotatedWith(...)` 위반 -> 금지된 annotation 제거
