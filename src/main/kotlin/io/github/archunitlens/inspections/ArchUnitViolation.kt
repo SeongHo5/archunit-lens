@@ -204,12 +204,11 @@ private fun ArchUnitViolation.navigationFixes(): Array<LocalQuickFix> = arrayOf(
     GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer),
 )
 
-private fun ArchUnitViolation.suffixFixes(suffix: String, acceptsAppendedSuffix: (String) -> Boolean): Array<LocalQuickFix> =
-    if (acceptsAppendedSuffix(suffix)) {
-        arrayOf(AppendClassSuffixQuickFix(suffix), GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer))
-    } else {
-        navigationFixes()
-    }
+private fun ArchUnitViolation.suffixFixes(suffix: String, acceptsAppendedSuffix: (String) -> Boolean): Array<LocalQuickFix> = if (acceptsAppendedSuffix(suffix)) {
+    arrayOf(AppendClassSuffixQuickFix(suffix), GoToArchRuleQuickFix(rule.ruleName, rule.sourcePointer))
+} else {
+    navigationFixes()
+}
 
 private fun ArchUnitViolation.detailMessage(): String = when (this) {
     is ArchUnitViolation.ForbiddenDependency -> ArchUnitLensBundle.message(
