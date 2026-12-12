@@ -29,16 +29,19 @@ public final class PackagePatternCases {
     static final int MAX_PACKAGE_NAMES_PER_PATTERN = 8;
     private static final int MAX_PARTS = 6;
 
-    /** Package segments: Java identifiers with {@code $}, {@code _}, digits, and letters outside ASCII. */
+    /**
+     * Package segments: Java identifiers with {@code $}, {@code _}, digits, and letters outside ASCII. Characters
+     * outside ASCII are escaped here and below, so that the cases do not depend on the source encoding of javac.
+     */
     static final List<String> SEGMENTS = List.of(
-            "a", "b", "c", "ab", "x1", "_", "$", "a$b", "$x", "é", "한글", "ß", "ǅx", "a٠", "a_1");
+            "a", "b", "c", "ab", "x1", "_", "$", "a$b", "$x", "\u00E9", "\uD55C\uAE00", "\u00DF", "\u01C5x", "a\u0660", "a_1");
 
     private static final List<String> WILDCARD_PARTS = List.of(
-            "*", "a*", "*b", "(*)", "(**)", "[a|b]", "[a.b|c*]", "(a|b*)", "[ab|é]", "(*|x1)", "[$|_]");
+            "*", "a*", "*b", "(*)", "(**)", "[a|b]", "[a.b|c*]", "(a|b*)", "[ab|\u00E9]", "(*|x1)", "[$|_]");
 
     private static final List<String> MALFORMED_PARTS = List.of(
             "**", "(..)", "[]", "[a]", "[|]", "()", "(|)", "(", ")", "[", "]", "|", "-", " ", "(a|[b|c])", "[(*)|a]", "*)",
-            "(*", "­", "a|b");
+            "(*", "\u00AD", "a|b");
 
     private PackagePatternCases() {
     }
