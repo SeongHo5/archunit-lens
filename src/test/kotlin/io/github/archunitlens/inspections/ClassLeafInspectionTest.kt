@@ -164,6 +164,19 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /** ArchUnit drops the superclass of an interface or annotation type, so neither is assignable to `Object`. */
+    fun testInterfacesAreNotAssignableToObject() {
+        myFixture.addFileToProject("java/lang/Object.java", "package java.lang; public class Object {}")
+        addRules("objectRules.java", supported = 2)
+        assertEquals(
+            setOf(
+                "nothing_is_assignable_to_Object: com.example.objects.Objects",
+                "Object_subtypes_end_with_X: com.example.objects.Objects",
+            ),
+            warnings("Objects.java"),
+        )
+    }
+
     /** `resideOutsideOfPackage(s)` negates the package match of `resideInAnyPackage`, including `(*)` capture groups. */
     fun testResideOutsideOfPackageLeaves() {
         addRules("outsideRules.java", supported = 3)

@@ -1,5 +1,6 @@
 package io.github.archunitlens.rules.evaluator
 
+import com.intellij.psi.CommonClassNames
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
@@ -154,7 +155,7 @@ object ClassSubjectEvaluator {
     private fun assignableFrom(aClass: PsiClass, qualifiedName: String, scope: AnalyzeScope): Boolean? {
         val source = findClassByBinaryName(aClass.project, qualifiedName, aClass.resolveScope) ?: return null
         if (source == aClass) return true
-        if (source.isInheritor(aClass, true)) {
+        if (source.inherits(aClass)) {
             val packageName = (source.containingFile as? PsiJavaFile)?.packageName
             return if (source !is PsiCompiledElement && packageName != null && scope.includes(packageName)) true else null
         }
@@ -166,10 +167,20 @@ object ClassSubjectEvaluator {
      * unresolved or cyclic, since such a hierarchy cannot be compiled yet.
      */
     private fun isAssignableTo(aClass: PsiClass, target: PsiClass): Boolean? = when {
-        aClass == target || aClass.isInheritor(target, true) -> true
+        aClass == target || aClass.inherits(target) -> true
+        aClass.isInterface && target.isJavaLangObject -> false
         aClass.hasUnprovableSupertype(mutableSetOf(), mutableSetOf()) -> null
         else -> false
     }
+
+    /**
+     * Whether this class extends or implements [supertype], as ArchUnit's class hierarchy shows it. ArchUnit drops the
+     * superclass that the class file of an interface or annotation type names, so these are not assignable to `Object`.
+     */
+    private fun PsiClass.inherits(supertype: PsiClass): Boolean = !(isInterface && supertype.isJavaLangObject) && isInheritor(supertype, true)
+
+    private val PsiClass.isJavaLangObject: Boolean
+        get() = qualifiedName == CommonClassNames.JAVA_LANG_OBJECT
 
     private fun PsiClass.hasUnprovableSupertype(path: MutableSet<PsiClass>, checked: MutableSet<PsiClass>): Boolean {
         if (this in checked) return false
@@ -225,7 +236,7 @@ object ClassSubjectEvaluator {
         is PredicateExpr.AreAssignableTo -> if (predicate.expected) {
             val target = findClassByBinaryName(aClass.project, predicate.qualifiedName, aClass.resolveScope)
                 ?: return null
-            aClass == target || aClass.isInheritor(target, true)
+            aClass == target || aClass.inherits(target)
         } else {
             assignableTo(aClass, predicate.qualifiedName)?.not()
         }
