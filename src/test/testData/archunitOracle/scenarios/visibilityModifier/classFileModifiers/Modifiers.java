@@ -119,6 +119,19 @@ final class PackagePrivateFinal {
 interface TopInterface {
 }
 
+interface InterfaceWithClasses {
+    Runnable CONSTANT = new Runnable() {
+        @Override
+        public void run() {
+        }
+    };
+
+    default void local() {
+        class LocalInInterface {
+        }
+    }
+}
+
 @interface TopAnnotation {
 }
 
