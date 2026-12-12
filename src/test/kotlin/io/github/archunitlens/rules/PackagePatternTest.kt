@@ -7,7 +7,8 @@ import org.junit.Test
 
 /**
  * Expected results are those of ArchUnit 1.4.1 `PackageMatcher`, the `archunit` version in
- * `gradle/libs.versions.toml`.
+ * `gradle/libs.versions.toml`. The accepted and rejected identifiers and the rejection details are recorded by the
+ * ArchUnit oracle from `src/test/testData/archunitOracle/package-identifiers.txt`; see [ArchUnitPackageIdentifiers].
  */
 class PackagePatternTest {
     @Test
@@ -94,6 +95,7 @@ class PackagePatternTest {
 
     @Test
     fun acceptsTheIdentifiersThatArchUnitAccepts() {
+        assertTrue(ArchUnitPackageIdentifiers.ACCEPTED.isNotEmpty() && ArchUnitPackageIdentifiers.REJECTED.isNotEmpty())
         ArchUnitPackageIdentifiers.ACCEPTED.forEach { identifier ->
             assertEquals(identifier, null, PackagePattern.invalidReason(identifier))
             assertTrue(identifier, PackagePattern.isSupported(identifier))

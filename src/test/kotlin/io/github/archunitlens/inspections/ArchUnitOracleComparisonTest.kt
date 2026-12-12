@@ -43,6 +43,31 @@ class ArchUnitOracleComparisonTest {
     }
 
     @Test
+    fun parsesPackageIdentifierResults() {
+        val verdicts = ArchUnitOracleComparison.parseVerdicts(
+            listOf(
+                "a/b\trule\tcom.example.A\tfalse",
+                "package-identifier\t\"..domain..\"\taccepted",
+                "package-identifier\t\"\"\taccepted",
+                "package-identifier\t\"com.(service\"\trejected\tUnclosed group",
+            ),
+        )
+
+        assertEquals(mapOf("..domain.." to null, "" to null, "com.(service" to "Unclosed group"), verdicts.packageIdentifiers)
+        assertEquals(listOf("a/b"), verdicts.scenarios.map { it.id })
+        listOf(
+            "package-identifier\t..domain..\taccepted",
+            "package-identifier\t\"com.(service\"\trejected",
+            "package-identifier\t\"x\"\tmaybe",
+        ).forEach { line ->
+            assertThrows(line, IllegalArgumentException::class.java) { ArchUnitOracleComparison.parseVerdicts(listOf(line)) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ArchUnitOracleComparison.parseVerdicts(listOf("package-identifier\t\"x\"\taccepted", "package-identifier\t\"x\"\taccepted"))
+        }
+    }
+
+    @Test
     fun rejectsMalformedAndDuplicateVerdictLines() {
         assertThrows(IllegalArgumentException::class.java) {
             ArchUnitOracleComparison.parseVerdicts(listOf("a/b\trule\tcom.example.A\tmaybe"))
