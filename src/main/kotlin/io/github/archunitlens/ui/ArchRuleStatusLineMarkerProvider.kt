@@ -23,7 +23,10 @@ import javax.swing.Icon
  * Shows in the gutter of each discovered `@ArchTest` field or method whether the rule is live or metadata-only.
  *
  * Live rules get [AllIcons.General.InspectionsOK] and metadata-only rules get [AllIcons.General.InspectionsPause]. The
- * tooltip repeats the Rule Overview status, subject, and scope lines, and a click shows the rule in the Rule Overview.
+ * tooltip shows the status, subject, and scope of the rule as declared in its own file, and a click shows the rule in
+ * the Rule Overview. The scope given by the test classes that run the rule, and whether an `@ArchIgnore` or an
+ * inclusion cycle leaves it out or makes it metadata-only, is shown only in the Rule Overview and applied only by the
+ * inspection, so the two can differ.
  * Markers are collected in the slow pass because the status comes from parsing the rule file, which resolves symbols.
  */
 class ArchRuleStatusLineMarkerProvider : LineMarkerProviderDescriptor() {
