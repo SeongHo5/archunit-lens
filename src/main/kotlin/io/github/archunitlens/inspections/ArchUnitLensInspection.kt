@@ -142,18 +142,15 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
         return object : JavaElementVisitor() {
             override fun visitReferenceExpression(expression: PsiReferenceExpression) {
-                reportFieldAccess(expression)
-                reporter.flush()
+                reporter.collect { reportFieldAccess(expression) }
             }
 
             override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
-                reportMethodCall(expression)
-                reporter.flush()
+                reporter.collect { reportMethodCall(expression) }
             }
 
             override fun visitNewExpression(expression: PsiNewExpression) {
-                reportNewExpression(expression)
-                reporter.flush()
+                reporter.collect { reportNewExpression(expression) }
             }
 
             private fun reportFieldAccess(expression: PsiReferenceExpression) {
@@ -269,23 +266,19 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitClass(aClass: PsiClass) {
-                reportClass(aClass)
-                reporter.flush()
+                reporter.collect { reportClass(aClass) }
             }
 
             override fun visitPackageStatement(statement: PsiPackageStatement) {
-                reportPackageInfo(statement)
-                reporter.flush()
+                reporter.collect { reportPackageInfo(statement) }
             }
 
             override fun visitMethod(method: PsiMethod) {
-                reportMethod(method)
-                reporter.flush()
+                reporter.collect { reportMethod(method) }
             }
 
             override fun visitField(field: PsiField) {
-                reportField(field)
-                reporter.flush()
+                reporter.collect { reportField(field) }
             }
 
             private fun reportClass(aClass: PsiClass) {
