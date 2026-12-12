@@ -4,12 +4,15 @@ import com.intellij.psi.CommonClassNames
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiArrayType
+import com.intellij.psi.PsiCapturedWildcardType
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassOwner
+import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiEllipsisType
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiImportStaticStatement
+import com.intellij.psi.PsiIntersectionType
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethodReferenceExpression
 import com.intellij.psi.PsiModifier
@@ -18,6 +21,7 @@ import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiSuperExpression
 import com.intellij.psi.PsiType
 import com.intellij.psi.PsiTypeElement
+import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.infos.MethodCandidateInfo
 import com.intellij.psi.util.InheritanceUtil
 import com.intellij.psi.util.PsiTreeUtil
@@ -64,6 +68,8 @@ internal val SymbolicOwner.binaryNameOrNull: String?
  *
  * Field accesses and method calls port javac's `Gen.binaryQualifier` and `Lower.access`:
  * - A qualified access records the erased static type of the qualifier, or the class named by a type qualifier.
+ *   A qualifier of an intersection type, also through type variables, records the declaring class unless the
+ *   erasure, which is the first bound, is a subtype of it.
  * - An unqualified access found in the current class records the current class.
  * - An unqualified static member found through an enclosing class records its declaring class; an instance
  *   member records the innermost enclosing class that has it.
@@ -118,7 +124,31 @@ internal object SymbolicAccessOwner {
 
     private fun qualifiedOwner(qualifier: PsiExpression, declaringClass: PsiClass): SymbolicOwner {
         val siteType = qualifier.qualifierSiteType() ?: return SymbolicOwner.Unknown
+        if (qualifier.type?.isIntersectionAfterTypeVariables() == true) {
+            val firstBound = PsiUtil.resolveClassInClassTypeOnly(siteType) ?: return SymbolicOwner.Unknown
+            // javac (TransTypes.visitSelect) casts such a qualifier to the declaring class when its erasure is not one.
+            if (!InheritanceUtil.isInheritorOrSelf(firstBound, declaringClass, true)) return declaringClass.owner()
+        }
         return siteOwner(siteType, declaringClass)
+    }
+
+    /** Whether this type, with type variables replaced by their bounds, is an intersection type, as javac's `skipTypeVars` sees it. */
+    private fun PsiType.isIntersectionAfterTypeVariables(): Boolean {
+        var type: PsiType = this
+        val seen = HashSet<PsiTypeParameter>()
+        while (true) {
+            when {
+                type is PsiIntersectionType -> return true
+                type is PsiCapturedWildcardType -> type = type.upperBound
+                else -> {
+                    val typeParameter = (type as? PsiClassType)?.resolve() as? PsiTypeParameter ?: return false
+                    if (!seen.add(typeParameter)) return false
+                    val bounds = typeParameter.extendsListTypes
+                    if (bounds.size > 1) return true
+                    type = bounds.singleOrNull() ?: return false
+                }
+            }
+        }
     }
 
     private fun siteOwner(siteType: PsiType, declaringClass: PsiClass): SymbolicOwner {

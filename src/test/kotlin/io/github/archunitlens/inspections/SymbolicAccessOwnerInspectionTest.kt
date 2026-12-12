@@ -139,6 +139,25 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    fun testIntersectionReceiversRecordTheDeclaringClassUnlessTheFirstBoundIsASubtype() {
+        val file = myFixture.addFileToProject("com/example/IntersectionReceivers.java", testData("IntersectionReceivers.java"))
+        val port = SymbolicOwner.Type("com.example.IntersectionReceivers\$Port")
+        val calls = PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java)
+            .filter { it.methodExpression.referenceName == "ping" }
+            .map { call -> call.text to SymbolicAccessOwner.of(call.methodExpression, call.resolveMethod()) }
+        assertEquals(
+            listOf(
+                "value.ping()" to port,
+                "value.ping()" to port,
+                "value.ping()" to SymbolicOwner.Type("com.example.IntersectionReceivers\$PortBase"),
+                "value.ping()" to port,
+            ),
+            calls,
+        )
+        val field = PsiTreeUtil.findChildrenOfType(file, PsiReferenceExpression::class.java).single { it.text == "value.NAMES" }
+        assertEquals(port, SymbolicAccessOwner.of(field, field.resolve() as? PsiMember))
+    }
+
     private fun warningsIn(className: String): List<Pair<String, String>> {
         myFixture.configureFromTempProjectFile("com/example/$className.java")
         val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")

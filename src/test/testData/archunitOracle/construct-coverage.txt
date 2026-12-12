@@ -41,7 +41,7 @@ row | packageInfo | package-info | // file: package-info\.java
 cell | typeParameter | className | typeParameter/classTypeParameter, typeParameter/methodTypeParameter
 cell | typeParameter | classAnnotation | constructCoverage/typeParameterClassAnnotation
 cell | typeParameter | member | typeParameter/genericClassImplicitConstructor
-cell | typeParameter | codeAccess | constructCoverage/typeParameterCodeAccess
+cell | typeParameter | codeAccess | constructCoverage/typeParameterCodeAccess, codeAccessOwner/intersectionReceiver
 cell | typeParameter | dependency | typeParameter/upperBoundDependency, dependencyBan/methodSignatures
 
 # Nested and inner classes share the memberClass* scenarios, which hold one class of each kind.
