@@ -153,6 +153,7 @@ object ClassSubjectEvaluator {
      * compiled library code, leaves the fact unknown.
      */
     private fun assignableFrom(aClass: PsiClass, qualifiedName: String, scope: AnalyzeScope): Boolean? {
+        if (aClass.jvmBinaryName == qualifiedName) return true
         val source = findClassByBinaryName(aClass.project, qualifiedName, aClass.resolveScope) ?: return null
         if (source == aClass) return true
         if (source.inherits(aClass)) {

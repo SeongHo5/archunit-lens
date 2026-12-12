@@ -181,6 +181,21 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * A class is assignable from its own name even when another source root declares a class with the same binary name,
+     * which the lookup of the name may return instead.
+     */
+    fun testClassIsAssignableFromItsOwnNameWhenTheNameIsDeclaredTwice() {
+        val same = "package com.example.dup; public class Same {}"
+        val first = myFixture.addFileToProject("first/com/example/dup/Same.java", same).virtualFile
+        val second = myFixture.addFileToProject("second/com/example/dup/Same.java", same).virtualFile
+        val other = myFixture.addFileToProject("first/com/example/dup/Other.java", "package com.example.dup; public class Other {}")
+        addRules("duplicateNameRules.java", supported = 1)
+        assertEquals(emptySet<String>(), warningsIn(first))
+        assertEquals(emptySet<String>(), warningsIn(second))
+        assertEquals(setOf("classes_are_assignable_from_Same: com.example.dup.Other"), warningsIn(other.virtualFile))
+    }
+
     /** ArchUnit drops the superclass of an interface or annotation type, so neither is assignable to `Object`. */
     fun testInterfacesAreNotAssignableToObject() {
         myFixture.addFileToProject("java/lang/Object.java", "package java.lang; public class Object {}")
