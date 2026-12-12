@@ -185,7 +185,12 @@ object ClassSubjectEvaluator {
     private fun PsiClass.hasUnprovableSupertype(path: MutableSet<PsiClass>, checked: MutableSet<PsiClass>): Boolean {
         if (this in checked) return false
         if (!path.add(this)) return true
-        val supertypes = extendsList?.referencedTypes.orEmpty().asList() + implementsList?.referencedTypes.orEmpty().asList()
+        // An anonymous class has neither list; its only declared supertype is its base type.
+        val supertypes = if (this is PsiAnonymousClass) {
+            listOf(baseClassType)
+        } else {
+            extendsList?.referencedTypes.orEmpty().asList() + implementsList?.referencedTypes.orEmpty().asList()
+        }
         if (supertypes.any { type -> type.resolve()?.hasUnprovableSupertype(path, checked) ?: true }) return true
         path.remove(this)
         checked.add(this)

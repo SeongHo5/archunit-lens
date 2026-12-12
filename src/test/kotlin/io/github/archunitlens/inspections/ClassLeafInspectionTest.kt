@@ -164,6 +164,23 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * The supertype of an anonymous class is its base type. When that type or one of its supertypes does not resolve, the
+     * class gets no warning from an inheritance condition; a resolvable anonymous class that violates still warns.
+     */
+    fun testAnonymousClassesWithAnUnprovableBaseTypeGetNoInheritanceWarning() {
+        myFixture.addFileToProject("java/lang/Object.java", "package java.lang; public class Object {}")
+        addSource("Port.java")
+        addRules("anonymousHierarchyRules.java", supported = 2)
+        assertEquals(
+            setOf(
+                "anonymous_classes_implement_Port: com.example.anon.Anonymous\$1",
+                "anonymous_classes_are_Ports: com.example.anon.Anonymous\$1",
+            ),
+            warnings("Anonymous.java"),
+        )
+    }
+
     /** ArchUnit drops the superclass of an interface or annotation type, so neither is assignable to `Object`. */
     fun testInterfacesAreNotAssignableToObject() {
         myFixture.addFileToProject("java/lang/Object.java", "package java.lang; public class Object {}")
