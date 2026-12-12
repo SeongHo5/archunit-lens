@@ -13,7 +13,6 @@ import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiJavaFile
-import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
@@ -435,34 +434,52 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         }
     }
 
-    fun testMarkersShowTheLastProjectScanWithoutStartingOneAndFollowTheNextScan() {
+    fun testFirstHighlightingShowsTheStatusOfTheCurrentScanWithoutTheInspection() {
+        // No scan has run and no inspection is enabled: the marker pass runs the scan the inspection would share.
         configureRuleFile()
-        val service = project.service<ArchRuleProjectService>()
-        val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
-        val metricsBefore = service.scanMetrics()
 
-        // No scan has listed the rules yet, and the markers do not start one.
-        assertTrue(markersWithoutScan().isEmpty())
-        assertSame(metricsBefore, service.scanMetrics())
+        val markers = statusMarkers()
 
-        service.discoveries()
-        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-        assertFalse("the scan must highlight the file again", daemon.isAllAnalysisFinished(myFixture.file))
-        assertEquals(RULE_FIELDS, markersWithoutScan().size)
+        assertEquals(RULE_FIELDS, markers.size)
+        assertEquals(RULE_FIELDS, project.service<ArchRuleProjectService>().scanMetrics().archRuleSources)
+        assertSame(AllIcons.General.InspectionsOK, markers.getValue("live_rule").icon)
+        assertSame(AllIcons.General.InspectionsPause, markers.getValue("unsupported_argument_first_call").icon)
+    }
 
-        // An edit makes the scan stale: the markers keep its status until the next scan lists the new one.
-        val document = myFixture.editor.document
-        val start = document.text.indexOf("\"shop...service\"")
+    fun testWithTheSettingOffTheMarkerPassStartsNoScan() {
+        service<ArchUnitLensSettings>().update { it.showRuleStatusInRuleFiles = false }
+        configureRuleFile()
+        val metricsBefore = project.service<ArchRuleProjectService>().scanMetrics()
+
+        assertTrue(statusMarkers().isEmpty())
+
+        assertSame(metricsBefore, project.service<ArchRuleProjectService>().scanMetrics())
+        // Positive control: with the setting on, the same highlighting runs the scan.
+        service<ArchUnitLensSettings>().update { it.showRuleStatusInRuleFiles = true }
+        assertEquals(RULE_FIELDS, statusMarkers().size)
+        assertNotSame(metricsBefore, project.service<ArchRuleProjectService>().scanMetrics())
+    }
+
+    fun testScopeChangedInTheTestClassFileShowsInTheNextHighlightingOfTheRuleFile() {
+        myFixture.addFileToProject(
+            "com/tngtech/archunit/junit/AnalyzeClasses.java",
+            "package com.tngtech.archunit.junit; public @interface AnalyzeClasses { String[] packages() default {}; }",
+        )
+        val subTest = myFixture.addFileToProject("com/example/SubTest.java", subTestSource("com.example.sub"))
+        val file = myFixture.addFileToProject(
+            "com/example/ArchitectureRules.java",
+            "package com.example;\n" + testData("ruleFileStatus/ArchitectureRules.java"),
+        )
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        assertTooltipScope(statusMarkers().getValue("live_rule"), "com.example.sub")
+
+        val document = PsiDocumentManager.getInstance(project).getDocument(subTest) ?: error("Expected SubTest document")
         WriteCommandAction.runWriteCommandAction(project) {
-            document.replaceString(start, start + "\"shop...service\"".length, "\"shop..service\"")
+            document.setText(subTestSource("com.example.other"))
             PsiDocumentManager.getInstance(project).commitDocument(document)
         }
-        assertSame(AllIcons.General.InspectionsPause, markersWithoutScan().getValue("unsupported_argument_first_call").icon)
 
-        service.discoveries()
-        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
-        assertFalse("the changed status must highlight the file again", daemon.isAllAnalysisFinished(myFixture.file))
-        assertSame(AllIcons.General.InspectionsOK, markersWithoutScan().getValue("unsupported_argument_first_call").icon)
+        assertTooltipScope(statusMarkers().getValue("live_rule"), "com.example.other")
     }
 
     fun testMarkerStatusAndScopeComeFromTheTestClassesThatRunTheRule() {
@@ -470,21 +487,14 @@ class RuleFileStatusTest : BasePlatformTestCase() {
             "com/tngtech/archunit/junit/AnalyzeClasses.java",
             "package com.tngtech.archunit.junit; public @interface AnalyzeClasses { String[] packages() default {}; }",
         )
-        myFixture.addFileToProject(
-            "com/example/SubTest.java",
-            "package com.example; @com.tngtech.archunit.junit.AnalyzeClasses(packages = \"com.example.sub\") " +
-                "public class SubTest extends ArchitectureRules {}",
-        )
+        myFixture.addFileToProject("com/example/SubTest.java", subTestSource("com.example.sub"))
         val file = myFixture.addFileToProject(
             "com/example/ArchitectureRules.java",
             "package com.example;\n" + testData("ruleFileStatus/ArchitectureRules.java"),
         )
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
 
-        val marker = statusMarkers().getValue("live_rule")
-
-        val scope = ArchUnitLensBundle.message("overview.scope", ArchUnitLensBundle.message("overview.scope.packages", "com.example.sub"))
-        assertTrue(marker.lineMarkerTooltip, marker.lineMarkerTooltip.orEmpty().contains(HtmlChunk.text(scope).toString()))
+        assertTooltipScope(statusMarkers().getValue("live_rule"), "com.example.sub")
     }
 
     private fun configureRuleFile(): VirtualFile {
@@ -499,19 +509,23 @@ class RuleFileStatusTest : BasePlatformTestCase() {
 
     private fun reasonOf(discovery: DiscoveredArchRule): UnsupportedReason? = (discovery.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason
 
-    /** The markers after a project scan, which the inspection or the Rule Overview runs before the markers read it. */
     private fun statusMarkers(): Map<String, LineMarkerInfo<*>> {
-        project.service<ArchRuleProjectService>().discoveries()
-        return markersWithoutScan()
-    }
-
-    private fun markersWithoutScan(): Map<String, LineMarkerInfo<*>> {
         myFixture.doHighlighting()
         // The markup model instead of DaemonCodeAnalyzerImpl.getLineMarkers, which IntelliJ IDEA 2026.3 removed.
         return DocumentMarkupModel.forDocument(myFixture.editor.document, project, true).allHighlighters
             .mapNotNull { (it.gutterIconRenderer as? LineMarkerInfo.LineMarkerGutterIconRenderer<*>)?.lineMarkerInfo }
             .filter { it.navigationHandler is ShowRuleInOverviewNavigationHandler }
             .associateBy { it.element!!.text }
+    }
+
+    private fun subTestSource(scope: String): String = "package com.example; @com.tngtech.archunit.junit.AnalyzeClasses(packages = \"$scope\") public class SubTest extends ArchitectureRules {}"
+
+    private fun assertTooltipScope(
+        marker: LineMarkerInfo<*>,
+        packageName: String,
+    ) {
+        val scope = ArchUnitLensBundle.message("overview.scope", ArchUnitLensBundle.message("overview.scope.packages", packageName))
+        assertTrue(marker.lineMarkerTooltip, marker.lineMarkerTooltip.orEmpty().contains(HtmlChunk.text(scope).toString()))
     }
 
     private fun callHighlights(): List<HighlightInfo> {

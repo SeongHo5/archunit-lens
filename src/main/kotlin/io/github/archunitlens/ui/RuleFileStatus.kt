@@ -36,14 +36,15 @@ import io.github.archunitlens.settings.ArchUnitLensSettings
  */
 internal object RuleFileStatus {
     /**
-     * Returns the rule declared by [member] as the project scan that the inspection and the Rule Overview use last
-     * listed it, with the status and scope the test classes that run it give, or null when the member shows no
-     * rule-file status or that scan has not listed it yet. It never starts a scan.
+     * Returns the rule declared by [member] as the project scan that the inspection and the Rule Overview use lists it,
+     * with the status and scope that the test classes running it give, or null when the member shows no rule-file
+     * status. It shares that scan, collecting when the cached one is not current; with the setting off it collects
+     * nothing.
      */
     @RequiresReadLock
-    fun publishedDiscoveryFor(member: PsiMember): DiscoveredArchRule? {
+    fun projectDiscoveryFor(member: PsiMember): DiscoveredArchRule? {
         if (!member.showsRuleFileStatus()) return null
-        return member.project.service<ArchRuleProjectService>().publishedDiscoveryOf(member)
+        return member.project.service<ArchRuleProjectService>().discoveryOf(member)
     }
 
     /**

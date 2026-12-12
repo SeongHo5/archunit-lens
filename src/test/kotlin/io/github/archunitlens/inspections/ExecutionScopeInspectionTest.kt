@@ -1,9 +1,14 @@
 package io.github.archunitlens.inspections
 
+import com.intellij.codeInsight.daemon.LineMarkerInfo
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.components.service
+import com.intellij.openapi.editor.impl.DocumentMarkupModel
+import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.CompiledClass
@@ -14,6 +19,8 @@ import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
+import io.github.archunitlens.ui.ShowRuleInOverviewNavigationHandler
+import io.github.archunitlens.ui.label
 import java.nio.file.Path
 
 /**
@@ -306,6 +313,45 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         assertWarnedPackages("hidden_rule", "ev.target.b")
         // Positive control: the other member of the interface runs through both test classes.
         assertWarnedPackages("visible_rule", "ev.target.a", "ev.target.b")
+    }
+
+    fun testGutterShowsTheStatusAndScopeOfTheRuleOverviewForIgnoredCycleAndEmptyPackageRules() {
+        addCase("C07InclusionCycleTest")
+        addCase("C08ClassIgnoreTests")
+        addCase("C09EmptyPackagesRules")
+        addCase("C09aEmptyPackagesTest", "ev/target/a")
+        addCase("C09bEmptyPackagesTest", "ev/target/b")
+        val ruleFiles = listOf("ev/tests/C07InclusionCycleTest.java", "ev/tests/C08ClassIgnoreTests.java", "ev/tests/C09EmptyPackagesRules.java")
+
+        // The gutter of each file, highlighted first, before anything else reads the scan.
+        val markers = ruleFiles.associateWith { path ->
+            myFixture.configureFromTempProjectFile(path)
+            myFixture.doHighlighting()
+            DocumentMarkupModel.forDocument(myFixture.editor.document, project, true).allHighlighters
+                .mapNotNull { (it.gutterIconRenderer as? LineMarkerInfo.LineMarkerGutterIconRenderer<*>)?.lineMarkerInfo }
+                .filter { it.navigationHandler is ShowRuleInOverviewNavigationHandler }
+                .associateBy { it.element!!.text }
+        }
+
+        val overview = project.service<ArchRuleProjectService>().discoveries()
+        ruleFiles.forEach { path ->
+            val listed = overview.filter { it.descriptor.sourcePointer.virtualFile?.path?.endsWith(path) == true }.associateBy { it.ruleName }
+            val shown = markers.getValue(path)
+            assertEquals(path, listed.keys, shown.keys)
+            listed.forEach { (ruleName, discovery) ->
+                val marker = shown.getValue(ruleName)
+                val expectedIcon = if (discovery.liveRule != null) AllIcons.General.InspectionsOK else AllIcons.General.InspectionsPause
+                assertSame(ruleName, expectedIcon, marker.icon)
+                val scope = HtmlChunk.text(ArchUnitLensBundle.message("overview.scope", discovery.descriptor.scope.label())).toString()
+                assertTrue("$ruleName: ${marker.lineMarkerTooltip}", marker.lineMarkerTooltip.orEmpty().contains(scope))
+            }
+        }
+        // The cases where the rule file alone gives another answer: an ignored class, a cycle, and empty packages.
+        assertFalse(markers.getValue(ruleFiles[1]).containsKey("c08a_own_rule"))
+        assertSame(AllIcons.General.InspectionsPause, markers.getValue(ruleFiles[0]).getValue("c07_rule_in_cycle_a").icon)
+        assertSame(AllIcons.General.InspectionsOK, markers.getValue(ruleFiles[0]).getValue("c07_control").icon)
+        val c09Scope = overview.single { it.ruleName == "c09_inherited_rule" }.descriptor.scope as AnalyzeScope.Packages
+        assertEquals(setOf("ev.target.a", "ev.target.b"), c09Scope.packageNames.toSet())
     }
 
     private fun testClassExtending(
