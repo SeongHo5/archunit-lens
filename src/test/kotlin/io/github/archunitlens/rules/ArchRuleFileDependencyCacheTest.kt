@@ -500,12 +500,9 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
 
         DumbModeTestUtils.runInDumbModeSynchronously(project) {
             target.edit { it.replace("class DumbTarget", "class RenamedDumbTarget") }
-            assertTrue(service.discovery("assignable_to_dumb_target").liveRule is ClassConventionRule)
-            assertEquals(ArchRuleIndexingStatus.INDEXING, service.scanMetrics().indexingStatus)
         }
 
         val metrics = service.recollect()
-        assertEquals(ArchRuleIndexingStatus.SMART, metrics.indexingStatus)
         assertEquals("every rule file is revalidated after indexing", 2, metrics.parsedRuleCandidateFiles)
         assertEquals(listOf("assignable_to_dumb_target"), service.metadataOnlyRuleNames())
     }

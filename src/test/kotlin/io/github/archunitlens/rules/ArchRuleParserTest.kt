@@ -1277,7 +1277,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             val source = sources.getValue(ruleName)
             assertEquals(
                 ExactHandlerDecision.Unsupported(expectedReason),
-                ArchRuleParser.classifyExactHandler(family, source, RawCallExtractor.from(source.initializer)),
+                ArchRuleParser.classifyExactHandler(family, source, RawCallExtractor.callsWithSource(source.initializer).map { it.first }),
             )
             val discovered = ArchRuleParser.discover(source) ?: error("Expected discovered rule")
             assertNull(discovered.liveRule)
@@ -1732,7 +1732,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         val cases = exactHandlerCases()
         cases.forEachIndexed { index, (family, code) ->
             val source = findSingleSource(code)
-            val calls = RawCallExtractor.from(source.initializer)
+            val calls = RawCallExtractor.callsWithSource(source.initializer).map { it.first }
 
             assertTrue(
                 "$family should match its valid shape",
@@ -1772,7 +1772,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
 
     fun testAggregateRouteRunsFallbackOnlyAfterAllExactHandlersDecline() {
         val exactSource = findSingleSource(exactHandlerCases().first().second)
-        val exactCalls = RawCallExtractor.from(exactSource.initializer)
+        val exactCalls = RawCallExtractor.callsWithSource(exactSource.initializer).map { it.first }
         var fallbackCalls = 0
 
         assertTrue(
@@ -1812,7 +1812,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
         assertEquals(
             ExactHandlerDecision.NotApplicable,
-            ArchRuleParser.routeExactHandlers(fallbackSource, RawCallExtractor.from(fallbackSource.initializer)) {
+            ArchRuleParser.routeExactHandlers(fallbackSource, RawCallExtractor.callsWithSource(fallbackSource.initializer).map { it.first }) {
                 fallbackCalls++
                 ExactHandlerDecision.NotApplicable
             },

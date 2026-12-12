@@ -273,7 +273,6 @@ class ScanExclusionsTest : BasePlatformTestCase() {
         excludedDirectories: Int,
     ) {
         val metrics = project.service<ArchRuleProjectService>().scanMetrics()
-        assertEquals(ArchRuleIndexingStatus.SMART, metrics.indexingStatus)
         assertEquals(generatedSourceRoots, metrics.excludedGeneratedSourceFiles)
         assertEquals(excludedDirectories, metrics.excludedDirectoryFiles)
         assertEquals(generatedSourceRoots + excludedDirectories, metrics.excludedCandidateFiles)

@@ -368,7 +368,6 @@ object ArchRuleParser {
                 condition = condition,
                 sourcePointer = source.fieldPointer,
                 analyzeScope = source.analyzeScope,
-                suppressDuringDumbMode = calls.requiresDumbModeSuppression(),
             ),
         )
     }
@@ -976,22 +975,6 @@ object ArchRuleParser {
             if (reason != null) return reason
         }
         return null
-    }
-
-    private fun List<RawCall>.requiresDumbModeSuppression(): Boolean = any { call ->
-        call.name in setOf(
-            "areRecords",
-            "areNotRecords",
-            "beRecords",
-            "notBeRecords",
-            "areMetaAnnotatedWith",
-            "areNotMetaAnnotatedWith",
-            "beMetaAnnotatedWith",
-            "notBeMetaAnnotatedWith",
-            "haveModifier",
-            "notHaveModifier",
-        ) ||
-            (call.name == "resideInAnyPackage" && call.arguments.any { it !is RawArgument.StringLiteral })
     }
 
     private fun RawArgument.kindName(): String = when (this) {
