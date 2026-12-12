@@ -2,6 +2,9 @@ package io.github.archunitlens.inspections
 
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
+import com.intellij.ide.scratch.ScratchRootType
+import com.intellij.lang.java.JavaLanguage
+import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.VfsTestUtil
@@ -13,10 +16,10 @@ import io.github.archunitlens.testing.markContentRoot
 import io.github.archunitlens.testing.withContentRoot
 
 /**
- * The inspection reports only Java files under Java source roots. The visitor is driven directly because the editor's
- * highlighting filter already refuses files outside source folders in the light fixture, which would hide the gate.
- * Every test first checks the same violating class in the fixture's source root, so a missing warning elsewhere
- * cannot come from a rule that never loaded.
+ * The inspection reports only Java files under Java source roots. The visitor is driven directly because the platform's
+ * Java highlighting filter already refuses files outside Java source roots, which would hide the gate. Scratch files
+ * are exempt from that filter, so they are the case where the gate itself decides.
+ * Each no-warning check has a positive control using the same rule and a violating class under a Java source root.
  */
 class ArchUnitLensSourceRootInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -60,6 +63,26 @@ class ArchUnitLensSourceRootInspectionTest : BasePlatformTestCase() {
 
         myFixture.withContentRoot(module, "template-resources", ContentRootKind.PRODUCTION_RESOURCE) { root ->
             assertEquals(0, warningCount(addViolatingClass(root)))
+        }
+    }
+
+    fun testNoWarningInJavaScratchFile() {
+        assertEquals(1, warningCount(addControlClass()))
+
+        val scratch = WriteAction.computeAndWait<VirtualFile, RuntimeException> {
+            requireNotNull(
+                ScratchRootType.getInstance().createScratchFile(
+                    project,
+                    "ScratchApi.java",
+                    JavaLanguage.INSTANCE,
+                    violatingClass("ScratchApi"),
+                ),
+            ) { "Expected a scratch file" }
+        }
+        try {
+            assertEquals(0, warningCount(scratch))
+        } finally {
+            WriteAction.runAndWait<RuntimeException> { scratch.delete(this) }
         }
     }
 

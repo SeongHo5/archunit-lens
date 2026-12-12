@@ -70,17 +70,27 @@ class ArchRuleSourceRootDiscoveryTest : BasePlatformTestCase() {
         }
     }
 
-    fun testRulesForPackageFollowSourceRootMarking() {
+    fun testPackageLookupsFollowSourceRootMarking() {
         myFixture.withContentRoot(module, "template-content", ContentRootKind.CONTENT) { root ->
             addOutsideRules(root)
             val service = project.service<ArchRuleProjectService>()
-            assertEquals(listOf("kept_rule"), service.rulesForPackage("com.example.controller").map { it.ruleName })
+            val packageName = "com.example.controller"
+            assertEquals(listOf("kept_rule"), service.discoveriesForPackage(packageName).map { it.ruleName })
+            assertEquals(listOf("kept_rule"), service.rulesForPackage(packageName).map { it.ruleName })
 
             module.markContentRoot(root, ContentRootKind.PRODUCTION_SOURCE)
             assertEquals(
                 listOf("kept_rule", "outside_rule"),
-                service.rulesForPackage("com.example.controller").map { it.ruleName }.sorted(),
+                service.discoveriesForPackage(packageName).map { it.ruleName }.sorted(),
             )
+            assertEquals(
+                listOf("kept_rule", "outside_rule"),
+                service.rulesForPackage(packageName).map { it.ruleName }.sorted(),
+            )
+
+            module.markContentRoot(root, ContentRootKind.CONTENT)
+            assertEquals(listOf("kept_rule"), service.discoveriesForPackage(packageName).map { it.ruleName })
+            assertEquals(listOf("kept_rule"), service.rulesForPackage(packageName).map { it.ruleName })
         }
     }
 
