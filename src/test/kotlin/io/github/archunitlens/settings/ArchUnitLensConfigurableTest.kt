@@ -120,10 +120,12 @@ class ArchUnitLensConfigurableTest : BasePlatformTestCase() {
             val page = configurable.createComponent()!!
             page.checkBoxOrNull(ArchUnitLensBundle.message("settings.project.useProjectSettings"))!!.doClick()
             page.checkBoxOrNull(ArchUnitLensBundle.message("settings.overview.showUnsupported"))!!.isSelected = false
+            page.checkBoxOrNull(ArchUnitLensBundle.message("settings.overview.showUnconfirmed"))!!.isSelected = false
             page.checkBoxOrNull(ArchUnitLensBundle.message("settings.ruleFiles.showStatus"))!!.isSelected = false
             configurable.apply()
 
             assertFalse(applicationState.showUnsupportedRulesInOverview)
+            assertFalse(applicationState.showUnconfirmedRulesInOverview)
             assertFalse(applicationState.showRuleStatusInRuleFiles)
             assertTrue(projectState.useProjectSettings)
         } finally {
