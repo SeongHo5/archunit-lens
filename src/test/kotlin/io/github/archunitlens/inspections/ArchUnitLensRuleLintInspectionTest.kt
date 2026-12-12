@@ -7,7 +7,9 @@ import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.roots.ProjectFileIndex
+import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.util.text.StringUtil
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.ReadonlyStatusHandler
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.JavaPsiFacade
@@ -34,6 +36,9 @@ import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
+import org.jetbrains.org.objectweb.asm.ClassWriter
+import org.jetbrains.org.objectweb.asm.Opcodes
+import java.io.File
 import java.nio.file.Path
 
 /**
@@ -176,6 +181,38 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
         assertEquals(emptyList<String>(), lintProblems().map { it.first.text })
     }
 
+    fun testLibraryOwnerHintFollowsLibraryRootChanges() {
+        myFixture.enableInspections(ArchUnitLensRuleLintInspection())
+        val ownerLibrary = compiledLibrary(LibraryClass("liblint/Owner", "java/lang/Object", abstractMethod = "run"))
+        val subtypeLibrary = compiledLibrary(LibraryClass("liblint/sub/OwnerSub", "liblint/Owner"))
+        withModuleLibrary("rule-lint-owner", ownerLibrary) {
+            val rules = myFixture.addJavaFileAtPackagePath(
+                "OwnerRules.java",
+                """
+                package com.example.lint;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import liblint.Owner;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                class OwnerRules {
+                    @ArchTest static final ArchRule no_run = noClasses().should().callMethod(Owner.class, "run");
+                }
+                """.trimIndent(),
+            )
+            myFixture.configureFromExistingVirtualFile(rules.virtualFile)
+            val owner = JavaPsiFacade.getInstance(project).findClass("liblint.Owner", GlobalSearchScope.allScope(project))!!
+            assertEquals(emptyList<String>(), lintProblems().map { it.first.text })
+            // The first pass cached that the library owner has no library subtype.
+            assertEquals(emptyList<String>(), LibrarySubtypes.directSubtypeNames(owner))
+
+            withModuleLibrary("rule-lint-subtype", subtypeLibrary) {
+                assertEquals(listOf("Owner.class"), lintProblems().map { it.first.text })
+                assertTrue(lintProblems().single().first.description.contains("liblint.sub.OwnerSub"))
+            }
+            assertEquals(emptyList<String>(), lintProblems().map { it.first.text })
+        }
+    }
+
     fun testExcludedGeneratedAndLibraryRuleFilesGetTheEmptyVisitor() {
         val text = Path.of("src/test/testData/ruleLint/ArchitectureRules.java").toFile().readText()
         assertNotSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(addFile("ruleLint/ArchitectureRules.java")))
@@ -309,6 +346,47 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
 
         assertSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(plain))
         assertNotSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(rules))
+    }
+
+    private class LibraryClass(
+        val internalName: String,
+        val superName: String,
+        val abstractMethod: String? = null,
+    )
+
+    /** Writes abstract public classes, each with an optional abstract `void` method, to a new class root. */
+    private fun compiledLibrary(vararg classes: LibraryClass): VirtualFile {
+        val root = FileUtil.createTempDirectory("ruleLintLibrary", null, true)
+        classes.forEach { libraryClass ->
+            val bytes = ClassWriter(0).apply {
+                visit(Opcodes.V17, Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT or Opcodes.ACC_SUPER, libraryClass.internalName, null, libraryClass.superName, null)
+                libraryClass.abstractMethod?.let { visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT, it, "()V", null, null).visitEnd() }
+                visitEnd()
+            }.toByteArray()
+            File(root, "${libraryClass.internalName}.class").apply {
+                parentFile.mkdirs()
+                writeBytes(bytes)
+            }
+        }
+        return requireNotNull(LocalFileSystem.getInstance().refreshAndFindFileByIoFile(root))
+    }
+
+    /** Adds a module library with [classRoot] for the duration of [action] and removes it again. */
+    private fun withModuleLibrary(
+        name: String,
+        classRoot: VirtualFile,
+        action: () -> Unit,
+    ) {
+        try {
+            ModuleRootModificationUtil.addModuleLibrary(module, name, listOf(classRoot.url), emptyList())
+            IndexingTestUtil.waitUntilIndexesAreReady(project)
+            action()
+        } finally {
+            ModuleRootModificationUtil.updateModel(module) { model ->
+                model.moduleLibraryTable.libraries.filter { it.name == name }.forEach(model.moduleLibraryTable::removeLibrary)
+            }
+            IndexingTestUtil.waitUntilIndexesAreReady(project)
+        }
     }
 
     private fun buildVisitor(file: PsiFile): PsiElementVisitor = ArchUnitLensRuleLintInspection()
