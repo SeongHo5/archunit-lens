@@ -21,10 +21,8 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiPackage
-import com.intellij.psi.impl.PsiModificationTrackerImpl
 import com.intellij.psi.impl.light.LightPsiClassBuilder
 import com.intellij.psi.search.GlobalSearchScope
-import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -552,13 +550,16 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     }
 
     /**
-     * Collects again after a change that moves only the global PSI count. The first collection of a test JVM can overlap
-     * a Java PSI change of the fixture setup; without this, the next collection parses every rule file again whatever
-     * the change under test does, and a test that expects a reparse passes when it runs first.
+     * Collects again after a change that moves only the global PSI count: a content edit of a plain-text file, which
+     * changes no Java PSI and no VFS structure. The file is created before the first collection, so its creation is
+     * not that change. The first collection of a test JVM can overlap a Java PSI change of the fixture setup; without
+     * this, the next collection parses every rule file again whatever the change under test does, and a test that
+     * expects a reparse passes when it runs first.
      */
     private fun ArchRuleProjectService.settled(): ArchRuleProjectService {
+        val settleFile = myFixture.addFileToProject("settle/settle.txt", "settle")
         discoverySnapshot()
-        WriteAction.run<Throwable> { (PsiModificationTracker.getInstance(project) as PsiModificationTrackerImpl).incCounter() }
+        settleFile.edit { "$it\nsettled" }
         discoverySnapshot()
         return this
     }

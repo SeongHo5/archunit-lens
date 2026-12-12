@@ -42,6 +42,8 @@ The release lines that `Scheduled Checks` tests are the `platform-version` list 
 
 Maven Central answers too many requests with HTTP 429, and Gradle then fails the build even when a later repository has the artifact. The content filter of `mavenCentral()` in `settings.gradle.kts` therefore keeps Maven Central out of the lookups of IntelliJ Platform coordinates, which only the IntelliJ Platform repositories serve. The Gradle jobs of `CI`, `Plugin Verification`, `Scheduled Checks`, and `Publish Plugin` download their dependencies first, in a step that runs `./gradlew resolveDependencies` through `.github/scripts/retry.sh` and is repeated up to twice, after 60 and then 120 seconds; the steps after it find their dependencies in the Gradle cache, and a failed test or check is never repeated.
 
+Maven Central refuses a runner, by its IP address, for longer than those pauses, while the other runners of the same run download without a refusal. So when a job of a `CI`, `Plugin Verification`, or `Scheduled Checks` run fails in `Download dependencies`, the `Rerun Refused Downloads` workflow (`.github/workflows/rerun-refused-downloads.yml`) runs the failed jobs of that run again once, on other runners; it never runs a second attempt again, and it leaves `Publish Plugin` to a person. The failure report of `Scheduled Checks` then comes from the second attempt, unless a job of the first attempt was cancelled, for example by its timeout: that run is reported at once. The jobs that run again repeat their tests and checks with the same commit; nothing else is repeated automatically.
+
 ## Rule-support policy
 
 New live-warning support is accepted only when all of the following are true:
