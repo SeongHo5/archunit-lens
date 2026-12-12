@@ -131,7 +131,7 @@ internal class DependencyEvidenceCollector(
             if (DeclarationAnnotationFacts.isRetainedInClassFile(type) != true) return@forEach
             val anchor = annotation.nameReferenceElement ?: annotation
             classTarget(type)?.let { emit(null, it, DependencyCategory.ANNOTATION, anchor) }
-            memberValues(null, annotation, anchor, fixedAnchor = null)
+            memberValues(null, annotation, anchor, fixedAnchor = null, HashSet())
         }
     }
 
@@ -368,7 +368,7 @@ internal class DependencyEvidenceCollector(
                 if (entry.sources.size > 1) {
                     classTarget(source.resolveAnnotationType())?.let { emit(origin, it, DependencyCategory.ANNOTATION_MEMBER, anchor) }
                 }
-                memberValues(origin, source, anchor, fixedAnchor = null)
+                memberValues(origin, source, anchor, fixedAnchor = null, HashSet())
             }
         }
     }
@@ -376,22 +376,41 @@ internal class DependencyEvidenceCollector(
     /**
      * The classes the member values of [annotation] name, including the defaults of members it does not set, which
      * ArchUnit reads from the annotation type. [fixedAnchor] replaces every anchor for values written in another file.
+     * [entered] holds the qualified names of the annotation types whose values this traversal is reading, so that an
+     * annotation type that names itself in a default, directly or through another one, which javac rejects but the
+     * editor shows, ends the traversal. The defaults of an annotation type without a qualified name are not read.
      */
     private fun memberValues(
         origin: PsiClass?,
         annotation: PsiAnnotation,
         annotationAnchor: PsiElement,
         fixedAnchor: PsiElement?,
+        entered: MutableSet<String>,
     ) {
+        val annotationType = annotation.resolveAnnotationType()
+        val typeName = annotationType?.qualifiedName
+        if (typeName != null && !entered.add(typeName)) return
         val explicitMembers = HashSet<String>()
         annotation.parameterList.attributes.forEach { pair ->
             explicitMembers += pair.attributeName
-            memberValue(origin, pair.value, fixedAnchor)
+            memberValue(origin, pair.value, fixedAnchor, entered)
         }
-        val annotationType = annotation.resolveAnnotationType() ?: return
+        if (annotationType != null && typeName != null) {
+            defaultValues(origin, annotationType, explicitMembers, fixedAnchor ?: annotationAnchor, entered)
+            entered -= typeName
+        }
+    }
+
+    private fun defaultValues(
+        origin: PsiClass?,
+        annotationType: PsiClass,
+        explicitMembers: Set<String>,
+        anchor: PsiElement,
+        entered: MutableSet<String>,
+    ) {
         annotationType.methods.forEach { method ->
             if (method !is PsiAnnotationMethod || method.name in explicitMembers) return@forEach
-            memberValue(origin, method.defaultValue, fixedAnchor ?: annotationAnchor)
+            memberValue(origin, method.defaultValue, anchor, entered)
         }
     }
 
@@ -399,6 +418,7 @@ internal class DependencyEvidenceCollector(
         origin: PsiClass?,
         value: PsiAnnotationMemberValue?,
         fixedAnchor: PsiElement?,
+        entered: MutableSet<String>,
     ) {
         when (value) {
             is PsiClassObjectAccessExpression -> erasedTargets(value.operand.type).forEach {
@@ -410,9 +430,9 @@ internal class DependencyEvidenceCollector(
             is PsiAnnotation -> {
                 val anchor = fixedAnchor ?: value.nameReferenceElement ?: value
                 classTarget(value.resolveAnnotationType())?.let { emit(origin, it, DependencyCategory.ANNOTATION_MEMBER, anchor) }
-                memberValues(origin, value, anchor, fixedAnchor)
+                memberValues(origin, value, anchor, fixedAnchor, entered)
             }
-            is PsiArrayInitializerMemberValue -> value.initializers.forEach { memberValue(origin, it, fixedAnchor) }
+            is PsiArrayInitializerMemberValue -> value.initializers.forEach { memberValue(origin, it, fixedAnchor, entered) }
             else -> Unit
         }
     }

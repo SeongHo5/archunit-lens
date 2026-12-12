@@ -107,6 +107,32 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    fun testAnnotationTypeThatNamesItselfInADefaultEndsTheTraversal() {
+        addShared("CyclicDefaults.java")
+        configure("SelfLooping.java")
+
+        assertEquals(
+            listOf(
+                highlightIn("@Looping") to dependency("annotationMember", INFRA),
+                highlightIn("Infra field;") to dependency("fieldType", INFRA),
+            ),
+            warnings(),
+        )
+    }
+
+    fun testAnnotationTypesThatNameEachOtherInDefaultsEndTheTraversal() {
+        addShared("CyclicDefaults.java")
+        configure("MutualLooping.java")
+
+        assertEquals(
+            listOf(
+                highlightIn("@First") to dependency("annotationMember", INFRA),
+                highlightIn("Infra field;") to dependency("fieldType", INFRA),
+            ),
+            warnings(),
+        )
+    }
+
     fun testAClassDoesNotDependOnItselfButOnItsArrayTypeAndFromItsNestedClasses() {
         configure("SelfReference.java")
 
@@ -123,6 +149,10 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
 
     private fun configure(name: String) {
         myFixture.configureByText(name, testData(name))
+    }
+
+    private fun addShared(name: String) {
+        myFixture.addFileToProject("src/test/java/com/example/shared/$name", testData(name))
     }
 
     /** Warnings of the file in document order, as the highlighted range and the message. */
@@ -212,6 +242,8 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "Neighbor neighbor" to "Neighbor",
             "SelfReference[] others" to "SelfReference",
             "return create()" to "create",
+            "@Looping" to "Looping",
+            "@First" to "First",
         )
     }
 }
