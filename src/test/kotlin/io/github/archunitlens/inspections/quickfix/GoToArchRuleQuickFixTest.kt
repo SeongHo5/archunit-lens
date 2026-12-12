@@ -1,5 +1,6 @@
 package io.github.archunitlens.inspections.quickfix
 
+import com.intellij.codeInsight.intention.IntentionAction
 import com.intellij.codeInsight.intention.impl.ShowIntentionActionsHandler
 import com.intellij.codeInspection.ex.QuickFixWrapper
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -32,7 +33,7 @@ class GoToArchRuleQuickFixTest : BasePlatformTestCase() {
 
     fun testFixDoesNotInheritModifyingQuickFixDefaults() {
         val wrapper = goToRuleWrapper()
-        val fix = wrapper.fix as GoToArchRuleQuickFix
+        val fix = QuickFixWrapper.unwrap(wrapper) as GoToArchRuleQuickFix
 
         assertFalse(fix.startInWriteAction())
         assertFalse(fix.availableInBatchMode())
@@ -75,8 +76,8 @@ class GoToArchRuleQuickFixTest : BasePlatformTestCase() {
         assertEquals("ArchitectureRules.java", FileEditorManager.getInstance(project).selectedEditor?.file?.name)
     }
 
-    private fun goToRuleWrapper(): QuickFixWrapper = myFixture.getAllQuickFixes()
-        .single { it.text.contains("Go to ArchUnit rule") } as QuickFixWrapper
+    private fun goToRuleWrapper(): IntentionAction = myFixture.getAllQuickFixes()
+        .single { it.text.contains("Go to ArchUnit rule") }
 
     private fun testData(path: String): String = Path
         .of("src/test/testData", path)

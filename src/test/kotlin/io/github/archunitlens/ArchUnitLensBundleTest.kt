@@ -28,5 +28,13 @@ class ArchUnitLensBundleTest {
             "금지된 생성자 호출: {0}({1})",
             korean.getString("inspection.problem.constructorCall"),
         )
+        assertEquals(
+            "Remove annotation ''{0}'' forbidden by an ArchUnit rule",
+            english.getString("quickfix.removeAnnotation.name"),
+        )
+        assertEquals(
+            "ArchUnit rule이 금지한 annotation ''{0}'' 제거",
+            korean.getString("quickfix.removeAnnotation.name"),
+        )
     }
 }
