@@ -124,6 +124,7 @@ Use **Settings | Tools | ArchUnit Lens** for per-rule-family enable/disable, ove
 ## Compatibility and local development
 
 - Plugin version: `0.3.3`
+- Supported IDEs: IntelliJ IDEA 2025.2 (build 252) and later. The [compatibility policy](docs/compatibility-policy.md) defines the supported range and when support for a version ends.
 - Gradle toolchain and GitHub Actions CI: use JDK 21.
 - ArchUnit reference sources are pinned by the `archunit` version in `gradle/libs.versions.toml` and unpacked only for local DSL analysis; ArchUnit is not on the plugin compile/runtime classpath.
 
