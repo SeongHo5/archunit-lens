@@ -405,6 +405,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             /** Evaluates member rules on the members the language mandates without a declaration in [aClass]. */
             private fun reportImplicitMembers(aClass: PsiClass) {
                 if (memberConventionRules.isEmpty()) return
+                if (aClass is PsiAnonymousClass && memberConventionRules.none { it.subject == MemberSubjectKind.Constructors }) return
                 val implicitMembers = ImplicitMembers.of(aClass)
                 if (implicitMembers.isEmpty()) return
                 val anonymousTarget = (aClass as? PsiAnonymousClass)?.let {
