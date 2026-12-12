@@ -35,6 +35,25 @@ internal object GeneratedCases {
     ): List<T> = List(count) { index -> generator(CaseRandom(caseSeed(seed, index)), index) }
 
     /**
+     * The first [count] distinct cases that draws `0, 1, ...` of [seed] give, for inputs whose space is small enough that
+     * [generate] would repeat many. Fails when [maxDraws] draws do not give [count] distinct cases.
+     */
+    fun <T> generateDistinct(
+        seed: Long,
+        count: Int,
+        maxDraws: Int,
+        generator: (CaseRandom) -> T,
+    ): List<T> {
+        val cases = LinkedHashSet<T>()
+        var draw = 0
+        while (cases.size < count) {
+            check(draw < maxDraws) { "Only ${cases.size} distinct cases of seed $seed in $maxDraws draws, $count wanted" }
+            cases += generator(CaseRandom(caseSeed(seed, draw++)))
+        }
+        return cases.toList()
+    }
+
+    /**
      * Fails when [problems], computed for [cases] in one batch, reports a problem for any case: the first such case is
      * shrunk with [shrinkCandidates] and [problemOf], which checks one input on its own. [problems] defaults to
      * [problemOf] of every case; tests whose check needs a fixture per batch pass the batch result instead.

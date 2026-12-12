@@ -16,6 +16,16 @@ class GeneratedCasesTest {
     }
 
     @Test
+    fun generatesDistinctCasesUpToTheDrawLimit() {
+        val distinct = GeneratedCases.generateDistinct(SEED, 10, maxDraws = 1000) { random -> random.nextInt(12) }
+
+        assertEquals(10, distinct.toSet().size)
+        assertEquals(distinct, GeneratedCases.generateDistinct(SEED, 10, maxDraws = 1000) { random -> random.nextInt(12) })
+        val tooFew = runCatching { GeneratedCases.generateDistinct(SEED, 13, maxDraws = 1000) { random -> random.nextInt(12) } }
+        assertTrue(tooFew.exceptionOrNull().toString(), tooFew.exceptionOrNull() is IllegalStateException)
+    }
+
+    @Test
     fun reportsTheSeedTheFirstFailingIndexAndTheShrunkInput() {
         val cases = listOf(listOf(1, 2), listOf(3, 9, 4, 9), listOf(9))
         val thrown = runCatching {
