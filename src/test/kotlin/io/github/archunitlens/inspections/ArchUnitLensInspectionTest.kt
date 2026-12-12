@@ -498,7 +498,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-                class SecondRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class SecondRules {
                     @ArchTest
                     static final ArchRule order_should_not_depend_on_persistence =
                             noClasses().that().resideInAPackage("..order..")
@@ -521,7 +521,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-                class ThirdRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ThirdRules {
                     @ArchTest
                     static final ArchRule order_should_not_depend_on_infrastructure =
                             noClasses().that().resideInAPackage("..order..")
