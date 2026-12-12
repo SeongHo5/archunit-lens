@@ -34,7 +34,10 @@ owner and parameter types of <code>callMethod</code>, <code>callConstructor</cod
 binary name. The quick fix replaces the string with the binary name.</li>
 <li><b>Weak warning</b>: an exact owner in <code>callMethod</code>, <code>accessField</code>, <code>getField</code>, or <code>setField</code>
 that is not final and has a subtype. ArchUnit records the static type of the receiver as the owner, so calls and accesses through a
-subtype are not matched; <code>callMethodWhere(target(owner(assignableTo(...))))</code> and its field forms match them.
+subtype are not matched. The message shows a form that widens only the owner and keeps the name and, for a method, the parameter types:
+<code>callMethodWhere(target(rawParameterTypes(...)).and(target(owner(assignableTo(...)))).and(target(name(...))))</code>, with
+<code>JavaCall.Predicates.target</code>, or <code>accessFieldWhere(target(owner(assignableTo(...))).and(target(name(...))))</code> and the
+other field forms.
 A method that only <code>java.lang.Object</code> declares is not reported: javac records <code>Object</code> as the owner of such a
 call, so neither form matches it. <code>callConstructor</code> is not reported, because a constructor call names the class it creates.
 The subtypes of a JDK or library class are looked up once until the project roots change.</li>

@@ -33,7 +33,9 @@ parameter type입니다. 점 표기 이름이 중첩 클래스로 resolve되고,
 Quick fix는 문자열을 binary name으로 바꿉니다.</li>
 <li><b>Weak warning</b>: <code>callMethod</code>, <code>accessField</code>, <code>getField</code>, <code>setField</code>에 정확히 지정한
 owner가 final이 아니고 하위 타입이 있는 경우. ArchUnit은 receiver의 정적 타입을 owner로 기록하므로 하위 타입을 통한 호출과 접근은
-일치하지 않습니다. <code>callMethodWhere(target(owner(assignableTo(...))))</code>와 field용 형태를 쓰면 일치합니다.
+일치하지 않습니다. 메시지는 owner만 넓히고 이름과 메서드의 parameter type은 그대로 둔 형태를 보여 줍니다.
+<code>JavaCall.Predicates.target</code>을 쓰는 <code>callMethodWhere(target(rawParameterTypes(...)).and(target(owner(assignableTo(...)))).and(target(name(...))))</code>,
+또는 <code>accessFieldWhere(target(owner(assignableTo(...))).and(target(name(...))))</code>와 나머지 field용 형태입니다.
 <code>java.lang.Object</code>만 선언한 메서드는 javac가 그 호출의 owner를 <code>Object</code>로 기록해 두 형태 모두 일치하지 않으므로
 보고하지 않습니다. 생성자 호출은 생성하는 클래스를 가리키므로 <code>callConstructor</code>는 보고하지 않습니다.
 JDK와 library 클래스의 하위 타입은 프로젝트 root가 바뀔 때까지 한 번만 찾습니다.</li>

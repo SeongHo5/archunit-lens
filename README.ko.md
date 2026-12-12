@@ -93,7 +93,7 @@ rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이
 - Error: `resideInAPackage(...)` 등 package identifier를 받는 자리에 ArchUnit이 거부하는 identifier(`"com...service"`, `"com.(..)"` 등)를 쓴 경우
 - Error: `areAnnotatedWith`/`beAnnotatedWith`, 그 부정형, meta-annotation 형태에 `@Retention(SOURCE)` annotation을 class literal로 쓴 경우. ArchUnit이 rule을 만들 때 거부합니다. Warning: 같은 annotation을 이름으로 쓴 경우. Rule이 찾지 못합니다.
 - Warning: ArchUnit이 binary name(`com.example.Outer$Nested`)으로 비교하는 자리에 중첩 타입을 점 표기(`"com.example.Outer.Nested"`)로 쓴 경우. Quick fix가 binary name으로 바꿉니다.
-- Weak warning: `callMethod`, `accessField`, `getField`, `setField`에 정확히 지정한 owner가 final이 아니고 하위 타입이 있는 경우. ArchUnit은 receiver의 정적 타입을 owner로 기록하므로 하위 타입을 통한 접근을 놓칩니다. 메시지에 이를 포함하는 `...Where(target(owner(assignableTo(...))))` 형태가 표시됩니다. `java.lang.Object`만 선언한 메서드는 javac가 그 호출의 owner를 `Object`로 기록하므로 보고하지 않습니다.
+- Weak warning: `callMethod`, `accessField`, `getField`, `setField`에 정확히 지정한 owner가 final이 아니고 하위 타입이 있는 경우. ArchUnit은 receiver의 정적 타입을 owner로 기록하므로 하위 타입을 통한 접근을 놓칩니다. 메시지에 이를 포함하면서 owner만 넓히는 형태가 표시됩니다. 예를 들어 `JavaCall.Predicates.target`을 쓰는 `callMethodWhere(target(rawParameterTypes(...)).and(target(owner(assignableTo(...)))).and(target(name(...))))`는 rule의 parameter type을 그대로 유지합니다. `java.lang.Object`만 선언한 메서드는 javac가 그 호출의 owner를 `Object`로 기록하므로 보고하지 않습니다.
 
 `static final`이 아닌 `@ArchTest` field는 올바른 ArchUnit 코드이므로 rule 결함이 아닙니다. Rule 파일의 gutter 아이콘이 ArchUnit Lens가 평가하지 않는다는 사실을 reason, 힌트와 함께 보여 줍니다([Rule 파일의 rule 상태](#rule-파일의-rule-상태) 참고). Lint는 그 field의 rule도 검사합니다.
 
