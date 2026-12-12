@@ -364,9 +364,12 @@ internal class DependencyEvidenceCollector(
             entry.sources.forEach { source ->
                 val anchor = source.nameReferenceElement ?: source
                 recordedType?.let { emit(origin, it, DependencyCategory.ANNOTATION, anchor) }
-                // A repeated annotation is recorded as its container, whose value holds the repeated annotations.
+                // A repeated annotation is recorded as its container, whose value holds the repeated annotations and
+                // whose other members keep their defaults.
                 if (entry.sources.size > 1) {
                     classTarget(source.resolveAnnotationType())?.let { emit(origin, it, DependencyCategory.ANNOTATION_MEMBER, anchor) }
+                    val entered = listOfNotNull(entry.type.qualifiedName).toHashSet()
+                    defaultValues(origin, entry.type, explicitMembers = setOf(PsiAnnotation.DEFAULT_REFERENCED_METHOD_NAME), anchor, entered)
                 }
                 memberValues(origin, source, anchor, fixedAnchor = null, HashSet())
             }

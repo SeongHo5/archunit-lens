@@ -133,6 +133,20 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    fun testRepeatedAnnotationWarnsForTheDefaultsOfItsContainerOnEveryRepetition() {
+        addShared("RepeatableMarks.java")
+        configure("RepeatedMarks.java")
+
+        // The single annotation is recorded as itself, which names nothing; the repeated one as its container.
+        assertEquals(
+            listOf(
+                highlightIn("@Mark\n    @Mark") to dependency("annotationMember", INFRA),
+                highlightIn("@Mark\n    void repeated") to dependency("annotationMember", INFRA),
+            ),
+            warnings(),
+        )
+    }
+
     fun testAClassDoesNotDependOnItselfButOnItsArrayTypeAndFromItsNestedClasses() {
         configure("SelfReference.java")
 
@@ -244,6 +258,8 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "return create()" to "create",
             "@Looping" to "Looping",
             "@First" to "First",
+            "@Mark\n    @Mark" to "Mark",
+            "@Mark\n    void repeated" to "Mark",
         )
     }
 }
