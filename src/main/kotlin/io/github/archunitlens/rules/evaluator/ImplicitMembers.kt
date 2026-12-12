@@ -2,8 +2,10 @@ package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.CommonClassNames
 import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiModifier
@@ -13,7 +15,6 @@ import com.intellij.psi.impl.light.LightMethodBuilder
 import com.intellij.psi.impl.light.LightRecordCanonicalConstructor
 import com.intellij.psi.impl.light.LightRecordField
 import com.intellij.psi.impl.light.LightRecordMethod
-import com.intellij.psi.util.PsiTreeUtil
 
 /**
  * A member that the Java Language Specification mandates without a source declaration, as javac writes it into
@@ -33,17 +34,21 @@ internal data class ImplicitMember(
 
 /**
  * Synthesizes the mandated members of one class:
- * - the default constructor of a named, non-local ordinary class, with the access of the class (JLS 8.8.9);
+ * - the default constructor of a named ordinary class, local ones included, with the access of the class (JLS 8.8.9);
+ * - the constructor of an anonymous class (JLS 15.9.5.1), which javac generates without an access modifier, and
+ *   `private` for the class body of an enum constant;
  * - the private constructor, `values()`, and `valueOf(String)` of an enum (JLS 8.9.2, 8.9.3);
  * - the canonical constructor with the access of the record, the accessors, the `private final` component
  *   fields, and `public final` `equals(Object)`, `hashCode()`, and `toString()` of a record (JLS 8.10.3, 8.10.4).
  *
  * An explicit declaration replaces its mandated member. Compiler-synthesized members (`$values()`, `$VALUES`,
  * `this$0`, lambda methods, accessors for nest members) depend on the javac implementation and are not
- * synthesized. Anonymous classes are skipped; their constructor is never a source-level member.
+ * synthesized. The parameters of a local or anonymous class constructor (captured variables, the outer instance,
+ * the arguments of the superclass constructor) depend on javac as well and are left out.
  */
 internal object ImplicitMembers {
     fun of(aClass: PsiClass): List<ImplicitMember> = when {
+        aClass is PsiAnonymousClass -> listOfNotNull(anonymousConstructor(aClass))
         aClass.name == null || aClass.nameIdentifier == null -> emptyList()
         aClass.isRecord -> recordMembers(aClass)
         aClass.isEnum -> enumMembers(aClass)
@@ -52,11 +57,28 @@ internal object ImplicitMembers {
     }
 
     private fun defaultConstructor(aClass: PsiClass): ImplicitMember? {
-        if (aClass.constructors.isNotEmpty() || aClass.qualifiedName == null) return null
-        if (PsiTreeUtil.getParentOfType(aClass, PsiMethod::class.java) != null) return null
+        if (aClass.constructors.isNotEmpty()) return null
         val constructor = aClass.constructorBuilder()
         aClass.accessModifier()?.let(constructor::addModifier)
         return ImplicitMember(constructor, aClass.nameIdentifier ?: return null, "${aClass.name}()")
+    }
+
+    private fun anonymousConstructor(aClass: PsiAnonymousClass): ImplicitMember? {
+        val anchor = anonymousClassAnchor(aClass) ?: return null
+        val typeName = aClass.baseClassType.className ?: return null
+        val constructor = LightMethodBuilder(aClass.manager, typeName)
+            .setConstructor(true)
+            .setContainingClass(aClass)
+            .also { it.navigationElement = aClass }
+        if (aClass is PsiEnumConstantInitializer) constructor.addModifier(PsiModifier.PRIVATE)
+        return ImplicitMember(constructor, anchor, "$typeName()")
+    }
+
+    /** The element a warning about [aClass] is reported on: the base type reference as written, or the class body. */
+    fun anonymousClassAnchor(aClass: PsiAnonymousClass): PsiElement? = if (aClass is PsiEnumConstantInitializer) {
+        aClass.lBrace
+    } else {
+        aClass.baseClassReference.takeIf { it.isPhysical } ?: aClass.lBrace
     }
 
     private fun enumMembers(aClass: PsiClass): List<ImplicitMember> {

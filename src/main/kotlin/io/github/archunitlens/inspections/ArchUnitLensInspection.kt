@@ -11,7 +11,6 @@ import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
-import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiJavaCodeReferenceElement
@@ -285,6 +284,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 if (aClass is PsiTypeParameter) return
                 if (aClass is PsiAnonymousClass) {
                     reportAnonymousClass(aClass)
+                    reportImplicitMembers(aClass)
                     return
                 }
                 aClass.modifierList?.annotations?.forEach { annotation -> reportClassAnnotation(aClass, annotation) }
@@ -322,14 +322,22 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             private fun reportPackageInfo(statement: PsiPackageStatement) {
-                if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
+                if (
+                    classConventionRules.isEmpty() &&
+                    suffixRules.isEmpty() &&
+                    annotationRules.isEmpty() &&
+                    annotationExclusivityRules.isEmpty() &&
+                    classMetaAnnotationRules.isEmpty()
+                ) {
+                    return
+                }
                 if (!PackageInfoFacts.isCompiledToClass(statement)) return
                 val anchor = statement.packageReference ?: return
                 val target = ViolationTarget.PackageInfo(packageName)
                 classConventionRules
-                    .filter { PackageInfoFacts.matches(it, packageName) }
+                    .filter { PackageInfoFacts.matches(it, statement, packageName) }
                     .forEach { rule ->
-                        PackageInfoFacts.violations(rule, packageName).forEach { detail ->
+                        PackageInfoFacts.violations(rule, statement, packageName).forEach { detail ->
                             reportUndeclared(anchor, ArchUnitViolation.ClassConvention(rule, detail), target)
                         }
                     }
@@ -338,6 +346,33 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     ?.let { rule ->
                         reportUndeclared(anchor, ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix), target)
                     }
+                statement.annotationList?.annotations.orEmpty().forEach { annotation ->
+                    packageInfoAnnotationViolations(statement, annotation).forEach { reportUndeclared(anchor, it, target) }
+                }
+            }
+
+            /** The exact annotation shapes on [annotation] of the `package-info` class, which javac compiles as an interface. */
+            private fun packageInfoAnnotationViolations(statement: PsiPackageStatement, annotation: PsiAnnotation): List<ArchUnitViolation> {
+                val annotationName = annotation.qualifiedName ?: return emptyList()
+                val forbidden = annotationRules
+                    .firstOrNull { ClassSubjectEvaluator.isForbiddenAnnotation(annotation, it) }
+                    ?.let { rule ->
+                        ArchUnitViolation.ForbiddenAnnotation(rule, annotationName, ForbiddenAnnotationKind.CLASS_ANNOTATION, rule.forbiddenAnnotationQualifiedName)
+                    }
+                val exclusive = annotationExclusivityRules
+                    .firstOrNull { rule ->
+                        DeclarationAnnotationFacts.of(annotation)?.matches(rule.forbiddenAnnotationQualifiedName) == true &&
+                            DeclarationAnnotationFacts.isAnnotatedWith(statement, rule.requiredAnnotationQualifiedName) == true
+                    }
+                    ?.let { rule ->
+                        ArchUnitViolation.ForbiddenAnnotation(rule, annotationName, ForbiddenAnnotationKind.CLASS_ANNOTATION, rule.forbiddenAnnotationQualifiedName)
+                    }
+                val metaAnnotated = classMetaAnnotationRules
+                    .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule) }
+                    ?.let { rule ->
+                        ArchUnitViolation.ForbiddenAnnotation(rule, annotationName, ForbiddenAnnotationKind.CLASS_META_ANNOTATION, rule.forbiddenMetaAnnotationQualifiedName)
+                    }
+                return listOfNotNull(forbidden, exclusive, metaAnnotated)
             }
 
             /** ArchUnit checks an anonymous class like a named one; its simple name is empty. */
@@ -355,25 +390,27 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         ?.let { rule -> add(ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix)) }
                 }
                 if (violations.isEmpty()) return
-                val anchor = if (aClass is PsiEnumConstantInitializer) {
-                    aClass.lBrace
-                } else {
-                    aClass.baseClassReference.takeIf { it.isPhysical } ?: aClass.lBrace
-                } ?: return
+                val anchor = ImplicitMembers.anonymousClassAnchor(aClass) ?: return
+                val target = ViolationTarget.AnonymousClass(aClass.baseClassType.presentableText, anonymousClassEnclosingName(aClass))
+                violations.forEach { reportUndeclared(anchor, it, target) }
+            }
+
+            private fun anonymousClassEnclosingName(aClass: PsiAnonymousClass): String {
                 val enclosingClass = generateSequence(PsiTreeUtil.getParentOfType(aClass, PsiClass::class.java)) {
                     PsiTreeUtil.getParentOfType(it, PsiClass::class.java)
                 }.firstOrNull { it !is PsiAnonymousClass }
-                val target = ViolationTarget.AnonymousClass(
-                    typeName = aClass.baseClassType.presentableText,
-                    enclosingName = enclosingClass?.jvmBinaryName ?: enclosingClass?.name ?: packageName,
-                )
-                violations.forEach { reportUndeclared(anchor, it, target) }
+                return enclosingClass?.jvmBinaryName ?: enclosingClass?.name ?: packageName
             }
 
             /** Evaluates member rules on the members the language mandates without a declaration in [aClass]. */
             private fun reportImplicitMembers(aClass: PsiClass) {
                 if (memberConventionRules.isEmpty()) return
-                ImplicitMembers.of(aClass).forEach { implicit ->
+                val implicitMembers = ImplicitMembers.of(aClass)
+                if (implicitMembers.isEmpty()) return
+                val anonymousTarget = (aClass as? PsiAnonymousClass)?.let {
+                    ViolationTarget.AnonymousClassConstructor(it.baseClassType.presentableText, anonymousClassEnclosingName(it))
+                }
+                implicitMembers.forEach { implicit ->
                     memberConventionRules
                         .filter { MemberSubjectEvaluator.matches(it, implicit.member, packageName, memberClassPredicateCache::evaluate) }
                         .forEach { rule ->
@@ -381,7 +418,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                                 reportUndeclared(
                                     implicit.anchor,
                                     ArchUnitViolation.MemberConvention(rule, detail),
-                                    ViolationTarget.ImplicitMember(implicit.signature),
+                                    anonymousTarget ?: ViolationTarget.ImplicitMember(implicit.signature),
                                 )
                             }
                         }

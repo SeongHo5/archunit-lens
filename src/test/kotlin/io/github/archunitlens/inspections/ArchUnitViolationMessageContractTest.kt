@@ -200,6 +200,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
     fun testEveryViolationTargetAddsADistinctResolvedLineAfterTheWrappedDetail() {
         val targets = listOf(
             ViolationTarget.AnonymousClass("Runnable", "com.example.A"),
+            ViolationTarget.AnonymousClassConstructor("Runnable", "com.example.A"),
             ViolationTarget.PackageInfo("com.example"),
             ViolationTarget.ImplicitMember("values()"),
         )

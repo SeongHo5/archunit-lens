@@ -12,6 +12,7 @@ import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiModifierList
 import com.intellij.psi.PsiModifierListOwner
+import com.intellij.psi.PsiPackageStatement
 import com.intellij.psi.PsiReferenceExpression
 import io.github.archunitlens.rules.jvmBinaryName
 
@@ -21,6 +22,7 @@ private const val TARGET_ANNOTATION = "java.lang.annotation.Target"
 private const val ELEMENT_TYPE = "java.lang.annotation.ElementType"
 private const val REPEATABLE_ANNOTATION = "java.lang.annotation.Repeatable"
 private const val TYPE_USE = "TYPE_USE"
+private const val PACKAGE = "PACKAGE"
 
 /**
  * One declaration annotation as javac records it in the class file, derived from the source annotations of the
@@ -76,11 +78,20 @@ internal fun Iterable<Boolean?>.anyMatch(): Boolean? {
 
 /** Derives the declaration annotations that remain in the class file, shared by direct and meta-annotation matching. */
 internal object DeclarationAnnotationFacts {
-    fun of(owner: PsiModifierListOwner): List<DeclarationAnnotation> {
+    fun of(owner: PsiModifierListOwner): List<DeclarationAnnotation> = of(owner.modifierList?.annotations.orEmpty()) { type ->
+        isDeclarationAnnotationOn(type, owner)
+    }
+
+    /** The annotations of the `package-info` class that javac compiles from the annotated [packageStatement]. */
+    fun of(packageStatement: PsiPackageStatement): List<DeclarationAnnotation> = of(packageStatement.annotationList?.annotations.orEmpty()) { type ->
+        isDeclarationAnnotationOn(type, PACKAGE)
+    }
+
+    private fun of(annotations: Array<out PsiAnnotation>, isDeclarationAnnotation: (PsiClass) -> Boolean?): List<DeclarationAnnotation> {
         val entries = mutableListOf<DeclarationAnnotation>()
         val sourcesByType = linkedMapOf<String, Pair<PsiClass, MutableList<PsiAnnotation>>>()
         val unresolvedByName = linkedMapOf<String, MutableList<PsiAnnotation>>()
-        owner.modifierList?.annotations.orEmpty().forEach { annotation ->
+        annotations.forEach { annotation ->
             val type = annotation.annotationClass()
             val qualifiedName = type?.qualifiedName
             val writtenName = annotation.nameReferenceElement?.referenceName
@@ -94,31 +105,40 @@ internal object DeclarationAnnotationFacts {
         unresolvedByName.values.forEach { sources -> entries += DeclarationAnnotation.UnresolvedType(sources) }
         sourcesByType.values.forEach { (type, sources) ->
             entries += if (sources.size == 1) {
-                type.declarationAnnotationOn(owner, sources)
+                type.declarationAnnotationOn(sources, isDeclarationAnnotation)
             } else {
-                type.repeatableContainer()?.declarationAnnotationOn(owner, sources)
+                type.repeatableContainer()?.declarationAnnotationOn(sources, isDeclarationAnnotation)
                     ?: DeclarationAnnotation.Undetermined(sources)
             }
         }
         return entries
     }
 
-    /** The entry compiled from [annotation], or `null` when it is not written in a declaration modifier list. */
+    /** The entry compiled from [annotation], or `null` when it is not written on a declaration or a package statement. */
     fun of(annotation: PsiAnnotation): DeclarationAnnotation? {
-        val owner = (annotation.owner as? PsiModifierList)?.parent as? PsiModifierListOwner ?: return null
-        return of(owner).firstOrNull { entry -> entry.sources.any { it === annotation } }
+        val entries = when (val owner = (annotation.owner as? PsiModifierList)?.parent) {
+            is PsiModifierListOwner -> of(owner)
+            is PsiPackageStatement -> of(owner)
+            else -> return null
+        }
+        return entries.firstOrNull { entry -> entry.sources.any { it === annotation } }
     }
 
     fun isAnnotatedWith(owner: PsiModifierListOwner, qualifiedName: String): Boolean? = of(owner).map { it.matches(qualifiedName) }.anyMatch()
 
+    fun isAnnotatedWith(packageStatement: PsiPackageStatement, qualifiedName: String): Boolean? = of(packageStatement).map { it.matches(qualifiedName) }.anyMatch()
+
     private fun PsiAnnotation.annotationClass(): PsiClass? = resolveAnnotationType()
         ?: qualifiedName?.let { JavaPsiFacade.getInstance(project).findClass(it, resolveScope) }
 
-    private fun PsiClass.declarationAnnotationOn(owner: PsiModifierListOwner, sources: List<PsiAnnotation>): DeclarationAnnotation {
+    private fun PsiClass.declarationAnnotationOn(
+        sources: List<PsiAnnotation>,
+        isDeclarationAnnotation: (PsiClass) -> Boolean?,
+    ): DeclarationAnnotation {
         val stored = when (isRetainedInClassFile(this)) {
             false -> false
             null -> null
-            true -> isDeclarationAnnotationOn(this, owner)
+            true -> isDeclarationAnnotation(this)
         }
         return when (stored) {
             true -> DeclarationAnnotation.Stored(this, sources)
@@ -148,13 +168,19 @@ internal object DeclarationAnnotationFacts {
      * javac records a class annotation as a declaration annotation, including a type-use-only one, but records a
      * type-use-only member annotation only as a type annotation of the field, return, or constructed type.
      */
-    fun isDeclarationAnnotationOn(annotationType: PsiClass, owner: PsiModifierListOwner): Boolean? {
-        val declarationTarget = when (owner) {
-            is PsiClass -> return true
-            is PsiField -> "FIELD"
-            is PsiMethod -> if (owner.isConstructor) "CONSTRUCTOR" else "METHOD"
-            else -> return null
-        }
+    fun isDeclarationAnnotationOn(annotationType: PsiClass, owner: PsiModifierListOwner): Boolean? = when (owner) {
+        is PsiClass -> true
+        is PsiField -> isDeclarationAnnotationOn(annotationType, "FIELD")
+        is PsiMethod -> isDeclarationAnnotationOn(annotationType, if (owner.isConstructor) "CONSTRUCTOR" else "METHOD")
+        else -> null
+    }
+
+    /**
+     * Whether an [annotationType] annotation on a declaration of the `@Target` element type [declarationTarget] is
+     * recorded as a declaration annotation. Without `@Target` an annotation applies to every declaration context. On a
+     * package, any other `@Target` does not compile, so it stays unknown.
+     */
+    private fun isDeclarationAnnotationOn(annotationType: PsiClass, declarationTarget: String): Boolean? {
         val target = when (val lookup = annotationType.metaAnnotation(TARGET_ANNOTATION)) {
             MetaAnnotationLookup.Absent -> return true
             MetaAnnotationLookup.Unknown -> return null
@@ -165,7 +191,7 @@ internal object DeclarationAnnotationFacts {
         val elementTypes = elements.map { it.enumConstantName(ELEMENT_TYPE) ?: return null }
         return when {
             declarationTarget in elementTypes -> true
-            TYPE_USE in elementTypes -> false
+            declarationTarget != PACKAGE && TYPE_USE in elementTypes -> false
             else -> null
         }
     }

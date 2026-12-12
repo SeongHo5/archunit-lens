@@ -7,6 +7,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
@@ -33,6 +34,18 @@ class ArchitectureRules {
     @ArchTest static final ArchRule services_are_marked = classes()
             .that().resideInAnyPackage("..service..")
             .should().beAnnotatedWith(Marker.class);
+    @ArchTest static final ArchRule annotated_must_not_be_Marker = noClasses()
+            .that().resideInAPackage("..annotated..")
+            .should().beAnnotatedWith(Marker.class);
+    @ArchTest static final ArchRule annotated_must_not_be_FunctionalInterface = noClasses()
+            .that().resideInAPackage("..annotated..")
+            .should().beAnnotatedWith(FunctionalInterface.class);
+    @ArchTest static final ArchRule marked_must_not_be_deprecated = classes()
+            .that().areAnnotatedWith(Marker.class)
+            .should().notBeAnnotatedWith(Deprecated.class);
+    @ArchTest static final ArchRule interfaces_must_not_be_marked = classes()
+            .that().areInterfaces()
+            .should().notBeMetaAnnotatedWith(Marker.class);
     @ArchTest static final ArchRule plain_end_with_Service = classes()
             .that().resideInAPackage("..plain..")
             .should().haveSimpleNameEndingWith("Service");
@@ -52,6 +65,13 @@ class ArchitectureRules {
     @ArchTest static final ArchRule anon_enums_end_with_Mode = classes()
             .that().areEnums().and().resideInAPackage("..anon..")
             .should().haveSimpleNameEndingWith("Mode");
+
+    @ArchTest static final ArchRule ctor_constructors_are_private = constructors()
+            .that().areDeclaredInClassesThat().resideInAPackage("..ctor..")
+            .should().bePrivate();
+    @ArchTest static final ArchRule step_constructors_are_private = constructors()
+            .that().areDeclaredInClassesThat().haveSimpleNameEndingWith("Step")
+            .should().bePrivate();
 
     @ArchTest static final ArchRule pkg_not_interfaces = classes()
             .that().resideInAnyPackage("..pkg..")

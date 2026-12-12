@@ -3,7 +3,9 @@ package io.github.archunitlens.inspections
 import com.intellij.openapi.projectRoots.JavaSdk
 import com.intellij.openapi.projectRoots.Sdk
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiModifier
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -13,8 +15,9 @@ import io.github.archunitlens.rules.evaluator.ImplicitMembers
 import java.nio.file.Path
 
 /**
- * Issue #138: ArchUnit evaluates mandated members that have no source declaration, anonymous classes, and the
- * `package-info` class of an annotated package, so Lens evaluates them too.
+ * Issues #138 and #263: ArchUnit evaluates mandated members that have no source declaration, anonymous classes and
+ * their constructors, and the `package-info` class of an annotated package with its annotations, so Lens evaluates
+ * them too.
  */
 class ImplicitMemberInspectionTest : BasePlatformTestCase() {
     override fun getProjectDescriptor(): LightProjectDescriptor = implicitMemberJdkDescriptor
@@ -116,13 +119,15 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
 
     fun testAnnotatedPackageInfoIsAClassRuleTargetAndUnannotatedPackageInfoIsNot() {
         val packageInfoWarnings = warningHighlights("com/example/service/package-info.java")
-        assertEquals(listOf("services_end_with_Service"), packageInfoWarnings.map { it.second })
+        // `@Deprecated` is the only annotation of the package-info class, so it lacks `@Marker` (#263).
+        assertEquals(listOf("services_are_marked", "services_end_with_Service"), packageInfoWarnings.map { it.second }.sorted())
         val statement = checkNotNull((myFixture.file as PsiJavaFile).packageStatement)
-        assertEquals(statement.packageReference.textRange.startOffset, packageInfoWarnings.single().first)
-        assertTrue(
-            myFixture.doHighlighting().archUnitLensWarnings().single().description.orEmpty()
-                .contains(ArchUnitLensBundle.message("inspection.problem.target.packageInfo", "com.example.service")),
-        )
+        assertEquals(setOf(statement.packageReference.textRange.startOffset), packageInfoWarnings.map { it.first }.toSet())
+        myFixture.doHighlighting().archUnitLensWarnings().forEach { warning ->
+            assertTrue(
+                warning.description.orEmpty().contains(ArchUnitLensBundle.message("inspection.problem.target.packageInfo", "com.example.service")),
+            )
+        }
 
         assertEmpty(warningHighlights("com/example/plain/package-info.java"))
     }
@@ -144,6 +149,70 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
             ),
             warnings("com/example/pkg/PkgService.java"),
         )
+    }
+
+    fun testExactAnnotationRulesCheckTheAnnotationsOfPackageInfoWithNavigationOnly() {
+        assertEquals(
+            sorted(
+                Triple("com.example.annotated", "annotated_must_not_be_Marker", null),
+                Triple("com.example.annotated", "interfaces_must_not_be_marked", null),
+                Triple("com.example.annotated", "marked_must_not_be_deprecated", null),
+            ),
+            warnings("com/example/annotated/package-info.java"),
+        )
+        val warning = myFixture.doHighlighting().archUnitLensWarnings().first()
+        assertTrue(
+            warning.description.orEmpty().contains(ArchUnitLensBundle.message("inspection.problem.target.packageInfo", "com.example.annotated")),
+        )
+        myFixture.editor.caretModel.moveToOffset(warning.startOffset)
+        val fixes = myFixture.availableIntentions.map { it.text }
+        assertTrue(fixes.toString(), fixes.any { it.startsWith(ArchUnitLensBundle.message("quickfix.goto.family")) })
+        assertFalse(fixes.toString(), fixes.any { it == ArchUnitLensBundle.message("quickfix.removeAnnotation.name", "com.example.service.Marker") })
+    }
+
+    fun testAnonymousAndLocalClassConstructorsAreMemberRuleTargetsWithNavigationOnly() {
+        assertEquals(
+            sorted(
+                Triple("Step", "ctor_constructors_are_private", "Step()"),
+                Triple("Step", "step_constructors_are_private", "Step()"),
+                Triple("Runnable", "ctor_constructors_are_private", null),
+                Triple("Base", "ctor_constructors_are_private", null),
+            ),
+            warnings("com/example/ctor/Factory.java"),
+        )
+        val highlights = myFixture.doHighlighting().archUnitLensWarnings()
+        val anonymousWarning = highlights.single { myFixture.file.text.substring(it.startOffset, it.endOffset) == "Runnable" }
+        assertTrue(
+            anonymousWarning.description.orEmpty().contains(
+                ArchUnitLensBundle.message("inspection.problem.target.anonymousClassConstructor", "Runnable", "com.example.ctor.Factory"),
+            ),
+        )
+        val baseWarning = highlights.single { myFixture.file.text.substring(it.startOffset, it.endOffset) == "Base" }
+        assertTrue(
+            baseWarning.description.orEmpty().contains(
+                ArchUnitLensBundle.message("inspection.problem.target.anonymousClassConstructor", "Base", "com.example.ctor.Factory"),
+            ),
+        )
+        myFixture.editor.caretModel.moveToOffset(anonymousWarning.startOffset)
+        val fixes = myFixture.availableIntentions.map { it.text }.filter { it.contains("ArchUnit") }
+        assertTrue(fixes.toString(), fixes.isNotEmpty() && fixes.all { it.startsWith(ArchUnitLensBundle.message("quickfix.goto.family")) })
+
+        val types = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiClass::class.java).associateBy { it.name }
+        fun implicitSignatures(name: String) = ImplicitMembers.of(checkNotNull(types[name]) { name }).map { it.signature }
+        assertEquals(listOf("Step()"), implicitSignatures("Step"))
+        assertEmpty(implicitSignatures("DeclaredStep"))
+        assertEmpty(implicitSignatures("Shape"))
+        // The class body of an enum constant gets a private constructor, so it satisfies `bePrivate()`.
+        val enumConstantBody = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiEnumConstantInitializer::class.java).single()
+        assertTrue(ImplicitMembers.of(enumConstantBody).single().member.hasModifierProperty(PsiModifier.PRIVATE))
+    }
+
+    fun testSuppressionOnTheEnclosingMethodHidesAnonymousAndLocalClassConstructorWarnings() {
+        // Only the anonymous class outside the suppressed method is reported.
+        assertEquals(listOf(Triple("Runnable", "ctor_constructors_are_private", null)), warnings("com/example/ctor/SuppressedFactory.java"))
+        val warning = myFixture.doHighlighting().archUnitLensWarnings().single()
+        val unsuppressed = myFixture.file.text.indexOf("unsuppressed()")
+        assertTrue(warning.startOffset > unsuppressed)
     }
 
     fun testAnonymousClassEnumAndFinalFactsFollowTheClassFile() {
@@ -257,6 +326,10 @@ private val implicitMemberSources = listOf(
     "com/example/mem/Shapes.java" to "Shapes.java",
     "com/example/pkg/package-info.java" to "pkg-package-info.java",
     "com/example/pkg/PkgService.java" to "PkgService.java",
+    "com/example/annotated/package-info.java" to "annotated-package-info.java",
+    "com/example/ctor/Factory.java" to "Factory.java",
+    "com/example/ctor/SuppressedFactory.java" to "SuppressedFactory.java",
+    "com/example/support/Base.java" to "Base.java",
     "com/tngtech/archunit/core/domain/JavaModifier.java" to "JavaModifier.java",
 )
 
