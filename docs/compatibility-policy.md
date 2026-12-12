@@ -24,7 +24,7 @@ The release lines are those of IntelliJ IDEA. Other IntelliJ-based IDEs that bun
 
 - Compile target: the latest patch of the `since-build` release line.
 - Kotlin `apiVersion`: the Kotlin standard library bundled with the `since-build` release line, because the plugin ships without its own.
-- JDK: 21 for builds, tests, and Plugin Verifier.
+- JDK: 21 runs Gradle, compiles the plugin, and runs Plugin Verifier. The tests run on the JetBrains Runtime bundled with the IntelliJ IDEA release under test.
 
 ## IntelliJ Platform API usage
 

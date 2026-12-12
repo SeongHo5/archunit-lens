@@ -5,7 +5,7 @@ Thanks for helping improve ArchUnit Lens. The plugin is intentionally conservati
 ## Development environment
 
 - Use JDK 21 for local builds and tests, matching the repository's CI baseline and configured Kotlin toolchain.
-- `JAVA_HOME` selects the JDK that launches Gradle. The Kotlin Gradle plugin uses the configured JDK 21 toolchain for compilation and tests; keeping both on JDK 21 matches CI and avoids relying on a separate local toolchain installation.
+- `JAVA_HOME` selects the JDK that launches Gradle. The Kotlin Gradle plugin compiles with the configured JDK 21 toolchain, and the tests run on the JetBrains Runtime bundled with the IntelliJ IDEA release they run against; keeping `JAVA_HOME` and the toolchain on JDK 21 matches CI and avoids relying on a separate local toolchain installation.
 - Use the Gradle wrapper from the repository root.
 
 ```powershell
