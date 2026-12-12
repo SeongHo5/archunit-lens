@@ -81,6 +81,24 @@ An `@ArchTest` field that is not `static final` is not reported: archunit-junit 
 
 Out of scope for the rule lint: whether a package pattern or a selector matches any project class, rule classes that no test runs, notices for anonymous and nested classes, and duplicate or contradicting rules.
 
+## Suppression
+
+IDE suppression does not affect the ArchUnit test result: suppressing `ArchUnitLens` hides only the editor warning while the ArchUnit test still reports the violation, and suppressing `ArchUnitLensRuleLint` leaves the rule as written. The platform's suppression actions stay available for both inspections, with no option to remove them: they are what every inspection offers, and ArchUnit Lens does not read freeze stores, `archunit_ignore_patterns.txt`, or every placement of `@ArchIgnore`, so a warning can stand on a violation that the ArchUnit test accepts. A third inspection, `ArchUnitLensSuppression` (**Suppressed ArchUnit Lens warning**, weak warning, enabled by default), marks the id at each place where one of the two ids is suppressed. Being a separate inspection, it is not hidden by suppressing `ArchUnitLens` or `ArchUnitLensRuleLint`, only by its own id or by turning it off. It inspects the Java files under production or test source roots, as `ArchUnitLens` does, reads only the inspected file, and builds an empty visitor for a file whose text contains neither `ArchUnitLens` nor `SuppressWarnings`. It has no quick fix of its own.
+
+The platform's Java suppressor honors these forms (`ArchUnitLensSuppressionInspectionTest`, with the real JDK so that `java.lang.SuppressWarnings` resolves; without it the annotation does not suppress):
+
+| Form | Suppresses | Notice |
+| --- | --- | --- |
+| `@SuppressWarnings` on a class, method, field, local variable, or parameter, with the id as a string literal, a string constant, an array element, the `value =` attribute, or an element of a comma-separated list such as `"unchecked, ArchUnitLens"` | Yes, everything inside the annotated declaration | On the value |
+| `@SuppressWarnings("ArchUnitLens")` on the package statement of `package-info.java` | No | No |
+| `@SuppressWarnings("ALL")` or `"all"`, `//noinspection ALL`, `@noinspection ALL` | Yes | No |
+| `//noinspection ArchUnitLens` (also in a comma-separated list) directly before a statement | Only warnings in that statement outside nested statements; a comment before an `if` does not reach the statements of its block | On the id |
+| `//noinspection` before a class, method, or field; `/* noinspection ... */` block comment | No | No |
+| `@noinspection ArchUnitLens` tag in the doc comment of a class, method, or field (the first such tag) | Yes | On the id |
+| Another id, including `ArchUnitLensRuleLint` for `ArchUnitLens` warnings and the reverse | No | Only for an id of this plugin, with the message of that inspection |
+
+The rule lint reports only in the initializers of `@ArchTest` fields, so for `ArchUnitLensRuleLint` the annotation on the field or its class and the doc tag of the field suppress, while a `//noinspection` comment before the field does not.
+
 ## Known differences from ArchUnit
 
 The support matrix above lists which rule forms are supported. This section lists the verdicts that differ from real ArchUnit inside a supported form. Rows without an oracle scenario or a test that demonstrates them are marked **under investigation**, so an unlisted form is not guaranteed to agree.
