@@ -40,7 +40,8 @@ annotations and their member values; field accesses, calls, and method reference
 <code>instanceof</code> checks and class literals; and the calls javac generates for try-with-resources, enhanced
 <code>for</code>, enum <code>switch</code>, and record patterns. Accesses are highlighted on the accessed name, other
 dependencies on the type that causes them. Imports, Javadoc, local variable types, casts, type arguments in code, inlined
-constants, array creation, and a class's references to itself produce no warning, because ArchUnit does not see them.
+constants, array creation, a class's references to itself, and constructor calls that do not compile produce no warning,
+because ArchUnit does not see them.
 </p>
 <p>
 Class selectors and conditions on the simple name (<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>,

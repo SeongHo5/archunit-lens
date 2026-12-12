@@ -199,6 +199,34 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         }
     }
 
+    /**
+     * A constructor call warns only when javac compiles it into a call of the constructor. From IntelliJ IDEA 2025.3 the
+     * platform resolves a call of a class without constructors whatever its arguments, the accessibility or
+     * abstractness of the class, or the enclosing instance, so each call that does not compile is paired with one that
+     * does.
+     */
+    fun testConstructorCallsWarnOnlyWhenTheyCompile() {
+        myFixture.addFileToProject("src/test/java/com/example/infrastructure/InfraConstructed.java", testData("InfraConstructed.java"))
+        configure("ConstructorCalls.java")
+        val constructed = "com.example.infrastructure.InfraConstructed"
+
+        assertEquals(
+            listOf(
+                highlightIn("new Infra()") to dependency("constructorCall", INFRA),
+                highlightIn("new InfraConstructed.Concrete()") to dependency("constructorCall", "$constructed\$Concrete"),
+                highlightIn("new InfraConstructed.Visible()") to dependency("constructorCall", "$constructed\$Visible"),
+                highlightIn("NoArguments extends Infra") to dependency("inheritance", INFRA),
+                highlightIn("NoArguments() {\n            super()") to dependency("constructorCall", INFRA),
+                highlightIn("WrongArguments extends Infra") to dependency("inheritance", INFRA),
+                highlightIn("WithEnclosingInstance extends Inner") to dependency("inheritance", "$constructed\$Inner"),
+                highlightIn("(InfraConstructed outer)") to dependency("parameterType", constructed),
+                highlightIn("outer.super()") to dependency("constructorCall", "$constructed\$Inner"),
+                highlightIn("WithoutEnclosingInstance extends Inner") to dependency("inheritance", "$constructed\$Inner"),
+            ),
+            warnings(),
+        )
+    }
+
     fun testAClassDoesNotDependOnItselfButOnItsArrayTypeAndFromItsNestedClasses() {
         configure("SelfReference.java")
 
@@ -317,6 +345,15 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "Wrapper(Infra single)" to "Infra",
             "Infra first" to "Infra",
             "Infra second" to "Infra",
+            "new InfraConstructed.Concrete()" to "Concrete",
+            "new InfraConstructed.Visible()" to "Visible",
+            "NoArguments extends Infra" to "Infra",
+            "NoArguments() {\n            super()" to "super",
+            "WrongArguments extends Infra" to "Infra",
+            "WithEnclosingInstance extends Inner" to "Inner",
+            "(InfraConstructed outer)" to "InfraConstructed",
+            "outer.super()" to "super",
+            "WithoutEnclosingInstance extends Inner" to "Inner",
         )
     }
 }

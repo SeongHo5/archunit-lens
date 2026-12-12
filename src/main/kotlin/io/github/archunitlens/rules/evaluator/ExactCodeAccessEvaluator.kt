@@ -107,33 +107,35 @@ internal object ExactCodeAccessEvaluator {
     }
 
     fun resolveNewExpression(expression: PsiNewExpression): ResolvedConstructorCall? {
-        if (expression.anonymousClass != null) return null
-        val constructor = expression.resolveConstructor()?.takeIf { it.ownerDeclaresConstructors() }
-        if (constructor != null) {
-            val ownerQualifiedName = expression.type?.erasedJvmTypeName() ?: return null
-            val targetClass = constructor.containingClass ?: return null
-            if (PsiUtil.isInnerClass(targetClass) && !targetClass.canInstantiateAt(expression)) return null
-            val parameterTypes = targetClass.constructorParameterTypeQualifiedNames(constructor) ?: return null
-            return ResolvedConstructorCall(ownerQualifiedName, parameterTypes)
-        }
-        return expression.resolveImplicitDefaultConstructor()
+        val (targetClass, constructor) = expression.checkedConstructor() ?: return null
+        val ownerQualifiedName = if (constructor == null) targetClass.jvmBinaryName else expression.type?.erasedJvmTypeName()
+        val parameterTypes = targetClass.constructorParameterTypeQualifiedNames(constructor) ?: return null
+        return ResolvedConstructorCall(ownerQualifiedName ?: return null, parameterTypes)
     }
 
     fun resolveExplicitConstructorCall(call: PsiMethodCallExpression): ResolvedConstructorCall? {
-        val referenceName = call.methodExpression.referenceName
-        if (referenceName != "this" && referenceName != "super") return null
-        val constructor = call.resolveMethod()?.takeIf { it.isConstructor && it.ownerDeclaresConstructors() }
-        if (constructor == null) return call.resolveImplicitDefaultSuperConstructor(referenceName)
-        val ownerQualifiedName = if (referenceName == "this") {
+        val (targetClass, constructor) = call.checkedConstructor() ?: return null
+        val ownerQualifiedName = if (call.methodExpression.referenceName == "this") {
             PsiTreeUtil.getParentOfType(call, PsiClass::class.java)?.jvmBinaryName
         } else {
-            constructor.containingClass?.jvmBinaryName
+            targetClass.jvmBinaryName
         } ?: return null
-        val targetClass = constructor.containingClass ?: return null
-        if (referenceName == "super" && !targetClass.hasValidSuperEnclosingInstance(call)) return null
         val parameterTypes = targetClass.constructorParameterTypeQualifiedNames(constructor) ?: return null
         return ResolvedConstructorCall(ownerQualifiedName, parameterTypes)
     }
+
+    /**
+     * The class whose constructor [expression] calls, through the same checks as [resolveNewExpression] but without
+     * its signature, or `null` for an anonymous class or a call that is not proven to compile.
+     */
+    fun constructedClass(expression: PsiNewExpression): PsiClass? = expression.checkedConstructor()?.first
+
+    /**
+     * The class whose constructor the `this(...)` or `super(...)` call [call] runs, through the same checks as
+     * [resolveExplicitConstructorCall] but without its signature, or `null` for any other call or a call that is not
+     * proven to compile.
+     */
+    fun constructedClass(call: PsiMethodCallExpression): PsiClass? = call.checkedConstructor()?.first
 
     fun matches(condition: ConditionExpr.AccessField, access: ResolvedFieldAccess): Boolean = condition.ownerQualifiedName == access.ownerQualifiedName &&
         condition.fieldName == access.fieldName
@@ -145,19 +147,36 @@ internal object ExactCodeAccessEvaluator {
     fun matches(condition: ConditionExpr.CallConstructor, call: ResolvedConstructorCall): Boolean = condition.ownerQualifiedName == call.ownerQualifiedName &&
         condition.parameterTypeQualifiedNames == call.parameterTypeQualifiedNames
 
-    private fun PsiNewExpression.resolveImplicitDefaultConstructor(): ResolvedConstructorCall? {
+    /** The created class and the declared constructor that this call proves, which is `null` for an implicit default constructor. */
+    private fun PsiNewExpression.checkedConstructor(): Pair<PsiClass, PsiMethod?>? {
+        if (anonymousClass != null) return null
+        val constructor = resolveConstructor()?.takeIf { it.ownerDeclaresConstructors() }
+            ?: return implicitDefaultConstructorClass()?.let { it to null }
+        val targetClass = constructor.containingClass ?: return null
+        if (PsiUtil.isInnerClass(targetClass) && !targetClass.canInstantiateAt(this)) return null
+        return targetClass to constructor
+    }
+
+    /** The class whose constructor this `this(...)` or `super(...)` call proves, with the constructor as in [PsiNewExpression.checkedConstructor]. */
+    private fun PsiMethodCallExpression.checkedConstructor(): Pair<PsiClass, PsiMethod?>? {
+        val referenceName = methodExpression.referenceName
+        if (referenceName != "this" && referenceName != "super") return null
+        val constructor = resolveMethod()?.takeIf { it.isConstructor && it.ownerDeclaresConstructors() }
+            ?: return implicitDefaultSuperConstructorClass(referenceName)?.let { it to null }
+        val targetClass = constructor.containingClass ?: return null
+        if (referenceName == "super" && !targetClass.hasValidSuperEnclosingInstance(this)) return null
+        return targetClass to constructor
+    }
+
+    private fun PsiNewExpression.implicitDefaultConstructorClass(): PsiClass? {
         if (!hasEmptyCompleteArgumentList()) return null
         val classResult = classReference?.advancedResolve(false) ?: return null
         if (!classResult.isValidResult || !classResult.isAccessible) return null
         val targetClass = classResult.element as? PsiClass ?: return null
-        if (!targetClass.hasImplicitDefaultConstructor() || !targetClass.canInstantiateAt(this)) return null
-        val parameterTypes = targetClass.constructorParameterTypeQualifiedNames() ?: return null
-        return ResolvedConstructorCall(targetClass.jvmBinaryName ?: return null, parameterTypes)
+        return targetClass.takeIf { it.hasImplicitDefaultConstructor() && it.canInstantiateAt(this) }
     }
 
-    private fun PsiMethodCallExpression.resolveImplicitDefaultSuperConstructor(
-        referenceName: String,
-    ): ResolvedConstructorCall? {
+    private fun PsiMethodCallExpression.implicitDefaultSuperConstructorClass(referenceName: String): PsiClass? {
         if (referenceName != "super" || !hasEmptyCompleteArgumentList()) return null
         val enclosingConstructor = PsiTreeUtil.getParentOfType(this, PsiMethod::class.java) ?: return null
         if (!enclosingConstructor.isConstructor ||
@@ -167,9 +186,7 @@ internal object ExactCodeAccessEvaluator {
         }
         val sourceClass = enclosingConstructor.containingClass?.takeUnless { it.isEnum || it.isRecord } ?: return null
         val targetClass = sourceClass.accessibleDirectSuperClass() ?: return null
-        if (!targetClass.hasImplicitDefaultConstructor() || !targetClass.hasValidSuperEnclosingInstance(this)) return null
-        val parameterTypes = targetClass.constructorParameterTypeQualifiedNames() ?: return null
-        return ResolvedConstructorCall(targetClass.jvmBinaryName ?: return null, parameterTypes)
+        return targetClass.takeIf { it.hasImplicitDefaultConstructor() && it.hasValidSuperEnclosingInstance(this) }
     }
 
     private fun com.intellij.psi.PsiCall.hasEmptyCompleteArgumentList(): Boolean {

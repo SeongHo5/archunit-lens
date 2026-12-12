@@ -124,7 +124,7 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 - Kotlin ArchUnit rule parsing 또는 Kotlin target-source inspection
 - import, Javadoc, local variable 타입, cast 등 source에만 있는 reference의 dependency 경고. ArchUnit이 보지 않기 때문입니다.
 - enum `switch`의 switch-map class나 bridge method처럼 컴파일러가 생성한 class·member에만 있는 dependency ([#251](https://github.com/SeongHo5/archunit-lens/issues/251))
-- resolve되지 않는 dependency reference. resolve 실패는 의도적으로 warning을 만들지 않습니다.
+- resolve되지 않는 dependency reference와 컴파일되지 않는 생성자 호출(예: 선언된 생성자가 없는 클래스의 `new Target(1)`). resolve 실패는 의도적으로 warning을 만들지 않습니다.
 - access `Where` predicate, exact access rule의 method reference, call graph, bytecode 분석, 완전한 literal class schema가 아닌 method/constructor access argument
 - 문서화된 positive/negative declaration subset 밖의 임의 member rule
 - exact code-access subset 밖의 positive/class condition `orShould()`(bounded negative `noFields()`/`noMethods()` condition tree는 지원)

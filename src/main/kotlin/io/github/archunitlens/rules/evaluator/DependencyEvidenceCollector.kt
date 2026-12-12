@@ -64,7 +64,8 @@ private const val ITERATOR = "java.util.Iterator"
  * Declarations contribute their inheritance, field, return, parameter, `throws`, and type parameter bound types,
  * raw and with the classes in their type arguments, and the annotations javac keeps in the class file with their
  * member values, defaults included. Code contributes the owner javac records for field accesses, calls, and method
- * and constructor references ([SymbolicAccessOwner]), `instanceof` checks, and class literals, plus the calls javac
+ * and constructor references ([SymbolicAccessOwner]), the class of a constructor call that is proven to compile
+ * ([ExactCodeAccessEvaluator.constructedClass]), `instanceof` checks, and class literals, plus the calls javac
  * generates without a written owner: `close()` of try-with-resources, `iterator()` of an enhanced `for`, `ordinal()`
  * of an enum `switch`, and the accessors of a record pattern. Anything else that names a type, such as an import,
  * Javadoc, a local variable type, a cast, a type argument in code, or an array creation, leaves no dependency.
@@ -157,13 +158,16 @@ internal class DependencyEvidenceCollector(
     }
 
     override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
-        val method = expression.resolveMethod() ?: return
-        val origin = expression.codeOrigin() ?: return
+        val referenceName = expression.methodExpression.referenceName
         val anchor = expression.methodExpression.referenceNameElement ?: expression.methodExpression
-        if (method.isConstructor) {
-            classTarget(method.containingClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, anchor) }
+        if (referenceName == "this" || referenceName == "super") {
+            val constructedClass = ExactCodeAccessEvaluator.constructedClass(expression) ?: return
+            val origin = expression.codeOrigin() ?: return
+            classTarget(constructedClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, anchor) }
             return
         }
+        val method = expression.resolveMethod() ?: return
+        val origin = expression.codeOrigin() ?: return
         ownerTargets(SymbolicAccessOwner.of(expression.methodExpression, method)).forEach {
             emit(origin, it, DependencyCategory.METHOD_CALL, anchor)
         }
@@ -173,7 +177,7 @@ internal class DependencyEvidenceCollector(
         // An array creation is no access, and an anonymous class is created through its own unnamed constructor.
         if (expression.isArrayCreation || expression.anonymousClass != null) return
         val reference = expression.classReference ?: return
-        val createdClass = reference.resolve() as? PsiClass ?: return
+        val createdClass = ExactCodeAccessEvaluator.constructedClass(expression) ?: return
         val origin = expression.codeOrigin() ?: return
         classTarget(createdClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, reference.referenceNameElement ?: reference) }
     }

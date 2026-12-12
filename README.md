@@ -124,7 +124,7 @@ ArchUnit Lens does not execute ArchUnit rules or user/project code. It intention
 - Kotlin ArchUnit rule parsing or Kotlin target-source inspection
 - dependency warnings on imports, Javadoc, local variable types, casts, and other source-only references, because ArchUnit does not see them
 - dependencies that only compiler-generated classes and members hold, such as the switch-map class of an enum `switch` or a bridge method ([#251](https://github.com/SeongHo5/archunit-lens/issues/251))
-- unresolved dependency references; resolve failures intentionally produce no warning
+- unresolved dependency references and constructor calls that do not compile, such as `new Target(1)` for a class without a declared constructor; resolve failures intentionally produce no warning
 - access `Where` predicates, method references in exact access rules, call graphs, bytecode analysis, and method/constructor access arguments that are not complete literal class schemas
 - arbitrary member rules beyond the documented positive and negative declaration subsets
 - positive/class condition `orShould()` outside the exact code-access subset (bounded negative `noFields()`/`noMethods()` condition trees are supported)
