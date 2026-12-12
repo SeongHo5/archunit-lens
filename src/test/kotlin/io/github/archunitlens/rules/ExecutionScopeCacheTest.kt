@@ -2,8 +2,12 @@ package io.github.archunitlens.rules
 
 import com.intellij.openapi.components.service
 import com.intellij.psi.PsiFile
+import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import io.github.archunitlens.testing.withContentRoot
 import java.nio.file.Path
 
 /**
@@ -171,6 +175,32 @@ class ExecutionScopeCacheTest : BasePlatformTestCase() {
         subclass.editText { it.replace("ev.target.a", "ev.target.b") }
         assertEquals(1, service.recollect().parsedRuleCandidateFiles)
         assertEquals(AnalyzeScope.Packages(listOf("ev.target.b")), service.discovery("base_rule").descriptor.scope)
+    }
+
+    fun testSecondClassWithTheSameBinaryNameAddedAndRemoved() {
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
+        addJava(
+            "SubTest",
+            """
+            @AnalyzeClasses(packages = "ev.target.a")
+            public class SubTest extends BaseRules {
+            }
+            """,
+        )
+        myFixture.withContentRoot(module, "second-module-src", ContentRootKind.PRODUCTION_SOURCE) { root ->
+            assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+
+            val duplicate = VfsTestUtil.createFile(
+                root,
+                "ev/tests/SubTest.java",
+                "$HEADER\n@AnalyzeClasses(packages = \"ev.target.b\")\npublic class SubTest extends BaseRules {\n}\n",
+            )
+            assertScope(AnalyzeScope.All)
+            assertEquals(emptyList<ExecutionPath>(), service.discovery("base_rule").executionPaths)
+
+            VfsTestUtil.deleteFile(duplicate)
+            assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
+        }
     }
 
     private fun assertScope(expected: AnalyzeScope) {

@@ -1,9 +1,13 @@
 package io.github.archunitlens.inspections
 
+import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import io.github.archunitlens.testing.withContentRoot
 import java.nio.file.Path
 
 /**
@@ -125,6 +129,35 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         assertWarnedPackages("c07_control", "ev.target.a")
         assertWarnedPackages("c07_rule_in_cycle_a")
     }
+
+    fun testTestClassesWithTheSameBinaryNameKeepTheScopeTheyDeclare() {
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
+        myFixture.addFileToProject("ev/dup/ArchitectureTest.java", duplicatedTestClass("ev.target.a"))
+        // Positive control: alone, the class runs its rule with its own scope.
+        assertWarnedPackages("dup_rule", "ev.target.a")
+
+        myFixture.withContentRoot(module, "second-module-src", ContentRootKind.PRODUCTION_SOURCE) { root ->
+            VfsTestUtil.createFile(root, "ev/dup/ArchitectureTest.java", duplicatedTestClass("ev.target.b"))
+            // Each declaration keeps its own scope; neither takes the execution path of the other.
+            assertWarnedPackages("dup_rule", "ev.target.a", "ev.target.b")
+        }
+    }
+
+    private fun duplicatedTestClass(packageName: String): String = """
+        package ev.dup;
+
+        import com.tngtech.archunit.junit.AnalyzeClasses;
+        import com.tngtech.archunit.junit.ArchTest;
+        import com.tngtech.archunit.lang.ArchRule;
+
+        import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+        @AnalyzeClasses(packages = "$packageName")
+        public class ArchitectureTest {
+            @ArchTest
+            static final ArchRule dup_rule = classes().should().beInterfaces();
+        }
+    """.trimIndent()
 
     private fun addCase(name: String) {
         myFixture.addFileToProject("ev/tests/$name.java", testData("cases/$name.java"))
