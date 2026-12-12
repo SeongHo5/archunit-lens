@@ -74,6 +74,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
             listOf(
                 UnsupportedDeclarationShape.ARCH_TEST_METHOD,
                 UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION,
+                UnsupportedDeclarationShape.UNRESOLVED_RULE_LIBRARY_INCLUSION,
                 UnsupportedDeclarationShape.NOT_AN_ARCH_RULE_TYPE,
                 UnsupportedDeclarationShape.NOT_STATIC,
                 UnsupportedDeclarationShape.NOT_FINAL,
@@ -138,7 +139,11 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
         val discoveries = project.service<ArchRuleProjectService>().discoveries()
 
         assertEquals(
-            mapOf("library_rule" to null, "included" to UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION),
+            mapOf(
+                "library_rule" to null,
+                "included" to UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION,
+                "unresolved" to UnsupportedDeclarationShape.UNRESOLVED_RULE_LIBRARY_INCLUSION,
+            ),
             discoveries.associate { it.ruleName to it.declarationShape() },
         )
     }

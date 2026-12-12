@@ -26,8 +26,11 @@ package dependency ban은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽
 inline되는 상수, 배열 생성, class 자신에 대한 reference, 컴파일되지 않는 생성자 호출은 ArchUnit이 보지 않으므로 경고하지 않습니다.
 </p>
 <p>
-필드나 메서드 또는 이를 직접 선언한 test class에 실제 <code>com.tngtech.archunit.junit.ArchIgnore</code>가 있으면 rule을 discovery, live warning, Rule Overview에서 제외합니다.
-무시된 outer의 독립 nested test class에는 이를 전파하지 않습니다. <code>ArchTests.in(...)</code> 실행 경로와 상속 rule의 ignore 전파는 지원 범위 밖입니다.
+필드나 메서드에 실제 <code>com.tngtech.archunit.junit.ArchIgnore</code>가 직접 또는 meta-annotation으로 있으면 rule을 discovery, live warning, Rule Overview에서 제외합니다.
+rule을 실행하는 test class, <code>ArchTests</code> 포함 field, 포함된 class에 있으면 그 경로로 실행되는 경우만 건너뜁니다.
+test class나 포함된 class가 구현한 interface에 있거나, superclass에 이를 담은 <code>@Inherited</code> annotation이 있어도 건너뛰며, ArchUnit과 마찬가지로 superclass에 직접 있으면 효과가 없습니다.
+JUnit 4 runner는 class나 member에 직접 붙은 <code>@ArchIgnore</code>만 읽으므로, 그 runner로 실행되는 class에서는 이 inspection의 경고가 JUnit 4 실행이 보고하는 위반보다 적을 수 있습니다.
+무시된 outer의 독립 nested test class에는 이를 전파하지 않습니다.
 프로덕션 또는 테스트 source root 아래의 Java 파일만 rule source와 inspection 대상입니다. ArchUnit은 컴파일된 클래스만 분석하므로
 resource 디렉터리의 템플릿처럼 그 밖에 있는 Java 파일은 무시합니다.
 </p>
@@ -67,9 +70,15 @@ SOURCE retention 경로는 일치나 annotation 제거 fix를 만들지 않습�
 <p>
 소스의 non-static member constructor는 바로 바깥 클래스 타입을 첫 JVM parameter로 포함합니다. compiled inner constructor의 시그니처를 확정할 수 없으면 warning을 만들지 않습니다.
 Package scope는 literal/Java 상수 <code>@AnalyzeClasses(packages = ...)</code>와 해석 가능한
-<code>packagesOf</code> class literal의 package를 합칩니다. bare annotation이나 빈 배열은 annotation을 붙인 클래스의 package를 사용합니다.
+<code>packagesOf</code> class literal의 package를 합칩니다. bare annotation이나 빈 배열은 rule을 실행하는 test class의 package를 사용합니다.
 해석할 수 없는 범위 원소, 비어 있지 않은 location provider/import option/개별 클래스, 전체 classpath import가 있으면
 rule 전체를 metadata로만 보존합니다. 프로젝트 provider와 option은 실행하지 않습니다.
+</p>
+<p>
+rule은 ArchUnit JUnit 5 engine처럼 그 rule을 실행하는 test class 범위의 합집합에 적용됩니다.
+<code>@AnalyzeClasses</code>를 직접 또는 runtime에 유지되는 meta-annotation으로 붙인 class는 자기 rule, superclass와 interface에서 상속한 rule,
+<code>@ArchTest ArchTests</code> field로 포함한 class의 rule을 실행합니다. 범위를 증명할 수 없는 test class는 아무것도 더하지 않으며,
+실행하는 test class가 없는 rule은 자기 class의 <code>@AnalyzeClasses</code> 범위나 전체 package를 유지합니다. Rule Overview는 rule을 실행하는 test class를 모두 보여 줍니다.
 </p>
 <p>
 순서와 개수에 관계없이 rule 끝에 붙은 <code>because(...)</code>, <code>as(...)</code>, <code>allowEmptyShould(...)</code> 호출은 보고 대상을 바꾸지 않습니다.
@@ -91,9 +100,16 @@ IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가�
 </p>
 <p>
 평가하는 것은 initializer가 rule call chain이고 <code>ArchRule</code>로 선언된 <code>static final</code> field뿐입니다.
-<code>@ArchTest</code> 메서드, <code>@ArchTest ArchTests</code> 포함, <code>static</code>이나 <code>final</code>이 아닌 field,
+<code>@ArchTest</code> 메서드, <code>@ArchTest ArchTests</code> 포함 field(포함된 rule은 선언된 위치에 표시), <code>static</code>이나 <code>final</code>이 아닌 field,
 <code>ArchRule</code>의 하위 타입으로 선언된 field, initializer가 참조이거나 cast 또는 조건 연산식인 field 같이 annotation이 ArchUnit의 <code>@ArchTest</code>로 resolve되는 나머지 선언은
 Rule Overview에 형태를 알려 주는 reason과 함께 표시되지만, 평가하지 않으며 warning을 만들지 않습니다.
+</p>
+<p>
+IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. <code>@SuppressWarnings("ArchUnitLens")</code> 등으로
+<code>ArchUnitLens</code>를 억제하면 에디터의 warning만 숨겨지고, ArchUnit 테스트는 여전히 위반을 보고합니다. ArchUnit Lens는
+freeze store, <code>archunit_ignore_patterns.txt</code>, 모든 위치의 <code>@ArchIgnore</code>를 읽지 않아 ArchUnit 테스트가 받아들이는
+위반에도 warning이 남을 수 있으므로 억제 동작은 그대로 제공합니다. 별도 inspection인 <b>억제된 ArchUnit Lens 경고</b>
+(<code>ArchUnitLensSuppression</code>)가 이 id를 억제한 위치를 표시합니다.
 </p>
 </body>
 </html>

@@ -1,6 +1,8 @@
 package com.example.rules;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
+// The fixture directories do not match the package, so the import resolves the included class.
+import com.example.rules.LibraryRules;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.junit.ArchTests;
 import com.tngtech.archunit.lang.ArchRule;

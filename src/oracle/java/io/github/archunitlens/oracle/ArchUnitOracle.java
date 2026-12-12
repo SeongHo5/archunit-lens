@@ -50,7 +50,10 @@ import java.util.stream.Stream;
  * same sources. A rule whose {@code that()} clause selects no class also gets an
  * {@value #EMPTY_SHOULD_MARKER} line, so that the comparison can tell it from a rule that passes. Every
  * identifier of {@value #PACKAGE_IDENTIFIERS_FILE} gets a {@value #PACKAGE_IDENTIFIER_MARKER} line with the result
- * of {@link PackageMatcher#of(String)}.
+ * of {@link PackageMatcher#of(String)}. The identifiers that {@link PackagePatternCases} generates get a
+ * {@value #GENERATED_PACKAGE_PATTERN_MARKER} line with the same result and, when {@code PackageMatcher.of} accepts
+ * them, one {@value #GENERATED_PACKAGE_MATCH_MARKER} line per generated package name with the result of
+ * {@link PackageMatcher#matches(String)}.
  *
  * <p>A scenario whose {@value #RULES_FILE_NAME} starts a line with {@code // Requires javac <version>} uses
  * language features older compilers reject. A javac below that version skips it and writes one
@@ -66,6 +69,9 @@ public final class ArchUnitOracle {
     static final String PACKAGE_IDENTIFIERS_FILE = "package-identifiers.txt";
     static final String REQUIRES_JAVAC_MARKER = "requires-javac";
     private static final Pattern REQUIRES_JAVAC = Pattern.compile("^// Requires javac (\\d+)\\b", Pattern.MULTILINE);
+    static final String GENERATED_PACKAGE_SEED_MARKER = "generated-package-seed";
+    static final String GENERATED_PACKAGE_PATTERN_MARKER = "generated-package-pattern";
+    static final String GENERATED_PACKAGE_MATCH_MARKER = "generated-package-match";
     private static final String SCENARIOS_DIRECTORY = "scenarios";
     private static final String SUPPORT_DIRECTORY = "support";
     private static final String ARCH_TEST_ANNOTATION = "com.tngtech.archunit.junit.ArchTest";
@@ -101,7 +107,9 @@ public final class ArchUnitOracle {
                 + " javac=" + System.getProperty("java.version"));
         lines.add("# scenario\trule\tclass\tviolated, or " + EMPTY_SHOULD_MARKER + "\tscenario\trule, or "
                 + PACKAGE_IDENTIFIER_MARKER + "\t\"identifier\"\taccepted, or " + PACKAGE_IDENTIFIER_MARKER
-                + "\t\"identifier\"\trejected\tdetail");
+                + "\t\"identifier\"\trejected\tdetail, or " + GENERATED_PACKAGE_PATTERN_MARKER
+                + "\tindex\t\"identifier\"\taccepted or rejected\tdetail, or " + GENERATED_PACKAGE_MATCH_MARKER
+                + "\tindex\t\"package\"\tmatches");
         int ruleCount = 0;
         int verdictCount = 0;
         for (Path scenario : scenarios) {
@@ -124,12 +132,15 @@ public final class ArchUnitOracle {
         }
         List<String> packageIdentifiers = packageIdentifiers(corpus.resolve(PACKAGE_IDENTIFIERS_FILE));
         packageIdentifiers.forEach(identifier -> lines.add(packageIdentifierVerdict(identifier)));
+        lines.addAll(generatedPackagePatternVerdicts(PackagePatternCases.generate()));
         Files.createDirectories(verdictFile.toAbsolutePath().getParent());
         Files.write(verdictFile, lines, StandardCharsets.UTF_8);
         System.out.printf(
                 Locale.ROOT,
-                "ArchUnit oracle: %d scenarios, %d rules, %d verdicts, %d package identifiers -> %s%n",
-                scenarios.size(), ruleCount, verdictCount, packageIdentifiers.size(), verdictFile);
+                "ArchUnit oracle: %d scenarios, %d rules, %d verdicts, %d package identifiers, %d generated package"
+                        + " identifiers -> %s%n",
+                scenarios.size(), ruleCount, verdictCount, packageIdentifiers.size(), PackagePatternCases.PATTERN_COUNT,
+                verdictFile);
     }
 
     /** Reads the quoted identifiers of {@value #PACKAGE_IDENTIFIERS_FILE}, skipping comments and blank lines. */
@@ -153,10 +164,39 @@ public final class ArchUnitOracle {
      * does not compile, the description without the index and the pattern.
      */
     static String packageIdentifierVerdict(String identifier) {
-        String quoted = "\"" + identifier + "\"";
+        return String.join("\t", PACKAGE_IDENTIFIER_MARKER, packageIdentifierResult(identifier));
+    }
+
+    /**
+     * Records the result of {@link PackageMatcher#of(String)} for every generated identifier, numbered by its index,
+     * and the result of {@link PackageMatcher#matches(String)} for each package name of an accepted identifier.
+     */
+    static List<String> generatedPackagePatternVerdicts(List<PackagePatternCases.Case> cases) {
+        List<String> lines = new ArrayList<>();
+        lines.add(String.join("\t", GENERATED_PACKAGE_SEED_MARKER, Long.toString(PackagePatternCases.SEED)));
+        for (int index = 0; index < cases.size(); index++) {
+            PackagePatternCases.Case generated = cases.get(index);
+            String caseIndex = Integer.toString(index);
+            String result = packageIdentifierResult(generated.pattern());
+            lines.add(String.join("\t", GENERATED_PACKAGE_PATTERN_MARKER, caseIndex, result));
+            if (!result.endsWith("\taccepted")) {
+                continue;
+            }
+            PackageMatcher matcher = PackageMatcher.of(generated.pattern());
+            for (String packageName : generated.packageNames()) {
+                lines.add(String.join("\t", GENERATED_PACKAGE_MATCH_MARKER, caseIndex, quoted(packageName),
+                        Boolean.toString(matcher.matches(packageName))));
+            }
+        }
+        return lines;
+    }
+
+    /** {@code "identifier"<TAB>accepted}, or {@code "identifier"<TAB>rejected<TAB>detail} when {@code PackageMatcher.of} throws. */
+    private static String packageIdentifierResult(String identifier) {
+        String quoted = quoted(identifier);
         try {
             PackageMatcher.of(identifier);
-            return String.join("\t", PACKAGE_IDENTIFIER_MARKER, quoted, "accepted");
+            return String.join("\t", quoted, "accepted");
         } catch (PatternSyntaxException e) {
             return rejected(quoted, e.getDescription());
         } catch (IllegalArgumentException e) {
@@ -164,11 +204,18 @@ public final class ArchUnitOracle {
         }
     }
 
+    private static String quoted(String value) {
+        if (value.contains("\t") || value.contains("\n") || value.contains("\r")) {
+            throw new IllegalStateException("Value does not fit one verdict line: " + value);
+        }
+        return "\"" + value + "\"";
+    }
+
     private static String rejected(String quotedIdentifier, String detail) {
         if (detail.contains("\t") || detail.contains("\n")) {
             throw new IllegalStateException("Detail for " + quotedIdentifier + " does not fit one verdict line: " + detail);
         }
-        return String.join("\t", PACKAGE_IDENTIFIER_MARKER, quotedIdentifier, "rejected", detail);
+        return String.join("\t", quotedIdentifier, "rejected", detail);
     }
 
     private static Map<String, Map<String, Boolean>> evaluate(

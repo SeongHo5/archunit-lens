@@ -44,6 +44,14 @@
                 enabledByDefault="true"
                 level="WARNING"
                 implementationClass="io.github.archunitlens.inspections.ArchUnitLensRuleLintInspection"/>
+        <localInspection
+                language="JAVA"
+                shortName="ArchUnitLensSuppression"
+                key="suppression.display.name"
+                groupKey="inspection.group.name"
+                enabledByDefault="true"
+                level="WEAK WARNING"
+                implementationClass="io.github.archunitlens.inspections.ArchUnitLensSuppressionInspection"/>
         <toolWindow
                 id="ArchUnit Lens"
                 anchor="right"

@@ -114,6 +114,7 @@ class ArchRuleScanMetricsLogTest : BasePlatformTestCase() {
         written.forEach { record ->
             assertEquals(Level.FINE, record.level)
             assertEquals(DEBUG_CATEGORY, record.loggerName)
+            assertTrue(record.message, Regex("executionGraphSearchMs=\\d+, executionGraphBuildMs=\\d+, durationMs=\\d+$").containsMatchIn(record.message))
         }
     }
 

@@ -1,0 +1,242 @@
+package io.github.archunitlens.rules
+
+import com.intellij.openapi.progress.ProgressManager
+
+/** How a test class reaches a rule. */
+enum class ExecutionVia {
+    /** The rule is declared in the test class that runs. */
+    DECLARED,
+
+    /** The test class inherits the rule from a superclass or an interface. */
+    INHERITED,
+
+    /** The test class includes the rule's class through `@ArchTest ArchTests` fields, see [ExecutionPath.inclusions]. */
+    INCLUDED,
+}
+
+/** One `@ArchTest ArchTests` field on an inclusion route and the class it includes, both as JVM binary names. */
+data class InclusionStep(
+    val fieldOwner: String,
+    val fieldName: String,
+    val includedClass: String,
+)
+
+/**
+ * One way ArchUnit's JUnit 5 engine runs a rule: [runnableClass] is the test class whose `@AnalyzeClasses` the engine
+ * finds and whose [scope] it imports, and [via] with [inclusions] says how that class reaches the rule.
+ *
+ * A path whose scope cannot be proven has [AnalyzeScope.Unknown]; [inclusionCycle] marks one whose inclusion route
+ * runs into a cycle, which the engine cannot run (its discovery overflows the stack).
+ */
+data class ExecutionPath(
+    val runnableClass: String,
+    val via: ExecutionVia,
+    val inclusions: List<InclusionStep>,
+    val scope: AnalyzeScope,
+    val inclusionCycle: Boolean = false,
+)
+
+/** The execution paths of every reachable rule, and the rules that some ignored path reaches. */
+internal data class ExecutionGraphResult(
+    val paths: Map<RuleMemberKey, List<ExecutionPath>>,
+    val ignoredKeys: Set<RuleMemberKey>,
+)
+
+/**
+ * Computes which test classes run which `@ArchTest` members, following ArchUnit 1.4.1's JUnit 5 engine
+ * (`ArchUnitTestDescriptor`, `ReflectionUtils`, `ElementResolver` of `archunit-junit5-engine`):
+ *
+ * - A class runs when the depth-first search over `Class.getAnnotations()` finds `@AnalyzeClasses`: the annotations a
+ *   superclass passes on through `@Inherited` come first, then the class's own, each followed through its
+ *   runtime-retained meta-annotations in declaration order, the order javac writes and reflection returns. The first
+ *   `@AnalyzeClasses` found decides the scope.
+ * - It runs the `@ArchTest` members of itself, its superclasses, and all their interfaces, collected in the order
+ *   class, superclass chain (each with its interfaces), then its own interfaces. A member hides a later one of the
+ *   same kind and name; two same-name methods of one class hide each other and both later ones, because their order
+ *   is not defined.
+ * - An `@ArchTest ArchTests` field includes the members of the class passed to `ArchTests.in(...)`, collected the same
+ *   way, transitively, with the scope of the class that runs.
+ * - `@ArchIgnore` skips a path when it is on the class that runs, on an inclusion field or an included class on the
+ *   route, or on the member, directly or as a meta-annotation. A class also counts as ignored when one of its
+ *   interfaces carries it, transitively, or when a superclass carries an `@Inherited` annotation that carries it, as
+ *   JUnit's `AnnotationSupport.findAnnotation` looks it up; `@ArchIgnore` written on a superclass has no effect.
+ *
+ * With `@RunWith(ArchUnitRunner.class)` on the class or a superclass, members reached only through interfaces are not
+ * counted, because the JUnit 4 runner does not collect them. That runner reads `@ArchIgnore` only where it is written
+ * on the class or member; the JUnit 5 lookup above, applied to it too, can only leave rules out.
+ *
+ * [facts] returns the facts of a class by JVM binary name, or `null` when it does not resolve.
+ */
+internal class ExecutionGraph(
+    private val facts: (String) -> ClassFacts?,
+) {
+    private val visibleAnnotations = HashMap<String, List<AnnotationFact>>()
+    private val ignoredClasses = HashMap<String, Boolean>()
+    private val paths = LinkedHashMap<RuleMemberKey, MutableList<ExecutionPath>>()
+    private val ignoredKeys = HashSet<RuleMemberKey>()
+
+    fun compute(candidates: Collection<String>): ExecutionGraphResult {
+        candidates.distinct().forEach(::addPathsFrom)
+        return ExecutionGraphResult(paths.mapValues { it.value.toList() }, ignoredKeys.toSet())
+    }
+
+    private fun addPathsFrom(runnable: String) {
+        ProgressManager.checkCanceled()
+        val runnableFacts = facts(runnable) ?: return
+        val scope = scopeOf(runnableFacts) ?: return
+        val skipInterfaces = !runnableFacts.isInterface && runsWithJunit4Runner(runnableFacts)
+        for ((owner, member) in collectMembers(runnable, skipInterfaces)) {
+            val ignored = isIgnored(runnableFacts) || member.archIgnored
+            val via = if (owner == runnable) ExecutionVia.DECLARED else ExecutionVia.INHERITED
+            record(RuleMemberKey(owner, member.kind, member.name), ExecutionPath(runnable, via, emptyList(), scope), ignored)
+            val target = member.inclusion as? InclusionTarget.Resolved ?: continue
+            val route = Route(runnable, scope)
+            route.include(InclusionStep(owner, member.name, target.binaryName), emptyList(), ignored)
+            route.flush()
+        }
+    }
+
+    /** The paths below one top-level inclusion field; a cycle anywhere below it leaves all of them unproven. */
+    private inner class Route(
+        private val runnable: String,
+        private val scope: AnalyzeScope,
+    ) {
+        private val recorded = ArrayList<Triple<RuleMemberKey, ExecutionPath, Boolean>>()
+        private var cycle = false
+
+        fun include(
+            step: InclusionStep,
+            before: List<InclusionStep>,
+            ignoredBefore: Boolean,
+        ) {
+            ProgressManager.checkCanceled()
+            if (before.any { it.includedClass == step.includedClass } || step.includedClass == runnable) {
+                cycle = true
+                return
+            }
+            val includedFacts = facts(step.includedClass) ?: return
+            val steps = before + step
+            val ignored = ignoredBefore || isIgnored(includedFacts)
+            for ((owner, member) in collectMembers(step.includedClass, skipInterfaces = false)) {
+                val memberIgnored = ignored || member.archIgnored
+                val path = ExecutionPath(runnable, ExecutionVia.INCLUDED, steps, scope)
+                recorded += Triple(RuleMemberKey(owner, member.kind, member.name), path, memberIgnored)
+                val target = member.inclusion as? InclusionTarget.Resolved ?: continue
+                include(InclusionStep(owner, member.name, target.binaryName), steps, memberIgnored)
+            }
+        }
+
+        fun flush() {
+            recorded.forEach { (key, path, ignored) ->
+                record(key, if (cycle) path.copy(scope = AnalyzeScope.Unknown, inclusionCycle = true) else path, ignored)
+            }
+        }
+    }
+
+    private fun record(
+        key: RuleMemberKey,
+        path: ExecutionPath,
+        ignored: Boolean,
+    ) {
+        if (ignored) ignoredKeys += key else paths.getOrPut(key) { ArrayList() } += path
+    }
+
+    /**
+     * JUnit's `findAnnotation(Class, ArchIgnore.class)`: the class's own annotations, its interfaces transitively, and
+     * the `@Inherited` annotations it gets from its superclasses. `@ArchIgnore` is not `@Inherited`, so the superclasses
+     * themselves are not searched.
+     */
+    private fun isIgnored(classFacts: ClassFacts): Boolean = ignoredClasses.getOrPut(classFacts.binaryName) {
+        classFacts.archIgnored || hasIgnoredInterface(classFacts, HashSet()) || inheritsArchIgnore(classFacts)
+    }
+
+    private fun hasIgnoredInterface(
+        classFacts: ClassFacts,
+        visited: MutableSet<String>,
+    ): Boolean = classFacts.interfaces.any { name ->
+        val interfaceFacts = name?.takeIf(visited::add)?.let(facts) ?: return@any false
+        interfaceFacts.archIgnored || hasIgnoredInterface(interfaceFacts, visited)
+    }
+
+    private fun inheritsArchIgnore(classFacts: ClassFacts): Boolean {
+        val seen = hashSetOf(classFacts.binaryName)
+        var current = classFacts.superclass?.takeIf(seen::add)?.let(facts)
+        while (current != null) {
+            if (current.passesOnArchIgnore) return true
+            current = current.superclass?.takeIf(seen::add)?.let(facts)
+        }
+        return false
+    }
+
+    /** The scope the class runs with, or `null` when it does not run: no `@AnalyzeClasses` can be proven on it. */
+    private fun scopeOf(classFacts: ClassFacts): AnalyzeScope? {
+        var unresolvedBefore = false
+        for (annotation in visibleAnnotationsOf(classFacts, HashSet())) {
+            when (val lookup = annotation.lookup) {
+                is AnalyzeClassesLookup.Found -> {
+                    return if (unresolvedBefore) AnalyzeScope.Unknown else lookup.template.resolveFor(classFacts.packageName)
+                }
+                AnalyzeClassesLookup.Unresolved -> unresolvedBefore = true
+                AnalyzeClassesLookup.NotFound -> Unit
+            }
+        }
+        return null
+    }
+
+    /** `Class.getAnnotations()`: the `@Inherited` annotations of the superclass first, then the class's own. */
+    private fun visibleAnnotationsOf(
+        classFacts: ClassFacts,
+        visiting: MutableSet<String>,
+    ): List<AnnotationFact> {
+        visibleAnnotations[classFacts.binaryName]?.let { return it }
+        if (!visiting.add(classFacts.binaryName)) return emptyList()
+        val superclass = if (classFacts.isInterface) null else classFacts.superclass?.let(facts)
+        val result = superclass?.let { visibleAnnotationsOf(it, visiting).filter(AnnotationFact::inherited) }.orEmpty().toMutableList()
+        for (own in classFacts.annotations) {
+            val replaced = result.indexOfFirst { own.typeName != null && it.typeName == own.typeName }
+            if (replaced >= 0) result[replaced] = own else result += own
+        }
+        return result.also { visibleAnnotations[classFacts.binaryName] = it }
+    }
+
+    private fun runsWithJunit4Runner(classFacts: ClassFacts): Boolean {
+        val seen = HashSet<String>()
+        var current: ClassFacts? = classFacts
+        while (current != null && seen.add(current.binaryName)) {
+            if (current.runsWithArchUnitRunner) return true
+            current = current.superclass?.let(facts)
+        }
+        return false
+    }
+
+    /** The members `getAllFields`/`getAllMethods` collect for [type], without the ones a same-kind, same-name member hides. */
+    private fun collectMembers(
+        type: String,
+        skipInterfaces: Boolean,
+    ): List<Pair<String, MemberFact>> {
+        val seen = HashSet<Pair<RuleMemberKind, String>>()
+        val result = ArrayList<Pair<String, MemberFact>>()
+        for (owner in supertypesInOrder(type)) {
+            val ownerFacts = facts(owner) ?: continue
+            if (skipInterfaces && ownerFacts.isInterface) continue
+            val byKey = ownerFacts.members.groupBy { it.kind to it.name }
+            for ((key, members) in byKey) {
+                if (!seen.add(key)) continue
+                members.singleOrNull()?.let { result += owner to it }
+            }
+        }
+        return result
+    }
+
+    private fun supertypesInOrder(type: String): Set<String> {
+        val result = LinkedHashSet<String>()
+        fun visit(name: String) {
+            if (!result.add(name)) return
+            val classFacts = facts(name) ?: return
+            classFacts.superclass?.let(::visit)
+            classFacts.interfaces.forEach { it?.let(::visit) }
+        }
+        visit(type)
+        return result
+    }
+}

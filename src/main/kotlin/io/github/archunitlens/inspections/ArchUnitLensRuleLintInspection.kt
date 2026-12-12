@@ -48,7 +48,9 @@ class ArchUnitLensRuleLintInspection : LocalInspectionTool() {
         if (!ArchRuleSourceFinder.mayContainArchRuleSources(javaFile)) return PsiElementVisitor.EMPTY_VISITOR
 
         // ArchUnit runs every listed field, also the ones that are not static final; an `ArchTests` inclusion has no rule.
-        val ruleFields = ArchRuleSourceFinder.findInFile(javaFile).mapNotNullTo(HashSet()) { source ->
+        // Members of an `@ArchIgnore` class are left out, as before execution paths were followed, whether or not a test
+        // class inherits or includes them; the lint does not depend on which test classes run a rule.
+        val ruleFields = ArchRuleSourceFinder.findInFile(javaFile).filterNot { it.declaringClassIgnored }.mapNotNullTo(HashSet()) { source ->
             when (source) {
                 is ArchRuleSource -> source.fieldPointer.element
                 is UnsupportedArchTestSource ->

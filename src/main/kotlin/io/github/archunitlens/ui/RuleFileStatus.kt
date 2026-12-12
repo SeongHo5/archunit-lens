@@ -33,7 +33,9 @@ import io.github.archunitlens.settings.ArchUnitLensSettings
  * and call highlights.
  *
  * It runs the source finder and parser that project discovery uses, but only on the file that contains the member, so
- * showing the status never starts a project-wide scan. Files that discovery skips (outside Java source roots, in a
+ * showing the status never starts a project-wide scan. It therefore reads the scope of the `@AnalyzeClasses` on the
+ * member's own class and leaves out members of an `@ArchIgnore`d class, without following the test classes that inherit
+ * or include the member. Files that discovery skips (outside Java source roots, in a
  * library, or matched by a scan exclusion) show no status, and nothing is computed while the setting is off.
  */
 internal object RuleFileStatus {
@@ -95,7 +97,7 @@ internal object RuleFileStatus {
 
     private fun discoveriesByMember(file: PsiJavaFile): Map<PsiMember, DiscoveredArchRule> = CachedValuesManager.getCachedValue(file, RULE_FILE_DISCOVERIES) {
         val discoveries = if (ArchRuleSourceFinder.mayContainArchRuleSources(file)) {
-            ArchRuleSourceFinder.findInFile(file).mapNotNull { source ->
+            ArchRuleSourceFinder.findInFile(file).filterNot { it.declaringClassIgnored }.mapNotNull { source ->
                 val member = source.memberPointer.element ?: return@mapNotNull null
                 ArchRuleParser.discover(source)?.let { member to it }
             }.toMap()
