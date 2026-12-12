@@ -8,7 +8,7 @@ import com.intellij.openapi.components.RoamingType
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
-import com.intellij.openapi.components.service
+import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.util.messages.Topic
 
@@ -88,7 +88,7 @@ class ArchUnitLensSettings : PersistentStateComponent<ArchUnitLensSettingsState>
         val overviewChanged = previous.overviewPreferences() != updated.overviewPreferences()
         if (inspectionsChanged || discoveryChanged || ruleFileStatusChanged) {
             ProjectManager.getInstance().openProjects.filterNot { it.isDisposed }
-                .filter { ruleFileStatusChanged || it.service<ArchUnitLensProjectSettings>().followedApplicationValues() }
+                .filter { ruleFileStatusChanged || it.serviceIfCreated<ArchUnitLensProjectSettings>()?.followedApplicationValues() ?: true }
                 .forEach { DaemonCodeAnalyzer.getInstance(it).restart("ArchUnit Lens settings changed") }
         }
         if (inspectionsChanged || discoveryChanged || overviewChanged) {

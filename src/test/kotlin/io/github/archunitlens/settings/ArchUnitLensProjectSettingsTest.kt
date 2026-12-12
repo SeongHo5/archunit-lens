@@ -5,6 +5,7 @@ import com.intellij.codeInsight.daemon.impl.DaemonCodeAnalyzerImpl
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.service
+import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.JDOMUtil
@@ -105,6 +106,21 @@ class ArchUnitLensProjectSettingsTest : BasePlatformTestCase() {
         assertTrue(stored.classNamingRulesEnabled)
         assertFalse(archUnitLensSettingsFor(other).dependencyRulesEnabled)
         assertTrue(archUnitLensSettingsFor(project).dependencyRulesEnabled)
+    }
+
+    fun testApplicationChangeDoesNotCreateTheProjectValuesOfOtherOpenProjects() {
+        val directory = FileUtil.createTempDirectory("archUnitLens", "project").toPath()
+        Disposer.register(testRootDisposable) { directory.toFile().deleteRecursively() }
+        val other = PlatformTestUtil.loadAndOpenProject(directory, testRootDisposable)
+        assertNull(other.serviceIfCreated<ArchUnitLensProjectSettings>())
+        myFixture.configureByText("Plain.java", "class Plain {}")
+        myFixture.doHighlighting()
+        val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
+
+        service<ArchUnitLensSettings>().update { it.dependencyRulesEnabled = false }
+
+        assertNull(other.serviceIfCreated<ArchUnitLensProjectSettings>())
+        assertFalse("A project that follows the application values is refreshed", daemon.isAllAnalysisFinished(myFixture.file))
     }
 
     fun testChangeRefreshesTheProjectOnlyWhenTheValuesHoldingForItChange() {
