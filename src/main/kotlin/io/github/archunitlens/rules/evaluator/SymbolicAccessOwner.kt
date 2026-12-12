@@ -557,8 +557,7 @@ private fun PsiExpression.writtenIntersection(): List<PsiType>? {
     return PsiTreeUtil.getChildrenOfTypeAsList(castType, PsiTypeElement::class.java).takeIf { it.size > 1 }?.map { it.type }
 }
 
-private fun PsiTypeCastExpression.isIntersectionCast(): Boolean =
-    castType?.let { PsiTreeUtil.getChildrenOfTypeAsList(it, PsiTypeElement::class.java).size > 1 } == true
+private fun PsiTypeCastExpression.isIntersectionCast(): Boolean = castType?.let { PsiTreeUtil.getChildrenOfTypeAsList(it, PsiTypeElement::class.java).size > 1 } == true
 
 /** True for a `var` variable and a lambda parameter without a declared type. */
 private fun PsiVariable.hasInferredType(): Boolean = this !is PsiField && typeElement?.isInferredType != false
