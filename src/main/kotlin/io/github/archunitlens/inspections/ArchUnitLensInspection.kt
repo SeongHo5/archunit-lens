@@ -39,7 +39,6 @@ import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
-import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
@@ -571,7 +570,8 @@ private fun LiveArchRule.isEnabledBy(
     settings: ArchUnitLensSettingsState,
 ): Boolean = when (this) {
     is ClassNameSuffixRule -> settings.classNamingRulesEnabled
-    is ClassConventionRule -> predicate.isEnabledBy(settings) && condition.isEnabledBy(settings)
+    // The selector only narrows which classes are checked; the conditions decide which family a rule belongs to.
+    is ClassConventionRule -> condition.isEnabledBy(settings)
     is PackageDependencyBanRule -> settings.dependencyRulesEnabled
     is ForbiddenAnnotationRule,
     is AnnotationExclusivityRule,
@@ -604,38 +604,6 @@ private fun ConditionExpr.contributingCodeAccessConditions(matched: Set<Conditio
         right.contributingCodeAccessConditions(matched),
     ).takeIf { it.isNotEmpty() }?.flatten()?.toSet()
     else -> null
-}
-
-private fun PredicateExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Boolean = when (this) {
-    PredicateExpr.All -> true
-    is PredicateExpr.Leaf -> false
-    is PredicateExpr.AreAnnotatedWith,
-    is PredicateExpr.AreNotAnnotatedWith,
-    is PredicateExpr.AreMetaAnnotatedWith,
-    -> settings.annotationRulesEnabled
-    is PredicateExpr.ResideInPackages,
-    is PredicateExpr.ResideOutsideOfPackages,
-    is PredicateExpr.HaveSimpleNameEndingWith,
-    is PredicateExpr.HaveSimpleNameNotEndingWith,
-    is PredicateExpr.HaveSimpleName,
-    is PredicateExpr.HaveSimpleNameStartingWith,
-    is PredicateExpr.HaveSimpleNameContaining,
-    is PredicateExpr.HaveFullyQualifiedName,
-    is PredicateExpr.HaveNameMatching,
-    -> settings.classNamingRulesEnabled
-    is PredicateExpr.AreInterfaces,
-    is PredicateExpr.AreEnums,
-    is PredicateExpr.AreRecords,
-    is PredicateExpr.HavePosition,
-    is PredicateExpr.HaveVisibility,
-    is PredicateExpr.HaveModifier,
-    is PredicateExpr.AreAssignableTo,
-    is PredicateExpr.AreAssignableFrom,
-    is PredicateExpr.AreAnnotations,
-    is PredicateExpr.Implement,
-    -> settings.interfaceRulesEnabled
-    is PredicateExpr.And -> left.isEnabledBy(settings) && right.isEnabledBy(settings)
-    is PredicateExpr.Or -> left.isEnabledBy(settings) && right.isEnabledBy(settings)
 }
 
 private fun ConditionExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Boolean = when (this) {
