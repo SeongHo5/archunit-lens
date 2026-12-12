@@ -1,10 +1,12 @@
 package io.github.archunitlens.rules.evaluator
 
+import com.intellij.openapi.components.service
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ArchRuleParser
+import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSource
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ClassConventionRule
@@ -39,9 +41,10 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(ClassSubjectEvaluator.appliesToPackage(rule, "com.example.application.order"))
-        assertTrue(ClassSubjectEvaluator.appliesToPackage(rule, "com.example.domain.order"))
-        assertFalse(ClassSubjectEvaluator.appliesToPackage(rule, "com.example.presentation"))
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(listOf(rule.ruleName), service.rulesForPackage("com.example.application.order").map { it.ruleName })
+        assertEquals(listOf(rule.ruleName), service.rulesForPackage("com.example.domain.order").map { it.ruleName })
+        assertTrue(service.rulesForPackage("com.example.presentation").isEmpty())
         assertEquals("..adapter..", ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, "com.example.adapter"))
         assertEquals("..infrastructure..", ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, "com.example.infrastructure"))
         assertNull(ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, "com.example.domain"))

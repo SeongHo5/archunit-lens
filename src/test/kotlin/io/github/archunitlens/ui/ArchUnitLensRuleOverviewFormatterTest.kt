@@ -9,11 +9,13 @@ import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.nio.file.Path
 
 class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
     }
 
@@ -459,7 +461,6 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         )
         val service = project.service<ArchRuleProjectService>()
         val state = service<ArchUnitLensSettings>().state
-        val original = state.excludedPathFragments
         val excludedLine = ArchUnitLensBundle.message("overview.scan.excluded", 1, 0, 1)
         val excludedLinePrefix = ArchUnitLensBundle.message("overview.scan.excluded", "", "", "").substringBefore(':')
         fun render(showDiagnostics: Boolean = true): List<String> = ArchUnitLensRuleOverviewFormatter.render(
@@ -467,22 +468,18 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
             metrics = service.scanMetrics(),
             filter = RuleOverviewFilter(showDiagnostics = showDiagnostics),
         ).lines()
-        try {
-            state.excludedPathFragments = "generated"
-            val excludedOutput = render()
-            assertEquals(listOf("kept_rule"), service.discoveries().map { it.ruleName })
-            assertEquals(1, excludedOutput.count { it == excludedLine })
-            assertEquals(excludedOutput.indexOfFirst { it.startsWith(scanLabelPrefix()) } + 1, excludedOutput.indexOf(excludedLine))
-            assertFalse(render(showDiagnostics = false).any { it.startsWith(excludedLinePrefix) })
+        state.excludedPathFragments = "generated"
+        val excludedOutput = render()
+        assertEquals(listOf("kept_rule"), service.discoveries().map { it.ruleName })
+        assertEquals(1, excludedOutput.count { it == excludedLine })
+        assertEquals(excludedOutput.indexOfFirst { it.startsWith(scanLabelPrefix()) } + 1, excludedOutput.indexOf(excludedLine))
+        assertFalse(render(showDiagnostics = false).any { it.startsWith(excludedLinePrefix) })
 
-            state.excludedPathFragments = ""
-            val unexcludedOutput = render()
-            assertEquals(listOf("excluded_rule", "kept_rule"), service.discoveries().map { it.ruleName }.sorted())
-            assertTrue(unexcludedOutput.any { it.startsWith(scanLabelPrefix()) })
-            assertFalse(unexcludedOutput.any { it.startsWith(excludedLinePrefix) })
-        } finally {
-            state.excludedPathFragments = original
-        }
+        state.excludedPathFragments = ""
+        val unexcludedOutput = render()
+        assertEquals(listOf("excluded_rule", "kept_rule"), service.discoveries().map { it.ruleName }.sorted())
+        assertTrue(unexcludedOutput.any { it.startsWith(scanLabelPrefix()) })
+        assertFalse(unexcludedOutput.any { it.startsWith(excludedLinePrefix) })
     }
 
     fun testEmptyCurrentPackageResultReportsProjectTotalInsteadOfNotDiscovered() {

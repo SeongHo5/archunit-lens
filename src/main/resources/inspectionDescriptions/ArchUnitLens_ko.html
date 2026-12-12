@@ -56,6 +56,10 @@ access predicate, method reference, unsupported sibling은 metadata-only로 유�
 scan metrics는 ArchUnit Lens tool window에서 확인할 수 있습니다.
 </p>
 <p>
+IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가하지 않고 Rule Overview도 새로 고치지 않습니다.
+인덱싱 전에 표시된 warning은 인덱싱이 끝날 때까지 갱신되지 않습니다.
+</p>
+<p>
 평가하는 것은 initializer가 rule call chain이고 <code>ArchRule</code>로 선언된 <code>static final</code> field뿐입니다.
 <code>@ArchTest</code> 메서드, <code>@ArchTest ArchTests</code> 포함, <code>static</code>이나 <code>final</code>이 아닌 field,
 <code>ArchRule</code>의 하위 타입으로 선언된 field, initializer가 참조이거나 cast 또는 조건 연산식인 field 같이 annotation이 ArchUnit의 <code>@ArchTest</code>로 resolve되는 나머지 선언은

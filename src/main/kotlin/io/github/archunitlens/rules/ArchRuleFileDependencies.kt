@@ -71,8 +71,11 @@ internal data class ArchRuleFileEnvironment(
  * consulted name resolved into: `@ArchTest`, `@ArchIgnore`, and `@AnalyzeClasses` declarations,
  * the declared types of `@ArchTest` fields and their supertypes, entry-point owners, class-literal targets, constants
  * and the constants their initializers use, binary string type lookups, the supertypes searched for inherited members, and
- * static-import owners. Compiled library classes change only with the project roots. Dumb-mode
- * transitions invalidate results that may have been computed while indexes were incomplete.
+ * static-import owners. Compiled library classes change only with the project roots. Results are computed only
+ * in smart mode, but smart mode does not mean the indexes are complete: after a root change, files of a new
+ * library are indexed later, and a class that did not resolve before becomes resolvable without any further Java
+ * or root change. The [DumbService] modification count, which advances with every indexing run and every scan
+ * for unindexed files, therefore invalidates the results.
  *
  * A name resolved through an on-demand or implicit `java.lang` import is shadowed by a class with the same
  * simple name that appears in the referencing file's package or in another on-demand imported package, so

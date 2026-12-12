@@ -92,7 +92,7 @@ class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {
         val discovery = ArchRuleParser.discover(source) ?: error("Expected retained metadata")
         assertNull(discovery.liveRule)
         assertEquals(
-            SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint(RawCallExtractor.from(source.initializer).first().name)),
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint(RawCallExtractor.callsWithSource(source.initializer).first().first.name)),
             discovery.descriptor.supportStatus,
         )
     }

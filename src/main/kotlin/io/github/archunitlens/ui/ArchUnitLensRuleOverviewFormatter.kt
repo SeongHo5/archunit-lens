@@ -1,7 +1,6 @@
 package io.github.archunitlens.ui
 
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.rules.ArchRuleIndexingStatus
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
@@ -66,8 +65,6 @@ internal object ArchUnitLensRuleOverviewFormatter {
                     metrics.packageLookupCacheEntries,
                     metrics.packageLookupCacheHits,
                     metrics.packageLookupCacheMisses,
-                    metrics.indexingStatus.label(),
-                    metrics.staleCacheFallback.label(),
                 ),
             )
             if (metrics.excludedCandidateFiles > 0) {
@@ -263,11 +260,6 @@ internal object ArchUnitLensRuleOverviewFormatter {
     private fun RulePolarity.label(): String = when (this) {
         RulePolarity.POSITIVE -> ArchUnitLensBundle.message("overview.polarity.positive")
         RulePolarity.NEGATIVE -> ArchUnitLensBundle.message("overview.polarity.negative")
-    }
-
-    private fun ArchRuleIndexingStatus.label(): String = when (this) {
-        ArchRuleIndexingStatus.SMART -> ArchUnitLensBundle.message("overview.indexing.smart")
-        ArchRuleIndexingStatus.INDEXING -> ArchUnitLensBundle.message("overview.indexing.indexing")
     }
 
     private fun Boolean.label(): String = if (this) {

@@ -3,17 +3,13 @@ package io.github.archunitlens.inspections
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
-import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiImportList
 import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiImportStatementBase
-import com.intellij.psi.PsiJavaCodeReferenceElement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.search.GlobalSearchScope
-import com.intellij.psi.util.PsiTreeUtil
-import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
@@ -140,26 +136,6 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
         val holder = ProblemsHolder(InspectionManager.getInstance(project), countingFile, false)
         ArchUnitLensInspection().buildVisitor(holder, false)
         return resolveCount
-    }
-
-    fun testDependencyImportsAndReferencesStaySafeDuringDumbModeAfterWarmup() {
-        addRuleFixture("dependencyPackageExact")
-        addJavaFixture("com/forbidden/Api.java", "comForbiddenApi.java")
-        myFixture.configureByText("DumbTarget.java", "package com.example; import com.forbidden.Api; class DumbTarget { Api api; }")
-        assertTrue(archUnitWarnings().isNotEmpty())
-
-        DumbModeTestUtils.runInDumbModeSynchronously(project) {
-            val file = myFixture.file as PsiJavaFile
-            val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
-            val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
-            file.importList?.allImportStatements
-                ?.filterIsInstance<PsiImportStatement>()
-                ?.forEach(visitor::visitImportStatement)
-            PsiTreeUtil.findChildrenOfType(file, PsiJavaCodeReferenceElement::class.java)
-                .forEach(visitor::visitReferenceElement)
-
-            assertTrue(holder.results.isEmpty())
-        }
     }
 
     private fun addRuleFixture(name: String) {

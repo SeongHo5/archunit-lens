@@ -24,34 +24,22 @@ import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
 import io.github.archunitlens.settings.ArchUnitLensSettings
-import io.github.archunitlens.settings.ArchUnitLensSettingsState
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.markContentRoot
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
 import java.nio.file.Path
 import javax.swing.JCheckBox
 import javax.swing.JPanel
 
 class RuleFileStatusTest : BasePlatformTestCase() {
-    private lateinit var originalSettings: ArchUnitLensSettingsState
-
     override fun setUp() {
         super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("src/test/java/com/example/Resolved.java", "package com.example; public @interface Resolved {}")
-        val settings = service<ArchUnitLensSettings>()
-        originalSettings = settings.state
-        settings.loadState(ArchUnitLensSettingsState())
-    }
-
-    override fun tearDown() {
-        try {
-            service<ArchUnitLensSettings>().loadState(originalSettings)
-        } catch (error: Throwable) {
-            addSuppressedException(error)
-        } finally {
-            super.tearDown()
-        }
     }
 
     fun testFixtureRulesHaveTheSupportStatusTheOtherTestsRelyOn() {

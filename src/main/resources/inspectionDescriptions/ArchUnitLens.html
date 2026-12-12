@@ -68,6 +68,10 @@ access predicates, method references, and unsupported siblings remain metadata-o
 discovered rules, scopes, reasons, unsupported reasons, and scan metrics.
 </p>
 <p>
+While the IDE is indexing (dumb mode), ArchUnit Lens does not evaluate rules and does not refresh the Rule Overview.
+Warnings shown before indexing are not updated until indexing finishes.
+</p>
+<p>
 Only <code>static final</code> fields declared as <code>ArchRule</code> whose initializer is a rule call chain are evaluated.
 Every other <code>@ArchTest</code> field or method whose annotation resolves to ArchUnit's <code>@ArchTest</code>, such as an <code>@ArchTest</code> method, an <code>@ArchTest ArchTests</code> inclusion,
 a field that is not <code>static</code> or not <code>final</code>, a field declared as a subtype of <code>ArchRule</code>, or a field whose
