@@ -1,0 +1,8 @@
+# Check out text files with LF on every platform, matching .editorconfig.
+* text=auto eol=lf
+
+# The Gradle wrapper task and Dependabot write batch files with CRLF; keep their bytes as committed.
+*.bat -text
+
+*.jar binary
+*.png binary
