@@ -49,6 +49,7 @@ internal class CachedExecutionGraph(
             cached: CachedExecutionGraph?,
             ruleClassNames: Collection<String>,
             environment: ArchRuleFileEnvironment,
+            classLookups: ClassPresenceLookups,
             searchSettings: String,
             isDiscoverable: (VirtualFile) -> Boolean,
         ): CachedExecutionGraph {
@@ -63,7 +64,7 @@ internal class CachedExecutionGraph(
             val searchNanos = if (reusableSearch == null) System.nanoTime() - searchStartedAt else 0
             val searchedIn = reusableSearch?.searchedIn ?: environment
             val candidates = (searchCandidates + ruleClassNames).distinct().sorted()
-            val previous = ClassFactsLookup(project, environment, cached?.classes.orEmpty())
+            val previous = ClassFactsLookup(project, environment, cached?.classes.orEmpty(), classLookups)
             if (cached != null && cached.candidates == candidates) {
                 val revalidated = HashMap<String, CachedClassFacts>()
                 if (cached.classes.keys.all { name -> previous.revalidated(name)?.also { revalidated[name] = it } != null }) {
@@ -146,7 +147,8 @@ internal class CachedExecutionGraph(
  * project and its libraries that declare the name's top-level class, is not 1. A name declared more than once, as in
  * two modules that each have their own `com.example.ArchitectureTest`, is left out of the graph, because the plugin
  * cannot tell which of them a test run loads; the rules of those classes keep the scope they declare. [dependencies]
- * are the files the facts were read from.
+ * are the files the facts were read from. A count other than 1 is taken again after any PSI change, a count of 1 only
+ * after a Java, VFS structure, root, or indexing change.
  */
 internal class CachedClassFacts(
     val facts: ClassFacts?,
@@ -160,11 +162,14 @@ internal class CachedClassFacts(
         project: Project,
         environment: ArchRuleFileEnvironment,
         scope: GlobalSearchScope,
+        classLookups: ClassPresenceLookups,
     ): CachedClassFacts? {
-        val revalidatedDependencies = dependencies?.let { it.revalidate(PsiManager.getInstance(project), environment) ?: return null }
+        val revalidatedDependencies = dependencies?.let { it.revalidate(PsiManager.getInstance(project), environment, classLookups) ?: return null }
+        // A name found other than once can change its count through a declaration in another language as well.
         val recount = countedIn.javaDeclarationsMayDifferFrom(environment) ||
             countedIn.projectRootModificationCount != environment.projectRootModificationCount ||
-            countedIn.dumbModeModificationCount != environment.dumbModeModificationCount
+            countedIn.dumbModeModificationCount != environment.dumbModeModificationCount ||
+            (classCount != 1 && countedIn.psiModificationCount != environment.psiModificationCount)
         if (recount && classCount(project, findClassByBinaryName(project, binaryName, scope), scope) != classCount) return null
         return if (!recount && revalidatedDependencies === dependencies) this else CachedClassFacts(facts, classCount, revalidatedDependencies, environment)
     }
@@ -202,13 +207,14 @@ internal class ClassFactsLookup(
     private val project: Project,
     private val environment: ArchRuleFileEnvironment,
     private val previous: Map<String, CachedClassFacts>,
+    private val classLookups: ClassPresenceLookups,
 ) {
     private val scope = GlobalSearchScope.allScope(project)
     private val revalidated = HashMap<String, CachedClassFacts?>()
 
     fun revalidated(binaryName: String): CachedClassFacts? {
         if (binaryName in revalidated) return revalidated[binaryName]
-        return previous[binaryName]?.revalidated(binaryName, project, environment, scope).also { revalidated[binaryName] = it }
+        return previous[binaryName]?.revalidated(binaryName, project, environment, scope, classLookups).also { revalidated[binaryName] = it }
     }
 
     fun current(binaryName: String): CachedClassFacts = revalidated(binaryName)
