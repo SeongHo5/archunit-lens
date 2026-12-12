@@ -16,16 +16,3 @@
 * | resideOutsideOfPackage({args}) | resideOutsideOfPackages({args}) | on purpose: resideOutsideOfPackage and resideOutsideOfPackages are one node (RuleIr.kt)
 descriptor-exact | resideInAPackage({args}) | resideInAPackage({args}) | #180: the exact handlers assemble their own strings instead of rendering the node
 descriptor-exact | areDeclaredInClassesThat({args}) | areDeclaredInClassesThat.{args} | #180: the exact handlers assemble their own strings instead of rendering the node
-descriptor-member | bePackagePrivate | bePackage-private | #179
-descriptor-member | notBePackagePrivate | notBePackage-private | #179
-evaluator | bePrivate | be private | #179 (one generator: #180)
-evaluator | notBePrivate | notBe private | #179 (one generator: #180)
-evaluator | bePublic | be public | #179 (one generator: #180)
-evaluator | notBePublic | notBe public | #179 (one generator: #180)
-evaluator | beProtected | be protected | #179 (one generator: #180)
-evaluator | notBeProtected | notBe protected | #179 (one generator: #180)
-evaluator | bePackagePrivate | be package-private | #179 (one generator: #180)
-evaluator | notBePackagePrivate | notBe package-private | #179 (one generator: #180)
-evaluator | notBeStatic | notBe static | #179 (one generator: #180)
-evaluator | beFinal | be final | #179 (one generator: #180)
-evaluator | notBeFinal | notBe final | #179 (one generator: #180)

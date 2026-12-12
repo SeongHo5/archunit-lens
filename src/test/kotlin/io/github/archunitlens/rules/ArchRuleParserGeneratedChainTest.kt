@@ -87,15 +87,6 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
         assertTrue("No valid chain stayed metadata-only", outcomes.any { !it.live && it.invalidJava == null })
     }
 
-    fun testKnownInvalidNamesStillBecomeLiveRules() {
-        KNOWN_INVALID_NAMES.filterKeys { it in KNOWN_NAMES }.forEach { (name, issue) ->
-            val chain = Chain(listOf(Call("noMethods"), Call("should"), Call(name, listOf("\"m\""))))
-            val outcome = outcomes(rulesFile("KnownInvalidRules${shrinkFiles++}", listOf(chain)), 1).single()
-            assertNotNull("${chain.render()} is valid Java now", outcome.invalidJava)
-            assertTrue("${chain.render()} is no longer a live rule; if $issue fixed it, delete the entry", outcome.live)
-        }
-    }
-
     private data class Outcome(
         val thrown: Throwable?,
         val discovered: DiscoveredArchRule?,
@@ -112,8 +103,7 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
                 rule.ruleName != ruleName -> "discovered as '${rule.ruleName}'"
                 supported != live -> "descriptor status ${rule.descriptor.supportStatus} with live rule ${rule.liveRule}"
                 live && chain.unknownNames().isNotEmpty() -> "live rule ${rule.liveRule} with unknown calls ${chain.unknownNames()}"
-                live && invalidJava != null && chain.calls.none { it.name in KNOWN_INVALID_NAMES } ->
-                    "live rule ${rule.liveRule}, but the chain is not valid Java: $invalidJava"
+                live && invalidJava != null -> "live rule ${rule.liveRule}, but the chain is not valid Java: $invalidJava"
                 else -> null
             }
         }
@@ -314,14 +304,6 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
             ).sorted()
 
         val KNOWN_NAMES: Set<String> = ARCHUNIT_SUBJECT_ENTRY_POINTS + ArchRuleParser.ARGUMENT_EXPECTATION_NAMES + LEAF_NAMES + MODIFIERS
-
-        /**
-         * Names that a parser table accepts although ArchUnit declares no such method at that position, with the issue
-         * that removes them. A chain with such a call is still checked for every other invariant, and
-         * [testKnownInvalidNamesStillBecomeLiveRules] pins the defect. The entry becomes inert once the name leaves the
-         * tables, because chains are built from them.
-         */
-        val KNOWN_INVALID_NAMES = mapOf("notHaveNameMatching" to "#276")
 
         val SYNTHETIC_NAMES = listOf("zzUnknownLeaf", "beSomethingElse", "areNotQuiteInterfaces")
         val STRINGS = listOf("\"..a..\"", "\"Impl\"", "\"com.example.Base\"", "\"m.*\"", "\"..(\"", "\"\"", "\"run\"")
