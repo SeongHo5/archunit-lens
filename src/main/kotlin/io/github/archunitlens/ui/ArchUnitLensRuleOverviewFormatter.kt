@@ -278,6 +278,9 @@ internal object ArchUnitLensRuleOverviewFormatter {
             "${if (expected) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
         is PredicateExpr.HaveSimpleNameContaining ->
             "${if (expected) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
+        is PredicateExpr.HaveFullyQualifiedName ->
+            "${if (expected) "haveFullyQualifiedName" else "doNotHaveFullyQualifiedName"}($name)"
+        is PredicateExpr.HaveNameMatching -> "${if (expected) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"
@@ -303,6 +306,9 @@ internal object ArchUnitLensRuleOverviewFormatter {
             "${if (required) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
         is ConditionExpr.HaveSimpleNameContaining ->
             "${if (required) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
+        is ConditionExpr.HaveFullyQualifiedName ->
+            "${if (required) "haveFullyQualifiedName" else "notHaveFullyQualifiedName"}($name)"
+        is ConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
         is ConditionExpr.BeInterfaces -> if (required) "beInterfaces" else "notBeInterfaces"
         is ConditionExpr.BeEnums -> if (required) "beEnums" else "notBeEnums"
         is ConditionExpr.BeRecords -> if (required) "beRecords" else "notBeRecords"

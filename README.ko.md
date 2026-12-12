@@ -55,7 +55,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 - forbidden annotation rule
 - annotation exclusivity rule
 - positive/negative annotation, literal meta-annotation, single/any package(동일 클래스의 안전한 `private static final` literal `String[]` 포함), suffix/not-suffix, interface/non-interface, enum/non-enum, record/non-record, `JavaModifier.FINAL` 조건으로 구성한 static class convention
-- 단순 이름에 대한 class selector와 condition(`haveSimpleName`, `haveSimpleNameStartingWith`, `haveSimpleNameContaining`과 각각의 부정형). 단순 이름은 ArchUnit이 클래스 파일에서 읽는 값을 따르므로 익명 클래스는 빈 문자열이고, 이름에 `$`가 들어간 top-level 클래스에는 warning을 표시하지 않습니다
+- 단순 이름(`haveSimpleName`, `haveSimpleNameStartingWith`, `haveSimpleNameContaining`)과 fully qualified name(`haveFullyQualifiedName`, `haveNameMatching`)에 대한 class selector와 condition, 그리고 각각의 부정형. 이름은 ArchUnit이 클래스 파일에서 읽는 값을 따릅니다. 익명 클래스의 단순 이름은 빈 문자열이고, fully qualified name은 `com.example.Outer$Nested` 같은 binary name입니다. 소스만으로는 이름을 확정할 수 없으므로 이름에 `$`가 들어간 top-level 클래스에는 단순 이름 warning을, local 클래스와 익명 클래스에는 fully qualified name warning을 표시하지 않습니다
 - 모든 leaf가 정적으로 지원될 때 left-associative class predicate `and()` / `or()`와 독립적인 `andShould()` condition
 - `beAssignableTo(...)` 대상이 resolve되는 QueryMapper 형태 interface rule
 - 클래스 파일에 남는 direct annotation과 전이적으로 합성된 annotation을 포함한 literal class/method meta-annotation rule(CLASS/RUNTIME 또는 기본 CLASS retention, SOURCE 경로 제외)

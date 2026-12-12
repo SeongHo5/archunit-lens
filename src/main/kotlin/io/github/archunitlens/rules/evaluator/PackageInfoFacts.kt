@@ -39,6 +39,8 @@ internal object PackageInfoFacts {
         is PredicateExpr.HaveSimpleName -> (SIMPLE_NAME == predicate.name) == predicate.expected
         is PredicateExpr.HaveSimpleNameStartingWith -> SIMPLE_NAME.startsWith(predicate.prefix) == predicate.expected
         is PredicateExpr.HaveSimpleNameContaining -> SIMPLE_NAME.contains(predicate.infix) == predicate.expected
+        is PredicateExpr.HaveFullyQualifiedName -> (binaryName(packageName) == predicate.name) == predicate.expected
+        is PredicateExpr.HaveNameMatching -> predicate.compiledPattern.matches(binaryName(packageName)) == predicate.expected
         is PredicateExpr.AreInterfaces -> predicate.expected
         is PredicateExpr.AreEnums -> !predicate.expected
         is PredicateExpr.AreRecords -> !predicate.expected
@@ -81,6 +83,18 @@ internal object PackageInfoFacts {
             ClassConditionViolation.MissingInfix(condition.infix),
             ClassConditionViolation.ForbiddenInfix(condition.infix),
         )
+        is ConditionExpr.HaveFullyQualifiedName -> requirement(
+            binaryName(packageName) == condition.name,
+            condition.required,
+            ClassConditionViolation.MissingFullyQualifiedName(condition.name),
+            ClassConditionViolation.ForbiddenFullyQualifiedName(condition.name),
+        )
+        is ConditionExpr.HaveNameMatching -> requirement(
+            condition.compiledPattern.matches(binaryName(packageName)),
+            condition.required,
+            ClassConditionViolation.MissingNamePattern(condition.pattern),
+            ClassConditionViolation.ForbiddenNamePattern(condition.pattern),
+        )
         is ConditionExpr.BeInterfaces -> violationUnless(condition.required, ClassConditionViolation.MustNotBeInterface)
         is ConditionExpr.BeEnums -> violationUnless(!condition.required, ClassConditionViolation.MustBeEnum)
         is ConditionExpr.BeRecords -> violationUnless(!condition.required, ClassConditionViolation.MustBeRecord)
@@ -102,6 +116,8 @@ internal object PackageInfoFacts {
         is ConditionExpr.Or,
         -> null
     }
+
+    private fun binaryName(packageName: String): String = if (packageName.isEmpty()) SIMPLE_NAME else "$packageName.$SIMPLE_NAME"
 
     private fun requirement(
         actual: Boolean,

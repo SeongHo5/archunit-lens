@@ -25,9 +25,12 @@ record canonical 생성자, accessor, component field, <code>equals</code>/<code
 resource 디렉터리의 템플릿처럼 그 밖에 있는 Java 파일은 무시합니다.
 </p>
 <p>
-단순 이름에 대한 class selector와 condition(<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>,
-<code>haveSimpleNameContaining</code>과 각각의 부정형)은 string literal 하나를 받고, ArchUnit이 클래스 파일에서 읽는 단순 이름을 사용합니다.
-익명 클래스의 단순 이름은 빈 문자열입니다. 이름에 <code>$</code>가 들어간 top-level 클래스는 ArchUnit이 binary name에서 단순 이름을 잘라 내므로 보고하지 않습니다.
+단순 이름(<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>, <code>haveSimpleNameContaining</code>)과
+fully qualified name(<code>haveFullyQualifiedName</code>, <code>haveNameMatching</code>)에 대한 class selector와 condition, 그리고 각각의 부정형은
+string literal 하나를 받고, ArchUnit이 클래스 파일에서 읽는 이름을 사용합니다. 익명 클래스의 단순 이름은 빈 문자열이고,
+fully qualified name은 <code>com.example.Outer$Nested</code> 같은 binary name입니다. 소스만으로는 이름을 확정할 수 없으므로
+이름에 <code>$</code>가 들어간 top-level 클래스에는 단순 이름 warning을, local 클래스와 익명 클래스 및 그 안에 선언한 클래스에는
+fully qualified name warning을 표시하지 않습니다. 올바른 Java 정규식이 아닌 pattern은 rule 전체를 metadata-only로 유지합니다.
 </p>
 <p>
 <code>resideInAPackage(...)</code>와 <code>resideInAnyPackage(...)</code>의 package identifier는 ArchUnit 1.4.1 <code>PackageMatcher</code>와 같이

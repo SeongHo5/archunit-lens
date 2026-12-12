@@ -44,6 +44,14 @@ sealed interface PredicateExpr {
 
     /** `haveSimpleNameContaining(infix)`, or `haveSimpleNameNotContaining(infix)` when [expected] is `false`. */
     data class HaveSimpleNameContaining(val infix: String, val expected: Boolean) : PredicateExpr
+
+    /** `haveFullyQualifiedName(name)`, or `doNotHaveFullyQualifiedName(name)` when [expected] is `false`; [name] is a JVM binary name. */
+    data class HaveFullyQualifiedName(val name: String, val expected: Boolean) : PredicateExpr
+
+    /** `haveNameMatching(pattern)`, or `haveNameNotMatching(pattern)` when [expected] is `false`; matched against the JVM binary name. */
+    data class HaveNameMatching(val pattern: String, val expected: Boolean) : PredicateExpr {
+        internal val compiledPattern = Regex(pattern)
+    }
     data class AreInterfaces(val expected: Boolean) : PredicateExpr
     data class AreEnums(val expected: Boolean) : PredicateExpr
     data class AreRecords(val expected: Boolean) : PredicateExpr
@@ -72,6 +80,14 @@ sealed interface ConditionExpr {
 
     /** `haveSimpleNameContaining(infix)`, or `haveSimpleNameNotContaining(infix)` when [required] is `false`. */
     data class HaveSimpleNameContaining(val infix: String, val required: Boolean) : ConditionExpr
+
+    /** `haveFullyQualifiedName(name)`, or `notHaveFullyQualifiedName(name)` when [required] is `false`; [name] is a JVM binary name. */
+    data class HaveFullyQualifiedName(val name: String, val required: Boolean) : ConditionExpr
+
+    /** `haveNameMatching(pattern)`, or `haveNameNotMatching(pattern)` when [required] is `false`; matched against the JVM binary name. */
+    data class HaveNameMatching(val pattern: String, val required: Boolean) : ConditionExpr {
+        internal val compiledPattern = Regex(pattern)
+    }
     data class BeInterfaces(val required: Boolean) : ConditionExpr
     data class BeEnums(val required: Boolean) : ConditionExpr
     data class BeRecords(val required: Boolean) : ConditionExpr

@@ -59,6 +59,55 @@ class ClassLeafParserTest : BasePlatformTestCase() {
         )
     }
 
+    fun testFullNameLeavesParseAsPredicatesAndConditions() {
+        assertParsed(
+            "haveFullyQualifiedName(\"a.B\$C\")" to PredicateExpr.HaveFullyQualifiedName("a.B\$C", expected = true),
+            "doNotHaveFullyQualifiedName(\"a.B\")" to PredicateExpr.HaveFullyQualifiedName("a.B", expected = false),
+            "haveNameMatching(\".*Service\")" to PredicateExpr.HaveNameMatching(".*Service", expected = true),
+            "haveNameNotMatching(\".*Service\")" to PredicateExpr.HaveNameMatching(".*Service", expected = false),
+        )
+        assertParsedConditions(
+            "haveFullyQualifiedName(\"a.B\")" to ConditionExpr.HaveFullyQualifiedName("a.B", required = true),
+            "notHaveFullyQualifiedName(\"a.B\")" to ConditionExpr.HaveFullyQualifiedName("a.B", required = false),
+            "haveNameMatching(\".*Service\")" to ConditionExpr.HaveNameMatching(".*Service", required = true),
+            "haveNameNotMatching(\".*Service\")" to ConditionExpr.HaveNameMatching(".*Service", required = false),
+        )
+    }
+
+    /** ArchUnit has no `haveNameStartingWith`, `haveNameContaining`, or `haveNameEndingWith` for classes. */
+    fun testFullNameLeavesRejectInvalidPatternsAndNamesArchUnitDoesNotDeclare() {
+        assertRejected(
+            "invalidPatternPredicate" to Rejected(
+                "that().haveNameMatching(\"[\").should().beInterfaces()",
+                UnsupportedReason.UnsupportedArgument("haveNameMatching", 0, "invalid regular expression: Unclosed character class"),
+            ),
+            "invalidPatternCondition" to Rejected(
+                "should().haveNameNotMatching(\"(\")",
+                UnsupportedReason.UnsupportedArgument("haveNameNotMatching", 0, "invalid regular expression: Unclosed group"),
+            ),
+            "constant" to Rejected(
+                "should().haveFullyQualifiedName(NAME)",
+                UnsupportedReason.UnsupportedArgument("haveFullyQualifiedName", 0, "dynamic reference"),
+            ),
+            "classLiteral" to Rejected(
+                "that().doNotHaveFullyQualifiedName(String.class).should().beInterfaces()",
+                UnsupportedReason.UnsupportedArgument("doNotHaveFullyQualifiedName", 0, "class literal"),
+            ),
+            "conditionNameAsPredicate" to Rejected(
+                "that().notHaveFullyQualifiedName(\"a.B\").should().beInterfaces()",
+                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+            ),
+            "memberNegationName" to Rejected(
+                "should().notHaveNameMatching(\".*\")",
+                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+            ),
+            "nameStartingWith" to Rejected(
+                "should().haveNameStartingWith(\"a\")",
+                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+            ),
+        )
+    }
+
     private fun assertParsed(vararg cases: Pair<String, PredicateExpr>) {
         val mismatches = cases.mapNotNull { (predicate, expected) ->
             val rule = parse("that().$predicate.should().beInterfaces()") as? ClassConventionRule

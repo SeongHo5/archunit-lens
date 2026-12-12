@@ -32,6 +32,10 @@ internal sealed interface ClassConditionViolation {
     data class ForbiddenPrefix(val prefix: String) : ClassConditionViolation
     data class MissingInfix(val infix: String) : ClassConditionViolation
     data class ForbiddenInfix(val infix: String) : ClassConditionViolation
+    data class MissingFullyQualifiedName(val name: String) : ClassConditionViolation
+    data class ForbiddenFullyQualifiedName(val name: String) : ClassConditionViolation
+    data class MissingNamePattern(val pattern: String) : ClassConditionViolation
+    data class ForbiddenNamePattern(val pattern: String) : ClassConditionViolation
     data object MustBeInterface : ClassConditionViolation
     data object MustNotBeInterface : ClassConditionViolation
     data object MustBeEnum : ClassConditionViolation
@@ -200,6 +204,10 @@ object ClassSubjectEvaluator {
             ?.let { it.startsWith(predicate.prefix) == predicate.expected }
         is PredicateExpr.HaveSimpleNameContaining -> ClassDeclarationFacts.simpleName(aClass)
             ?.let { it.contains(predicate.infix) == predicate.expected }
+        is PredicateExpr.HaveFullyQualifiedName -> ClassDeclarationFacts.binaryName(aClass)
+            ?.let { (it == predicate.name) == predicate.expected }
+        is PredicateExpr.HaveNameMatching -> ClassDeclarationFacts.binaryName(aClass)
+            ?.let { predicate.compiledPattern.matches(it) == predicate.expected }
         is PredicateExpr.AreInterfaces -> aClass.isInterface == predicate.expected
         is PredicateExpr.AreEnums -> aClass.archUnitIsEnum == predicate.expected
         is PredicateExpr.AreRecords -> aClass.isRecord == predicate.expected
@@ -267,6 +275,18 @@ object ClassSubjectEvaluator {
             condition.required,
             ClassConditionViolation.MissingInfix(condition.infix),
             ClassConditionViolation.ForbiddenInfix(condition.infix),
+        )
+        is ConditionExpr.HaveFullyQualifiedName -> requirement(
+            ClassDeclarationFacts.binaryName(aClass)?.let { it == condition.name },
+            condition.required,
+            ClassConditionViolation.MissingFullyQualifiedName(condition.name),
+            ClassConditionViolation.ForbiddenFullyQualifiedName(condition.name),
+        )
+        is ConditionExpr.HaveNameMatching -> requirement(
+            ClassDeclarationFacts.binaryName(aClass)?.let(condition.compiledPattern::matches),
+            condition.required,
+            ClassConditionViolation.MissingNamePattern(condition.pattern),
+            ClassConditionViolation.ForbiddenNamePattern(condition.pattern),
         )
         is ConditionExpr.BeInterfaces -> if (aClass.isInterface == condition.required) {
             emptyList()

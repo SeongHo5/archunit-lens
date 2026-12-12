@@ -6,6 +6,7 @@ import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiLiteralExpression
 import com.intellij.psi.PsiMethodCallExpression
+import java.util.regex.PatternSyntaxException
 
 internal val ARCHUNIT_SUBJECT_ENTRY_POINTS = setOf(
     "classes",
@@ -746,6 +747,7 @@ object ArchRuleParser {
                 invalidPackageIdentifierReason(call.name, argument.position, argument.value)?.let(::add)
             }
         }
+        call.invalidClassNameRegexReason()?.let(::add)
         call.arguments.filterIsInstance<RawArgument.ClassLiteral>()
             .filter { it.resolvedQualifiedName == null }
             .forEach { add(UnsupportedReason.UnresolvedSymbol(call.name, it.canonicalName)) }
@@ -766,6 +768,7 @@ object ArchRuleParser {
         "areInterfaces", "areNotInterfaces", "areEnums", "areNotEnums", "areRecords", "areNotRecords",
         "haveSimpleName", "doNotHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
         "haveSimpleNameContaining", "haveSimpleNameNotContaining",
+        "haveFullyQualifiedName", "doNotHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
     )
 
     internal val CLASS_CONDITION_LEAF_NAMES = setOf(
@@ -775,6 +778,7 @@ object ArchRuleParser {
         "haveModifier", "notHaveModifier", "beAssignableTo",
         "haveSimpleName", "notHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
         "haveSimpleNameContaining", "haveSimpleNameNotContaining",
+        "haveFullyQualifiedName", "notHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
     )
 
     internal val MEMBER_PREDICATE_LEAF_NAMES = setOf("areAnnotatedWith", "areMetaAnnotatedWith")
@@ -818,6 +822,10 @@ object ArchRuleParser {
             "haveSimpleNameNotStartingWith",
             "haveSimpleNameContaining",
             "haveSimpleNameNotContaining",
+            "haveFullyQualifiedName",
+            "doNotHaveFullyQualifiedName",
+            "notHaveFullyQualifiedName",
+            "haveNameNotMatching",
         ).forEach { put(it, ArgumentExpectation.Strings(exact = 1)) }
         listOf(
             "areAnnotatedWith", "areNotAnnotatedWith", "beAnnotatedWith", "notBeAnnotatedWith",
@@ -1087,6 +1095,14 @@ object ArchRuleParser {
             ?.let { PredicateExpr.HaveSimpleNameContaining(it, expected = true) }
         "haveSimpleNameNotContaining" -> call.stringArgs.singleOrNull()
             ?.let { PredicateExpr.HaveSimpleNameContaining(it, expected = false) }
+        "haveFullyQualifiedName" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveFullyQualifiedName(it, expected = true) }
+        "doNotHaveFullyQualifiedName" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveFullyQualifiedName(it, expected = false) }
+        "haveNameMatching" -> call.stringArgs.singleOrNull()?.takeIf(::isValidRegex)
+            ?.let { PredicateExpr.HaveNameMatching(it, expected = true) }
+        "haveNameNotMatching" -> call.stringArgs.singleOrNull()?.takeIf(::isValidRegex)
+            ?.let { PredicateExpr.HaveNameMatching(it, expected = false) }
         "areInterfaces" -> PredicateExpr.AreInterfaces(expected = true)
         "areNotInterfaces" -> PredicateExpr.AreInterfaces(expected = false)
         "areEnums" -> PredicateExpr.AreEnums(expected = true)
@@ -1146,6 +1162,14 @@ object ArchRuleParser {
             ?.let { ConditionExpr.HaveSimpleNameContaining(it, required = true) }
         "haveSimpleNameNotContaining" -> call.stringArgs.singleOrNull()
             ?.let { ConditionExpr.HaveSimpleNameContaining(it, required = false) }
+        "haveFullyQualifiedName" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveFullyQualifiedName(it, required = true) }
+        "notHaveFullyQualifiedName" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveFullyQualifiedName(it, required = false) }
+        "haveNameMatching" -> call.stringArgs.singleOrNull()?.takeIf(::isValidRegex)
+            ?.let { ConditionExpr.HaveNameMatching(it, required = true) }
+        "haveNameNotMatching" -> call.stringArgs.singleOrNull()?.takeIf(::isValidRegex)
+            ?.let { ConditionExpr.HaveNameMatching(it, required = false) }
         "beInterfaces" -> ConditionExpr.BeInterfaces(required = true)
         "notBeInterfaces" -> ConditionExpr.BeInterfaces(required = false)
         "beEnums" -> ConditionExpr.BeEnums(required = true)
@@ -1301,6 +1325,14 @@ object ArchRuleParser {
 
     private fun isValidRegex(pattern: String): Boolean = runCatching { Regex(pattern) }.isSuccess
 
+    /** ArchUnit compiles the pattern of a class name leaf when the rule is created, so an invalid one fails the rule. */
+    private fun RawCall.invalidClassNameRegexReason(): UnsupportedReason? {
+        if (name != "haveNameMatching" && name != "haveNameNotMatching") return null
+        val pattern = arguments.singleOrNull() as? RawArgument.StringLiteral ?: return null
+        val error = runCatching { Regex(pattern.value) }.exceptionOrNull() as? PatternSyntaxException ?: return null
+        return UnsupportedReason.UnsupportedArgument(name, 0, "invalid regular expression: ${error.description}")
+    }
+
     private fun RawCall.staticQualifiedType(context: PsiExpression): String? = stringArgs.singleOrNull()?.takeIf { it.contains('.') }
         ?: arguments.singleOrNull()
             ?.let { it as? RawArgument.ClassLiteral }
@@ -1327,6 +1359,7 @@ object ArchRuleParser {
 
     private fun List<RawCall>.classFallbackReason(context: PsiExpression): UnsupportedReason {
         invalidPackageIdentifierReason()?.let { return it }
+        firstNotNullOfOrNull { call -> call.invalidClassNameRegexReason() }?.let { return it }
         val typeCall = firstOrNull {
             it.name in setOf(
                 "areAnnotatedWith",
@@ -1566,6 +1599,9 @@ object ArchRuleParser {
             "${if (expected) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
         is PredicateExpr.HaveSimpleNameContaining ->
             "${if (expected) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
+        is PredicateExpr.HaveFullyQualifiedName ->
+            "${if (expected) "haveFullyQualifiedName" else "doNotHaveFullyQualifiedName"}($name)"
+        is PredicateExpr.HaveNameMatching -> "${if (expected) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"

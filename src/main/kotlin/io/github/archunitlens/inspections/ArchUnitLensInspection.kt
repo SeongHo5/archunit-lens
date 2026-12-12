@@ -619,6 +619,8 @@ private fun PredicateExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Bool
     is PredicateExpr.HaveSimpleName,
     is PredicateExpr.HaveSimpleNameStartingWith,
     is PredicateExpr.HaveSimpleNameContaining,
+    is PredicateExpr.HaveFullyQualifiedName,
+    is PredicateExpr.HaveNameMatching,
     -> settings.classNamingRulesEnabled
     is PredicateExpr.AreInterfaces,
     is PredicateExpr.AreEnums,
@@ -638,6 +640,8 @@ private fun ConditionExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Bool
     is ConditionExpr.HaveSimpleName,
     is ConditionExpr.HaveSimpleNameStartingWith,
     is ConditionExpr.HaveSimpleNameContaining,
+    is ConditionExpr.HaveFullyQualifiedName,
+    is ConditionExpr.HaveNameMatching,
     -> settings.classNamingRulesEnabled
     is ConditionExpr.BeInterfaces,
     is ConditionExpr.BeEnums,

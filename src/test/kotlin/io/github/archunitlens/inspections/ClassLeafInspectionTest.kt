@@ -49,6 +49,22 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * The fully qualified name is the JVM binary name. Local and anonymous classes, and classes declared inside them, get no
+     * warning, because javac numbers them in attribution order.
+     */
+    fun testFullNameLeaves() {
+        addRules("fullNameRules.java", supported = 3)
+        assertEquals(
+            setOf(
+                "names_are_member_chains: com.example.fullname.Shipment\$lower",
+                "Item_is_the_member_of_Shipment: com.example.fullname.Shipment\$Api\$Item",
+                "nested_classes_are_not_Shipment_Item: com.example.fullname.Shipment\$Item",
+            ),
+            warnings("Shipment.java"),
+        )
+    }
+
     private fun addRules(
         fileName: String,
         supported: Int,
