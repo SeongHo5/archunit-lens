@@ -1,9 +1,12 @@
 package io.github.archunitlens.inspections
 
+import com.intellij.codeInspection.InspectionManager
+import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.roots.LanguageLevelModuleExtension
 import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.pom.java.LanguageLevel
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
@@ -171,6 +174,31 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         }
     }
 
+    fun testCompactCanonicalConstructorWarnsOnlyOnTheWrittenRecordComponents() {
+        configure("CompactRecord.java")
+
+        assertEquals(
+            listOf(
+                "@Marker" to dependency("annotation", "com.example.infrastructure.InfraSupport\$Marker"),
+                "Infra first" to dependency("fieldType", INFRA),
+                "Infra second" to dependency("fieldType", INFRA),
+            ).map { (context, message) -> highlightIn(context) to message },
+            warnings(),
+        )
+        val file = myFixture.file
+        val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
+        val visitor = ArchUnitLensInspection().buildVisitor(holder, false)
+        PsiTreeUtil.processElements(file) { element ->
+            element.accept(visitor)
+            true
+        }
+        assertEquals(3, holder.results.size)
+        holder.results.forEach { problem ->
+            assertTrue("${problem.psiElement} is not physical", problem.psiElement.isPhysical)
+            assertSame(file, problem.psiElement.containingFile)
+        }
+    }
+
     fun testAClassDoesNotDependOnItselfButOnItsArrayTypeAndFromItsNestedClasses() {
         configure("SelfReference.java")
 
@@ -287,6 +315,8 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "<K extends Kind>" to "Kind",
             "(K kind)" to "K",
             "Wrapper(Infra single)" to "Infra",
+            "Infra first" to "Infra",
+            "Infra second" to "Infra",
         )
     }
 }
