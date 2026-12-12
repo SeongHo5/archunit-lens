@@ -356,7 +356,11 @@ val verifyPluginJarExcludesTestOnlyCode = tasks.register("verifyPluginJarExclude
     inputs.file(pluginJar).withPropertyName("pluginJar").withPathSensitivity(PathSensitivity.NONE)
     doLast {
         val testOnlyEntries = ZipFile(pluginJar.get().asFile).use { jar ->
-            jar.entries().asSequence().map { it.name }.filter { it.startsWith("io/github/archunitlens/performance/") }.toList()
+            // Directory entries are skipped: an incremental build can keep the empty package directory in the output.
+            jar.entries().asSequence()
+                .filter { !it.isDirectory && it.name.startsWith("io/github/archunitlens/performance/") }
+                .map { it.name }
+                .toList()
         }
         check(testOnlyEntries.isEmpty()) {
             "The plugin JAR must not contain the classes of the performance smoke (src/performanceSmoke): $testOnlyEntries"

@@ -66,7 +66,7 @@ Work-count invariants are tested without a real IDE and without time thresholds 
 The classes that the script calls, such as `PerformanceSmokeMetrics`, are not part of the plugin. They live in the
 `performanceSmoke` source set (`src/performanceSmoke/kotlin`), which is compiled against the plugin classes, including
 their internal declarations, and is never packaged; `verifyPluginJarExcludesTestOnlyCode`, part of `./gradlew check`,
-fails when the plugin JAR contains a class of `io.github.archunitlens.performance`.
+fails when the plugin JAR contains a class or other file of `io.github.archunitlens.performance`.
 
 `%runClassInPlugin <plugin id> <class> <method> [classpath entries...]` loads the class through a class loader over the
 classpath entries whose parent is the class loader of the installed plugin. The checked-in `smoke.ijperf` names the
