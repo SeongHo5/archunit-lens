@@ -10,7 +10,6 @@ import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassObjectAccessExpression
-import com.intellij.psi.PsiDeconstructionPattern
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiEnumConstantInitializer
@@ -26,6 +25,7 @@ import com.intellij.psi.PsiModifierList
 import com.intellij.psi.PsiNameHelper
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiPackageStatement
+import com.intellij.psi.PsiPattern
 import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiResourceList
@@ -221,8 +221,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 dependencies?.visitSwitchExpression(expression)
             }
 
-            override fun visitDeconstructionPattern(pattern: PsiDeconstructionPattern) {
-                dependencies?.visitDeconstructionPattern(pattern)
+            override fun visitPattern(pattern: PsiPattern) {
+                dependencies?.visitPattern(pattern)
             }
 
             override fun visitTypeTestPattern(pattern: PsiTypeTestPattern) {

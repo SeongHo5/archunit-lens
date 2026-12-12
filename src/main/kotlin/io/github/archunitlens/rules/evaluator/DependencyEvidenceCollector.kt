@@ -13,8 +13,6 @@ import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiClassType
-import com.intellij.psi.PsiDeconstructionList
-import com.intellij.psi.PsiDeconstructionPattern
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiEnumConstant
 import com.intellij.psi.PsiEnumConstantInitializer
@@ -46,6 +44,7 @@ import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.PsiTypeParameterListOwner
 import com.intellij.psi.PsiTypeTestPattern
 import com.intellij.psi.PsiWildcardType
+import com.intellij.psi.impl.source.tree.JavaElementType
 import com.intellij.psi.util.InheritanceUtil
 import com.intellij.psi.util.JavaPsiPatternUtil
 import com.intellij.psi.util.PsiTreeUtil
@@ -246,22 +245,23 @@ internal class DependencyEvidenceCollector(
      * top-level one in a `switch` is matched by an `invokedynamic` instead. Either calls the accessor of each
      * component on the record type.
      */
-    override fun visitDeconstructionPattern(pattern: PsiDeconstructionPattern) {
+    override fun visitPattern(pattern: PsiPattern) {
+        if (!pattern.isRecordPattern()) return
         val origin = pattern.codeOrigin() ?: return
-        val typeElement = pattern.typeElement
+        val typeElement = JavaPsiPatternUtil.getPatternTypeElement(pattern) ?: return
         val anchor = typeElement.innermostComponentReferenceElement ?: typeElement
         val targets = erasedTargets(typeElement.type)
-        if (pattern.parent is PsiInstanceOfExpression || (pattern.parent is PsiDeconstructionList && !pattern.isInMergedSwitchCase())) {
+        if (pattern.parent is PsiInstanceOfExpression || (pattern.isRecordComponentPattern() && !pattern.isInMergedSwitchCase())) {
             targets.forEach { emit(origin, it, DependencyCategory.INSTANCEOF_CHECK, anchor) }
         }
-        if (pattern.deconstructionList.deconstructionComponents.isNotEmpty()) {
+        if (pattern.recordComponentPatterns().isNotEmpty()) {
             targets.forEach { emit(origin, it, DependencyCategory.METHOD_CALL, anchor) }
         }
     }
 
     /** A nested type pattern checks the component value with `instanceof` unless it matches every value of the component type. */
     override fun visitTypeTestPattern(pattern: PsiTypeTestPattern) {
-        if (pattern.parent !is PsiDeconstructionList || pattern.isInMergedSwitchCase()) return
+        if (!pattern.isRecordComponentPattern() || pattern.isInMergedSwitchCase()) return
         val typeElement = pattern.checkType ?: return
         val patternType = typeElement.type
         if (patternType is PsiPrimitiveType) return
@@ -480,20 +480,33 @@ private fun PsiElement.codeOrigin(): PsiClass? {
  */
 private fun PsiPattern.isInMergedSwitchCase(): Boolean {
     val topLevel = generateSequence(parent) { it.parent }
-        .takeWhile { it is PsiDeconstructionList || it is PsiDeconstructionPattern }
-        .filterIsInstance<PsiDeconstructionPattern>()
-        .lastOrNull() ?: return false
+        .takeWhile { it.isRecordComponentList() || it.isRecordPattern() }
+        .lastOrNull { it.isRecordPattern() } as? PsiPattern ?: return false
     val label = (topLevel.parent as? PsiCaseLabelElementList)?.parent as? PsiSwitchLabelStatementBase ?: return false
     val recordClass = topLevel.recordClass() ?: return true
     val labels = label.enclosingSwitchBlock?.body?.statements.orEmpty().filterIsInstance<PsiSwitchLabelStatementBase>()
     val index = labels.indexOf(label)
     return listOfNotNull(labels.getOrNull(index - 1), labels.getOrNull(index + 1)).any { neighbor ->
-        val element = neighbor.caseLabelElementList?.elements?.singleOrNull() as? PsiDeconstructionPattern
+        val element = neighbor.caseLabelElementList?.elements?.singleOrNull()?.takeIf { it.isRecordPattern() } as? PsiPattern
         element?.recordClass()?.let { it == recordClass } ?: (element != null)
     }
 }
 
-private fun PsiDeconstructionPattern.recordClass(): PsiClass? = PsiUtil.resolveClassInClassTypeOnly(typeElement.type)
+private fun PsiPattern.recordClass(): PsiClass? = PsiUtil.resolveClassInClassTypeOnly(JavaPsiPatternUtil.getPatternTypeElement(this)?.type)
+
+// The PSI interfaces of record patterns are experimental API, so record patterns and their component lists are told
+// apart by their element types.
+private fun PsiElement.isRecordPattern(): Boolean = node?.elementType == JavaElementType.DECONSTRUCTION_PATTERN
+
+private fun PsiElement.isRecordComponentList(): Boolean = node?.elementType == JavaElementType.DECONSTRUCTION_LIST
+
+/** True for a pattern that matches a component of a record pattern. */
+private fun PsiPattern.isRecordComponentPattern(): Boolean = parent?.isRecordComponentList() == true
+
+/** The patterns of the components of this record pattern. */
+private fun PsiPattern.recordComponentPatterns(): List<PsiPattern> = children.firstOrNull { it.isRecordComponentList() }
+    ?.let { PsiTreeUtil.getChildrenOfTypeAsList(it, PsiPattern::class.java) }
+    .orEmpty()
 
 /**
  * True inside an annotation or the default value of an annotation member, which the class file holds as constants
