@@ -1665,6 +1665,7 @@ object ArchRuleParser {
             condition = condition,
             reason = reason,
             supportStatus = SupportStatus.Supported,
+            polarity = RulePolarity.NEGATIVE,
         )
         is MemberConventionRule -> RuleDescriptor(
             subject = when (subject) {
@@ -1704,7 +1705,7 @@ object ArchRuleParser {
         MemberConditionExpr.BeStatic -> "beStatic"
         is MemberConditionExpr.HaveRawReturnType -> "haveRawReturnType($qualifiedName)"
         is MemberConditionExpr.BeAnnotatedWith -> "${if (required) "be" else "notBe"}${if (metaAnnotated) "Meta" else ""}AnnotatedWith($qualifiedName)"
-        is MemberConditionExpr.HaveModifier -> "${if (required) "be" else "notBe"}${modifier.replaceFirstChar(Char::uppercase)}"
+        is MemberConditionExpr.HaveModifier -> dslMethodName
         is MemberConditionExpr.HaveName -> "${if (required) "haveName" else "notHaveName"}($name)"
         is MemberConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
         is MemberConditionExpr.And -> "(${left.display()} AND ${right.display()})"

@@ -301,6 +301,10 @@ class RuleFileStatusTest : BasePlatformTestCase() {
                             .should().haveSimpleNameEndingWith("Service");
 
                     @ArchTest
+                    static ArchRule mutable_rule = classes().that().resideInAPackage("shop...service")
+                            .should().haveSimpleNameEndingWith("Service");
+
+                    @ArchTest
                     static void method_rule(Object classes) {
                     }
 
@@ -313,13 +317,14 @@ class RuleFileStatusTest : BasePlatformTestCase() {
 
         val markers = statusMarkers()
 
-        assertEquals(setOf("live_rule", "invalid_identifier", "instance_rule", "method_rule"), markers.keys)
+        assertEquals(setOf("live_rule", "invalid_identifier", "instance_rule", "mutable_rule", "method_rule"), markers.keys)
         assertSame(AllIcons.General.InspectionsOK, markers.getValue("live_rule").icon)
-        listOf("invalid_identifier", "instance_rule", "method_rule").forEach { name ->
+        listOf("invalid_identifier", "instance_rule", "mutable_rule", "method_rule").forEach { name ->
             assertSame(name, AllIcons.General.InspectionsPause, markers.getValue(name).icon)
         }
         mapOf(
             "instance_rule" to UnsupportedDeclarationShape.NOT_STATIC,
+            "mutable_rule" to UnsupportedDeclarationShape.NOT_FINAL,
             "method_rule" to UnsupportedDeclarationShape.ARCH_TEST_METHOD,
         ).forEach { (name, shape) ->
             val reason = UnsupportedReason.UnsupportedDeclaration(shape)
@@ -327,7 +332,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
             assertTrue(tooltip, tooltip.contains(HtmlChunk.text(reason.label()).toString()))
             assertTrue(tooltip, tooltip.contains(HtmlChunk.text(ArchUnitLensBundle.message("overview.hint", reason.hint().orEmpty())).toString()))
         }
-        // Positive control: the same invalid identifier in an evaluable field is highlighted, in the instance field it is not.
+        // Positive control: the same invalid identifier in an evaluable field is highlighted, in the other fields it is not.
         val text = myFixture.editor.document.text
         assertEquals(listOf(text.indexOf("resideInAPackage(\"shop...service\")")), callHighlights().map { it.startOffset })
         assertTrue(text.lastIndexOf("resideInAPackage(\"shop...service\")") > text.indexOf("instance_rule"))

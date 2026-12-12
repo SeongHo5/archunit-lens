@@ -178,6 +178,9 @@ val archUnitOracleBaselineJavacVersion = archUnitOracleJavacVersions.first()
 tasks.named<JavaCompile>(oracle.compileJavaTaskName) {
     // The oracle must start on the oldest javac of the matrix.
     options.release = archUnitOracleJavacVersions.min()
+    // RuleLintSuggestions relies on it: a predicate chain whose `.and(...)` resolves to the static DescribedPredicate.and
+    // compiles but drops the predicates before it.
+    options.compilerArgs.addAll(listOf("-Xlint:static", "-Werror"))
 }
 
 /**

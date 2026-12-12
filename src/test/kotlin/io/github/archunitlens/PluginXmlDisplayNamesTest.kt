@@ -26,6 +26,14 @@ class PluginXmlDisplayNamesTest : BasePlatformTestCase() {
         assertResolved(wrapper.displayName, wrapper.groupDisplayName)
     }
 
+    fun testRuleLintInspectionDisplayAndGroupNamesResolveFromBundle() {
+        val ep = LocalInspectionEP.LOCAL_INSPECTION.extensionList.single { it.shortName == "ArchUnitLensRuleLint" }
+
+        assertEquals(ArchUnitLensBundle.message("ruleLint.display.name"), ep.getDisplayName())
+        assertEquals(ArchUnitLensBundle.message("inspection.group.name"), ep.getGroupDisplayName())
+        assertResolved(ep.getDisplayName(), ep.getGroupDisplayName())
+    }
+
     fun testSettingsPageIsRegisteredUnderToolsWithResolvedName() {
         val ep =
             Configurable.APPLICATION_CONFIGURABLE.extensionList

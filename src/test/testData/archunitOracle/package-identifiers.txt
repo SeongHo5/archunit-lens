@@ -1,0 +1,47 @@
+# Package identifiers that the ArchUnit oracle passes to ArchUnit's PackageMatcher.of (#184).
+#
+# The generateArchUnitOracleVerdicts task records for each line whether PackageMatcher.of accepts the identifier
+# or throws, with the detail of the exception, as package-identifier lines of verdicts.tsv. PackagePatternTest
+# compares PackagePattern with those results, and ArchUnitLensRuleLintInspectionTest shows that the rule lint
+# reports exactly the identifiers ArchUnit rejects. Add an identifier here, not in a test.
+#
+# Format: one identifier per line between double quotes; "" is the empty identifier.
+"com.example.service"
+"..domain.."
+"..controller"
+"org.springframework.web.."
+"..service.*"
+"com.example.(*).."
+"..[api|web].."
+"com..service"
+"com.*.service"
+"com.example..service"
+"com..example..service"
+"com.(*)"
+".com.example"
+"com.(**)"
+"com.*(**)"
+"com.()"
+"com.(|)"
+"com.[|]"
+"pack.[a.c|b*].d"
+"[..|x]"
+"한글.."
+"a$b.."
+".."
+"*"
+""
+"..."
+"com...service"
+"com.**.service"
+"(..)"
+"com.(..).service"
+"[]"
+"com.[service].impl"
+"com.service|impl"
+"com.(a|[b|c])"
+"com.ex-ample"
+"com.(service"
+"("
+"com.service)"
+"com.[a|b"
