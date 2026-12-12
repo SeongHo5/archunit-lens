@@ -364,6 +364,80 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertTrue(output.contains(ArchUnitLensBundle.message("overview.polarity", ArchUnitLensBundle.message("overview.polarity.negative"))))
     }
 
+    fun testListsEveryTestClassThatRunsARuleWithItsScope() {
+        listOf("AnalyzeClasses", "ArchTest", "ArchTests").forEach { name ->
+            myFixture.addFileToProject(
+                "com/tngtech/archunit/junit/$name.java",
+                Path.of("src/test/testData/executionScope/stubs/$name.java").toFile().readText()
+                    .replace("import java.lang.annotation.Retention;\nimport java.lang.annotation.RetentionPolicy;\n", "")
+                    .replace("@Retention(RetentionPolicy.RUNTIME)\n", ""),
+            )
+        }
+        val header = """
+            package ev.tests;
+            import com.tngtech.archunit.junit.AnalyzeClasses;
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.junit.ArchTests;
+            import com.tngtech.archunit.lang.ArchRule;
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+        """.trimIndent()
+        myFixture.addFileToProject(
+            "ev/tests/BaseRules.java",
+            "$header\npublic class BaseRules { @ArchTest static final ArchRule base_rule = classes().should().beInterfaces(); }",
+        )
+        myFixture.addFileToProject(
+            "ev/tests/SubTest.java",
+            "$header\n@AnalyzeClasses(packages = \"ev.target.b\") public class SubTest extends BaseRules {}",
+        )
+        myFixture.addFileToProject(
+            "ev/tests/IncludingTest.java",
+            "$header\n@AnalyzeClasses(packages = \"ev.target.a\") public class IncludingTest { " +
+                "@ArchTest static final ArchTests included = ArchTests.in(BaseRules.class); " +
+                "@ArchTest static final ArchRule own_rule = classes().should().beInterfaces(); }",
+        )
+        myFixture.addFileToProject(
+            "ev/tests/Unreached.java",
+            "$header\npublic class Unreached { @ArchTest static final ArchRule unreached_rule = classes().should().beInterfaces(); }",
+        )
+        val service = project.service<ArchRuleProjectService>()
+        val items = service.discoveries().toOverviewItems("Rules.java")
+        val output = ArchUnitLensRuleOverviewFormatter.render(discoveries = items, metrics = service.scanMetrics())
+
+        fun section(ruleName: String) = output.substringAfter(" $ruleName\n").substringBefore("\n\n")
+        fun runBy(
+            testClass: String,
+            how: String,
+            scope: String,
+        ) = "   " + ArchUnitLensBundle.message("overview.executionPath", testClass, how, ArchUnitLensBundle.message("overview.scope.packages", scope))
+
+        val base = section("base_rule")
+        assertTrue(base, base.contains(ArchUnitLensBundle.message("overview.scope", ArchUnitLensBundle.message("overview.scope.packages", "ev.target.a,ev.target.b"))))
+        assertTrue(
+            base,
+            base.contains(
+                runBy(
+                    "ev.tests.IncludingTest",
+                    ArchUnitLensBundle.message("overview.executionPath.included", "IncludingTest.included"),
+                    "ev.target.a",
+                ),
+            ),
+        )
+        assertTrue(base, base.contains(runBy("ev.tests.SubTest", ArchUnitLensBundle.message("overview.executionPath.inherited"), "ev.target.b")))
+        val own = section("own_rule")
+        assertTrue(own, own.contains(runBy("ev.tests.IncludingTest", ArchUnitLensBundle.message("overview.executionPath.declared"), "ev.target.a")))
+        assertFalse(own, own.contains("ev.tests.SubTest"))
+        val unreached = section("unreached_rule")
+        assertTrue(unreached, unreached.contains(ArchUnitLensBundle.message("overview.executionPath.none")))
+        assertTrue(unreached, unreached.contains(ArchUnitLensBundle.message("overview.scope", ArchUnitLensBundle.message("overview.scope.all"))))
+
+        fun search(query: String): List<String> = ArchUnitLensRuleOverviewFormatter
+            .filteredDiscoveries(items, RuleOverviewFilter(searchQuery = query))
+            .map { it.discovery.ruleName }
+        assertEquals(listOf("base_rule"), search("ev.tests.SubTest"))
+        // The inclusion field is an @ArchTest member of IncludingTest as well.
+        assertEquals(listOf("base_rule", "included", "own_rule"), search("ev.tests.IncludingTest").sorted())
+    }
+
     fun testFormatsSupportedNoClassesCodeAccessRuleWithNegativePolarity() {
         myFixture.addFileToProject(
             "src/test/java/com/example/Util.java",

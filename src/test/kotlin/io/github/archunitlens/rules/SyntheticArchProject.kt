@@ -180,7 +180,7 @@ internal fun ArchRuleProjectService.recollect(): ArchRuleScanMetrics {
  * whatever the reparse counter says.
  *
  * The comparison projects each discovery to values that do not depend on the service instance: rule file path, rule
- * name, the descriptor without its smart pointer, and the kind, scope, and reason of the live rule.
+ * name, the descriptor without its smart pointer, the kind, scope, and reason of the live rule, and the execution paths.
  */
 internal fun assertCachedDiscoveriesMatchFreshCollection(project: Project) {
     val cached = project.service<ArchRuleProjectService>().discoveries().map { it.stableProjection() }
@@ -195,6 +195,7 @@ private data class StableDiscovery(
     val liveRuleType: String?,
     val liveRuleScope: AnalyzeScope?,
     val liveRuleReason: String?,
+    val executionPaths: List<ExecutionPath>,
 ) {
     val sortKey: String get() = "$ruleFilePath#$ruleName"
 }
@@ -208,6 +209,7 @@ private fun DiscoveredArchRule.stableProjection() = StableDiscovery(
     liveRuleType = liveRule?.javaClass?.simpleName,
     liveRuleScope = liveRule?.analyzeScope,
     liveRuleReason = liveRule?.reason,
+    executionPaths = executionPaths,
 )
 
 private fun CodeInsightTestFixture.addArchUnitStubs(): PsiFile {
