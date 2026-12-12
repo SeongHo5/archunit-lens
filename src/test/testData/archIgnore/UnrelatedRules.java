@@ -4,12 +4,12 @@ import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
 @ArchIgnore
-class UnrelatedRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class UnrelatedRules {
     @ArchIgnore
     @ArchTest static final ArchRule active_unrelated = classes().should().beInterfaces();
 }
 
-class ShadowedRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ShadowedRules {
     @interface ArchIgnore {}
 
     @ArchIgnore

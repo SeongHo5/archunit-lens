@@ -144,7 +144,7 @@ class ArchRuleSourceRootDiscoveryTest : BasePlatformTestCase() {
         import com.tngtech.archunit.lang.ArchRule;
         import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-        class $className {
+        @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class $className {
             @ArchTest
             static final ArchRule $ruleName = classes().that().resideInAPackage("..controller..")
                 .should().haveSimpleNameEndingWith("Controller");

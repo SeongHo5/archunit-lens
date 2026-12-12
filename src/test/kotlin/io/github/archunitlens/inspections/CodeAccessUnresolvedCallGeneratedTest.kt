@@ -112,7 +112,7 @@ class CodeAccessUnresolvedCallGeneratedTest : BasePlatformTestCase() {
         appendLine("import com.tngtech.archunit.junit.ArchTest;")
         appendLine("import com.tngtech.archunit.lang.ArchRule;")
         appendLine("import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;")
-        appendLine("class ArchitectureRules {")
+        appendLine("@com.tngtech.archunit.junit.AnalyzeClasses(packages = \"\") class ArchitectureRules {")
         chains.forEachIndexed { index, chain ->
             appendLine("    @ArchTest static final ArchRule ${ruleName(index)} = ${render(chain)};")
         }

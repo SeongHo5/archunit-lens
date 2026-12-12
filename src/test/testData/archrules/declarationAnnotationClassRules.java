@@ -3,7 +3,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest static final ArchRule no_source_only = noClasses().that().resideInAPackage("..domain..")
             .should().beAnnotatedWith(com.example.decl.SourceOnly.class);
     @ArchTest static final ArchRule no_runtime_kept = noClasses().that().resideInAPackage("..domain..")

@@ -4,7 +4,7 @@ import com.example.constants.Constants;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest static final ArchRule no_BOOLEAN = noClasses().should().accessField(Constants.class, "BOOLEAN");
     @ArchTest static final ArchRule no_BYTE = noClasses().should().accessField(Constants.class, "BYTE");
     @ArchTest static final ArchRule no_SHORT = noClasses().should().accessField(Constants.class, "SHORT");

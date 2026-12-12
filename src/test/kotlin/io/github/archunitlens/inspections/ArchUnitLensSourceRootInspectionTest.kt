@@ -35,7 +35,7 @@ class ArchUnitLensSourceRootInspectionTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class ArchitectureRules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                 @ArchTest
                 static final ArchRule controller_classes_should_end_with_controller =
                         classes().that().resideInAPackage("..controller..")

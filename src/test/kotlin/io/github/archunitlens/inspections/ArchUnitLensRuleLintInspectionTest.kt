@@ -464,6 +464,55 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("linted_rule"), lintProblems().map { (_, field) -> field.name })
     }
 
+    fun testRulesDeclaredInAClassWithAMetaAnnotatedArchIgnoreAreNotLinted() {
+        myFixture.enableInspections(ArchUnitLensRuleLintInspection())
+        addFileText(
+            "com/tngtech/archunit/junit/ArchIgnore.java",
+            "package com.tngtech.archunit.junit; public @interface ArchIgnore { String reason() default \"\"; }",
+        )
+        addFileText(
+            "com/example/lint/SkipRule.java",
+            """
+            package com.example.lint;
+
+            import com.tngtech.archunit.junit.ArchIgnore;
+            import java.lang.annotation.Retention;
+            import java.lang.annotation.RetentionPolicy;
+
+            @Retention(RetentionPolicy.RUNTIME)
+            @ArchIgnore
+            public @interface SkipRule {
+            }
+            """.trimIndent(),
+        )
+        val rules = addFileText(
+            "com/example/lint/MetaIgnoredRules.java",
+            """
+            package com.example.lint;
+
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.lang.ArchRule;
+
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+            class MetaIgnoredRules {
+                @ArchTest
+                static final ArchRule linted_rule = classes().that().resideInAPackage("com...service").should().bePublic();
+
+                @SkipRule
+                static class Ignored {
+                    @ArchTest
+                    static final ArchRule ignored_rule = classes().that().resideInAPackage("com...service").should().bePublic();
+                }
+            }
+            """.trimIndent(),
+        )
+        myFixture.configureFromExistingVirtualFile(rules.virtualFile)
+
+        // Positive control: the same defect outside the ignored class is reported.
+        assertEquals(listOf("linted_rule"), lintProblems().map { (_, field) -> field.name })
+    }
+
     private fun problemsByTool(file: PsiFile): Map<String, List<String>> {
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
         return myFixture.doHighlighting()
