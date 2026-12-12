@@ -1,5 +1,7 @@
 package io.github.archunitlens.rules
 
+import com.intellij.openapi.progress.ProgressManager
+
 /** How a test class reaches a rule. */
 enum class ExecutionVia {
     /** The rule is declared in the test class that runs. */
@@ -79,6 +81,7 @@ internal class ExecutionGraph(
     }
 
     private fun addPathsFrom(runnable: String) {
+        ProgressManager.checkCanceled()
         val runnableFacts = facts(runnable) ?: return
         val scope = scopeOf(runnableFacts) ?: return
         val skipInterfaces = !runnableFacts.isInterface && runsWithJunit4Runner(runnableFacts)
@@ -106,6 +109,7 @@ internal class ExecutionGraph(
             before: List<InclusionStep>,
             ignoredBefore: Boolean,
         ) {
+            ProgressManager.checkCanceled()
             if (before.any { it.includedClass == step.includedClass } || step.includedClass == runnable) {
                 cycle = true
                 return
