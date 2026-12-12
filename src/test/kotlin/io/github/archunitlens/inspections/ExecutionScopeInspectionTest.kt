@@ -4,9 +4,11 @@ import com.intellij.codeInsight.daemon.LineMarkerInfo
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.impl.DocumentMarkupModel
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
@@ -266,8 +268,9 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         overview: String,
         ruleName: String,
     ): String {
-        assertTrue(ruleName, overview.contains(" $ruleName\n"))
-        return overview.substringAfter(" $ruleName\n").substringBefore("\n\n")
+        // Rows show the rule as Class.member.
+        assertTrue(ruleName, overview.contains(".$ruleName\n"))
+        return overview.substringAfter(".$ruleName\n").substringBefore("\n\n")
     }
 
     fun testTestClassesWithTheSameBinaryNameKeepTheScopeTheyDeclare() {
@@ -280,6 +283,37 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
             VfsTestUtil.createFile(root, "ev/dup/ArchitectureTest.java", duplicatedTestClass("ev.target.b"))
             // Each declaration keeps its own scope; neither takes the execution path of the other.
             assertWarnedPackages("dup_rule", "ev.target.a", "ev.target.b")
+        }
+    }
+
+    /**
+     * Two files declare one binary name with a rule of one name but different conditions and scopes. Each declaration
+     * keeps the paths of its own class, so each rule warns only in its own packages, and the fix of each warning opens
+     * the file of the rule that reported it.
+     */
+    fun testSameNameRuleClassesInTwoFilesEachWarnOnlyInTheirOwnPackages() {
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
+        myFixture.addFileToProject("ev/dup/ArchitectureTest.java", duplicatedTestClass("ev.target.a", "beInterfaces"))
+        // Positive control: alone, the class runs its rule with its own scope.
+        assertWarnedPackages("dup_rule", "ev.target.a")
+
+        myFixture.withContentRoot(module, "second-module-src", ContentRootKind.PRODUCTION_SOURCE) { root ->
+            VfsTestUtil.createFile(root, "ev/dup/ArchitectureTest.java", duplicatedTestClass("ev.target.b", "beEnums"))
+            val interfaceMessage = ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")
+            val enumMessage = ArchUnitLensBundle.message("inspection.problem.class.mustBeEnum")
+            assertEquals(setOf("ev.target.a"), warnedPackages("dup_rule", interfaceMessage))
+            assertEquals(setOf("ev.target.b"), warnedPackages("dup_rule", enumMessage))
+            assertEquals(
+                "each declaration has its own paths",
+                setOf("first:ev.target.a", "second-module-src:ev.target.b"),
+                project.service<ArchRuleProjectService>().discoveries().filter { it.ruleName == "dup_rule" }.map { discovery ->
+                    val file = discovery.descriptor.sourcePointer.virtualFile.path
+                    val origin = if ("second-module-src" in file) "second-module-src" else "first"
+                    "$origin:" + discovery.executionPaths.joinToString { (it.scope as AnalyzeScope.Packages).packageNames.joinToString() }
+                }.toSet(),
+            )
+            assertGoToRuleOpens("ev.target.a", inSecondRoot = false)
+            assertGoToRuleOpens("ev.target.b", inSecondRoot = true)
         }
     }
 
@@ -368,7 +402,28 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         }
     """.trimIndent()
 
-    private fun duplicatedTestClass(packageName: String): String = """
+    /** Opens the class of [packageName], applies the "Go to ArchUnit rule" fix of `dup_rule`, and checks the file it opens. */
+    private fun assertGoToRuleOpens(
+        packageName: String,
+        inSecondRoot: Boolean,
+    ) {
+        val simpleName = packageName.substringAfterLast('.').uppercase() + "1"
+        myFixture.configureFromTempProjectFile("${packageName.replace('.', '/')}/$simpleName.java")
+        myFixture.doHighlighting()
+        val fix = myFixture.getAllQuickFixes().single {
+            it.text == ArchUnitLensBundle.message("quickfix.goto.name", "ArchitectureTest.dup_rule")
+        }
+        myFixture.launchAction(fix)
+        UIUtil.dispatchAllInvocationEvents()
+        val opened = FileEditorManager.getInstance(project).selectedEditor?.file
+        assertEquals("ArchitectureTest.java", opened?.name)
+        assertEquals(packageName, inSecondRoot, "second-module-src" in opened!!.path)
+    }
+
+    private fun duplicatedTestClass(
+        packageName: String,
+        condition: String = "beInterfaces",
+    ): String = """
         package ev.dup;
 
         import com.tngtech.archunit.junit.AnalyzeClasses;
@@ -380,7 +435,7 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         @AnalyzeClasses(packages = "$packageName")
         public class ArchitectureTest {
             @ArchTest
-            static final ArchRule dup_rule = classes().should().beInterfaces();
+            static final ArchRule dup_rule = classes().should().$condition();
         }
     """.trimIndent()
 

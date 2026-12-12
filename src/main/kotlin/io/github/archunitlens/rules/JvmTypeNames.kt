@@ -29,6 +29,20 @@ internal val PsiClass.jvmBinaryName: String?
         return ClassUtil.getBinaryClassName(this)
     }
 
+/**
+ * The qualified names [findClassByBinaryName] looks up for [binaryName]: the name itself, then every prefix that ends
+ * before a `$` of the simple name.
+ */
+internal fun binaryNameLookups(binaryName: String): List<String> {
+    val names = mutableListOf(binaryName)
+    var separator = binaryName.indexOf('$', binaryName.lastIndexOf('.') + 2)
+    while (separator >= 0) {
+        names += binaryName.substring(0, separator)
+        separator = binaryName.indexOf('$', separator + 1)
+    }
+    return names
+}
+
 /** Finds the class whose JVM binary name is exactly [binaryName], so a dotted nested name finds nothing. */
 internal fun findClassByBinaryName(
     project: Project,
@@ -54,11 +68,8 @@ private fun findClassByBinaryName(
     // A dollar can belong to a legal identifier. Follow only declared member classes, never javac's
     // numbered local/anonymous classes (ClassUtil.findPsiClass parses their suffix as an Int).
     val candidates = ArrayDeque<PsiClass>()
-    var separator = binaryName.indexOf('$', binaryName.lastIndexOf('.') + 2)
-    while (separator >= 0) {
-        val prefix = binaryName.substring(0, separator)
+    binaryNameLookups(binaryName).drop(1).forEach { prefix ->
         findClasses(prefix).filter { it.jvmBinaryName == prefix }.forEach(candidates::addLast)
-        separator = binaryName.indexOf('$', separator + 1)
     }
     while (candidates.isNotEmpty()) {
         for (nested in candidates.removeFirst().innerClasses) {

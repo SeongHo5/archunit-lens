@@ -52,12 +52,8 @@ internal data class ClassRef(
     }
 }
 
-/** One `@ArchTest` member by its declaring class, its kind, and its name. */
-internal data class RuleMemberKey(
-    val declaringClass: ClassRef,
-    val kind: RuleMemberKind,
-    val name: String,
-)
+/** The key of [member], declared in this class. */
+internal fun ClassRef.ruleKey(member: MemberFact): DeclaredRuleKey = DeclaredRuleKey(fileUrl, RuleId(binaryName, member.kind, member.name))
 
 /**
  * The scope an `@AnalyzeClasses` annotation asks for. [TestClassPackage] stands for empty `packages` and

@@ -9,6 +9,8 @@ name: Scheduled Checks
 # opens an issue, or comments on the one that is still open. The jobs restore
 # the Gradle cache entry that CI writes on main and write none, so the IDE
 # downloads of this workflow do not evict that entry.
+# What they do not find in it they download in a step before the build, which
+# is repeated when an artifact repository rate-limits it (.github/scripts/retry.sh).
 
 on:
   schedule:
@@ -52,6 +54,14 @@ jobs:
         with:
           cache-read-only: true
 
+      # Downloads what the next step needs in a step of its own, repeated after a pause when it fails, so that a
+      # rate limit of an artifact repository does not fail the job and the step below runs once.
+      - name: Download dependencies
+        timeout-minutes: 15
+        env:
+          PLATFORM_VERSION: ${{ matrix.platform-version }}
+        run: .github/scripts/retry.sh ./gradlew resolveDependencies -PplatformVersion="$PLATFORM_VERSION" --no-daemon
+
       - name: Run tests
         env:
           PLATFORM_VERSION: ${{ matrix.platform-version }}
@@ -87,6 +97,12 @@ jobs:
         with:
           cache-read-only: true
 
+      # Downloads what the next step needs in a step of its own, repeated after a pause when it fails, so that a
+      # rate limit of an artifact repository does not fail the job and the step below runs once.
+      - name: Download dependencies
+        timeout-minutes: 20
+        run: .github/scripts/retry.sh ./gradlew resolveDependencies -PresolvePluginVerifierIdes=true --no-daemon
+
       - name: Verify plugin compatibility
         run: ./gradlew verifyPlugin --no-daemon
 
@@ -117,6 +133,12 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: true
+
+      # Downloads what the next step needs in a step of its own, repeated after a pause when it fails, so that a
+      # rate limit of an artifact repository does not fail the job and the step below runs once.
+      - name: Download dependencies
+        timeout-minutes: 15
+        run: .github/scripts/retry.sh ./gradlew resolveDependencies --no-daemon
 
       # testIdePerformance starts the IDE with its UI, so it runs on the virtual
       # X display of xvfb-run (preinstalled on the Ubuntu runner), the way the

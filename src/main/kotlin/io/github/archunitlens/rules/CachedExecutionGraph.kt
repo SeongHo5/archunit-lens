@@ -49,6 +49,7 @@ internal class CachedExecutionGraph(
             cached: CachedExecutionGraph?,
             ruleClasses: Collection<ClassRef>,
             environment: ArchRuleFileEnvironment,
+            classLookups: ClassPresenceLookups,
             searchSettings: String,
             isDiscoverable: (VirtualFile) -> Boolean,
         ): CachedExecutionGraph {
@@ -63,7 +64,7 @@ internal class CachedExecutionGraph(
             val searchNanos = if (reusableSearch == null) System.nanoTime() - searchStartedAt else 0
             val searchedIn = reusableSearch?.searchedIn ?: environment
             val candidates = (searchCandidates + ruleClasses).distinct().sorted()
-            val previous = ClassFactsLookup(project, environment, cached?.classes.orEmpty())
+            val previous = ClassFactsLookup(project, environment, cached?.classes.orEmpty(), classLookups)
             if (cached != null && cached.candidates == candidates) {
                 val revalidated = HashMap<ClassRef, CachedClassFacts>()
                 if (cached.classes.keys.all { ref -> previous.revalidated(ref)?.also { revalidated[ref] = it } != null }) {
@@ -144,7 +145,7 @@ internal class CachedExecutionGraph(
 /**
  * The facts of one class as of [readIn]: [facts] is `null` when no class with the reference's binary name is declared
  * in its file. [dependencies] are the files the facts were read from; a class that was not found is looked up again
- * after a Java declaration, root, or indexing change.
+ * after any PSI change, because it can appear through a declaration in another language as well.
  */
 internal class CachedClassFacts(
     val facts: ClassFacts?,
@@ -155,14 +156,16 @@ internal class CachedClassFacts(
     fun revalidated(
         project: Project,
         environment: ArchRuleFileEnvironment,
+        classLookups: ClassPresenceLookups,
     ): CachedClassFacts? {
         if (dependencies == null) {
             val mayHaveAppeared = readIn.javaDeclarationsMayDifferFrom(environment) ||
                 readIn.projectRootModificationCount != environment.projectRootModificationCount ||
-                readIn.dumbModeModificationCount != environment.dumbModeModificationCount
+                readIn.dumbModeModificationCount != environment.dumbModeModificationCount ||
+                readIn.psiModificationCount != environment.psiModificationCount
             return if (mayHaveAppeared) null else this
         }
-        val revalidated = dependencies.revalidate(PsiManager.getInstance(project), environment) ?: return null
+        val revalidated = dependencies.revalidate(PsiManager.getInstance(project), environment, classLookups) ?: return null
         return if (revalidated === dependencies) this else CachedClassFacts(facts, revalidated, environment)
     }
 
@@ -186,13 +189,14 @@ internal class ClassFactsLookup(
     private val project: Project,
     private val environment: ArchRuleFileEnvironment,
     private val previous: Map<ClassRef, CachedClassFacts>,
+    private val classLookups: ClassPresenceLookups,
 ) {
     private val scope = GlobalSearchScope.allScope(project)
     private val revalidated = HashMap<ClassRef, CachedClassFacts?>()
 
     fun revalidated(ref: ClassRef): CachedClassFacts? {
         if (ref in revalidated) return revalidated[ref]
-        return previous[ref]?.revalidated(project, environment).also { revalidated[ref] = it }
+        return previous[ref]?.revalidated(project, environment, classLookups).also { revalidated[ref] = it }
     }
 
     fun current(ref: ClassRef): CachedClassFacts = revalidated(ref)

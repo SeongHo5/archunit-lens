@@ -36,10 +36,19 @@ data class ExecutionPath(
     val inclusionCycle: Boolean = false,
 )
 
-/** The execution paths of every reachable rule, and the rules that some ignored path reaches. */
+/**
+ * One `@ArchTest` declaration project-wide: its [id] and the URL of the file that declares it. Two modules can each
+ * declare a class of the same binary name, so the id alone does not tell their rules apart.
+ */
+internal data class DeclaredRuleKey(
+    val fileUrl: String,
+    val id: RuleId,
+)
+
+/** The execution paths of every reachable rule declaration, and the declarations that some ignored path reaches. */
 internal data class ExecutionGraphResult(
-    val paths: Map<RuleMemberKey, List<ExecutionPath>>,
-    val ignoredKeys: Set<RuleMemberKey>,
+    val paths: Map<DeclaredRuleKey, List<ExecutionPath>>,
+    val ignoredKeys: Set<DeclaredRuleKey>,
 )
 
 /**
@@ -73,8 +82,8 @@ internal class ExecutionGraph(
 ) {
     private val visibleAnnotations = HashMap<ClassRef, List<AnnotationFact>>()
     private val ignoredClasses = HashMap<ClassRef, Boolean>()
-    private val paths = LinkedHashMap<RuleMemberKey, MutableList<ExecutionPath>>()
-    private val ignoredKeys = HashSet<RuleMemberKey>()
+    private val paths = LinkedHashMap<DeclaredRuleKey, MutableList<ExecutionPath>>()
+    private val ignoredKeys = HashSet<DeclaredRuleKey>()
 
     fun compute(candidates: Collection<ClassRef>): ExecutionGraphResult {
         candidates.distinct().forEach(::addPathsFrom)
@@ -89,7 +98,7 @@ internal class ExecutionGraph(
         for ((owner, member) in collectMembers(runnable, skipInterfaces)) {
             val ignored = isIgnored(runnableFacts) || member.archIgnored
             val via = if (owner == runnable) ExecutionVia.DECLARED else ExecutionVia.INHERITED
-            record(RuleMemberKey(owner, member.kind, member.name), ExecutionPath(runnable.binaryName, via, emptyList(), scope), ignored)
+            record(owner.ruleKey(member), ExecutionPath(runnable.binaryName, via, emptyList(), scope), ignored)
             val target = member.inclusion as? InclusionTarget.Resolved ?: continue
             val route = Route(runnable, scope)
             route.include(owner, member.name, target.target, Inclusions.NONE, ignored)
@@ -117,7 +126,7 @@ internal class ExecutionGraph(
         private val runnable: ClassRef,
         private val scope: AnalyzeScope,
     ) {
-        private val recorded = ArrayList<Triple<RuleMemberKey, ExecutionPath, Boolean>>()
+        private val recorded = ArrayList<Triple<DeclaredRuleKey, ExecutionPath, Boolean>>()
         private var cycle = false
 
         fun include(
@@ -138,7 +147,7 @@ internal class ExecutionGraph(
             for ((owner, member) in collectMembers(target, skipInterfaces = false)) {
                 val memberIgnored = ignored || member.archIgnored
                 val path = ExecutionPath(runnable.binaryName, ExecutionVia.INCLUDED, inclusions.steps, scope)
-                recorded += Triple(RuleMemberKey(owner, member.kind, member.name), path, memberIgnored)
+                recorded += Triple(owner.ruleKey(member), path, memberIgnored)
                 val next = member.inclusion as? InclusionTarget.Resolved ?: continue
                 include(owner, member.name, next.target, inclusions, memberIgnored)
             }
@@ -152,7 +161,7 @@ internal class ExecutionGraph(
     }
 
     private fun record(
-        key: RuleMemberKey,
+        key: DeclaredRuleKey,
         path: ExecutionPath,
         ignored: Boolean,
     ) {

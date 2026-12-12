@@ -20,6 +20,8 @@ import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
@@ -429,7 +431,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
 
         statusMarkers().forEach { (ruleName, marker) ->
             val key = (marker.navigationHandler as ShowRuleInOverviewNavigationHandler).key
-            assertEquals(RuleOverviewSelectionKey(file.url, ruleName), key)
+            assertEquals(RuleOverviewSelectionKey(file.url, RuleId("ArchitectureRules", RuleMemberKind.FIELD, ruleName)), key)
             assertEquals(file, discoveries.getValue(ruleName).descriptor.sourcePointer.virtualFile)
         }
     }

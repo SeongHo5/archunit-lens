@@ -22,7 +22,7 @@ class ExecutionGraphCancellationTest : BasePlatformTestCase() {
     fun testUncanceledComputationFollowsTheWholeRoute() {
         val result = ProgressManager.getInstance().runProcess<ExecutionGraphResult>({ ExecutionGraph(chain::get).compute(listOf(RUNNER)) }, EmptyProgressIndicator())
 
-        val deepest = RuleMemberKey(library(DEPTH - 1), RuleMemberKind.FIELD, "rule")
+        val deepest = DeclaredRuleKey(library(DEPTH - 1).fileUrl, RuleId(library(DEPTH - 1).binaryName, RuleMemberKind.FIELD, "rule"))
         assertEquals(DEPTH, result.paths.getValue(deepest).single().inclusions.size)
     }
 

@@ -25,6 +25,8 @@ import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.unresolvedSourcePointer
@@ -49,7 +51,7 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
 
     fun testOnlyAMissingSuffixOffersTheRenameAheadOfTheNavigation() {
         val rule = ClassConventionRule(
-            ruleName = "rule_name",
+            id = RuleId(null, RuleMemberKind.FIELD, "rule_name"),
             predicate = PredicateExpr.All,
             condition = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true),
             sourcePointer = unresolvedSourcePointer(),
@@ -282,7 +284,7 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
 
     private fun appendSuffixFixPrefix(): String = appendServiceSuffixFixText().substringBefore("'")
 
-    private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", ruleName)
+    private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", "ArchitectureRules.$ruleName")
 
     private fun testData(path: String): String = Path
         .of("src/test/testData", path)
