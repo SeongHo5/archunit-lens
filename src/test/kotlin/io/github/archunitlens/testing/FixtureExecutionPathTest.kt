@@ -52,9 +52,15 @@ class FixtureExecutionPathTest {
                     @ArchTest static final ArchRule d = WithPath.class.getName() == null ? null : null;
                 }
             }
+
+            /** Not run: no @AnalyzeClasses here. */
+            // @AnalyzeClasses(packages = "")
+            class CommentedPath {
+                @ArchTest static final ArchRule e = classes().should().bePublic();
+            }
         """.trimIndent()
 
-        assertEquals(listOf("WithoutPath", "Nested"), ruleClassesWithoutAnalyzeClasses(source))
+        assertEquals(listOf("WithoutPath", "Nested", "CommentedPath"), ruleClassesWithoutAnalyzeClasses(source))
         assertTrue(ruleClassesWithoutAnalyzeClasses("class Plain { void run() {} }").isEmpty())
     }
 
@@ -64,13 +70,13 @@ class FixtureExecutionPathTest {
         /** Fixtures whose rule classes have no `@AnalyzeClasses` on purpose: the execution path is what they assert. */
         val PATH_CASES = listOf("executionScope/cases/")
 
-        private val TOKEN = Regex(
-            """//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\{|}|@ArchTest\b|""" +
-                """(?<![.\w$])(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)""",
-        )
+        private val COMMENT_OR_LITERAL = Regex("""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""")
+        private val TOKEN = Regex("""\{|}|@ArchTest\b|(?<![.\w$])(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)""")
 
-        /** The names of the classes in [source] that declare an `@ArchTest` member and carry no `@AnalyzeClasses`. */
-        fun ruleClassesWithoutAnalyzeClasses(source: String): List<String> {
+        /** The names of the classes in [text] that declare an `@ArchTest` member and carry no `@AnalyzeClasses`. */
+        fun ruleClassesWithoutAnalyzeClasses(text: String): List<String> {
+            // Comments and literals become blanks of the same length, so neither a word in them nor a brace counts.
+            val source = COMMENT_OR_LITERAL.replace(text) { match -> match.value.replace(Regex("[^\n]"), " ") }
             val bodies = ArrayDeque<ClassHeader?>()
             var pending: ClassHeader? = null
             val missing = mutableListOf<String>()
@@ -78,7 +84,6 @@ class FixtureExecutionPathTest {
             for (match in TOKEN.findAll(source)) {
                 val token = match.value
                 when {
-                    token.startsWith("//") || token.startsWith("/*") || token.startsWith("\"") || token.startsWith("'") -> Unit
                     token == "{" -> {
                         bodies.addLast(pending)
                         pending = null
@@ -94,7 +99,11 @@ class FixtureExecutionPathTest {
             return missing
         }
 
-        /** The text before the class keyword back to the end of the previous declaration or statement. */
+        /**
+         * The text before the class keyword back to the end of the previous declaration or statement, or to a blank line;
+         * a line that held only a comment is blank by then, so an annotation above such a comment is not seen and the
+         * class is reported.
+         */
         private fun headerOf(
             source: String,
             keyword: Int,
