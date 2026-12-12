@@ -22,7 +22,6 @@ import io.github.archunitlens.rules.InterfaceNamingRule
 import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
-import io.github.archunitlens.rules.findClassByBinaryName
 import io.github.archunitlens.rules.jvmBinaryName
 
 internal sealed interface ClassConditionViolation {
@@ -71,23 +70,28 @@ internal sealed interface ClassConditionViolation {
  * facts that are already available to the IntelliJ inspection.
  */
 object ClassSubjectEvaluator {
-    fun matches(
+    /** [session] memoizes hierarchy facts across the rules and classes of one inspection pass. */
+    internal fun matches(
         rule: ClassConventionRule,
         aClass: PsiClass,
         packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) && evaluatePredicate(aClass, packageName, rule.predicate, rule.analyzeScope) == true
+        session: ClassHierarchySession = ClassHierarchySession(),
+    ): Boolean = rule.analyzeScope.includes(packageName) &&
+        evaluatePredicate(aClass, packageName, rule.predicate, rule.analyzeScope, session) == true
 
     internal fun matchesPredicate(
         aClass: PsiClass,
         packageName: String,
         predicate: PredicateExpr,
-    ): Boolean? = evaluatePredicate(aClass, packageName, predicate, AnalyzeScope.Unknown)
+        session: ClassHierarchySession = ClassHierarchySession(),
+    ): Boolean? = evaluatePredicate(aClass, packageName, predicate, AnalyzeScope.Unknown, session)
 
     internal fun violations(
         rule: ClassConventionRule,
         aClass: PsiClass,
         packageName: String,
-    ): List<ClassConditionViolation> = evaluateCondition(aClass, packageName, rule.condition, rule.analyzeScope).orEmpty()
+        session: ClassHierarchySession = ClassHierarchySession(),
+    ): List<ClassConditionViolation> = evaluateCondition(aClass, packageName, rule.condition, rule.analyzeScope, session).orEmpty()
 
     fun matchedForbiddenDependencyPattern(
         rule: PackageDependencyBanRule,
@@ -101,22 +105,22 @@ object ClassSubjectEvaluator {
 
     fun isMissingInterface(aClass: PsiClass): Boolean = !aClass.isInterface
 
-    fun isMissingAssignableType(
+    internal fun isMissingAssignableType(
         aClass: PsiClass,
         rule: InterfaceNamingRule,
+        session: ClassHierarchySession = ClassHierarchySession(),
     ): Boolean {
         if (aClass.jvmBinaryName == rule.assignableToQualifiedName) return false
-        val targetClass = findClassByBinaryName(aClass.project, rule.assignableToQualifiedName, aClass.resolveScope)
-            ?: return false
-        return isAssignableTo(aClass, targetClass) == false
+        val targetClass = session.target(aClass, rule.assignableToQualifiedName) ?: return false
+        return isAssignableTo(aClass, targetClass, session) == false
     }
 
     /** Whether [aClass] implements the interface [qualifiedName]; `null` when that name is no resolvable interface. */
-    private fun implementsInterface(aClass: PsiClass, qualifiedName: String): Boolean? {
+    private fun implementsInterface(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
         val target = aClass.implementsListTypes
             .mapNotNull(PsiClassType::resolve)
             .firstOrNull { it.jvmBinaryName == qualifiedName }
-            ?: findClassByBinaryName(aClass.project, qualifiedName, aClass.resolveScope)
+            ?: session.target(aClass, qualifiedName)
                 ?.takeIf { it.isInterface } ?: return null
         val implementsTarget = !aClass.isInterface &&
             (
@@ -136,15 +140,15 @@ object ClassSubjectEvaluator {
      * ArchUnit's `implement`: a class or enum that is assignable to the interface [qualifiedName]. `null` when the name
      * is no resolvable interface, or when [aClass] does not inherit it and its hierarchy is unprovable.
      */
-    private fun implement(aClass: PsiClass, qualifiedName: String): Boolean? {
-        val implements = implementsInterface(aClass, qualifiedName) ?: return null
-        return if (!implements && !aClass.isInterface && aClass.hasUnprovableSupertype(mutableSetOf(), mutableSetOf())) null else implements
+    private fun implement(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
+        val implements = implementsInterface(aClass, qualifiedName, session) ?: return null
+        return if (!implements && !aClass.isInterface && session.hasUnprovableSupertype(aClass)) null else implements
     }
 
     /** `null` when the target does not resolve or [aClass] does not inherit it and its hierarchy is unprovable. */
-    private fun assignableTo(aClass: PsiClass, qualifiedName: String): Boolean? {
-        val target = findClassByBinaryName(aClass.project, qualifiedName, aClass.resolveScope) ?: return null
-        return aClass.jvmBinaryName == qualifiedName || (isAssignableTo(aClass, target) ?: return null)
+    private fun assignableTo(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
+        val target = session.target(aClass, qualifiedName) ?: return null
+        return aClass.jvmBinaryName == qualifiedName || (isAssignableTo(aClass, target, session) ?: return null)
     }
 
     /**
@@ -152,25 +156,30 @@ object ClassSubjectEvaluator {
      * class among the imported subclasses of [aClass], so a subclass that the rule's [scope] may not import, or that is
      * compiled library code, leaves the fact unknown.
      */
-    private fun assignableFrom(aClass: PsiClass, qualifiedName: String, scope: AnalyzeScope): Boolean? {
+    private fun assignableFrom(
+        aClass: PsiClass,
+        qualifiedName: String,
+        scope: AnalyzeScope,
+        session: ClassHierarchySession,
+    ): Boolean? {
         if (aClass.jvmBinaryName == qualifiedName) return true
-        val source = findClassByBinaryName(aClass.project, qualifiedName, aClass.resolveScope) ?: return null
+        val source = session.target(aClass, qualifiedName) ?: return null
         if (source == aClass) return true
         if (source.inherits(aClass)) {
             val packageName = (source.containingFile as? PsiJavaFile)?.packageName
             return if (source !is PsiCompiledElement && packageName != null && scope.includes(packageName)) true else null
         }
-        return if (source.hasUnprovableSupertype(mutableSetOf(), mutableSetOf())) null else false
+        return if (session.hasUnprovableSupertype(source)) null else false
     }
 
     /**
      * `null` when [aClass] does not inherit [target] but an `extends`/`implements` reference in its hierarchy is
      * unresolved or cyclic, since such a hierarchy cannot be compiled yet.
      */
-    private fun isAssignableTo(aClass: PsiClass, target: PsiClass): Boolean? = when {
+    private fun isAssignableTo(aClass: PsiClass, target: PsiClass, session: ClassHierarchySession): Boolean? = when {
         aClass == target || aClass.inherits(target) -> true
         aClass.isInterface && target.isJavaLangObject -> false
-        aClass.hasUnprovableSupertype(mutableSetOf(), mutableSetOf()) -> null
+        session.hasUnprovableSupertype(aClass) -> null
         else -> false
     }
 
@@ -182,21 +191,6 @@ object ClassSubjectEvaluator {
 
     private val PsiClass.isJavaLangObject: Boolean
         get() = qualifiedName == CommonClassNames.JAVA_LANG_OBJECT
-
-    private fun PsiClass.hasUnprovableSupertype(path: MutableSet<PsiClass>, checked: MutableSet<PsiClass>): Boolean {
-        if (this in checked) return false
-        if (!path.add(this)) return true
-        // An anonymous class has neither list; its only declared supertype is its base type.
-        val supertypes = if (this is PsiAnonymousClass) {
-            listOf(baseClassType)
-        } else {
-            extendsList?.referencedTypes.orEmpty().asList() + implementsList?.referencedTypes.orEmpty().asList()
-        }
-        if (supertypes.any { type -> type.resolve()?.hasUnprovableSupertype(path, checked) ?: true }) return true
-        path.remove(this)
-        checked.add(this)
-        return false
-    }
 
     fun hasQualifiedAnnotation(
         aClass: PsiClass,
@@ -234,20 +228,20 @@ object ClassSubjectEvaluator {
         packageName: String,
         predicate: PredicateExpr,
         scope: AnalyzeScope,
+        session: ClassHierarchySession,
     ): Boolean? = when (predicate) {
         PredicateExpr.All -> true
         is PredicateExpr.Leaf -> null
         is PredicateExpr.AreAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)
         is PredicateExpr.AreNotAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)?.not()
         is PredicateExpr.AreAssignableTo -> if (predicate.expected) {
-            val target = findClassByBinaryName(aClass.project, predicate.qualifiedName, aClass.resolveScope)
-                ?: return null
+            val target = session.target(aClass, predicate.qualifiedName) ?: return null
             aClass == target || aClass.inherits(target)
         } else {
-            assignableTo(aClass, predicate.qualifiedName)?.not()
+            assignableTo(aClass, predicate.qualifiedName, session)?.not()
         }
-        is PredicateExpr.Implement -> if (predicate.expected) implementsInterface(aClass, predicate.qualifiedName) else implement(aClass, predicate.qualifiedName)?.not()
-        is PredicateExpr.AreAssignableFrom -> assignableFrom(aClass, predicate.qualifiedName, scope)?.let { it == predicate.expected }
+        is PredicateExpr.Implement -> if (predicate.expected) implementsInterface(aClass, predicate.qualifiedName, session) else implement(aClass, predicate.qualifiedName, session)?.not()
+        is PredicateExpr.AreAssignableFrom -> assignableFrom(aClass, predicate.qualifiedName, scope, session)?.let { it == predicate.expected }
         is PredicateExpr.AreAnnotations -> aClass.isAnnotationType == predicate.expected
         is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
         is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
@@ -275,13 +269,13 @@ object ClassSubjectEvaluator {
         is PredicateExpr.AreMetaAnnotatedWith -> aClass.metaAnnotationState(predicate.qualifiedName)
             ?.let { isMetaAnnotated -> isMetaAnnotated == predicate.expected }
         is PredicateExpr.And -> {
-            val left = evaluatePredicate(aClass, packageName, predicate.left, scope) ?: return null
-            val right = evaluatePredicate(aClass, packageName, predicate.right, scope) ?: return null
+            val left = evaluatePredicate(aClass, packageName, predicate.left, scope, session) ?: return null
+            val right = evaluatePredicate(aClass, packageName, predicate.right, scope, session) ?: return null
             left && right
         }
         is PredicateExpr.Or -> {
-            val left = evaluatePredicate(aClass, packageName, predicate.left, scope) ?: return null
-            val right = evaluatePredicate(aClass, packageName, predicate.right, scope) ?: return null
+            val left = evaluatePredicate(aClass, packageName, predicate.left, scope, session) ?: return null
+            val right = evaluatePredicate(aClass, packageName, predicate.right, scope, session) ?: return null
             left || right
         }
     }
@@ -293,6 +287,7 @@ object ClassSubjectEvaluator {
         packageName: String,
         condition: ConditionExpr,
         scope: AnalyzeScope,
+        session: ClassHierarchySession,
     ): List<ClassConditionViolation>? = when (condition) {
         is ConditionExpr.Leaf -> null
         is ConditionExpr.BeAnnotatedWith -> {
@@ -405,26 +400,26 @@ object ClassSubjectEvaluator {
             }
         }
         is ConditionExpr.BeAssignableTo -> requirement(
-            assignableTo(aClass, condition.qualifiedName),
+            assignableTo(aClass, condition.qualifiedName, session),
             condition.required,
             ClassConditionViolation.MissingAssignableType(condition.qualifiedName),
             ClassConditionViolation.ForbiddenAssignableType(condition.qualifiedName),
         )
         is ConditionExpr.BeAssignableFrom -> requirement(
-            assignableFrom(aClass, condition.qualifiedName, scope),
+            assignableFrom(aClass, condition.qualifiedName, scope, session),
             condition.required,
             ClassConditionViolation.MissingAssignableFrom(condition.qualifiedName),
             ClassConditionViolation.ForbiddenAssignableFrom(condition.qualifiedName),
         )
         is ConditionExpr.Implement -> requirement(
-            implement(aClass, condition.qualifiedName),
+            implement(aClass, condition.qualifiedName, session),
             condition.required,
             ClassConditionViolation.MissingImplementation(condition.qualifiedName),
             ClassConditionViolation.ForbiddenImplementation(condition.qualifiedName),
         )
         is ConditionExpr.And -> {
-            val left = evaluateCondition(aClass, packageName, condition.left, scope) ?: return null
-            val right = evaluateCondition(aClass, packageName, condition.right, scope) ?: return null
+            val left = evaluateCondition(aClass, packageName, condition.left, scope, session) ?: return null
+            val right = evaluateCondition(aClass, packageName, condition.right, scope, session) ?: return null
             left + right
         }
         is ConditionExpr.AccessField,
