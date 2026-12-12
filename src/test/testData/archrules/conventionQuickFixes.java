@@ -4,6 +4,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
 class ArchitectureRules {
@@ -23,4 +24,6 @@ class ArchitectureRules {
             .should().beAnnotatedWith(Marker.class);
     @ArchTest static final ArchRule no_marked_or_static_methods = noMethods().that().areDeclaredInClassesThat().resideInAPackage("..fixes.memberor..")
             .should().beAnnotatedWith(Marker.class).orShould().beStatic();
+    @ArchTest static final ArchRule no_marked_fields = noFields().that().areDeclaredInClassesThat().resideInAPackage("..fixes.fields..")
+            .should().beAnnotatedWith(Marker.class);
 }

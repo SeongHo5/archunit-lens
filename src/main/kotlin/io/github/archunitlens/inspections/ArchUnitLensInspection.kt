@@ -583,13 +583,15 @@ private fun PsiClass.dependencyPackageName(): String? = (containingFile as? PsiJ
 
 /**
  * The annotations written on [owner], with their qualified names, that are certain to make it annotated with
- * [qualifiedName], directly or, when [metaAnnotated], through retained meta-annotations.
+ * [qualifiedName], directly or, when [metaAnnotated], through retained meta-annotations. Only annotations inside [owner]
+ * count: `b` in `@A int a, b;` shares the modifier list of `a`, and a problem must lie inside the element it is reported for.
  */
 private fun offendingAnnotations(
     owner: PsiModifierListOwner,
     qualifiedName: String,
     metaAnnotated: Boolean,
 ): List<Pair<PsiAnnotation, String>> = owner.modifierList?.annotations.orEmpty().mapNotNull { annotation ->
+    if (!PsiTreeUtil.isAncestor(owner, annotation, false)) return@mapNotNull null
     val matches = if (metaAnnotated) {
         MetaAnnotationFacts.matches(annotation, qualifiedName)
     } else {

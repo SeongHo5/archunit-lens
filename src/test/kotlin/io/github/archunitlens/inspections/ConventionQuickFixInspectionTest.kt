@@ -30,7 +30,7 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
         myFixture.addFileToProject("com/example/fixes/Logged.java", "package com.example.fixes; @Audit public @interface Logged {}")
         myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("archrules/conventionQuickFixes.java"))
         val discoveries = project.service<ArchRuleProjectService>().discoveries()
-        assertEquals(discoveries.toString(), 8, discoveries.count { it.liveRule != null })
+        assertEquals(discoveries.toString(), 9, discoveries.count { it.liveRule != null })
     }
 
     fun testForbiddenAnnotationIsReportedOnTheAnnotationAndRemovable() {
@@ -97,6 +97,21 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
         val compound = warnings("MemberOr.java")
         assertEquals(listOf("marked"), compound.map { it.text })
         assertEquals(listOf(setOf(goTo("no_marked_or_static_methods"))), compound.map { it.fixes })
+    }
+
+    /**
+     * The second variable of `@Marker int first, second;` shares the modifier list of the first, which lies outside it: its
+     * warning stays on its name with navigation only, so no element gets the warning twice. ArchUnit reports both fields.
+     */
+    fun testFieldThatSharesTheModifierListOfAnotherIsReportedOnItsName() {
+        val detail = ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", "beAnnotatedWith(com.example.fixes.Marker)")
+        assertEquals(
+            listOf(
+                Warning("@Marker", "no_marked_fields", detail, setOf(remove("Marker"), goTo("no_marked_fields"))),
+                Warning("second", "no_marked_fields", detail, setOf(goTo("no_marked_fields"))),
+            ),
+            warnings("Fields.java"),
+        )
     }
 
     /**
