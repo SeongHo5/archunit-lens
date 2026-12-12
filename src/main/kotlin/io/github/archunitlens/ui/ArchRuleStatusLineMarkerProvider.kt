@@ -23,11 +23,10 @@ import javax.swing.Icon
  * Shows in the gutter of each discovered `@ArchTest` field or method whether the rule is live or metadata-only.
  *
  * Live rules get [AllIcons.General.InspectionsOK] and metadata-only rules get [AllIcons.General.InspectionsPause]. The
- * tooltip shows the status, subject, and scope of the rule as declared in its own file, and a click shows the rule in
- * the Rule Overview. The scope given by the test classes that run the rule, and whether an `@ArchIgnore` or an
- * inclusion cycle leaves it out or makes it metadata-only, is shown only in the Rule Overview and applied only by the
- * inspection, so the two can differ.
- * Markers are collected in the slow pass because the status comes from parsing the rule file, which resolves symbols.
+ * tooltip shows the status, subject, and scope of the rule, and a click shows the rule in the Rule Overview. Status and
+ * scope come from the project scan that the inspection and the Rule Overview use, including the scope of the test
+ * classes that run the rule. The marker never starts that scan: a rule the last scan did not list gets no marker, and
+ * the file is highlighted again once a scan lists it or changes its status.
  */
 class ArchRuleStatusLineMarkerProvider : LineMarkerProviderDescriptor() {
     override fun getName(): String = ArchUnitLensBundle.message("ruleFile.marker.name")
@@ -48,7 +47,7 @@ class ArchRuleStatusLineMarkerProvider : LineMarkerProviderDescriptor() {
                 else -> null
             } ?: continue
             ProgressManager.checkCanceled()
-            val discovery = RuleFileStatus.discoveryFor(member) ?: continue
+            val discovery = RuleFileStatus.publishedDiscoveryFor(member) ?: continue
             val fileUrl = member.containingFile.virtualFile?.url ?: continue
             result += statusMarker(identifier, discovery, RuleOverviewSelectionKey(fileUrl, discovery.ruleName))
         }

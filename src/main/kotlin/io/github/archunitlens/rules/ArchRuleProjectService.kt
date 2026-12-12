@@ -1,22 +1,27 @@
 package io.github.archunitlens.rules
 
+import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.roots.ProjectRootModificationTracker
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
+import com.intellij.psi.PsiMember
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.search.PsiSearchHelper
 import com.intellij.psi.search.UsageSearchContext
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -38,6 +43,9 @@ import java.util.concurrent.atomic.AtomicReference
 @Service(Service.Level.PROJECT)
 class ArchRuleProjectService(private val project: Project) {
     private val cache = AtomicReference(ArchRuleCacheSnapshot())
+
+    /** Rule files whose status was read from a snapshot that was not current, with that snapshot. */
+    private val staleStatusReads = ConcurrentHashMap<VirtualFile, ArchRuleCacheSnapshot>()
 
     /**
      * Returns live rules that apply to [packageName]. The caller must hold an IntelliJ read action.
@@ -61,6 +69,40 @@ class ArchRuleProjectService(private val project: Project) {
      * Returns the most recently published immutable cache metrics without accessing PSI or indexes.
      */
     internal fun scanMetrics(): ArchRuleScanMetrics = cache.get().scanMetrics
+
+    /**
+     * Returns the rule that [member] declares as the most recently published collection lists it, or `null` when that
+     * collection does not list it. Never starts a collection, so the result can be older than the current PSI; when a
+     * later collection gives the rules of [member]'s file another status or scope, that file is highlighted again.
+     */
+    @RequiresReadLock
+    internal fun publishedDiscoveryOf(member: PsiMember): DiscoveredArchRule? {
+        val file = member.containingFile?.virtualFile ?: return null
+        val snapshot = cache.get()
+        if (!snapshot.isCurrent()) staleStatusReads.putIfAbsent(file, snapshot)
+        return snapshot.ruleFiles[file.path]?.discoveries?.firstOrNull { it.descriptor.sourcePointer.element == member }
+    }
+
+    private fun ArchRuleCacheSnapshot.isCurrent(): Boolean = modificationCount == PsiModificationTracker.getInstance(project).modificationCount &&
+        projectRootModificationCount == ProjectRootModificationTracker.getInstance(project).modificationCount &&
+        discoverySettingsFingerprint == discoverySettingsFingerprint()
+
+    /** Highlights again the open rule files whose status was read from an older snapshot that [published] changes. */
+    private fun refreshStaleStatusReads(published: ArchRuleCacheSnapshot) {
+        if (staleStatusReads.isEmpty()) return
+        val changed = staleStatusReads.keys.filter { file ->
+            val shown = staleStatusReads.remove(file) ?: return@filter false
+            shown.ruleFileStatus(file) != published.ruleFileStatus(file)
+        }
+        if (changed.isEmpty()) return
+        ApplicationManager.getApplication().invokeLater({
+            val psiManager = PsiManager.getInstance(project)
+            val fileEditorManager = FileEditorManager.getInstance(project)
+            changed.filter { it.isValid && fileEditorManager.isFileOpen(it) }
+                .mapNotNull { file -> ApplicationManager.getApplication().runReadAction<PsiFile?> { psiManager.findFile(file) } }
+                .forEach { DaemonCodeAnalyzer.getInstance(project).restart(it, "ArchUnit Lens rule status changed") }
+        }, project.disposed)
+    }
 
     @RequiresReadLock
     internal fun discoverySnapshot(packageName: String? = null): ArchRuleDiscoverySnapshot {
@@ -104,6 +146,7 @@ class ArchRuleProjectService(private val project: Project) {
                 scanMetrics = discoveryResult.scanMetrics,
             )
             if (cache.compareAndSet(cachedSnapshot, nextSnapshot)) {
+                refreshStaleStatusReads(nextSnapshot)
                 return nextSnapshot
             }
         }
@@ -323,6 +366,18 @@ private data class ArchRuleCacheSnapshot(
     val packageLookupCacheMisses: Int = 0,
     val scanMetrics: ArchRuleScanMetrics = ArchRuleScanMetrics(),
 )
+
+/** What the rule-file gutter shows of one rule. */
+private data class ShownRuleStatus(
+    val ruleName: String,
+    val live: Boolean,
+    val supportStatus: SupportStatus,
+    val scope: AnalyzeScope,
+)
+
+private fun ArchRuleCacheSnapshot.ruleFileStatus(file: VirtualFile): List<ShownRuleStatus>? = ruleFiles[file.path]?.discoveries?.map {
+    ShownRuleStatus(it.ruleName, it.liveRule != null, it.descriptor.supportStatus, it.descriptor.scope)
+}
 
 private data class IndexedRuleCandidates(
     val files: Set<VirtualFile>,

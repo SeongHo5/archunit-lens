@@ -12,10 +12,12 @@ import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiJavaFile
+import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleParser
+import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.SupportStatus
@@ -432,6 +434,58 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         }
     }
 
+    fun testMarkersShowTheLastProjectScanWithoutStartingOneAndFollowTheNextScan() {
+        configureRuleFile()
+        val service = project.service<ArchRuleProjectService>()
+        val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
+        val metricsBefore = service.scanMetrics()
+
+        // No scan has listed the rules yet, and the markers do not start one.
+        assertTrue(markersWithoutScan().isEmpty())
+        assertSame(metricsBefore, service.scanMetrics())
+
+        service.discoveries()
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        assertFalse("the scan must highlight the file again", daemon.isAllAnalysisFinished(myFixture.file))
+        assertEquals(RULE_FIELDS, markersWithoutScan().size)
+
+        // An edit makes the scan stale: the markers keep its status until the next scan lists the new one.
+        val document = myFixture.editor.document
+        val start = document.text.indexOf("\"shop...service\"")
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.replaceString(start, start + "\"shop...service\"".length, "\"shop..service\"")
+            PsiDocumentManager.getInstance(project).commitDocument(document)
+        }
+        assertSame(AllIcons.General.InspectionsPause, markersWithoutScan().getValue("unsupported_argument_first_call").icon)
+
+        service.discoveries()
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        assertFalse("the changed status must highlight the file again", daemon.isAllAnalysisFinished(myFixture.file))
+        assertSame(AllIcons.General.InspectionsOK, markersWithoutScan().getValue("unsupported_argument_first_call").icon)
+    }
+
+    fun testMarkerStatusAndScopeComeFromTheTestClassesThatRunTheRule() {
+        myFixture.addFileToProject(
+            "com/tngtech/archunit/junit/AnalyzeClasses.java",
+            "package com.tngtech.archunit.junit; public @interface AnalyzeClasses { String[] packages() default {}; }",
+        )
+        myFixture.addFileToProject(
+            "com/example/SubTest.java",
+            "package com.example; @com.tngtech.archunit.junit.AnalyzeClasses(packages = \"com.example.sub\") " +
+                "public class SubTest extends ArchitectureRules {}",
+        )
+        val file = myFixture.addFileToProject(
+            "com/example/ArchitectureRules.java",
+            "package com.example;\n" + testData("ruleFileStatus/ArchitectureRules.java"),
+        )
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+
+        val marker = statusMarkers().getValue("live_rule")
+
+        val scope = ArchUnitLensBundle.message("overview.scope", ArchUnitLensBundle.message("overview.scope.packages", "com.example.sub"))
+        assertTrue(marker.lineMarkerTooltip, marker.lineMarkerTooltip.orEmpty().contains(HtmlChunk.text(scope).toString()))
+    }
+
     private fun configureRuleFile(): VirtualFile {
         val file = myFixture.addFileToProject("src/test/java/ArchitectureRules.java", testData("ruleFileStatus/ArchitectureRules.java"))
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
@@ -444,7 +498,13 @@ class RuleFileStatusTest : BasePlatformTestCase() {
 
     private fun reasonOf(discovery: DiscoveredArchRule): UnsupportedReason? = (discovery.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason
 
+    /** The markers after a project scan, which the inspection or the Rule Overview runs before the markers read it. */
     private fun statusMarkers(): Map<String, LineMarkerInfo<*>> {
+        project.service<ArchRuleProjectService>().discoveries()
+        return markersWithoutScan()
+    }
+
+    private fun markersWithoutScan(): Map<String, LineMarkerInfo<*>> {
         myFixture.doHighlighting()
         return DaemonCodeAnalyzerImpl.getLineMarkers(myFixture.editor.document, project)
             .filter { it.navigationHandler is ShowRuleInOverviewNavigationHandler }
