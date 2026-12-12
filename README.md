@@ -50,7 +50,7 @@ Live rules require a uniquely resolved static entry-point declaration owned by `
 
 The initial live-warning subset includes:
 
-- package dependency bans for `resideInAPackage(...)` / `resideInAnyPackage(...)`, explicit imports, and resolved Java references
+- package dependency bans for `resideInAPackage(...)` / `resideInAnyPackage(...)`, reported where ArchUnit reads a dependency from the class file: supertypes, field, method, and constructor signatures, retained annotations, accesses with the owner javac records, `instanceof` checks, and class literals
 - class suffix rules
 - forbidden annotations
 - annotation exclusivity
@@ -102,9 +102,10 @@ ArchUnit Lens does not execute ArchUnit rules or user/project code. It intention
 - custom `ArchCondition`, `DescribedPredicate`, helper methods, or rule-side lambdas
 - method-style `@ArchTest` rules
 - Kotlin ArchUnit rule parsing or Kotlin target-source inspection
-- unused wildcard import statements without a resolved referenced class
+- dependency warnings on imports, Javadoc, local variable types, casts, and other source-only references, because ArchUnit does not see them
+- dependencies that only compiler-generated classes and members hold, such as the switch-map class of an enum `switch` or a bridge method ([#251](https://github.com/SeongHo5/archunit-lens/issues/251))
 - unresolved dependency references; resolve failures intentionally produce no warning
-- access `Where` predicates, method references, call graphs, bytecode analysis, and method/constructor access arguments that are not complete literal class schemas
+- access `Where` predicates, method references in exact access rules, call graphs, bytecode analysis, and method/constructor access arguments that are not complete literal class schemas
 - arbitrary member rules beyond the documented positive and negative declaration subsets
 - positive/class condition `orShould()` outside the exact code-access subset (bounded negative `noFields()`/`noMethods()` condition trees are supported)
 - any condition tree containing a custom, dynamic, helper-backed (including lambda), unresolved, or otherwise unsupported sibling

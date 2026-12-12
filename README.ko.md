@@ -50,7 +50,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 최초 live warning subset은 다음입니다.
 
-- `resideInAPackage(...)` / `resideInAnyPackage(...)`, explicit import, resolved Java reference 기반 package dependency ban
+- `resideInAPackage(...)` / `resideInAnyPackage(...)` 기반 package dependency ban. ArchUnit이 class 파일에서 dependency를 읽는 위치에서 경고합니다: supertype, field·method·constructor signature, class 파일에 남는 annotation, javac가 기록한 owner의 access, `instanceof` 검사, class literal
 - class suffix rule
 - forbidden annotation rule
 - annotation exclusivity rule
@@ -102,9 +102,10 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 - custom `ArchCondition`, `DescribedPredicate`, helper method, rule-side lambda
 - method-style `@ArchTest` rule
 - Kotlin ArchUnit rule parsing 또는 Kotlin target-source inspection
-- resolved referenced class가 없는 unused wildcard import statement
+- import, Javadoc, local variable 타입, cast 등 source에만 있는 reference의 dependency 경고. ArchUnit이 보지 않기 때문입니다.
+- enum `switch`의 switch-map class나 bridge method처럼 컴파일러가 생성한 class·member에만 있는 dependency ([#251](https://github.com/SeongHo5/archunit-lens/issues/251))
 - resolve되지 않는 dependency reference. resolve 실패는 의도적으로 warning을 만들지 않습니다.
-- access `Where` predicate, method reference, call graph, bytecode 분석, 완전한 literal class schema가 아닌 method/constructor access argument
+- access `Where` predicate, exact access rule의 method reference, call graph, bytecode 분석, 완전한 literal class schema가 아닌 method/constructor access argument
 - 문서화된 positive/negative declaration subset 밖의 임의 member rule
 - exact code-access subset 밖의 positive/class condition `orShould()`(bounded negative `noFields()`/`noMethods()` condition tree는 지원)
 - custom, dynamic, lambda를 포함한 helper-backed, unresolved 또는 그 밖의 미지원 sibling이 하나라도 포함된 condition tree
