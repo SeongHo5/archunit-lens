@@ -2061,6 +2061,15 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(RulePolarity.NEGATIVE, discovery.descriptor.polarity)
     }
 
+    fun testNotHaveNameMatchingIsNotAMemberCondition() {
+        val matching = parseSingleRule(exactRule("noMethods().should().haveNameMatching(\"^set.*\")", "noMethods")) as MemberConventionRule
+        assertEquals(MemberConditionExpr.HaveNameMatching("^set.*", required = true), matching.condition)
+
+        val discovery = discoverSingleRule(exactRule("noMethods().should().notHaveNameMatching(\"^set.*\")", "noMethods"))
+        assertNull(discovery.liveRule)
+        assertEquals(SupportStatus.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain), discovery.descriptor.supportStatus)
+    }
+
     private fun ExactHandlerFamily.expectedExactReason(reason: UnsupportedReason): UnsupportedReason {
         val metaAnnotationFamily = this == ExactHandlerFamily.CLASS_META_ANNOTATION ||
             this == ExactHandlerFamily.METHOD_META_ANNOTATION
