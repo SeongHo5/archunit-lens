@@ -131,7 +131,7 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 - Kotlin ArchUnit rule 파일(Rule Overview에 나오지 않음)과 Kotlin target 파일(rule을 위반한 Kotlin class에도 warning이 없음). Java와 Kotlin 소스가 함께 있는 프로젝트에서도 Java 파일은 그대로 검사하며, Java 코드가 Kotlin class를 참조하는 부분은 Java class 참조와 똑같이 평가합니다.
 - import, Javadoc, local variable 타입, cast 등 source에만 있는 reference의 dependency 경고. ArchUnit이 보지 않기 때문입니다.
 - enum `switch`의 switch-map class나 bridge method처럼 컴파일러가 생성한 class·member에만 있는 dependency ([#251](https://github.com/SeongHo5/archunit-lens/issues/251))
-- resolve되지 않는 dependency reference와, 선언된 생성자가 없는 클래스에 대한 컴파일되지 않는 생성자 호출(예: `new Target(1)`). resolve 실패는 의도적으로 warning을 만들지 않습니다. 생성자를 선언한 클래스라면 컴파일되지 않는 호출에도 아직 warning이 납니다([#299](https://github.com/SeongHo5/archunit-lens/issues/299)).
+- resolve되지 않는 dependency reference와, 인자가 어떤 선언에도 맞지 않거나 대상에 접근할 수 없거나 static context에서 instance member를 쓰는 호출 및 field access(예: `int`를 받는 `Target` 생성자가 없을 때의 `new Target(1)`, 접근할 수 없는 메서드 호출, abstract class에 대한 `new`). 이들은 의도적으로 warning을 만들지 않습니다. 처리되지 않은 checked exception이 있는 호출이나 method reference처럼 그 밖의 컴파일되지 않는 코드는 계속 평가합니다.
 - access `Where` predicate, exact access rule의 method reference, call graph, bytecode 분석, 완전한 literal class schema가 아닌 method/constructor access argument
 - 문서화된 positive/negative declaration subset 밖의 임의 member rule
 - exact code-access subset 밖의 positive/class condition `orShould()`(bounded negative `noFields()`/`noMethods()` condition tree는 지원)
