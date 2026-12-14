@@ -62,7 +62,7 @@
         <annotator
                 language="JAVA"
                 implementationClass="io.github.archunitlens.ui.ArchRuleUnevaluatedCallAnnotator"/>
-        <applicationConfigurable
+        <projectConfigurable
                 id="io.github.archunitlens.settings"
                 parentId="tools"
                 key="settings.display.name"
