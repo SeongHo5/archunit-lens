@@ -81,13 +81,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
     override fun getGroupDisplayName() = ArchUnitLensBundle.message("inspection.group.name")
 
     /**
-     * Offers no suppress action on the package statement on every release line. From 2026.2 the platform action writes a doc
-     * comment there, and on 2026.3 its `///` comment swallows the package annotation that follows on the same line.
+     * Returns the platform actions, each unavailable on the package statement (see [PackageStatementSuppressGuard]). The array must
+     * not depend on [element]: the Inspect Code results view reuses the array of one element for every element of the tool.
      */
-    override fun getBatchSuppressActions(element: PsiElement?): Array<SuppressQuickFix> {
-        if (PsiTreeUtil.getParentOfType(element, PsiPackageStatement::class.java, false) != null) return SuppressQuickFix.EMPTY_ARRAY
-        return super.getBatchSuppressActions(element)
-    }
+    override fun getBatchSuppressActions(element: PsiElement?): Array<SuppressQuickFix> =
+        super.getBatchSuppressActions(element).map(PackageStatementSuppressGuard::guard).toTypedArray()
 
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor = buildVisitor(holder, ClassHierarchySession())
 
