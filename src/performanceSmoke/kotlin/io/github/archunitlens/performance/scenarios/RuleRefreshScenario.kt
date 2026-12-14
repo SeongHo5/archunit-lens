@@ -49,8 +49,7 @@ class RuleRefreshScenario {
                 done = { it.selectedRow?.contains(RULE_NAME) == true && NEW_SUFFIX !in it.details },
             )
 
-            editRuleFile(project)
-            val edited = passes.mark()
+            val edited = editRuleFile(project, passes)
             awaitState(
                 "the Rule Overview to show '$NEW_SUFFIX' for the still selected rule $RULE_NAME",
                 REFRESH_TIMEOUT_SECONDS,
@@ -103,16 +102,25 @@ class RuleRefreshScenario {
         }
     }
 
-    private fun editRuleFile(project: Project) {
+    /**
+     * Edits the rule file as a user would and returns the [DaemonPasses.mark] of [passes] read on the EDT right after
+     * the edit, so that no pass can start between the edit and the mark.
+     */
+    private fun editRuleFile(
+        project: Project,
+        passes: DaemonPasses,
+    ): Long {
         val document = documentOf(projectFile(project, RULE_FILE))
-        onEdt("edit the rule file") {
+        val edited = onEdt("edit the rule file") {
             val start = document.text.indexOf(OLD_REQUIREMENT)
             check(start >= 0) { "The rule file does not contain $OLD_REQUIREMENT" }
             WriteCommandAction.runWriteCommandAction(project, "Change the required suffix", null, {
                 document.replaceString(start, start + OLD_REQUIREMENT.length, NEW_REQUIREMENT)
             })
+            passes.mark()
         }
         ideScenarioLog.info("Edited the rule file: $OLD_REQUIREMENT -> $NEW_REQUIREMENT")
+        return edited
     }
 
     /** The Rule Overview, read through its Swing components as a user sees it. */

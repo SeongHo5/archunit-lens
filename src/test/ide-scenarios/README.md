@@ -40,7 +40,7 @@ class the scenarios check.
    `Command` and a daemon pass must put the warning `Class name must end with Command` on `OrderHandler`.
 
 3. Plugin unload, after the scenarios above used the plugin and with the Rule Overview still shown.
-   `PluginUnloadScenario.unload` first checks its class loader path matcher against three embedded reports (see
+   `PluginUnloadScenario.unload` first checks its class loader path matcher against six embedded reports (see
    [Plugin unload](#plugin-unload)) and fails when one gives the wrong answer. It asks the platform whether the plugin
    can be unloaded without restart (`DynamicPlugins.checkCanUnloadWithoutRestart`) and fails with the reason it gives.
    It then disables and unloads the plugin with `DynamicPlugins.unloadPlugin`, recording the errors logged meanwhile
@@ -55,6 +55,9 @@ class the scenarios check.
    ArchUnit Lens class loader path matcher: the thread path observed on CI: allowed=true, expected true
    ArchUnit Lens class loader path matcher: a path through Thread.contextClassLoader: allowed=false, expected false
    ArchUnit Lens class loader path matcher: a path through a java.lang.Class: allowed=false, expected false
+   ArchUnit Lens class loader path matcher: an empty report: allowed=false, expected false
+   ArchUnit Lens class loader path matcher: a thread path rooted in a plugin class: allowed=false, expected false
+   ArchUnit Lens class loader path matcher: allowed path plus a contextClassLoader path: allowed=false, expected false
    ArchUnit Lens unload check: no reason against unloading without restart
    ArchUnit Lens unload result: unloaded=true
    ArchUnit Lens errors until the unload returned: plugin=0 other=0
@@ -223,8 +226,11 @@ with any other path, or with no path. Allowing a path rather than forbidding the
 the report prints runtime classes: a platform cache that holds a class of the plugin shows `java.lang.Class`, and
 `Thread.contextClassLoader` shows only the thread, so neither names `io.github.archunitlens`.
 `isAllowedClassLoaderReport` in `ClassLoaderPaths.kt` is a pure function of the report text, and every run checks it
-first against three embedded reports: the path above must be allowed, a path through `contextClassLoader` and one
-through a `java.lang.Class` must not.
+first against six embedded reports. The path above must be allowed. These must not: a path through
+`contextClassLoader`, one through a `java.lang.Class`, an empty report, the path above with a thread class of
+`io.github.archunitlens` as its root, and a report with two roots of which only one is the path above. The last
+three tell the strict matcher from a looser one that looks for `inheritedAccessControlContext` or for the name of
+the plugin.
 
 The allowed path cannot tell a thread of the platform from a thread that the plugin would start: both are a
 `java.lang.Thread` whose inherited context holds a protection domain of the plugin. The search above, repeated when

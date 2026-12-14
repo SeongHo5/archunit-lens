@@ -40,17 +40,24 @@ internal class ClassLoaderReportSample(
     val allowed: Boolean,
 )
 
+/** The path of [ALLOWED_PATH] as the report of run 49198003185 printed it. */
+private const val OBSERVED_THREAD_PATH =
+    "  ROOT: Thread object\n" +
+        "  (root): java.lang.Thread\n" +
+        "  inheritedAccessControlContext: java.security.AccessControlContext\n" +
+        "  context: java.security.ProtectionDomain[]\n" +
+        "  []: java.security.ProtectionDomain\n" +
+        "* classloader: com.intellij.ide.plugins.cl.PluginClassLoader\n"
+
+/**
+ * The samples checked before the scenario relies on [isAllowedClassLoaderReport]. Besides the allowed path, they hold
+ * reports that a looser matcher, such as one that looks for `inheritedAccessControlContext` or for the name of the
+ * plugin, would answer wrongly.
+ */
 internal val CLASS_LOADER_REPORT_SAMPLES = listOf(
     ClassLoaderReportSample(
         name = "the thread path observed on CI",
-        report = "Root 1:\n" +
-            "  ROOT: Thread object\n" +
-            "  (root): java.lang.Thread\n" +
-            "  inheritedAccessControlContext: java.security.AccessControlContext\n" +
-            "  context: java.security.ProtectionDomain[]\n" +
-            "  []: java.security.ProtectionDomain\n" +
-            "* classloader: com.intellij.ide.plugins.cl.PluginClassLoader\n" +
-            "\n\n",
+        report = "Root 1:\n$OBSERVED_THREAD_PATH\n\n",
         allowed = true,
     ),
     ClassLoaderReportSample(
@@ -75,6 +82,33 @@ internal val CLASS_LOADER_REPORT_SAMPLES = listOf(
             "  []: java.util.concurrent.ConcurrentHashMap\$Node\n" +
             "  key: java.lang.Class\n" +
             "* classLoader: com.intellij.ide.plugins.cl.PluginClassLoader\n" +
+            "\n\n",
+        allowed = false,
+    ),
+    ClassLoaderReportSample(
+        name = "an empty report",
+        report = "",
+        allowed = false,
+    ),
+    ClassLoaderReportSample(
+        name = "a thread path rooted in a plugin class",
+        report = "Root 1:\n" +
+            "  ROOT: Thread object\n" +
+            "  (root): io.github.archunitlens.ui.RuleOverviewWorker\n" +
+            "  inheritedAccessControlContext: java.security.AccessControlContext\n" +
+            "  context: java.security.ProtectionDomain[]\n" +
+            "  []: java.security.ProtectionDomain\n" +
+            "* classloader: com.intellij.ide.plugins.cl.PluginClassLoader\n" +
+            "\n\n",
+        allowed = false,
+    ),
+    ClassLoaderReportSample(
+        name = "allowed path plus a contextClassLoader path",
+        report = "Root 1:\n$OBSERVED_THREAD_PATH\n\n" +
+            "Root 2:\n" +
+            "  ROOT: Thread object\n" +
+            "  (root): java.lang.Thread\n" +
+            "* contextClassLoader: com.intellij.ide.plugins.cl.PluginClassLoader\n" +
             "\n\n",
         allowed = false,
     ),
