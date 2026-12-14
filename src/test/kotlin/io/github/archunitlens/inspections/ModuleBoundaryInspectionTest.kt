@@ -331,6 +331,31 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
         }
     }
 
+    /**
+     * Module b takes the old name of the renamed module a. b is still not on the classpath of a, so its file gets no
+     * warning while the files of a and of c, which a depends on, keep theirs. IntelliJ IDEA 2026.3 keeps the cached
+     * module scope of a across the rename, which then held b's file under the old name
+     * ([#336](https://github.com/SeongHo5/archunit-lens/issues/336)).
+     */
+    fun testModuleThatTakesTheOldNameOfTheTestClassModuleGetsNoWarning() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        val inA = project.addModuleFile(FixtureModule.A, "com/example/target/InA.java", target("InA"))
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", target("InB"))
+        val inC = project.addModuleFile(FixtureModule.C, "com/example/target/InC.java", target("InC"))
+        assertEquals(emptyList<String>(), warnedRules(inB))
+
+        val moduleA = FixtureModule.A.module(project)
+        val moduleB = FixtureModule.B.module(project)
+        try {
+            renameModules(moduleA to "a_renamed", moduleB to FixtureModule.A.moduleName)
+            assertEquals(emptyList<String>(), warnedRules(inB))
+            assertEquals(listOf(RULE), warnedRules(inA))
+            assertEquals(listOf(RULE), warnedRules(inC))
+        } finally {
+            renameModules(moduleB to FixtureModule.B.moduleName, moduleA to FixtureModule.A.moduleName)
+        }
+    }
+
     /** Renames each module in turn, one committed model per rename, since a model checks a new name against the project. */
     private fun renameModules(vararg renames: Pair<Module, String>) {
         renames.forEach { (module, name) ->
