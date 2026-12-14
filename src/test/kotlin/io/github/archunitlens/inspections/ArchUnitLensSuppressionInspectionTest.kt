@@ -118,8 +118,9 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
 
     /**
      * Issue #263: a warning on the package name of `package-info.java` lies in no declaration and no statement, so
-     * neither a `//noinspection` comment before the package statement hides it nor does the platform offer a suppress
-     * action on it. A warning on a class of the same rule kind gets the class suppress actions.
+     * a `//noinspection` comment before the package statement does not hide it, and the inspection offers no suppress
+     * action on it on any release line: from 2026.2 the platform would offer one that writes a doc comment there. A
+     * warning on a class of the same rule kind gets the class suppress actions.
      */
     fun testNoSuppressionReachesTheWarningOnThePackageStatement() {
         val packageInfo = addFile("suppression/commented/package-info.java")
@@ -129,10 +130,37 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("com.example.suppression.commented"), warnings.map { it.text })
         assertEmpty(highlights.filter { it.inspectionToolId == NOTICE_ID })
         assertEmpty(offeredSuppressActions(warnings.single().startOffset))
+        val anchor = checkNotNull(myFixture.file.findElementAt(warnings.single().startOffset))
+        assertEmpty(ArchUnitLensInspection().getBatchSuppressActions(anchor))
 
         val classes = addFile("suppression/convention/Widget.java")
         val classWarning = highlightsPerClass(classes, MAIN_ID).getValue("Widget").single()
         assertTrue(offeredSuppressActions(classWarning.startOffset).contains("Suppress for class"))
+    }
+
+    fun testDeclarationsKeepThePlatformSuppressActions() {
+        val file = myFixture.addJavaFileAtPackagePath(
+            "Holder.java",
+            """
+            package com.example.suppression.holder;
+
+            public class Holder {
+                private int count;
+
+                public Holder() {
+                }
+
+                void run() {
+                }
+            }
+            """.trimIndent(),
+        )
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        val text = myFixture.file.text
+        assertTrue(offeredSuppressActions(text.indexOf("Holder {")).contains("Suppress for class"))
+        assertTrue(offeredSuppressActions(text.indexOf("count")).contains("Suppress for field"))
+        assertTrue(offeredSuppressActions(text.indexOf("Holder()")).contains("Suppress for method"))
+        assertTrue(offeredSuppressActions(text.indexOf("run")).contains("Suppress for method"))
     }
 
     private fun offeredSuppressActions(offset: Int): List<String> {

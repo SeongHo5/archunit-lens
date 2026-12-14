@@ -2,6 +2,7 @@ package io.github.archunitlens.inspections
 
 import com.intellij.codeInspection.LocalInspectionTool
 import com.intellij.codeInspection.ProblemsHolder
+import com.intellij.codeInspection.SuppressQuickFix
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.roots.ProjectFileIndex
@@ -78,6 +79,17 @@ class ArchUnitLensInspection : LocalInspectionTool() {
     override fun getDisplayName() = ArchUnitLensBundle.message("inspection.display.name")
 
     override fun getGroupDisplayName() = ArchUnitLensBundle.message("inspection.group.name")
+
+    /**
+     * Offers no suppress action on the package statement on every release line. From 2026.2 the platform action writes a doc
+     * comment there, and on 2026.3 its `///` comment swallows the package annotation that follows on the same line.
+     */
+    override fun getBatchSuppressActions(element: PsiElement?): Array<SuppressQuickFix> =
+        if (PsiTreeUtil.getParentOfType(element, PsiPackageStatement::class.java, false) != null) {
+            SuppressQuickFix.EMPTY_ARRAY
+        } else {
+            super.getBatchSuppressActions(element)
+        }
 
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor = buildVisitor(holder, ClassHierarchySession())
 
