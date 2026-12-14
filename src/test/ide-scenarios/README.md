@@ -165,10 +165,11 @@ the IDE waits for the class loader in the same way when a plugin is uninstalled 
 it is not collected. So on this platform version an update or uninstall of the plugin may ask for a restart; this was
 seen with the unload API of the platform in the scenario IDE, not verified in the Plugins settings.
 
-After the modal unload has returned, with the same plugin and scenario code on IntelliJ IDEA 2025.3.6.3, the class
-loader was collected after 4594 ms in run [49191259448](https://github.com/SeongHo5/archunit-lens/actions/runs/49191259448)
-and after 4921 ms in run [49195868125](https://github.com/SeongHo5/archunit-lens/actions/runs/49195868125). In run
-[49195824606](https://github.com/SeongHo5/archunit-lens/actions/runs/49195824606) it was not collected within 30 s,
+After the modal unload has returned, with the same plugin code on IntelliJ IDEA 2025.3.6.3, the class loader was
+collected after 4594 ms in run [49191259448](https://github.com/SeongHo5/archunit-lens/actions/runs/49191259448) and
+after 4921 ms in run [49195868125](https://github.com/SeongHo5/archunit-lens/actions/runs/49195868125). In runs
+[49195824606](https://github.com/SeongHo5/archunit-lens/actions/runs/49195824606) and
+[49198003185](https://github.com/SeongHo5/archunit-lens/actions/runs/49198003185) it was not collected within 30 s,
 kept by a thread whose inherited access control context holds a protection domain of the plugin:
 
 ```text
@@ -191,8 +192,10 @@ the class loader, and the job passes.
 
 To read a logged path, start at the root and follow the fields to the line marked `*`, the class loader. The path
 points at the plugin when it names a class of `io.github.archunitlens`, or at an object that only the plugin creates;
-`Thread object` with `inheritedAccessControlContext`, as above, points at a thread, whose name the line
-`ArchUnit Lens threads that inherited the class loader:` gives.
+`Thread object` with `inheritedAccessControlContext`, as above, points at a thread. The line
+`ArchUnit Lens threads that inherited the class loader:` names such threads when it can read their access control
+context; in the IDE of the scenarios it cannot (`module java.base does not "opens java.security"`), and the line says
+so. The snapshot then shows the thread: open it locally and look for the `Thread` object on the path.
 
 When the class loader stays after the scenario's wait, the scenario writes a memory snapshot and logs the paths of
 strong references to the class loader, analyzed as the platform analyzes them, in a `WARN` line of `idea.log` that
