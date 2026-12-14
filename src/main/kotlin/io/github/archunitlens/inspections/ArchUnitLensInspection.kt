@@ -63,8 +63,8 @@ import io.github.archunitlens.rules.evaluator.PackageInfoFacts
 import io.github.archunitlens.rules.evaluator.matches
 import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.rules.jvmBinaryName
-import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.settings.archUnitLensSettingsFor
 import java.util.IdentityHashMap
 
 /**
@@ -90,7 +90,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val virtualFile = javaFile.virtualFile ?: return PsiElementVisitor.EMPTY_VISITOR
         if (!ProjectFileIndex.getInstance(holder.project).isInJavaSourceRoot(virtualFile)) return PsiElementVisitor.EMPTY_VISITOR
         val packageName = javaFile.packageName
-        val settings = service<ArchUnitLensSettings>().state
+        val settings = archUnitLensSettingsFor(holder.project)
         val fileRules = holder.project
             .service<ArchRuleProjectService>()
             .fileRules(virtualFile, packageName)
@@ -592,7 +592,7 @@ private fun ConditionExpr.contributingCodeAccessConditions(matched: Set<Conditio
     else -> null
 }
 
-private fun ConditionExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Boolean = when (this) {
+internal fun ConditionExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Boolean = when (this) {
     is ConditionExpr.Leaf -> false
     is ConditionExpr.BeAnnotatedWith -> settings.annotationRulesEnabled
     is ConditionExpr.ResideInPackages,

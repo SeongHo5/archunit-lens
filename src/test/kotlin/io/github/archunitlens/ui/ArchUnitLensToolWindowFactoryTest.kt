@@ -15,7 +15,9 @@ import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
+import io.github.archunitlens.settings.ArchUnitLensProjectSettings
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.awt.Component
 import java.awt.Container
@@ -121,6 +123,41 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
         } finally {
             if (!panelDisposed) Disposer.dispose(panel)
             configurable.disposeUIResources()
+        }
+    }
+
+    fun testProjectSettingsApplyRefreshesExistingPanelsWithoutSourceEdit() {
+        useDefaultProjectSettingsUntilDisposed(project, testRootDisposable)
+        val projectSettings = project.service<ArchUnitLensProjectSettings>()
+        addOverviewRule()
+        val panel = ArchUnitLensRuleOverviewPanel(project)
+        try {
+            awaitRefresh()
+            assertEquals(1, ruleCount(panel))
+
+            projectSettings.update {
+                it.useProjectSettings = true
+                it.excludedPathFragments = "src/test/java"
+            }
+            awaitRefresh()
+            assertEquals(0, ruleCount(panel))
+
+            service<ArchUnitLensSettings>().update { it.excludedPathFragments = "" }
+            awaitRefresh()
+            assertEquals("Application exclusions do not hold for the project", 0, ruleCount(panel))
+
+            projectSettings.update { it.excludedPathFragments = "generated" }
+            awaitRefresh()
+            assertEquals(1, ruleCount(panel))
+
+            projectSettings.update { it.excludedPathFragments = "src/test/java" }
+            awaitRefresh()
+            assertEquals(0, ruleCount(panel))
+            projectSettings.update { it.useProjectSettings = false }
+            awaitRefresh()
+            assertEquals(1, ruleCount(panel))
+        } finally {
+            Disposer.dispose(panel)
         }
     }
 
