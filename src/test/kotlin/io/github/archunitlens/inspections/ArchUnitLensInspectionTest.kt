@@ -2585,15 +2585,21 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                             .orShould().callConstructor(org.example.HiddenTarget.class, java.lang.String.class)
                             .orShould().callConstructor(org.example.AbstractTarget.class)
                             .orShould().callConstructor(org.example.Base.class, java.lang.String.class)
-                            .orShould().callConstructor(com.example.Chained.class, java.lang.String.class);
+                            .orShould().callConstructor(com.example.Chained.class, java.lang.String.class)
+                            .orShould().callConstructor(org.example.Guarded.class, java.lang.String.class)
+                            .orShould().callConstructor(com.example.Nest.class, java.lang.String.class);
                     @ArchTest static final ArchRule methods = noClasses().should()
                             .callMethod(org.example.Target.class, "call", java.lang.String.class)
                             .orShould().callMethod(org.example.Target.class, "hidden")
-                            .orShould().callMethod(org.example.Target.class, "instanceMethod");
+                            .orShould().callMethod(org.example.Target.class, "instanceMethod")
+                            .orShould().callMethod(com.example.Sub.class, "guardedMethod")
+                            .orShould().callMethod(org.example.Visible.class, "shared");
                     @ArchTest static final ArchRule fields = noClasses().should()
                             .accessField(org.example.Target.class, "open")
                             .orShould().accessField(org.example.Target.class, "secret")
-                            .orShould().accessField(org.example.Target.class, "instanceField");
+                            .orShould().accessField(org.example.Target.class, "instanceField")
+                            .orShould().accessField(com.example.Sub.class, "guardedField")
+                            .orShould().accessField(org.example.Visible.class, "sharedField");
                 }
             """.trimIndent(),
         )
@@ -2617,12 +2623,14 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                         org.example.Target.instanceMethod();
                         org.example.Target.call("x");
                         target.instanceMethod();
+                        org.example.Visible.shared();
                     }
                     static void fields(org.example.Target target) {
                         org.example.Target.secret = 1;
                         int instance = org.example.Target.instanceField;
                         org.example.Target.open = 1;
                         int read = target.instanceField;
+                        org.example.Visible.sharedField = 1;
                     }
                 }
             """.trimIndent(),
@@ -2656,11 +2664,44 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 "new org.example.Target(\"x\");",
                 "org.example.Target.call(\"x\");",
                 "target.instanceMethod();",
+                "org.example.Visible.shared();",
                 "org.example.Target.open = 1;",
                 "int read = target.instanceField;",
+                "org.example.Visible.sharedField = 1;",
             ),
             warnedLines(calls),
         )
+        // Valid accesses whose access check is not trivial still warn.
+        val subclass = myFixture.addFileToProject(
+            "src/test/java/com/example/Sub.java",
+            """
+                package com.example;
+                class Sub extends org.example.Guarded {
+                    Sub() { super("x"); }
+                    void run(Sub other) {
+                        other.guardedMethod();
+                        int value = other.guardedField;
+                    }
+                }
+            """.trimIndent(),
+        )
+        assertEquals(
+            listOf("Sub() { super(\"x\"); }", "other.guardedMethod();", "int value = other.guardedField;"),
+            warnedLines(subclass),
+        )
+        val nest = myFixture.addFileToProject(
+            "src/test/java/com/example/Nest.java",
+            """
+                package com.example;
+                class Nest {
+                    private Nest(java.lang.String value) {}
+                    static class Mate {
+                        Object make() { return new Nest("x"); }
+                    }
+                }
+            """.trimIndent(),
+        )
+        assertEquals(listOf("Object make() { return new Nest(\"x\"); }"), warnedLines(nest))
         assertEquals(listOf("Chained(boolean flag) { this(\"x\"); }"), warnedLines(chained))
         assertEquals(listOf("new org.example.HiddenTarget(\"x\");"), warnedLines(samePackage))
     }
@@ -2749,6 +2790,19 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         myFixture.addFileToProject(
             "src/test/java/org/example/Base.java",
             "package org.example; public class Base { public Base(java.lang.String value) {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/Guarded.java",
+            "package org.example; public class Guarded { protected int guardedField; " +
+                "protected Guarded(java.lang.String value) {} protected void guardedMethod() {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/Hidden.java",
+            "package org.example; class Hidden { public static int sharedField; public static void shared() {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/Visible.java",
+            "package org.example; public class Visible extends Hidden {}",
         )
     }
 
