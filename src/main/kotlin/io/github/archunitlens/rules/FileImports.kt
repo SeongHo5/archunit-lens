@@ -33,8 +33,9 @@ internal fun fileContextOf(
 )
 
 /**
- * Which source roots are on the test runtime classpath of which module, answered once per pair while the project roots
- * are unchanged; the owner drops the instance on a root change. Only names and URLs are held.
+ * Which source roots are on the test runtime classpath of which module, answered once per pair for the life of one scan
+ * snapshot: the service builds a new instance with every snapshot, which it collects again after a PSI, project root, or
+ * settings change. Only names and URLs are held.
  *
  * The classpath is [GlobalSearchScope.moduleRuntimeScope] with tests: every dependency of every scope, transitively,
  * as the platform and the build tool's import model it, which is what the JVM of a test task of that module loads.
@@ -72,8 +73,8 @@ internal fun ExecutionPath.importsFile(
  * the inspected one, such as a subclass that `areAssignableFrom` looks for among the imported classes.
  *
  * ArchUnit evaluates a rule once per execution path, on the classes that path imports. A verdict that depends on a
- * second imported class therefore needs one path that imports both files; the paths of [packageScope] alone may come
- * from different test classes.
+ * second imported class therefore needs one path that imports both files; the union of a rule's package scopes may
+ * come from different test classes.
  */
 fun interface ImportedClasses {
     fun includes(aClass: PsiClass): Boolean
