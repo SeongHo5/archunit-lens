@@ -1,0 +1,3 @@
+@DefaultMeta
+public @interface DefaultComposed {
+}

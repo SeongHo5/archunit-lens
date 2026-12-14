@@ -7,13 +7,11 @@ import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.SmartPointerManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
@@ -76,11 +74,8 @@ class AnnotationRetentionEvaluatorTest : BasePlatformTestCase() {
             val violations = ClassSubjectEvaluator.violations(rule, target, "com.example")
             assertEquals(target.name, if (expected == null || expected == required) 0 else 1, violations.size)
         }
-        val classRule = ClassMetaAnnotationRule(RuleId(null, RuleMemberKind.FIELD, "retention"), qualifiedName, pointer)
-        assertEquals(target.name, expected == true, ClassSubjectEvaluator.isForbiddenMetaAnnotation(target.modifierList!!.annotations.single(), classRule))
-        val methodRule = MethodMetaAnnotationRule(RuleId(null, RuleMemberKind.FIELD, "retention"), qualifiedName, pointer)
+        assertEquals(target.name, expected == true, MetaAnnotationFacts.matches(target.modifierList!!.annotations.single(), qualifiedName) == true)
         val method = target.methods.single { !it.isConstructor }
-        assertEquals(target.name, expected == true, ClassSubjectEvaluator.isForbiddenMetaAnnotation(method.modifierList.annotations.single(), methodRule))
         assertMemberFacts(target.fields.single(), MemberSubjectKind.Fields, expected, qualifiedName)
         assertMemberFacts(method, MemberSubjectKind.Methods, expected, qualifiedName)
         assertMemberFacts(target.constructors.single(), MemberSubjectKind.Constructors, expected, qualifiedName)

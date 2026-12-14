@@ -1,7 +1,6 @@
 package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.CommonClassNames
-import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
@@ -9,17 +8,11 @@ import com.intellij.psi.PsiCompiledElement
 import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiJavaFile
 import io.github.archunitlens.rules.AnalyzeScope
-import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ClassModifier
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.ForbiddenAnnotationRule
-import io.github.archunitlens.rules.InterfaceNamingRule
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.effectiveCondition
@@ -124,23 +117,6 @@ object ClassSubjectEvaluator {
         targetPackageName: String,
     ): String? = rule.compiledForbiddenPackagePatterns.firstOrNull { it.matches(targetPackageName) }?.identifier
 
-    fun isMissingRequiredSuffix(
-        aClass: PsiClass,
-        rule: ClassNameSuffixRule,
-    ): Boolean = aClass.archUnitSimpleName?.endsWith(rule.requiredSuffix) == false
-
-    fun isMissingInterface(aClass: PsiClass): Boolean = !aClass.isInterface
-
-    internal fun isMissingAssignableType(
-        aClass: PsiClass,
-        rule: InterfaceNamingRule,
-        session: ClassHierarchySession = ClassHierarchySession(),
-    ): Boolean {
-        if (aClass.jvmBinaryName == rule.assignableToQualifiedName) return false
-        val targetClass = session.target(aClass, rule.assignableToQualifiedName) ?: return false
-        return isAssignableTo(aClass, targetClass, session) == false
-    }
-
     /** Whether [aClass] implements the interface [qualifiedName]; `null` when that name is no resolvable interface. */
     private fun implementsInterface(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
         val target = aClass.implementsListTypes
@@ -221,35 +197,7 @@ object ClassSubjectEvaluator {
     private val PsiClass.isJavaLangObject: Boolean
         get() = qualifiedName == CommonClassNames.JAVA_LANG_OBJECT
 
-    fun hasQualifiedAnnotation(
-        aClass: PsiClass,
-        rule: AnnotationExclusivityRule,
-    ): Boolean = aClass.annotationMatch(rule.requiredAnnotationQualifiedName) == true
-
-    fun isForbiddenAnnotation(
-        annotation: PsiAnnotation,
-        rule: ForbiddenAnnotationRule,
-    ): Boolean = annotation.isDeclaredAs(rule.forbiddenAnnotationQualifiedName)
-
-    fun isForbiddenAnnotation(
-        annotation: PsiAnnotation,
-        rule: AnnotationExclusivityRule,
-        annotatedClass: PsiClass,
-    ): Boolean = annotation.isDeclaredAs(rule.forbiddenAnnotationQualifiedName) && hasQualifiedAnnotation(annotatedClass, rule)
-
-    private fun PsiAnnotation.isDeclaredAs(qualifiedName: String): Boolean = DeclarationAnnotationFacts.of(this)?.matches(qualifiedName) == true
-
-    fun isForbiddenMetaAnnotation(
-        annotation: PsiAnnotation,
-        rule: ClassMetaAnnotationRule,
-    ): Boolean = MetaAnnotationFacts.matches(annotation, rule.forbiddenMetaAnnotationQualifiedName) == true
-
     private fun PsiClass.metaAnnotationState(qualifiedName: String): Boolean? = MetaAnnotationFacts.matches(this, qualifiedName)
-
-    fun isForbiddenMetaAnnotation(
-        annotation: PsiAnnotation,
-        rule: MethodMetaAnnotationRule,
-    ): Boolean = MetaAnnotationFacts.matches(annotation, rule.forbiddenMetaAnnotationQualifiedName) == true
 
     /** [scope] is the import scope of the rule; it decides whether ArchUnit sees a subclass for `areAssignableFrom`. */
     private fun evaluatePredicate(

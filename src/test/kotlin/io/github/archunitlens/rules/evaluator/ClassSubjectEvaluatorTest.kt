@@ -10,12 +10,9 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSource
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.InterfaceNamingRule
+import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
@@ -66,7 +63,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        val suffixRule = parseRule<ClassNameSuffixRule>(
+        val suffixRule = parseRule<ClassConventionRule>(
             """
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
@@ -79,7 +76,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        val interfaceRule = parseRule<InterfaceNamingRule>(
+        val interfaceRule = parseRule<ClassConventionRule>(
             """
                 import com.example.QueryMapper;
                 import com.tngtech.archunit.junit.ArchTest;
@@ -108,15 +105,21 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             "package com.example; interface OtherQueryMapper {}",
         )
 
-        assertTrue(ClassSubjectEvaluator.isMissingRequiredSuffix(badService, suffixRule))
-        assertFalse(ClassSubjectEvaluator.isMissingInterface(goodMapper))
-        assertFalse(ClassSubjectEvaluator.isMissingAssignableType(goodMapper, interfaceRule))
-        assertTrue(ClassSubjectEvaluator.isMissingAssignableType(badMapper, interfaceRule))
+        assertTrue(ClassSubjectEvaluator.matches(suffixRule, badService, "com.example.service"))
+        assertEquals(
+            listOf(ClassConditionViolation.MissingSuffix("Service")),
+            ClassSubjectEvaluator.violations(suffixRule, badService, "com.example.service"),
+        )
+        assertEquals(emptyList<ClassConditionViolation>(), ClassSubjectEvaluator.violations(interfaceRule, goodMapper, "com.example"))
+        assertEquals(
+            listOf(ClassConditionViolation.MissingAssignableType("com.example.QueryMapper")),
+            ClassSubjectEvaluator.violations(interfaceRule, badMapper, "com.example"),
+        )
     }
 
     fun testEvaluatesClassMetaAnnotationConditionRecursively() {
         addMetaAnnotationGraph()
-        val rule = parseRule<ClassMetaAnnotationRule>(
+        val rule = parseRule<ClassConventionRule>(
             """
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
@@ -147,14 +150,20 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
+        assertEquals(ConditionExpr.BeMetaAnnotatedWith("com.example.Proxy", required = false), rule.condition)
+        assertEquals(
+            listOf(ClassConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")),
+            ClassSubjectEvaluator.violations(rule, gateway, "com.example"),
+        )
+        // The convention reporter anchors the warning on each annotation that this fact proves.
         assertMetaAnnotationResults(gateway.modifierList!!.annotations) { annotation ->
-            ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule)
+            MetaAnnotationFacts.matches(annotation, "com.example.Proxy") == true
         }
     }
 
     fun testEvaluatesMethodMetaAnnotationConditionRecursively() {
         addMetaAnnotationGraph()
-        val rule = parseRule<MethodMetaAnnotationRule>(
+        val rule = parseRule<MemberConventionRule>(
             """
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
@@ -187,8 +196,14 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
+        assertEquals(MemberConditionExpr.BeAnnotatedWith("com.example.Proxy", metaAnnotated = true, required = false), rule.condition)
+        assertEquals(
+            listOf(MemberConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")),
+            MemberSubjectEvaluator.violations(rule, gateway.methods.single()),
+        )
+        // The convention reporter anchors the warning on each annotation that this fact proves.
         assertMetaAnnotationResults(gateway.methods.single().modifierList.annotations) { annotation ->
-            ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule)
+            MetaAnnotationFacts.matches(annotation, "com.example.Proxy") == true
         }
     }
 
