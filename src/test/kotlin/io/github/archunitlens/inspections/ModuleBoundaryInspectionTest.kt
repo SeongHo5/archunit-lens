@@ -3,8 +3,6 @@ package io.github.archunitlens.inspections
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.components.service
-import com.intellij.openapi.module.Module
-import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.roots.DependencyScope
 import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.vfs.VfsUtil
@@ -22,6 +20,7 @@ import io.github.archunitlens.testing.MultiModuleProjectDescriptor
 import io.github.archunitlens.testing.addArchUnitStubs
 import io.github.archunitlens.testing.addModuleFile
 import io.github.archunitlens.testing.cleanMultiModuleFiles
+import io.github.archunitlens.testing.renameModules
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withModuleDependency
 import io.github.archunitlens.ui.hasSeveralModules
@@ -303,11 +302,11 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
 
         val moduleA = FixtureModule.A.module(project)
         try {
-            renameModules(moduleA to "a_renamed")
+            project.renameModules(moduleA to "a_renamed")
             assertEquals(listOf(RULE), warnedRules(inA))
             assertEquals(emptyList<String>(), warnedRules(inB))
         } finally {
-            renameModules(moduleA to FixtureModule.A.moduleName)
+            project.renameModules(moduleA to FixtureModule.A.moduleName)
         }
     }
 
@@ -324,23 +323,87 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
         val moduleA = FixtureModule.A.module(project)
         val moduleC = FixtureModule.C.module(project)
         try {
-            renameModules(moduleA to "swap", moduleC to FixtureModule.A.moduleName, moduleA to FixtureModule.C.moduleName)
+            project.renameModules(moduleA to "swap", moduleC to FixtureModule.A.moduleName, moduleA to FixtureModule.C.moduleName)
             assertEquals(before, verdicts())
         } finally {
-            renameModules(moduleA to "swap", moduleC to FixtureModule.C.moduleName, moduleA to FixtureModule.A.moduleName)
+            project.renameModules(moduleA to "swap", moduleC to FixtureModule.C.moduleName, moduleA to FixtureModule.A.moduleName)
         }
     }
 
-    /** Renames each module in turn, one committed model per rename, since a model checks a new name against the project. */
-    private fun renameModules(vararg renames: Pair<Module, String>) {
-        renames.forEach { (module, name) ->
-            WriteAction.run<RuntimeException> {
-                val model = ModuleManager.getInstance(project).getModifiableModel()
-                model.renameModule(module, name)
-                model.commit()
-            }
+    /**
+     * Module b takes the old name of the renamed module a. b is still not on the classpath of a, so its file gets no
+     * warning while the files of a and of c, which a depends on, keep theirs. IntelliJ IDEA 2026.3 keeps the cached
+     * module scope of a across the rename, which then held b's file under the old name
+     * ([#336](https://github.com/SeongHo5/archunit-lens/issues/336)).
+     */
+    fun testModuleThatTakesTheOldNameOfTheTestClassModuleGetsNoWarning() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        val inA = project.addModuleFile(FixtureModule.A, "com/example/target/InA.java", target("InA"))
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", target("InB"))
+        val inC = project.addModuleFile(FixtureModule.C, "com/example/target/InC.java", target("InC"))
+        assertEquals(emptyList<String>(), warnedRules(inB))
+
+        val moduleA = FixtureModule.A.module(project)
+        val moduleB = FixtureModule.B.module(project)
+        try {
+            project.renameModules(moduleA to "a_renamed", moduleB to FixtureModule.A.moduleName)
+            assertEquals(emptyList<String>(), warnedRules(inB))
+            assertEquals(listOf(RULE), warnedRules(inA))
+            assertEquals(listOf(RULE), warnedRules(inC))
+        } finally {
+            project.renameModules(moduleB to FixtureModule.B.moduleName, moduleA to FixtureModule.A.moduleName)
         }
+    }
+
+    /**
+     * The scan is collected before the rename, and the first file lookup comes after it: no answer about the module
+     * classpath is cached under the old name, so the lookup must not resolve a name that the rename freed.
+     */
+    fun testFirstLookupAfterRenamingTheModuleOfTheTestClassKeepsTheWarning() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        val inA = project.addModuleFile(FixtureModule.A, "com/example/target/InA.java", target("InA"))
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", target("InB"))
+        assertEquals(listOf(FixtureModule.A.moduleName), pathModulesWithoutFileLookup())
+
+        val moduleA = FixtureModule.A.module(project)
+        try {
+            project.renameModules(moduleA to "a_renamed")
+            assertEquals(listOf(RULE), warnedRules(inA))
+            assertEquals(emptyList<String>(), warnedRules(inB))
+        } finally {
+            project.renameModules(moduleA to FixtureModule.A.moduleName)
+        }
+    }
+
+    /**
+     * The scan is collected before the renames, and the first file lookup is of the module that took the freed name:
+     * the lookup must not give that module the classpath of the test class's module.
+     */
+    fun testFirstLookupAfterAnotherModuleTakesTheOldNameGetsNoWarning() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        val inA = project.addModuleFile(FixtureModule.A, "com/example/target/InA.java", target("InA"))
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", target("InB"))
+        val inC = project.addModuleFile(FixtureModule.C, "com/example/target/InC.java", target("InC"))
+        assertEquals(listOf(FixtureModule.A.moduleName), pathModulesWithoutFileLookup())
+
+        val moduleA = FixtureModule.A.module(project)
+        val moduleB = FixtureModule.B.module(project)
+        try {
+            project.renameModules(moduleA to "a_renamed", moduleB to FixtureModule.A.moduleName)
+            assertEquals(emptyList<String>(), warnedRules(inB))
+            assertEquals(listOf(RULE), warnedRules(inA))
+            assertEquals(listOf(RULE), warnedRules(inC))
+        } finally {
+            project.renameModules(moduleB to FixtureModule.B.moduleName, moduleA to FixtureModule.A.moduleName)
+        }
+    }
+
+    /** Collects the scan through the full rule list, which looks up no file, and returns the module of each path. */
+    private fun pathModulesWithoutFileLookup(): List<String?> {
         IndexingTestUtil.waitUntilIndexesAreReady(project)
+        return ReadAction.compute<List<String?>, RuntimeException> {
+            project.service<ArchRuleProjectService>().discoveries().flatMap { discovery -> discovery.executionPaths.map { it.module } }
+        }
     }
 
     private fun moveSourceRoot(

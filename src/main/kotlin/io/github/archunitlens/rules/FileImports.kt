@@ -2,9 +2,9 @@ package io.github.archunitlens.rules
 
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.search.GlobalSearchScope
@@ -33,24 +33,34 @@ internal fun fileContextOf(
 )
 
 /**
- * Which source roots are on the test runtime classpath of which module, answered once per pair for the life of one scan
+ * Which source roots are on the test runtime classpath of which module, read once per module for the life of one scan
  * snapshot: the service builds a new instance with every snapshot, which it collects again after a PSI, project root, or
  * settings change. Only names and URLs are held.
  *
- * The classpath is [GlobalSearchScope.moduleRuntimeScope] with tests: every dependency of every scope, transitively,
- * as the platform and the build tool's import model it, which is what the JVM of a test task of that module loads.
+ * The classpath holds the source roots that the module's order entries reach, tests included, transitively and with
+ * every dependency scope, as the platform and the build tool's import model them; these are the roots of
+ * [GlobalSearchScope.moduleRuntimeScope] with tests, which is what the JVM of a test task of that module loads. They are
+ * read from the order entries rather than from that scope, because IntelliJ IDEA 2026.3 keeps a module's cached scope
+ * after the module is renamed: the scope then misses the module's own files and takes in the files of a module that is
+ * later given the old name ([#336](https://github.com/SeongHo5/archunit-lens/issues/336)).
  */
 internal class ModuleClasspaths(private val project: Project) {
-    private val answers = ConcurrentHashMap<Pair<String, String>, Boolean>()
+    private val sourceRootUrls = ConcurrentHashMap<String, Set<String>>()
 
     @RequiresReadLock
     fun contains(
         module: String,
         sourceRootUrl: String,
-    ): Boolean = answers.computeIfAbsent(module to sourceRootUrl) {
-        val classpathModule = ModuleManager.getInstance(project).findModuleByName(module) ?: return@computeIfAbsent false
-        val root = VirtualFileManager.getInstance().findFileByUrl(sourceRootUrl) ?: return@computeIfAbsent false
-        GlobalSearchScope.moduleRuntimeScope(classpathModule, true).contains(root)
+    ): Boolean = sourceRootUrl in sourceRootUrls.computeIfAbsent(module) { name ->
+        val classpathModule = ModuleManager.getInstance(project).findModuleByName(name) ?: return@computeIfAbsent emptySet()
+        ModuleRootManager.getInstance(classpathModule)
+            .orderEntries()
+            .recursively()
+            .withoutSdk()
+            .withoutLibraries()
+            .sources()
+            .roots
+            .mapTo(HashSet()) { it.url }
     }
 }
 

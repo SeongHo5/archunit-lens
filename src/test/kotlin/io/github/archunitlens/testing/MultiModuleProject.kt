@@ -121,6 +121,18 @@ fun <T> Project.withModuleDependency(
     }
 }
 
+/** Renames each module in turn, one committed model per rename, since a model checks a new name against the project. */
+fun Project.renameModules(vararg renames: Pair<Module, String>) {
+    renames.forEach { (module, name) ->
+        WriteAction.run<RuntimeException> {
+            val model = ModuleManager.getInstance(this).getModifiableModel()
+            model.renameModule(module, name)
+            model.commit()
+        }
+    }
+    IndexingTestUtil.waitUntilIndexesAreReady(this)
+}
+
 /** Adds to the archunit module the ArchUnit and `java.lang.annotation` stubs that rule classes and test classes need. */
 fun Project.addArchUnitStubs() {
     ARCHUNIT_STUBS.forEach { (path, source) -> addModuleFile(FixtureModule.ARCHUNIT, path, Path.of(source).toFile().readText()) }
