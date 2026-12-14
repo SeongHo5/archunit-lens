@@ -26,13 +26,17 @@ internal data class RuleOverviewFilter(
 
 /**
  * UI-ready rule overview row data resolved under the caller's read-action boundary. [shownName] is the name of the rule
- * among the rules the overview holds, see [withShownNames].
+ * among the rules the overview holds, see [withShownNames]. [declaringModule] is the module of the rule's file.
+ * [showPathModules] is set in a project of several modules, where each "Run by" line names the module whose classpath
+ * it imports.
  */
 internal data class RuleOverviewItem(
     val discovery: DiscoveredArchRule,
     val sourceFileName: String?,
     val sourceFileUrl: String? = null,
     val shownName: String = discovery.id.label,
+    val showPathModules: Boolean = false,
+    val declaringModule: String? = null,
 )
 
 /**
@@ -40,8 +44,8 @@ internal data class RuleOverviewItem(
  * search and the status filters, so a row keeps its text while the filters change.
  */
 internal fun List<RuleOverviewItem>.withShownNames(): List<RuleOverviewItem> {
-    val names = shownRuleNames(map { it.discovery.id })
-    return map { it.copy(shownName = names.getValue(it.discovery.id)) }
+    val names = shownRuleNames(this, { it.discovery.id }, RuleOverviewItem::declaringModule)
+    return map { it.copy(shownName = names.getValue(it)) }
 }
 
 /**
@@ -103,7 +107,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
         appendLine()
 
         if (discoveries.isEmpty()) {
-            // The metrics are project-wide, so they still count the rules that the current-package lookup filtered out.
+            // The metrics are project-wide, so they still count the rules that the current-file lookup filtered out.
             val projectRuleCount = metrics.supportedRules + metrics.unsupportedRules + metrics.unconfirmedRules
             if (filter.currentPackageOnly && projectRuleCount > 0) {
                 appendLine(ArchUnitLensBundle.message("overview.empty.packageFiltered", projectRuleCount))
@@ -221,7 +225,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
             appendLine(indented("overview.polarity", descriptor.polarity.label()))
         }
         if (!discovery.executionPathUnconfirmed) appendLine(indented("overview.scope", descriptor.scope.label()))
-        discovery.executionPathLines().forEach { appendLine("   $it") }
+        discovery.executionPathLines(item.showPathModules).forEach { appendLine("   $it") }
         if (discovery.hasRuleCallChain()) {
             appendLine(indented("overview.predicate", descriptor.predicate.display()))
             appendLine(indented("overview.condition", descriptor.condition.display()))
@@ -272,11 +276,11 @@ internal object ArchUnitLensRuleOverviewFormatter {
             discovery.unsupportedReasonLabel(),
             discovery.statusHint(),
             sourceFileName,
-        ) + callChainLines + discovery.executionPaths.map { it.label() }
+        ) + callChainLines + discovery.executionPaths.map { it.label(showPathModules) }
         return haystack.any { it.contains(query, ignoreCase = true) }
     }
 
-    private fun DiscoveredArchRule.executionPathLines(): List<String> = executionPaths.map { it.label() }
+    private fun DiscoveredArchRule.executionPathLines(showModules: Boolean): List<String> = executionPaths.map { it.label(showModules) }
         .ifEmpty { listOf(ArchUnitLensBundle.message("overview.executionPath.none")) }
 
     /** Without a rule call chain the polarity, predicate, and condition are placeholders, so they are neither shown nor searched. */

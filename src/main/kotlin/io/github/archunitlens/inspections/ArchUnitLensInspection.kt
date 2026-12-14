@@ -38,6 +38,7 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
@@ -63,6 +64,7 @@ import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.rules.jvmBinaryName
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
 import io.github.archunitlens.settings.archUnitLensSettingsFor
+import java.util.IdentityHashMap
 
 /**
  * Reports supported ArchUnit rule violations directly in Java source files.
@@ -88,10 +90,14 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         if (!ProjectFileIndex.getInstance(holder.project).isInJavaSourceRoot(virtualFile)) return PsiElementVisitor.EMPTY_VISITOR
         val packageName = javaFile.packageName
         val settings = archUnitLensSettingsFor(holder.project)
-        val rules = holder.project
+        val fileRules = holder.project
             .service<ArchRuleProjectService>()
-            .rulesForPackage(packageName)
+            .fileRules(virtualFile, packageName)
+        val rules = fileRules.discoveries
+            .mapNotNull { it.liveRule }
             .filter { it.isEnabledBy(settings) }
+        val importsByRule = IdentityHashMap<LiveArchRule, ImportedClasses>()
+        fun importsOf(rule: LiveArchRule): ImportedClasses = importsByRule.getOrPut(rule) { fileRules.importedClasses(rule) }
 
         val dependencyRules = rules.filterIsInstance<PackageDependencyBanRule>()
         val memberConventionRules = rules.filterIsInstance<MemberConventionRule>()
@@ -267,9 +273,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 }
                 val nameIdentifier = aClass.nameIdentifier ?: return
                 classConventionRules
-                    .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession) }
+                    .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession, importsOf(it)) }
                     .forEach { rule ->
-                        ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession).forEach { detail ->
+                        ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession, importsOf(rule)).forEach { detail ->
                             reportClassConvention(aClass, nameIdentifier, rule, detail)
                         }
                     }
@@ -296,9 +302,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 if (classConventionRules.isEmpty()) return
                 val violations = buildList<ArchUnitViolation> {
                     classConventionRules
-                        .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession) }
+                        .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession, importsOf(it)) }
                         .forEach { rule ->
-                            ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession)
+                            ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession, importsOf(rule))
                                 .mapTo(this) { detail -> ArchUnitViolation.ClassConvention(rule, detail) }
                         }
                 }

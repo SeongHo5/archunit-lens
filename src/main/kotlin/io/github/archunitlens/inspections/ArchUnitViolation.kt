@@ -11,6 +11,7 @@ import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
+import io.github.archunitlens.rules.declaringModuleName
 import io.github.archunitlens.rules.effectiveCondition
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.DependencyCategory
@@ -227,8 +228,8 @@ private data class ReportedRule(val rule: LiveArchRule, val name: String)
  */
 private fun List<ArchUnitViolation>.reportedRules(): List<ReportedRule> {
     val rules = map { it.rule }.distinct()
-    val names = shownRuleNames(rules.map { it.id })
-    return rules.map { ReportedRule(it, names.getValue(it.id)) }.sortedWith(
+    val names = shownRuleNames(rules, LiveArchRule::id) { it.sourcePointer.declaringModuleName() }
+    return rules.map { ReportedRule(it, names.getValue(it)) }.sortedWith(
         compareBy<ReportedRule>(
             { it.name },
             { it.rule.sourcePointer.virtualFile?.path.orEmpty() },
