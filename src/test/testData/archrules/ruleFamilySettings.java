@@ -38,4 +38,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
             .should().beAssignableTo(BasePort.class).andShould().beInterfaces();
     @ArchTest static final ArchRule twin_method_meta_annotation = noMethods().that().areDeclaredInClassesThat().areInterfaces()
             .should().beMetaAnnotatedWith(Legacy.class);
+
+    // Conditions of two rule families; a class rule with orShould() is metadata-only, so only andShould() is live here.
+    @ArchTest static final ArchRule two_families_and = classes().that().resideInAPackage("..settings.both..")
+            .should().notBeAnnotatedWith(Entity.class).andShould().haveSimpleNameEndingWith("Record");
 }
