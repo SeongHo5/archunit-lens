@@ -12,6 +12,7 @@ import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.PackageDependencyBanRule
@@ -27,7 +28,7 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
         myFixture.enableInspections(ArchUnitLensInspection())
     }
 
-    fun testExactPackagePatternMatchesImportsNestedClassesAndResolvedReferences() {
+    fun testExactPackagePatternMatchesNestedAndQualifiedFieldTypes() {
         addRuleFixture("dependencyPackageExact")
         addJavaFixture("com/forbidden/Api.java", "comForbiddenApi.java")
         addJavaFixture("com/forbidden/Outer.java", "comForbiddenOuter.java")
@@ -41,9 +42,9 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
 
         val warnings = archUnitWarnings()
         assertEquals(3, warnings.size)
-        assertTrue(warnings.any { it.contains("com.forbidden.Api") && it.contains("import") })
-        assertTrue(warnings.any { it.contains("com.forbidden.Outer.Inner") && it.contains("import") })
-        assertTrue(warnings.any { it.contains("com.forbidden.ReferenceApi") && it.contains("reference") })
+        assertTrue(warnings.any { it.contains("com.forbidden.Api") && it.contains(FIELD_TYPE) })
+        assertTrue(warnings.any { it.contains("com.forbidden.Outer${'$'}Inner") && it.contains(FIELD_TYPE) })
+        assertTrue(warnings.any { it.contains("com.forbidden.ReferenceApi") && it.contains(FIELD_TYPE) })
         assertFalse(warnings.any { it.contains("java.util.List") })
         assertFalse(warnings.any { it.contains("com.forbidden.Missing") })
     }
@@ -59,20 +60,20 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
 
         val warnings = archUnitWarnings()
         assertEquals(2, warnings.size)
-        assertTrue(warnings.any { it.contains("org.forbidden.Outer.Inner") && it.contains("import") })
-        assertTrue(warnings.any { it.contains("org.forbidden.ReferenceApi") && it.contains("reference") })
+        assertTrue(warnings.any { it.contains("org.forbidden.Outer${'$'}Inner") && it.contains(FIELD_TYPE) })
+        assertTrue(warnings.any { it.contains("org.forbidden.ReferenceApi") && it.contains(FIELD_TYPE) })
         assertFalse(warnings.any { it.contains("com.allowed.forbidden") })
         assertFalse(warnings.any { it.contains("org.forbidden.middle.MiddleApi") })
     }
 
-    fun testExactPackagePatternMatchesCompiledClassImport() {
+    fun testExactPackagePatternMatchesCompiledClassFieldType() {
         addRuleFixture("dependencyPackageCompiled")
         myFixture.configureByText("CompiledTarget.java", testData("javaSources/dependencyPackageMatching/compiledTarget.java"))
 
         val warnings = archUnitWarnings()
         assertEquals(1, warnings.size)
         assertTrue(warnings.single().contains("java.util.List"))
-        assertTrue(warnings.single().contains("import"))
+        assertTrue(warnings.single().contains(FIELD_TYPE))
     }
 
     fun testContainsPackagePatternMatchesOnlyPackageSegments() {
@@ -88,25 +89,23 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
         assertFalse(warnings.any { it.contains("com.allowed.forbidden") })
     }
 
-    fun testDoesNotResolveImportsWhenNoDependencyRuleApplies() {
-        val noRuleFile = myFixture.configureByText(
-            "NoDependencyRule.java",
-            "package com.example; import java.util.List; class NoDependencyRule { List<String> values; }",
-        ) as PsiJavaFile
+    fun testResolvesNothingWhenNoDependencyRuleApplies() {
+        val source = "package com.example; import java.util.List; class %s { List<String> values; int size() { return values.size(); } }"
+        val noRuleFile = myFixture.configureByText("NoDependencyRule.java", source.format("NoDependencyRule")) as PsiJavaFile
         assertTrue(project.service<ArchRuleProjectService>().rulesForPackage(noRuleFile.packageName).isEmpty())
 
         assertEquals(0, importResolutionsDuringBuildVisitor(noRuleFile))
+        assertEquals(0, countInspectionResolutions(noRuleFile).total)
 
         addRuleFixture("dependencyPackageExact")
-        val ruleFile = myFixture.configureByText(
-            "WithDependencyRule.java",
-            "package com.example; import java.util.List; class WithDependencyRule { List<String> values; }",
-        ) as PsiJavaFile
+        val ruleFile = myFixture.configureByText("WithDependencyRule.java", source.format("WithDependencyRule")) as PsiJavaFile
         assertTrue(
             project.service<ArchRuleProjectService>().rulesForPackage(ruleFile.packageName).any { it is PackageDependencyBanRule },
         )
 
-        assertTrue(importResolutionsDuringBuildVisitor(ruleFile) > 0)
+        // Imports are no dependency, so even an applicable rule resolves none of them; the code is resolved instead.
+        assertEquals(0, importResolutionsDuringBuildVisitor(ruleFile))
+        assertTrue(countInspectionResolutions(ruleFile).total > 0)
     }
 
     private fun importResolutionsDuringBuildVisitor(file: PsiJavaFile): Int {
@@ -154,4 +153,8 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
         .of("src/test/testData", path)
         .toFile()
         .readText()
+
+    private companion object {
+        val FIELD_TYPE = ArchUnitLensBundle.message("inspection.problem.dependency.fieldType")
+    }
 }

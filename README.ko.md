@@ -50,9 +50,9 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 최초 live warning subset은 다음입니다.
 
-- `resideInAPackage(...)` / `resideInAnyPackage(...)`, explicit import, resolved Java reference 기반 package dependency ban
+- `resideInAPackage(...)` / `resideInAnyPackage(...)` 기반 package dependency ban. ArchUnit이 class 파일에서 dependency를 읽는 위치에서 경고합니다: supertype, field·method·constructor signature, class 파일에 남는 annotation, javac가 기록한 owner의 access, `instanceof` 검사, class literal
 - class suffix rule
-- forbidden annotation rule
+- forbidden annotation rule: 조건이 `beAnnotatedWith(...)` 하나뿐인 `noClasses()` rule. 지원되는 class selector는 무엇이든 쓸 수 있고, selector가 없어도 됩니다
 - annotation exclusivity rule
 - positive/negative annotation, literal meta-annotation, single/any package(동일 클래스의 안전한 `private static final` literal `String[]` 포함), suffix/not-suffix, interface/non-interface, enum/non-enum, record/non-record, `JavaModifier.FINAL` 조건으로 구성한 static class convention
 - 접근 수준(`arePublic()` ... `arePrivate()`, `bePublic()` ... `bePrivate()`, package-private 포함)과 ArchUnit이 클래스에서 읽는 modifier(`haveModifier`, `doNotHaveModifier`, `notHaveModifier`에 `PUBLIC`, `PROTECTED`, `PRIVATE`, `STATIC`, `FINAL`, `ABSTRACT`, `SYNTHETIC`)에 대한 class selector와 condition. member interface, enum, record가 static인 것처럼 javac가 암묵적으로 기록하는 modifier도 반영합니다
@@ -61,7 +61,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 - 타입 종류와 상속에 대한 class selector와 condition: `areAnnotations()`, `areAssignableTo`, `areAssignableFrom`, `implement`, `beAssignableTo`, `beAssignableFrom`과 각각의 부정형. 타입 인자는 resolve되는 class literal이나 String이어야 합니다. X가 라이브러리 코드이거나 `@AnalyzeClasses` package 밖에 있으면 ArchUnit이 X를 하위 클래스로 보지 못하므로 `areAssignableFrom(X)`는 상위 타입에 warning을 표시하지 않습니다
 - 모든 leaf가 정적으로 지원될 때 left-associative class predicate `and()` / `or()`와 독립적인 `andShould()` condition
 - `beAssignableTo(...)` 대상이 resolve되는 QueryMapper 형태 interface rule
-- 클래스 파일에 남는 direct annotation과 전이적으로 합성된 annotation을 포함한 literal class/method meta-annotation rule(CLASS/RUNTIME 또는 기본 CLASS retention, SOURCE 경로 제외)
+- 클래스 파일에 남는 direct annotation과 전이적으로 합성된 annotation을 포함한 literal class/method meta-annotation rule(CLASS/RUNTIME 또는 기본 CLASS retention, SOURCE 경로 제외). `methods().should().notBeMetaAnnotatedWith(...)`는 지원되는 selector를 모두 쓸 수 있습니다
 - annotation 검사는 ArchUnit과 같이 클래스 파일에 남는 선언 annotation만 일치로 봅니다. SOURCE retention annotation은 일치하지 않고, 반복해서 쓴 `@Repeatable` annotation은 container로만 일치하며, field, method, constructor에 붙은 type-use 전용 annotation은 일치하지 않습니다.
 - exact `noClasses()` field, signature-aware method, constructor access. 컴파일 시 인라인되는 상수 필드 읽기는 제외하며, enum 상수를 포함한 비상수 읽기와 명시적인 쓰기는 계속 검출합니다. method/constructor signature는 primitive, array, erasure된 vararg type을 포함한 순서 있는 literal parameter class FQN으로 비교합니다. 소스의 non-static member constructor는 enclosing-instance type을 첫 parameter로 포함하며, 증명할 수 없는 compiled inner signature는 경고하지 않습니다. 모든 sibling이 지원될 때만 left-associative `andShould()` / `orShould()`를 live 평가합니다.
 - positive method/constructor declaration convention과 annotation, 이름, convenience modifier, 지원되는 declaring-class fact를 사용하는 정적으로 판정 가능한 `noFields()`/`noMethods()` 규칙
@@ -113,7 +113,7 @@ IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. `@S
 모든 warning은 `ArchUnit rule 위반: ArchitectureRules.services_end_with_service`처럼 `Class.member` 형태로 rule을 표시하고, 그 rule로 가는 **Go to ArchUnit rule**을 붙입니다. 여러 rule이 같은 요소에서 같은 요구 사항 위반을 보고하면 `여러 ArchUnit rule 위반: ArchitectureRules.a, ArchitectureRules.b` 형태의 warning 하나로 합칩니다. 이 warning은 요구 사항을 한 번만 보여 주고, 각 rule의 `because` reason은 rule 이름과 함께 표시하며, rule마다 **Go to ArchUnit rule**을 붙입니다. 이 rule 중 두 rule의 `Class.member` 이름이 같으면 둘 다 package를 붙여 표시합니다. 일부 위반에는 직접 수정 action도 붙습니다.
 
 - class suffix 누락 -> 필요한 suffix를 붙이도록 class 이름 변경. annotation이나 `and()` selector, `andShould()` 조건을 쓰는 class convention을 포함해 실패한 조건이 `haveSimpleNameEndingWith(...)`인 모든 rule에 붙습니다. 한 rule에서 여러 조건이 실패하면 suffix warning에만 이름 변경이 붙고, `haveSimpleNameStartingWith(...)`처럼 클래스 이름을 다른 방식으로도 검사하는 rule에는 붙지 않습니다. `-Impl`처럼 붙이면 Java identifier가 되지 않는 suffix에는 navigation만 붙습니다. 이름을 바꾼 뒤 다른 rule은 확인하지 않으므로, 새 이름이 다른 rule을 어기면 그 rule이 평소처럼 warning을 표시합니다.
-- forbidden annotation, `classes()` rule의 `notBeAnnotatedWith(...)`/`notBeMetaAnnotatedWith(...)`, 조건이 `beAnnotatedWith(...)`나 `beMetaAnnotatedWith(...)` 하나뿐인 `noFields()`/`noMethods()` rule 위반 -> 금지된 annotation을 지니는 annotation마다 warning을 표시하고, fix는 그 annotation을 제거
+- forbidden annotation, `classes()` rule의 `notBeAnnotatedWith(...)`/`notBeMetaAnnotatedWith(...)`, `methods()` rule의 `notBeMetaAnnotatedWith(...)`, 조건이 `beAnnotatedWith(...)`나 `beMetaAnnotatedWith(...)` 하나뿐인 `noFields()`/`noMethods()` rule 위반 -> 금지된 annotation을 지니는 annotation마다 warning을 표시하고, fix는 그 annotation을 제거
 - rule에 중첩 타입을 점 표기로 쓴 경우(rule 결함 inspection) -> 문자열을 binary name으로 변경
 
 제거는 적용해도 같은 rule의 다른 조건이 실패하지 않을 때만 제공하므로, annotation을 요구하는 조건이 있는 rule에는 제공하지 않습니다. 조건이 둘 이상이면 금지된 annotation을 지니는 annotation이 하나뿐일 때만 제거할 수 있습니다. 여러 rule이 함께 쓰는 warning은 모든 rule이 제공하는 fix만 제공합니다.
@@ -129,9 +129,10 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 - custom `ArchCondition`, `DescribedPredicate`, helper method, rule-side lambda
 - method-style `@ArchTest` rule, `@ArchTest ArchTests` 포함, initializer가 rule call chain인 `static final ArchRule` field가 아닌 `@ArchTest` field(Rule Overview에 표시만 함)
 - Kotlin ArchUnit rule 파일(Rule Overview에 나오지 않음)과 Kotlin target 파일(rule을 위반한 Kotlin class에도 warning이 없음). Java와 Kotlin 소스가 함께 있는 프로젝트에서도 Java 파일은 그대로 검사하며, Java 코드가 Kotlin class를 참조하는 부분은 Java class 참조와 똑같이 평가합니다.
-- resolved referenced class가 없는 unused wildcard import statement
-- resolve되지 않는 dependency reference. resolve 실패는 의도적으로 warning을 만들지 않습니다.
-- access `Where` predicate, method reference, call graph, bytecode 분석, 완전한 literal class schema가 아닌 method/constructor access argument
+- import, Javadoc, local variable 타입, cast 등 source에만 있는 reference의 dependency 경고. ArchUnit이 보지 않기 때문입니다.
+- enum `switch`의 switch-map class나 bridge method처럼 컴파일러가 생성한 class·member에만 있는 dependency ([#251](https://github.com/SeongHo5/archunit-lens/issues/251))
+- resolve되지 않는 dependency reference와, 선언된 생성자가 없는 클래스에 대한 컴파일되지 않는 생성자 호출(예: `new Target(1)`). resolve 실패는 의도적으로 warning을 만들지 않습니다. 생성자를 선언한 클래스라면 컴파일되지 않는 호출에도 아직 warning이 납니다([#299](https://github.com/SeongHo5/archunit-lens/issues/299)).
+- access `Where` predicate, exact access rule의 method reference, call graph, bytecode 분석, 완전한 literal class schema가 아닌 method/constructor access argument
 - 문서화된 positive/negative declaration subset 밖의 임의 member rule
 - exact code-access subset 밖의 positive/class condition `orShould()`(bounded negative `noFields()`/`noMethods()` condition tree는 지원)
 - custom, dynamic, lambda를 포함한 helper-backed, unresolved 또는 그 밖의 미지원 sibling이 하나라도 포함된 condition tree
@@ -140,7 +141,7 @@ IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가�
 
 ## 설정
 
-**Settings | Tools | ArchUnit Lens**에서 rule family별 enable/disable, overview 표시, rule 파일 상태 표시, scan exclusion, 진단을 설정합니다. generated source로 표시된 source root(예: Gradle이나 Maven import가 generated로 표시한 root, **Mark Directory as | Generated Sources Root**로 표시한 디렉터리)의 rule 파일은 exclusion 설정과 관계없이 스캔하지 않습니다. exclusion 설정(기본값 `generated`)에는 쉼표로 구분한 디렉터리 이름(예: `generated`)이나 디렉터리 순서(예: `build/generated`)를 추가합니다. 각 항목은 파일을 포함하는 가장 바깥 content root(보통 프로젝트 디렉터리)부터의 프로젝트 내부 경로에서 디렉터리 이름 전체가 일치할 때만 제외하므로, `generated`는 `build/generated/...`는 제외하지만 `regenerated/...`는 제외하지 않습니다. 그 content root보다 위의 디렉터리와 파일 이름은 비교하지 않습니다. 설정은 열린 프로젝트 전체에 적용됩니다. Rule family, rule 파일 상태 표시, scan exclusion 설정을 적용하면 소스를 수정하지 않아도 활성 편집기의 진단과 rule 파일 상태가 갱신됩니다. 이미 열린 Rule Overview 패널의 표시·진단 필터도 동기화되며 scan exclusion이 바뀌면 목록을 갱신합니다. Inspection severity는 IntelliJ inspection profile을 기준으로 유지합니다.
+**Settings | Tools | ArchUnit Lens**에서 rule family별 enable/disable, overview 표시, rule 파일 상태 표시, scan exclusion, 진단을 설정합니다. rule family 설정은 `that()` selector가 아니라 `should()` 뒤의 조건으로 rule을 끄며, 조건이 여러 family에 걸친 rule은 그 family가 모두 켜져 있을 때만 검사합니다. 예를 들어 `classes().that().resideInAPackage("..domain..").should().notBeAnnotatedWith(Entity.class)`는 **Annotation rules**만 따르므로 **Class naming rules**를 꺼도 계속 검사합니다. 각 설정이 다루는 조건은 설정 화면에, 어떤 설정이 어떤 rule을 다루는지는 [support matrix](docs/rule-support-matrix.md)에 정리되어 있습니다. generated source로 표시된 source root(예: Gradle이나 Maven import가 generated로 표시한 root, **Mark Directory as | Generated Sources Root**로 표시한 디렉터리)의 rule 파일은 exclusion 설정과 관계없이 스캔하지 않습니다. exclusion 설정(기본값 `generated`)에는 쉼표로 구분한 디렉터리 이름(예: `generated`)이나 디렉터리 순서(예: `build/generated`)를 추가합니다. 각 항목은 파일을 포함하는 가장 바깥 content root(보통 프로젝트 디렉터리)부터의 프로젝트 내부 경로에서 디렉터리 이름 전체가 일치할 때만 제외하므로, `generated`는 `build/generated/...`는 제외하지만 `regenerated/...`는 제외하지 않습니다. 그 content root보다 위의 디렉터리와 파일 이름은 비교하지 않습니다. rule family와 scan exclusion은 기본적으로 모든 프로젝트에 적용되며 IDE 설정에 저장됩니다. 프로젝트마다 다른 값을 쓰려면 **이 프로젝트의 rule family와 scan exclusion 사용**을 켜세요. 그러면 설정 화면의 family와 exclusion 항목이 그 프로젝트의 값을 편집하고, 값은 `.idea/archUnitLens.xml`(파일 기반 `.ipr` 프로젝트에서는 프로젝트 파일)에 저장되어 버전 관리로 팀과 공유할 수 있습니다. 프로젝트에서 이 설정을 켜거나 값을 바꾸기 전에는 이 파일에 아무것도 쓰지 않습니다. 자체 값이 없는 프로젝트에서 이 설정을 켜면 항목이 모든 프로젝트에 적용되는 현재 값으로 채워지므로, 켜는 것만으로는 검사 결과가 달라지지 않고 scan exclusion도 그대로 유지됩니다. Rule Overview와 rule 파일 표시 설정은 항상 모든 프로젝트에 적용됩니다. Welcome 화면과 **Settings for New Projects**에서는 모든 프로젝트에 적용되는 값만 편집합니다. Rule family, rule 파일 상태 표시, scan exclusion 설정을 적용하거나 버전 관리로 `.idea/archUnitLens.xml`이 바뀌면, 값이 달라진 프로젝트의 활성 편집기 진단과 rule 파일 상태가 소스를 수정하지 않아도 갱신됩니다. 이미 열린 Rule Overview 패널의 표시·진단 필터도 동기화되며 scan exclusion이 바뀌면 목록을 갱신합니다. Inspection severity는 IntelliJ inspection profile을 기준으로 유지합니다.
 
 ## 호환성과 로컬 개발
 

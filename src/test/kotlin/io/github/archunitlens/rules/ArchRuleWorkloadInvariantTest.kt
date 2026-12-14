@@ -4,11 +4,21 @@ import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
 import com.intellij.psi.JavaElementVisitor
+import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.PsiNewExpression
+import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiReferenceList
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.inspections.ArchUnitLensInspection
+import io.github.archunitlens.inspections.DependencyPath
+import io.github.archunitlens.inspections.ResolutionCounts
+import io.github.archunitlens.inspections.countDependencyPathQueries
 import io.github.archunitlens.inspections.countInspectionResolutions
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
+import io.github.archunitlens.rules.evaluator.IntersectionCastWalks
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 
@@ -24,8 +34,16 @@ import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
  *   files, rule fields, and live and metadata-only rules the last collection reported. They prove the project was
  *   discovered completely, so a low parse count cannot come from rules that were never found.
  * - `fieldResolves`, `methodResolves`, `constructorResolves` (`ResolutionCounts`): resolution calls one inspection
- *   pass over one target file made on field references, method calls, and constructor calls. Their sum is bounded by
- *   the number of references that can match a rule, not by the size of the file or of the rule set.
+ *   pass over one target file made on field references, method calls, and constructor calls. In a package without a
+ *   dependency rule their sum is bounded by the number of references that can match a rule, not by the size of the
+ *   file or of the rule set. In a package with dependency rules every element is resolved at most once, and the
+ *   counts do not grow with the number of dependency rules that apply.
+ * - `DependencyPath` reads (`countDependencyPathQueries`): reads of class headers, field types, method signatures,
+ *   annotations, enhanced `for` values, resources, `switch` selectors, and patterns that one inspection pass made
+ *   before resolving them. A dependency rule adds reads on every path, and more dependency rules add none.
+ * - `walkedQualifiers`, `walkedSources` ([IntersectionCastWalks]): receivers whose type javac may infer and sources of
+ *   implicitly typed variables that were walked for casts to an intersection type. A file without such a cast has no
+ *   walks; in a file with one, each receiver and each source is walked once, however many callers ask.
  *
  * A low reparse count is only correct if reuse was safe, so after each re-collection the tests also compare the cached
  * discoveries with those of a freshly constructed service (`assertCachedDiscoveriesMatchFreshCollection`).
@@ -146,6 +164,212 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         }
     }
 
+    fun testDependencyRulesResolveEachElementOnceHoweverManyRulesApply() {
+        val synthetic = myFixture.addSyntheticArchProject(THIRTY_BY_FIFTEEN)
+        val service = project.service<ArchRuleProjectService>()
+        synthetic.assertEveryRuleIsLive(service)
+        // Rules 1 and 6 of file 0 and rule 1 of file 1 are dependency bans; this package is a target of all three.
+        val targetPackage = "com.example.infra0x1.infra0x6.infra1x1"
+        myFixture.addFileToProject(
+            "${targetPackage.replace('.', '/')}/Dependency.java",
+            "package $targetPackage; public class Dependency { public static int value; public static void run() {} }",
+        )
+        val oneRule = addDependencyTarget("com.example.domain0x1")
+        val threeRules = addDependencyTarget("com.example.domain0x1.domain0x6.domain1x1")
+        assertEquals(1, service.rulesForPackage(oneRule.packageName).count { it is PackageDependencyBanRule })
+        assertEquals(3, service.rulesForPackage(threeRules.packageName).count { it is PackageDependencyBanRule })
+
+        val countsOfOneRule = countInspectionResolutions(oneRule)
+        val countsOfThreeRules = countInspectionResolutions(threeRules)
+
+        val withoutProblems = { counts: ResolutionCounts -> counts.copy(methodCallProblems = 0, methodCallWarnings = 0, problems = 0) }
+        assertEquals(withoutProblems(countsOfOneRule), withoutProblems(countsOfThreeRules))
+        assertEquals(DEPENDENCY_REFERENCES * 3, countsOfOneRule.problems)
+        assertEquals(DEPENDENCY_REFERENCES * 3 * 3, countsOfThreeRules.problems)
+        val calls = PsiTreeUtil.findChildrenOfType(threeRules, PsiMethodCallExpression::class.java)
+        val constructions = PsiTreeUtil.findChildrenOfType(threeRules, PsiNewExpression::class.java)
+        val references = PsiTreeUtil.findChildrenOfType(threeRules, PsiReferenceExpression::class.java)
+            .filter { it.parent !is PsiMethodCallExpression }
+        assertEquals(calls.size, countsOfThreeRules.methodResolves)
+        assertEquals(constructions.size, countsOfThreeRules.constructorResolves)
+        assertEquals(references.size, countsOfThreeRules.fieldResolves)
+
+        addDeclarationDependencies(targetPackage)
+        val noRule = "com.example.nodependency"
+        assertEquals(0, service.rulesForPackage(noRule).count { it is PackageDependencyBanRule })
+        val readsWithoutRule = countDependencyPathQueries(addDeclarationTarget(noRule))
+        val readsOfOneRule = countDependencyPathQueries(addDeclarationTarget(oneRule.packageName))
+        val readsOfThreeRules = countDependencyPathQueries(addDeclarationTarget(threeRules.packageName))
+
+        DependencyPath.entries.forEach { path ->
+            assertTrue(
+                "$path is not read for a dependency rule: $readsOfOneRule without a rule $readsWithoutRule",
+                readsOfOneRule.getValue(path) > readsWithoutRule.getValue(path),
+            )
+        }
+        assertEquals(readsOfOneRule, readsOfThreeRules)
+    }
+
+    /**
+     * Adds to [packageName] the types that `Declarations` depends on through its header, members, annotations with a
+     * default, and generated calls, and the `java.lang` and `java.util` types those calls need without a JDK.
+     */
+    private fun addDeclarationDependencies(packageName: String) {
+        val directory = packageName.replace('.', '/')
+        mapOf(
+            "java/lang/AutoCloseable.java" to "package java.lang; public interface AutoCloseable { void close() throws Exception; }",
+            "java/lang/Iterable.java" to "package java.lang; public interface Iterable<T> { java.util.Iterator<T> iterator(); }",
+            "java/util/Iterator.java" to "package java.util; public interface Iterator<E> { boolean hasNext(); E next(); }",
+            "$directory/DependencyBase.java" to "package $packageName; public class DependencyBase {}",
+            "$directory/DependencyContract.java" to "package $packageName; public interface DependencyContract {}",
+            "$directory/DependencyFailure.java" to "package $packageName; public class DependencyFailure extends Throwable {}",
+            "$directory/DependencyMark.java" to "package $packageName; public @interface DependencyMark { Class<?> origin() default Dependency.class; }",
+            "$directory/DependencyKind.java" to "package $packageName; public enum DependencyKind { FIRST }",
+            "$directory/DependencyItems.java" to
+                "package $packageName; public class DependencyItems implements Iterable<String> { public java.util.Iterator<String> iterator() { return null; } }",
+            "$directory/DependencyResource.java" to "package $packageName; public class DependencyResource implements AutoCloseable { public void close() {} }",
+            "$directory/DependencyRecord.java" to "package $packageName; public record DependencyRecord(Object value) {}",
+        ).forEach { (path, text) -> myFixture.addFileToProject(path, text) }
+    }
+
+    /** A class that depends on the types of [addDeclarationDependencies] through every path of `DependencyPath`. */
+    private fun addDeclarationTarget(packageName: String): PsiJavaFile = myFixture.addFileToProject(
+        "${packageName.replace('.', '/')}/Declarations.java",
+        """
+        package $packageName;
+
+        import com.example.infra0x1.infra0x6.infra1x1.Dependency;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyBase;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyContract;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyFailure;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyItems;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyKind;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyMark;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyRecord;
+        import com.example.infra0x1.infra0x6.infra1x1.DependencyResource;
+
+        @DependencyMark
+        class Declarations<T extends Dependency> extends DependencyBase implements DependencyContract {
+            @DependencyMark
+            DependencyKind kind;
+
+            @DependencyMark
+            Dependency convert(DependencyItems items, Object value) throws DependencyFailure {
+                for (String item : items) {
+                }
+                try (DependencyResource resource = new DependencyResource()) {
+                }
+                switch (kind) {
+                    case FIRST:
+                        break;
+                }
+                if (value instanceof DependencyRecord(Dependency inner)) {
+                    return inner;
+                }
+                return null;
+            }
+        }
+        """.trimIndent(),
+    ) as PsiJavaFile
+
+    /** A class that calls, constructs, and reads [DEPENDENCY_REFERENCES] times from `Dependency`, among unrelated code. */
+    private fun addDependencyTarget(packageName: String): PsiJavaFile = myFixture.addFileToProject(
+        "${packageName.replace('.', '/')}/Target.java",
+        buildString {
+            appendLine("package $packageName;")
+            appendLine()
+            appendLine("import com.example.infra0x1.infra0x6.infra1x1.Dependency;")
+            appendLine()
+            appendLine("class Target {")
+            appendLine("    int counter;")
+            appendLine()
+            appendLine("    void run() {")
+            repeat(DEPENDENCY_REFERENCES) {
+                appendLine("        Dependency.run();")
+                appendLine("        new Dependency();")
+                appendLine("        counter += Dependency.value;")
+            }
+            repeat(SMALL_TARGET_REFERENCES) {
+                appendLine("        helper();")
+                appendLine("        new java.lang.Object();")
+                appendLine("        counter++;")
+            }
+            appendLine("    }")
+            appendLine()
+            appendLine("    void helper() {}")
+            appendLine("}")
+        },
+    ) as PsiJavaFile
+
+    fun testInferredReceiversWalkNothingInAFileWithoutAnIntersectionCast() {
+        val target = addInferredReceiverTarget(intersectionCast = false)
+
+        countInspectionResolutions(target)
+
+        assertNull(IntersectionCastWalks.of(target))
+    }
+
+    fun testAnIntersectionCastWalksEachInferredReceiverAndSourceOnce() {
+        val target = addInferredReceiverTarget(intersectionCast = true)
+
+        countInspectionResolutions(target)
+        val walks = requireNotNull(IntersectionCastWalks.of(target))
+        val receivers = 2 * LAMBDA_STATEMENTS + 2 * VAR_STATEMENTS + 1
+        val sources = LAMBDA_STATEMENTS + VAR_STATEMENTS + 1
+        assertEquals("receivers walked", receivers, walks.walkedQualifiers)
+        assertEquals("sources walked", sources, walks.walkedSources)
+
+        countInspectionResolutions(target)
+        assertSame(walks, IntersectionCastWalks.of(target))
+        assertEquals("receivers walked after a second pass", receivers, walks.walkedQualifiers)
+        assertEquals("sources walked after a second pass", sources, walks.walkedSources)
+    }
+
+    /**
+     * A class in a package that a dependency rule and the code-access rules for `printStackTrace` apply to, so both ask
+     * for the owner of every `printStackTrace()` call. The receivers are lambda parameters, `var` variables, and, with
+     * [intersectionCast], one `var` that a cast to an intersection type initializes.
+     */
+    private fun addInferredReceiverTarget(intersectionCast: Boolean): PsiJavaFile {
+        val synthetic = myFixture.addSyntheticArchProject(THIRTY_BY_FIFTEEN)
+        val service = project.service<ArchRuleProjectService>()
+        synthetic.assertEveryRuleIsLive(service)
+        val packageName = "com.example.domain0x1"
+        assertEquals(1, service.rulesForPackage(packageName).count { it is PackageDependencyBanRule })
+        assertTrue(service.rulesForPackage(packageName).any { it is NoClassesCodeAccessRule })
+        return myFixture.addFileToProject(
+            "${packageName.replace('.', '/')}/InferredReceivers.java",
+            buildString {
+                appendLine("package $packageName;")
+                appendLine()
+                appendLine("class InferredReceivers {")
+                appendLine("    interface Item { void printStackTrace(); }")
+                appendLine("    interface Marker {}")
+                appendLine("    interface Action<T> { void run(T value); }")
+                appendLine("    interface Items<T> { void forEach(Action<T> action); }")
+                appendLine()
+                appendLine("    void run(Items<Item> items, Item item, Object value) {")
+                repeat(LAMBDA_STATEMENTS) {
+                    appendLine("        items.forEach(each -> {")
+                    appendLine("            each.printStackTrace();")
+                    appendLine("            each.printStackTrace();")
+                    appendLine("        });")
+                }
+                repeat(VAR_STATEMENTS) { index ->
+                    appendLine("        var item$index = item;")
+                    appendLine("        item$index.printStackTrace();")
+                    appendLine("        item$index.printStackTrace();")
+                }
+                if (intersectionCast) {
+                    appendLine("        var cast = (Item & Marker) value;")
+                    appendLine("        cast.printStackTrace();")
+                }
+                appendLine("    }")
+                appendLine("}")
+            },
+        ) as PsiJavaFile
+    }
+
     /**
      * The inheritance leaves look up the class their type argument names. One inspection pass looks each name up once,
      * however many classes the file holds: with N classes and M rules that name M types, M lookups, not N times M.
@@ -191,6 +415,78 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         assertEquals("one lookup per named type", INHERITANCE_TARGETS.size, lookups)
     }
 
+    /**
+     * Interface naming checks assignability on every class its suffix selects, interface or not. A class that does not
+     * inherit the type asks `isInheritor` once per rule, and its `extends`/`implements` hierarchy is walked once per
+     * pass however many rules ask: three rules triple the `isInheritor` calls and leave the walks at one per class.
+     */
+    fun testInterfaceNamingWalksEachClassHierarchyOncePerPass() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        INHERITANCE_TARGETS.forEach { name ->
+            myFixture.addFileToProject("com/example/targets/$name.java", "package com.example.targets; public interface $name {}")
+        }
+        val work = myFixture.addFileToProject(
+            "com/example/work/Mappers.java",
+            "package com.example.work;\n" + (1..WORK_CLASSES).joinToString("\n") { "class Work${it}Mapper {}" },
+        ) as PsiJavaFile
+
+        addInterfaceNamingRules("FirstMapperRules", listOf("T1"))
+        val oneRule = countHierarchyWork(work, liveRules = 1)
+        addInterfaceNamingRules("MoreMapperRules", listOf("T2", "T3"))
+        val threeRules = countHierarchyWork(work, liveRules = 3)
+
+        // Every class misses beInterfaces(), which the rules share as one warning, and the type of each rule.
+        assertEquals(2 * WORK_CLASSES, oneRule.problems)
+        assertEquals(4 * WORK_CLASSES, threeRules.problems)
+        assertEquals("one isInheritor call per class and rule", WORK_CLASSES, oneRule.inheritorChecks)
+        assertEquals("one isInheritor call per class and rule", 3 * WORK_CLASSES, threeRules.inheritorChecks)
+        assertEquals("one hierarchy walk per class", WORK_CLASSES, oneRule.hierarchyWalks)
+        assertEquals("one hierarchy walk per class", WORK_CLASSES, threeRules.hierarchyWalks)
+    }
+
+    private fun addInterfaceNamingRules(className: String, targets: List<String>) {
+        myFixture.addFileToProject(
+            "com/example/rules/$className.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class $className {
+            """.trimIndent() + targets.joinToString("") { target ->
+                "\n    @ArchTest static final ArchRule mappers_are_$target = classes().that().haveSimpleNameEndingWith(\"Mapper\")" +
+                    ".should().beInterfaces().andShould().beAssignableTo(\"com.example.targets.$target\");"
+            } + "\n}",
+        )
+    }
+
+    private fun countHierarchyWork(work: PsiJavaFile, liveRules: Int): HierarchyWork {
+        assertEquals(liveRules, project.service<ArchRuleProjectService>().discoveries().count { it.liveRule != null })
+        val counts = HierarchyWork()
+        val holder = ProblemsHolder(InspectionManager.getInstance(project), work, false)
+        val visitor = ArchUnitLensInspection().buildVisitor(holder, ClassHierarchySession()) as JavaElementVisitor
+        work.classes.forEach { aClass ->
+            visitor.visitClass(
+                object : PsiClass by aClass {
+                    override fun isInheritor(baseClass: PsiClass, checkDeep: Boolean): Boolean {
+                        counts.inheritorChecks++
+                        return aClass.isInheritor(baseClass, checkDeep)
+                    }
+
+                    override fun getExtendsList(): PsiReferenceList? {
+                        counts.hierarchyWalks++
+                        return aClass.extendsList
+                    }
+                },
+            )
+        }
+        counts.problems = holder.resultCount
+        return counts
+    }
+
+    private class HierarchyWork(var problems: Int = 0, var inheritorChecks: Int = 0, var hierarchyWalks: Int = 0)
+
     private companion object {
         const val WORK_CLASSES = 12
         val INHERITANCE_TARGETS = listOf("T1", "T2", "T3", "T4")
@@ -201,6 +497,9 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         const val SMALL_TARGET_REFERENCES = 20
         const val LARGE_TARGET_REFERENCES = 1_000
         const val MATCHING_REFERENCES = 2
+        const val DEPENDENCY_REFERENCES = 4
+        const val LAMBDA_STATEMENTS = 20
+        const val VAR_STATEMENTS = 20
 
         val THIRTY_BY_FIFTEEN = SyntheticArchProjectSpec(ruleFiles = RULE_FILES, rulesPerFile = RULES_PER_FILE)
 

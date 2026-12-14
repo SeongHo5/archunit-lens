@@ -104,14 +104,18 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
     private fun warnings(): Set<String> = warningList().toSet()
 
     /** Each warning as `rule: highlighted text on enclosing member or class`, sorted, keeping duplicates. */
-    private fun warningList(): List<String> = myFixture.doHighlighting()
-        .archUnitLensWarningsByRule()
-        .map { (rule, info) ->
-            val element = myFixture.file.findElementAt(info.startOffset)
-            val owner = PsiTreeUtil.getParentOfType(element, PsiMember::class.java)
-            "$rule: ${myFixture.file.text.substring(info.startOffset, info.endOffset)} on ${owner?.name}"
-        }
-        .sorted()
+    private fun warningList(): List<String> {
+        val highlights = myFixture.doHighlighting()
+        assertOneWarningPerElementAndRequirement(highlights)
+        return highlights
+            .archUnitLensWarningsByRule()
+            .map { (rule, info) ->
+                val element = myFixture.file.findElementAt(info.startOffset)
+                val owner = PsiTreeUtil.getParentOfType(element, PsiMember::class.java)
+                "$rule: ${myFixture.file.text.substring(info.startOffset, info.endOffset)} on ${owner?.name}"
+            }
+            .sorted()
+    }
 
     private fun removeAnnotationFixText(annotationName: String): String = ArchUnitLensBundle.message("quickfix.removeAnnotation.name", annotationName)
 
