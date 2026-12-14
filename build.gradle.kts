@@ -81,8 +81,9 @@ val oracle: SourceSet = sourceSets.create("oracle")
 val oracleTest: SourceSet = sourceSets.create("oracleTest")
 
 /**
- * Classes that only the testIdePerformance smoke runs in the IDE, through %runClassInPlugin. They are compiled against
- * the plugin, including its internal declarations, and never packaged into it.
+ * Classes that run only inside an IDE that a test task starts: the testIdePerformance smoke and the testIdeScenarios
+ * scenarios run them through %runClassInPlugin. They are compiled against the plugin, including its internal
+ * declarations, and never packaged into it.
  */
 val performanceSmoke: SourceSet = sourceSets.create("performanceSmoke")
 
@@ -141,7 +142,9 @@ dependencies {
 intellijPlatform {
     pluginVerification {
         // The gate of docs/compatibility-policy.md. DEPRECATED_API_USAGES stays out: the policy allows a deprecated
-        // call while the since-build release line has no replacement.
+        // call while the since-build release line has no replacement. NOT_DYNAMIC fails when Plugin Verifier says the
+        // plugin probably cannot be enabled or disabled without an IDE restart; Plugin Verifier prints that verdict to
+        // its console output only, and the task reads it from there.
         failureLevel = listOf(
             VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS,
             VerifyPluginTask.FailureLevel.INTERNAL_API_USAGES,
@@ -149,6 +152,7 @@ intellijPlatform {
             VerifyPluginTask.FailureLevel.NON_EXTENDABLE_API_USAGES,
             VerifyPluginTask.FailureLevel.SCHEDULED_FOR_REMOVAL_API_USAGES,
             VerifyPluginTask.FailureLevel.EXPERIMENTAL_API_USAGES,
+            VerifyPluginTask.FailureLevel.NOT_DYNAMIC,
         )
         ides {
             recommended()
@@ -345,12 +349,13 @@ val verifyArchUnitOracleIsolation = tasks.register("verifyArchUnitOracleIsolatio
 }
 
 /**
- * Keeps the test-only classes of the performance smoke out of the plugin JAR, which prepareSandbox copies unchanged into
- * the lib directory of the distribution that buildPlugin archives.
+ * Keeps the classes of the performanceSmoke source set, which run only in an IDE that a test task starts, out of the
+ * plugin JAR, which prepareSandbox copies unchanged into the lib directory of the distribution that buildPlugin
+ * archives.
  */
 val verifyPluginJarExcludesTestOnlyCode = tasks.register("verifyPluginJarExcludesTestOnlyCode") {
     group = "verification"
-    description = "Fail when the plugin JAR contains classes of the performance smoke."
+    description = "Fail when the plugin JAR contains classes of the performanceSmoke source set."
 
     val pluginJar = tasks.named<ComposedJarTask>("composedJar").flatMap { it.archiveFile }
     inputs.file(pluginJar).withPropertyName("pluginJar").withPathSensitivity(PathSensitivity.NONE)
@@ -363,14 +368,21 @@ val verifyPluginJarExcludesTestOnlyCode = tasks.register("verifyPluginJarExclude
                 .toList()
         }
         check(testOnlyEntries.isEmpty()) {
-            "The plugin JAR must not contain the classes of the performance smoke (src/performanceSmoke): $testOnlyEntries"
+            "The plugin JAR must not contain the classes of the performanceSmoke source set (src/performanceSmoke): $testOnlyEntries"
         }
     }
 }
 
 tasks.check {
     dependsOn(oracleTestTask, verifyArchUnitOracleIsolation, verifyPluginJarExcludesTestOnlyCode)
+    // Only the IDE test tasks run the performanceSmoke classes; compiling them here catches a change of an internal
+    // declaration that they use in the pull request that makes it.
+    dependsOn(tasks.named(performanceSmoke.getCompileTaskName("kotlin")))
 }
+
+/** The classes directory of the performanceSmoke source set, quoted as a classpath entry of %runClassInPlugin. */
+val performanceSmokeClasses = tasks.named<KotlinCompile>(performanceSmoke.getCompileTaskName("kotlin")).flatMap { it.destinationDirectory }
+val performanceSmokeClassesArgument = performanceSmokeClasses.map { "\"${it.asFile.absolutePath}\"" }
 
 /**
  * The test data directory of testIdePerformance: the scripts and projects of src/test/performance, with
@@ -381,17 +393,30 @@ tasks.check {
 val preparePerformanceSmokeTestData = tasks.register<Sync>("preparePerformanceSmokeTestData") {
     description = "Copy the performance smoke scripts and projects with the classes directory of the smoke filled in."
 
-    val smokeClasses = tasks.named<KotlinCompile>(performanceSmoke.getCompileTaskName("kotlin")).flatMap { it.destinationDirectory }
-    val smokeClassesArgument = smokeClasses.map { "\"${it.asFile.absolutePath}\"" }
-    inputs.files(smokeClasses).withPropertyName("performanceSmokeClasses").withNormalizer(ClasspathNormalizer::class)
-    inputs.property("performanceSmokeClassesArgument", smokeClassesArgument)
+    inputs.files(performanceSmokeClasses).withPropertyName("performanceSmokeClasses").withNormalizer(ClasspathNormalizer::class)
+    // The filter runs at execution time; it must capture this local value, because the configuration cache cannot
+    // store a reference to the build script.
+    val classesArgument = performanceSmokeClassesArgument
+    inputs.property("performanceSmokeClassesArgument", classesArgument)
     from(layout.projectDirectory.dir("src/test/performance")) {
         exclude("README.md")
     }
     into(layout.buildDirectory.dir("performance-smoke"))
     filesMatching("*.ijperf") {
-        filter { line -> line.replace("@PERFORMANCE_SMOKE_CLASSES@", smokeClassesArgument.get()) }
+        filter { line -> line.replace("@PERFORMANCE_SMOKE_CLASSES@", classesArgument.get()) }
     }
+}
+
+/**
+ * Starts the IDE of a script task unattended. The IntelliJ Platform Gradle Plugin turns off the data sharing consent and
+ * the privacy notice; these properties turn off what the IntelliJ IDE Starter also turns off for every run it starts:
+ * the trust dialog of the opened project, the AI Assistant privacy notice, the Marketplace EULA, and the onboarding.
+ */
+fun TestIdePerformanceTask.startUnattended() {
+    systemProperty("idea.trust.all.projects", "true")
+    systemProperty("jb.privacy.policy.ai.assistant.text", "<!--999.999-->")
+    systemProperty("marketplace.eula.reviewed.and.accepted", "true")
+    systemProperty("ide.newUsersOnboarding", "false")
 }
 
 val testIdePerformanceArtifacts = layout.buildDirectory.dir("reports/testIdePerformance")
@@ -400,13 +425,63 @@ tasks.named<TestIdePerformanceTask>("testIdePerformance") {
     testDataDirectory.set(layout.dir(preparePerformanceSmokeTestData.map { it.destinationDir }))
     artifactsDirectory.set(testIdePerformanceArtifacts)
     profilerName.set(ProfilerName.ASYNC)
-    // The IDE runs unattended. The IntelliJ Platform Gradle Plugin turns off the data sharing consent and the privacy
-    // notice; these properties turn off what the IntelliJ IDE Starter also turns off for every run it starts: the
-    // trust dialog of the opened project, the AI Assistant privacy notice, the Marketplace EULA, and the onboarding.
-    systemProperty("idea.trust.all.projects", "true")
-    systemProperty("jb.privacy.policy.ai.assistant.text", "<!--999.999-->")
-    systemProperty("marketplace.eula.reviewed.and.accepted", "true")
-    systemProperty("ide.newUsersOnboarding", "false")
+    startUnattended()
+}
+
+/**
+ * The test data directory of testIdeScenarios: the script of src/test/ide-scenarios with @PERFORMANCE_SMOKE_CLASSES@
+ * filled in as for the smoke, and its project, scenario-java-project with the ArchUnit stubs of the unit tests, so that
+ * the rule entry points resolve without a library.
+ */
+val prepareIdeScenarioTestData = tasks.register<Sync>("prepareIdeScenarioTestData") {
+    description = "Copy the IDE scenario script with the classes directory filled in, and its project."
+
+    val scenarios = layout.projectDirectory.dir("src/test/ide-scenarios")
+    inputs.files(performanceSmokeClasses).withPropertyName("performanceSmokeClasses").withNormalizer(ClasspathNormalizer::class)
+    // The filter runs at execution time; it must capture this local value, because the configuration cache cannot
+    // store a reference to the build script.
+    val classesArgument = performanceSmokeClassesArgument
+    inputs.property("performanceSmokeClassesArgument", classesArgument)
+    from(scenarios) {
+        include("*.ijperf")
+        filter { line -> line.replace("@PERFORMANCE_SMOKE_CLASSES@", classesArgument.get()) }
+    }
+    // The %%project of the script.
+    from(scenarios.dir("scenario-java-project")) {
+        into("scenario-project")
+    }
+    from(layout.projectDirectory.dir("src/test/testData/archunitEntryPoints")) {
+        into("scenario-project/src/main/java/com/tngtech/archunit")
+    }
+    into(layout.buildDirectory.dir("ide-scenarios"))
+}
+
+/**
+ * Runs the script of src/test/ide-scenarios/README.md in an IDE of the intellijIdea(...) target. The scenario classes
+ * use internal platform classes that are tied to that release, so the task refuses another IntelliJ Platform version.
+ */
+intellijPlatformTesting.testIdePerformance.register("testIdeScenarios") {
+    task {
+        description = "Run the IDE scenarios: the suffix rename quick fix, the Rule Overview refresh, and the plugin unload."
+
+        testDataDirectory.set(layout.dir(prepareIdeScenarioTestData.map { it.destinationDir }))
+        artifactsDirectory.set(layout.buildDirectory.dir("reports/testIdeScenarios"))
+        profilerName.set(ProfilerName.ASYNC)
+        startUnattended()
+        // The dynamic plugins troubleshooting of the IntelliJ Platform SDK documentation runs the IDE with this option
+        // to diagnose a class loader that stays after an unload.
+        jvmArgs("-XX:+UnlockDiagnosticVMOptions")
+        // Lets the unload scenario read the inherited access control context of a thread, to name the threads that
+        // keep the class loader of the plugin.
+        jvmArgs("--add-opens=java.base/java.security=ALL-UNNAMED")
+
+        val otherPlatformVersion = providers.gradleProperty("platformVersion")
+        doFirst {
+            check(!otherPlatformVersion.isPresent) {
+                "testIdeScenarios runs only on the IDE of the intellijIdea(...) target, not with -PplatformVersion"
+            }
+        }
+    }
 }
 
 /**

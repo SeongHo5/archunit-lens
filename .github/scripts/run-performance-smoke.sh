@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Runs the testIdePerformance build given as the command, with a time limit. When the limit passes, it keeps the state
-# of the IDE in the diagnostics directory before it stops the IDE: the process list, a thread dump of the IDE, a
-# screenshot of the display, and the logs of the IDE sandbox. It then exits with 124, as timeout(1) does, so that the
-# step fails instead of running into the job timeout, which cancels the job and skips the upload of the artifacts.
+# Runs the build of a script task of the IDE (testIdePerformance or testIdeScenarios) given as the command, with a time
+# limit. When the limit passes, it keeps the state of the IDE in the diagnostics directory before it stops the IDE: the
+# process list, a thread dump of the IDE, a screenshot of the display, and the logs of the IDE sandbox. It then exits
+# with 124, as timeout(1) does, so that the step fails instead of running into the job timeout, which cancels the job
+# and skips the upload of the artifacts.
 #
 # usage: run-performance-smoke.sh <limit in seconds> <diagnostics directory> <command...>
 set -u
@@ -47,7 +48,7 @@ collect_diagnostics() {
     echo "::warning::No screenshot: DISPLAY is not set or java is not on the PATH"
   fi
 
-  # The sandbox of testIdePerformance: config, log, and system directories with the -testIdePerformance suffix. The
+  # The sandbox of the task: config, log, and system directories with the task name as suffix. The
   # copies leave out the .intellijPlatform/sandbox/ prefix: actions/upload-artifact skips paths with a hidden segment.
   find .intellijPlatform/sandbox -mindepth 3 -maxdepth 3 -type d -name 'log*' 2>/dev/null | while read -r log; do
     target="$diagnostics/sandbox/${log#.intellijPlatform/sandbox/}"
@@ -78,7 +79,7 @@ build=$!
 deadline=$((SECONDS + limit))
 while kill -0 "$build" 2>/dev/null; do
   if [ "$SECONDS" -ge "$deadline" ]; then
-    echo "::error::The performance smoke did not finish within $limit s. Collecting diagnostics in $diagnostics"
+    echo "::error::The IDE run did not finish within $limit s. Collecting diagnostics in $diagnostics"
     collect_diagnostics
     stop_build
     exit 124

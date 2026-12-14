@@ -13,9 +13,9 @@
 ## MUST NOT
 
 - Do not set `until-build` or `strict-until-build`.
-- Do not use IntelliJ Platform API marked `@ApiStatus.Internal`.
+- Do not use IntelliJ Platform API marked `@ApiStatus.Internal` in code packaged in the plugin.
 - Do not use IntelliJ Platform API marked `@ApiStatus.ScheduledForRemoval` or `@Deprecated(forRemoval = true)`.
-- Do not use IntelliJ Platform API marked `@ApiStatus.Experimental` without a maintainer-approved issue.
+- Do not use IntelliJ Platform API marked `@ApiStatus.Experimental` in code packaged in the plugin without a maintainer-approved issue.
 - Do not call IntelliJ Platform API marked `@ApiStatus.OverrideOnly`.
 - Do not extend or implement IntelliJ Platform API marked `@ApiStatus.NonExtendable`.
 - Do not use a deprecated IntelliJ Platform API that has a replacement in the `since-build` release line.
@@ -31,6 +31,12 @@ IF adding a call to an IntelliJ Platform API that the plugin does not use yet:
 IF a release line needs a deprecated API, a compatibility layer, or reflection to stay supported:
 
 - Propose raising `since-build` before adding the workaround.
+
+IF code that runs only inside an IDE started by a test task needs IntelliJ Platform API marked `@ApiStatus.Internal` or `@ApiStatus.Experimental`:
+
+- Confirm that no public API does the same.
+- List the class and its use in the README of the scenarios that run that code.
+- Run that code only on the IDE release of the `intellijIdea(...)` target.
 
 IF changing the `intellijIdea(...)` target or `pluginVerification`:
 
