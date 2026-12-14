@@ -42,7 +42,7 @@ static final ArchRule mapperAnnotationMustBeExclusive =
         .because("Mapper annotations must be exclusive.");
 ```
 
-## 0.3.3 지원 범위
+## 0.4.0 지원 범위
 
 ArchUnit Lens는 정적으로 증명 가능한 Java rule field 패턴만 live warning으로 표시합니다. 지원하지 않거나 의미가 불확실한 DSL chain은 가능한 경우 Rule Overview metadata로만 보존하며 live warning을 만들지 않습니다. canonical 지원 범위는 [`docs/rule-support-matrix.md`](docs/rule-support-matrix.md)입니다. ArchUnit과 판정이 다른 것으로 알려진 경우는 [Known differences from ArchUnit](docs/rule-support-matrix.md#known-differences-from-archunit)에 정리되어 있습니다.
 
@@ -145,7 +145,7 @@ IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가�
 
 ## 호환성과 로컬 개발
 
-- 플러그인 버전: `0.3.3`
+- 플러그인 버전: `0.4.0`
 - 지원 IDE: IntelliJ IDEA 2025.3(build 253) 이상. 지원 범위와 지원 종료 기준은 [호환성 정책](docs/compatibility-policy.md)에서 정합니다.
 - Gradle toolchain과 GitHub Actions CI: JDK 21 사용
 - ArchUnit reference source는 `gradle/libs.versions.toml`의 `archunit` 버전으로 고정하고 로컬 DSL 분석용으로만 풀어둡니다. ArchUnit은 플러그인 compile/runtime classpath에 올라가지 않습니다.
