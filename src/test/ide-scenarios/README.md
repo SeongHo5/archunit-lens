@@ -55,11 +55,13 @@ class the scenarios check.
    See [Plugin unload](#plugin-unload) for why the scenario does not use the wait of the platform.
 
 The script ends with `PluginErrorCheck.check`, described below. Each wait has a timeout and fails with the state it
-read last. The classes of the scenarios run in the IDE through `%runClassInPlugin`; `PluginErrorCheck` and
-`PluginUnloadScenario` reference no plugin class and run with the class loader of the performance testing plugin
-(`com.jetbrains.performancePlugin`), so they run after the unload and never hold the class loader that the unload
-check waits for. The `ArchUnitLens` inspection, the Rule Overview, and the quick fix text are found by their
-identifiers and English texts.
+read last. The classes of the scenarios run in the IDE through `%runClassInPlugin`. None of them references a plugin
+class, and all run with the class loader of the performance testing plugin (`com.jetbrains.performancePlugin`) as the
+parent of the class loader that `%runClassInPlugin` creates for them. With the plugin's class loader as that parent,
+the unload check failed in run [49193132559](https://github.com/SeongHo5/archunit-lens/actions/runs/49193132559):
+an editor that a scenario opened kept the scenario's class loader in its access control context, and with it the
+class loader of the plugin. The `ArchUnitLens` inspection, the Rule Overview, and the quick fix text are found by
+their identifiers and English texts.
 
 ## Error check
 
