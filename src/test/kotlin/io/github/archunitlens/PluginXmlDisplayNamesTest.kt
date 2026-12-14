@@ -44,7 +44,7 @@ class PluginXmlDisplayNamesTest : BasePlatformTestCase() {
 
     fun testSettingsPageIsRegisteredUnderToolsWithResolvedName() {
         val ep =
-            Configurable.APPLICATION_CONFIGURABLE.extensionList
+            Configurable.PROJECT_CONFIGURABLE.getExtensions(project)
                 .single { it.id == "io.github.archunitlens.settings" }
 
         assertEquals("tools", ep.parentId)

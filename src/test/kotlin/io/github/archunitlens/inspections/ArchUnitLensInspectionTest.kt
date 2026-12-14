@@ -52,7 +52,9 @@ import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.rules.requiredSuffix
 import io.github.archunitlens.rules.suffixConventionRule
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
+import io.github.archunitlens.settings.ArchUnitLensProjectSettings
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.nio.file.Path
 import javax.swing.JCheckBox
@@ -101,6 +103,43 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         } finally {
             configurable.disposeUIResources()
         }
+    }
+
+    fun testProjectSettingsApplyRestartsActiveDiagnosticsWithoutSourceEdit() {
+        useDefaultProjectSettingsUntilDisposed(project, testRootDisposable)
+        val projectSettings = project.service<ArchUnitLensProjectSettings>()
+        addControllerSuffixRule()
+        configureJavaFixture("UserApi.java", "javaSources/settingsRefresh/UserApi.java")
+        assertEquals(1, warningHighlights().size)
+        val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
+        assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
+        val sourceStamp = myFixture.file.modificationStamp
+
+        projectSettings.update { it.classNamingRulesEnabled = false }
+        assertTrue("Project values that do not hold do not restart", daemon.isAllAnalysisFinished(myFixture.file))
+
+        projectSettings.update { it.useProjectSettings = true }
+        assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+        assertTrue(warningHighlights().isEmpty())
+
+        service<ArchUnitLensSettings>().update { it.classNamingRulesEnabled = false }
+        assertTrue("Application values do not hold for the project", daemon.isAllAnalysisFinished(myFixture.file))
+
+        projectSettings.update {
+            it.classNamingRulesEnabled = true
+            it.excludedPathFragments = "src/test/java"
+        }
+        assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+        assertTrue(warningHighlights().isEmpty())
+
+        projectSettings.update { it.excludedPathFragments = "generated" }
+        assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+        assertEquals(1, warningHighlights().size)
+
+        projectSettings.update { it.useProjectSettings = false }
+        assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+        assertTrue(warningHighlights().isEmpty())
+        assertEquals(sourceStamp, myFixture.file.modificationStamp)
     }
 
     fun testPresentationSettingsApplyDoesNotRestartActiveDiagnostics() {

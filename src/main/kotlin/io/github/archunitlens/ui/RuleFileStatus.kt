@@ -27,7 +27,7 @@ import io.github.archunitlens.rules.RawCallExtractor
 import io.github.archunitlens.rules.ScanExclusions
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.isInJavaSourceRoot
-import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.settings.archUnitLensSettingsFor
 
 /**
  * Evaluation status of the `@ArchTest` fields and methods in one Java rule file, for the rule-file gutter icons and
@@ -59,7 +59,7 @@ internal object RuleFileStatus {
     }
 
     private fun PsiMember.showsRuleFileStatus(): Boolean {
-        val state = service<ArchUnitLensSettings>().state
+        val state = archUnitLensSettingsFor(project)
         if (!state.showRuleStatusInRuleFiles || !mayDeclareRule()) return false
         val file = containingFile as? PsiJavaFile ?: return false
         val virtualFile = file.virtualFile ?: return false
