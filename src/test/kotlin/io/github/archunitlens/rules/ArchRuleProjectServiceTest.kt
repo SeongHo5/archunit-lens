@@ -283,7 +283,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         )
 
         val service = project.service<ArchRuleProjectService>()
-        val firstRule = service.discoveries().single().liveRule as ClassNameSuffixRule
+        val firstRule = service.discoveries().single().liveRule
         assertEquals("Controller", firstRule.requiredSuffix)
 
         val document = PsiDocumentManager.getInstance(project).getDocument(ruleFile)
@@ -293,7 +293,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             PsiDocumentManager.getInstance(project).commitDocument(document)
         }
 
-        val secondRule = service.discoveries().single().liveRule as ClassNameSuffixRule
+        val secondRule = service.discoveries().single().liveRule
         val secondScan = service.scanMetrics()
         assertEquals("Handler", secondRule.requiredSuffix)
         assertEquals(1, secondScan.indexedJavaCandidateFiles)
@@ -311,15 +311,15 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         val ruleFile = addArchitectureRules("ArchitectureRules.java", initialSource)
         val service = project.service<ArchRuleProjectService>()
         val initialDiscovery = service.discoveries().single()
-        assertEquals("AaService", (initialDiscovery.liveRule as ClassNameSuffixRule).requiredSuffix)
+        assertEquals("AaService", initialDiscovery.liveRule.requiredSuffix)
         assertEquals(
             "AaService",
-            (service.rulesForPackage("com.example.controller").single() as ClassNameSuffixRule).requiredSuffix,
+            service.rulesForPackage("com.example.controller").single().requiredSuffix,
         )
         // Every name in the rule file resolves, so a Java edit elsewhere keeps the cached rule and only the
         // rule file's own content stamp can detect the equal-hash edit below.
         myFixture.addFileToProject("src/test/java/com/example/domain/Unrelated.java", "package com.example.domain; class Unrelated {}")
-        assertEquals("AaService", (service.discoveries().single().liveRule as ClassNameSuffixRule).requiredSuffix)
+        assertEquals("AaService", service.discoveries().single().liveRule.requiredSuffix)
         assertEquals(0, service.scanMetrics().parsedRuleCandidateFiles)
 
         val document = PsiDocumentManager.getInstance(project).getDocument(ruleFile)
@@ -330,14 +330,14 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         }
 
         val updatedDiscovery = service.discoveries().single()
-        assertEquals("BBService", (updatedDiscovery.liveRule as ClassNameSuffixRule).requiredSuffix)
+        assertEquals("BBService", updatedDiscovery.liveRule.requiredSuffix)
         assertEquals(
             "BBService",
-            (service.discoveriesForPackage("com.example.controller").single().liveRule as ClassNameSuffixRule).requiredSuffix,
+            service.discoveriesForPackage("com.example.controller").single().liveRule.requiredSuffix,
         )
         assertEquals(
             "BBService",
-            (service.rulesForPackage("com.example.controller").single() as ClassNameSuffixRule).requiredSuffix,
+            service.rulesForPackage("com.example.controller").single().requiredSuffix,
         )
         assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
 

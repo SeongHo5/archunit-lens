@@ -39,22 +39,22 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
                 "dependency_target_package_field" to UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 0, "dynamic reference"),
                 "suffix_constant_reference" to UnsupportedReason.UnsupportedArgument("haveSimpleNameEndingWith", 0, "dynamic reference"),
                 "suffix_invalid_identifier" to invalidPackageIdentifier("..svc..."),
-                "forbidden_annotation_string_target" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
-                "forbidden_annotation_undotted_string" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "forbidden_annotation_string_target" to LIVE,
+                "forbidden_annotation_undotted_string" to UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "Entity"),
                 "forbidden_annotation_unresolved_literal" to UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "com.example.missing.Entity"),
-                "forbidden_annotation_annotation_selector" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "forbidden_annotation_annotation_selector" to LIVE,
                 "exclusivity_helper_target" to UnsupportedReason.UnsupportedArgument("notBeAnnotatedWith", 0, "helper call"),
-                "exclusivity_undotted_string" to LIVE,
+                "exclusivity_undotted_string" to UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "Transient"),
                 "exclusivity_unresolved_dotted_string" to LIVE,
                 "interface_naming_unresolved_string" to UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.missing.Base"),
                 "interface_naming_unresolved_literal" to UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.missing.Base"),
-                "class_meta_helper_target" to UnsupportedReason.CustomOrMetaAnnotationPredicates,
-                "class_meta_two_arguments" to UnsupportedReason.CustomOrMetaAnnotationPredicates,
+                "class_meta_helper_target" to UnsupportedReason.UnsupportedArgument("notBeMetaAnnotatedWith", 0, "helper call"),
+                "class_meta_two_arguments" to UnsupportedReason.InvalidArity("notBeMetaAnnotatedWith", "1", 2),
                 "class_meta_unresolved_literal" to UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
-                "class_meta_unresolved_string" to LIVE,
-                "class_meta_undotted_string" to LIVE,
-                "method_meta_helper_target" to UnsupportedReason.CustomOrMetaAnnotationPredicates,
-                "method_meta_unresolved_string" to LIVE,
+                "class_meta_unresolved_string" to UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
+                "class_meta_undotted_string" to UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "Internal"),
+                "method_meta_helper_target" to UnsupportedReason.UnsupportedArgument("notBeMetaAnnotatedWith", 0, "helper call"),
+                "method_meta_unresolved_string" to UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
                 "code_access_with_package_selector" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
                 "code_access_with_any_package_selector" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
                 "code_access_positive" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
@@ -70,7 +70,7 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
         )
     }
 
-    /** The exact shapes take the binary name of a resolved class literal as it is; the convention path re-qualifies it. */
+    /** A resolved class literal names its class by the binary name, which for the default package has no dot. */
     fun testAnnotationTargetsInTheDefaultPackage() {
         myFixture.addFileToProject("DefaultPackageShapeReasons.java", testData("archrules/defaultPackageShapeReasons.java"))
 
@@ -79,7 +79,7 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
                 "forbidden_default_package_annotation" to LIVE,
                 "exclusivity_default_package_annotation" to LIVE,
                 "class_meta_default_package_annotation" to LIVE,
-                "convention_default_package_annotation" to UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "DefaultMarker"),
+                "convention_default_package_annotation" to LIVE,
             ),
         )
     }

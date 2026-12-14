@@ -18,6 +18,7 @@ class TrailingRuleModifierParserTest : BasePlatformTestCase() {
             "com/example/Service.java" to "package com.example; public @interface Service {}",
             "com/example/Value.java" to "package com.example; public @interface Value {}",
             "com/example/Mapper.java" to "package com.example; public interface Mapper {}",
+            "com/example/Proxy.java" to "package com.example; public @interface Proxy {}",
         ).forEach { (path, code) -> myFixture.addFileToProject("src/test/java/$path", code) }
     }
 
