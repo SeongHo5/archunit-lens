@@ -2527,6 +2527,201 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * Issue #299: a call or field access that does not compile is not recorded, whatever the platform resolves it to,
+     * so a code-access rule gives no warning that ArchUnit cannot report. Each invalid form has a valid control.
+     */
+    fun testCodeAccessesWarnOnlyWhereTheyCompile() {
+        addCodeAccessTargetsThatDoNotAllCompile()
+        addArchitectureRules(
+            """
+                package com.example;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
+                    @ArchTest static final ArchRule declared_constructors = noClasses().should()
+                            .callConstructor(org.example.Target.class, java.lang.String.class)
+                            .orShould().callConstructor(org.example.HiddenTarget.class, java.lang.String.class)
+                            .orShould().callConstructor(org.example.AbstractTarget.class)
+                            .orShould().callConstructor(org.example.Base.class, java.lang.String.class)
+                            .orShould().callConstructor(com.example.Chained.class, java.lang.String.class);
+                    @ArchTest static final ArchRule methods = noClasses().should()
+                            .callMethod(org.example.Target.class, "call", java.lang.String.class)
+                            .orShould().callMethod(org.example.Target.class, "hidden")
+                            .orShould().callMethod(org.example.Target.class, "instanceMethod");
+                    @ArchTest static final ArchRule fields = noClasses().should()
+                            .accessField(org.example.Target.class, "open")
+                            .orShould().accessField(org.example.Target.class, "secret")
+                            .orShould().accessField(org.example.Target.class, "instanceField");
+                }
+            """.trimIndent(),
+        )
+        val calls = myFixture.addFileToProject(
+            "src/test/java/com/example/Calls.java",
+            """
+                package com.example;
+                class Calls {
+                    static class InvalidSuper extends org.example.Base { InvalidSuper() { super(1); } }
+                    static class ValidSuper extends org.example.Base { ValidSuper() { super("x"); } }
+                    void constructors() {
+                        new org.example.Target();
+                        new org.example.Target(1.5);
+                        new org.example.Target("x");
+                        new org.example.HiddenTarget("x");
+                        new org.example.AbstractTarget();
+                    }
+                    static void methods(org.example.Target target) {
+                        org.example.Target.call(1);
+                        org.example.Target.hidden();
+                        org.example.Target.instanceMethod();
+                        org.example.Target.call("x");
+                        target.instanceMethod();
+                    }
+                    static void fields(org.example.Target target) {
+                        org.example.Target.secret = 1;
+                        int instance = org.example.Target.instanceField;
+                        org.example.Target.open = 1;
+                        int read = target.instanceField;
+                    }
+                }
+            """.trimIndent(),
+        )
+        val chained = myFixture.addFileToProject(
+            "src/test/java/com/example/Chained.java",
+            """
+                package com.example;
+                class Chained {
+                    Chained(java.lang.String value) {}
+                    Chained() { this(1); }
+                    Chained(boolean flag) { this("x"); }
+                }
+            """.trimIndent(),
+        )
+        val samePackage = myFixture.addFileToProject(
+            "src/test/java/org/example/SamePackageCalls.java",
+            """
+                package org.example;
+                class SamePackageCalls {
+                    void run() {
+                        new org.example.HiddenTarget("x");
+                    }
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(
+                "static class ValidSuper extends org.example.Base { ValidSuper() { super(\"x\"); } }",
+                "new org.example.Target(\"x\");",
+                "org.example.Target.call(\"x\");",
+                "target.instanceMethod();",
+                "org.example.Target.open = 1;",
+                "int read = target.instanceField;",
+            ),
+            warnedLines(calls),
+        )
+        assertEquals(listOf("Chained(boolean flag) { this(\"x\"); }"), warnedLines(chained))
+        assertEquals(listOf("new org.example.HiddenTarget(\"x\");"), warnedLines(samePackage))
+    }
+
+    /** Issue #299: a package dependency ban reads no dependency from a call or field access that does not compile. */
+    fun testPackageDependenciesAreReadOnlyFromCodeThatCompiles() {
+        addCodeAccessTargetsThatDoNotAllCompile()
+        addArchitectureRules(
+            """
+                package com.example;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
+                    @ArchTest static final ArchRule callers_do_not_use_example = noClasses()
+                            .that().resideInAPackage("com.example.callers..")
+                            .should().dependOnClassesThat().resideInAPackage("org.example..");
+                }
+            """.trimIndent(),
+        )
+        val invalid = myFixture.addFileToProject(
+            "src/test/java/com/example/callers/InvalidCalls.java",
+            """
+                package com.example.callers;
+                class InvalidCalls {
+                    void run() {
+                        new org.example.Target();
+                        new org.example.HiddenTarget("x");
+                        new org.example.AbstractTarget();
+                        org.example.Target.call(1);
+                        org.example.Target.hidden();
+                        org.example.Target.instanceMethod();
+                        org.example.Target.secret = 1;
+                        int instance = org.example.Target.instanceField;
+                    }
+                }
+            """.trimIndent(),
+        )
+        val valid = myFixture.addFileToProject(
+            "src/test/java/com/example/callers/ValidCalls.java",
+            """
+                package com.example.callers;
+                class ValidCalls {
+                    void run() {
+                        new org.example.Target("x");
+                        org.example.Target.call("x");
+                        org.example.Target.open = 1;
+                    }
+                }
+            """.trimIndent(),
+        )
+
+        assertEmpty(warnedLines(invalid))
+        assertEquals(
+            listOf("new org.example.Target(\"x\");", "org.example.Target.call(\"x\");", "org.example.Target.open = 1;"),
+            warnedLines(valid),
+        )
+    }
+
+    /** Targets whose members the code-access tests of #299 call both validly and in ways that do not compile. */
+    private fun addCodeAccessTargetsThatDoNotAllCompile() {
+        addSignatureCodeAccessStubs()
+        myFixture.addFileToProject(
+            "src/test/java/org/example/Target.java",
+            """
+                package org.example;
+                public class Target {
+                    public static int open;
+                    private static int secret;
+                    public int instanceField;
+                    public Target(java.lang.String value) {}
+                    public static void call(java.lang.String value) {}
+                    private static void hidden() {}
+                    public void instanceMethod() {}
+                }
+            """.trimIndent(),
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/HiddenTarget.java",
+            "package org.example; public class HiddenTarget { HiddenTarget(java.lang.String value) {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/AbstractTarget.java",
+            "package org.example; public abstract class AbstractTarget { public AbstractTarget() {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/Base.java",
+            "package org.example; public class Base { public Base(java.lang.String value) {} }",
+        )
+    }
+
+    /** The trimmed source line of each warning in [file], in file order. */
+    private fun warnedLines(file: PsiFile): List<String> {
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        val document = myFixture.editor.document
+        return warningHighlights().sortedBy { it.startOffset }.map { warning ->
+            val line = document.getLineNumber(warning.startOffset)
+            document.getText(TextRange(document.getLineStartOffset(line), document.getLineEndOffset(line))).trim()
+        }
+    }
+
     fun testOfflineResultsViewerRerunDuringIndexingReportsNothingWithStaleRuleCache() {
         addControllerSuffixRule()
         val file = myFixture.configureByText(

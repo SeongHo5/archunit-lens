@@ -88,7 +88,7 @@ internal data class ResolvedConstructorCall(
  */
 internal object ExactCodeAccessEvaluator {
     fun resolveFieldAccess(reference: PsiReferenceExpression): ResolvedFieldAccess? {
-        val field = reference.resolve() as? PsiField ?: return null
+        val field = accessedField(reference) ?: return null
         // Constant-variable reads are inlined; assignments still represent field accesses.
         if (reference.isInlinedConstantRead(field)) return null
         if (reference.isCaseLabelOrAnnotationValue()) return null
@@ -97,7 +97,7 @@ internal object ExactCodeAccessEvaluator {
     }
 
     fun resolveMethodCall(call: PsiMethodCallExpression): ResolvedMethodCall? {
-        val method = call.resolveMethod()?.takeUnless(PsiMethod::isConstructor) ?: return null
+        val method = calledMethod(call)?.takeUnless(PsiMethod::isConstructor) ?: return null
         val ownerQualifiedName = SymbolicAccessOwner.of(call.methodExpression, method).binaryNameOrNull ?: return null
         return ResolvedMethodCall(
             ownerQualifiedName = ownerQualifiedName,
@@ -126,17 +126,30 @@ internal object ExactCodeAccessEvaluator {
 
     /**
      * The class whose constructor [expression] calls, through the same checks as [resolveNewExpression] but without
-     * its signature, or `null` for an anonymous class or a call that is known not to compile. Only a call of an
-     * implicit default constructor is fully checked; a call that fits no declared constructor still has a class (#299).
+     * its signature, or `null` for an anonymous class or a call that is known not to compile.
      */
     fun constructedClass(expression: PsiNewExpression): PsiClass? = expression.checkedConstructor()?.first
 
     /**
      * The class whose constructor the `this(...)` or `super(...)` call [call] runs, through the same checks as
      * [resolveExplicitConstructorCall] but without its signature, or `null` for any other call or a call that is known
-     * not to compile, with the same limit as for a `new` expression.
+     * not to compile.
      */
     fun constructedClass(call: PsiMethodCallExpression): PsiClass? = call.checkedConstructor()?.first
+
+    /**
+     * The field [reference] accesses, or `null` when the access does not compile: the platform also resolves an
+     * inaccessible field and an instance field named from a static context, which javac rejects (#299).
+     */
+    fun accessedField(reference: PsiReferenceExpression): PsiField? = (reference.resolve() as? PsiField)?.takeIf {
+        reference.advancedResolve(false).isValidResult
+    }
+
+    /**
+     * The method [call] calls, or `null` when the call does not compile: the platform also resolves a call to its best
+     * candidate when the arguments fit no method or the method is inaccessible or needs an instance (#299).
+     */
+    fun calledMethod(call: PsiMethodCallExpression): PsiMethod? = call.resolveMethod()?.takeIf { call.resolveMethodGenerics().isValidResult }
 
     fun matches(condition: ConditionExpr.AccessField, access: ResolvedFieldAccess): Boolean = condition.ownerQualifiedName == access.ownerQualifiedName &&
         condition.fieldName == access.fieldName
@@ -151,15 +164,17 @@ internal object ExactCodeAccessEvaluator {
     /**
      * The created class and the declared constructor the call resolves to, which is `null` for an implicit default
      * constructor, or `null` when the call is known not to compile. A call of an implicit default constructor is checked
-     * for its arguments, an abstract class, and access; a call of a declared constructor only for the enclosing instance
-     * of an inner class.
+     * for its arguments, an abstract class, and access. A call of a declared constructor must be a valid resolve result,
+     * which the platform also returns for arguments that fit no constructor and for an inaccessible one (#299), and the
+     * class must be instantiable there: not abstract, and with the enclosing instance of an inner class.
      */
     private fun PsiNewExpression.checkedConstructor(): Pair<PsiClass, PsiMethod?>? {
         if (anonymousClass != null) return null
         val constructor = resolveConstructor()?.takeIf { it.ownerDeclaresConstructors() }
             ?: return implicitDefaultConstructorClass()?.let { it to null }
+        if (!resolveMethodGenerics().isValidResult) return null
         val targetClass = constructor.containingClass ?: return null
-        if (PsiUtil.isInnerClass(targetClass) && !targetClass.canInstantiateAt(this)) return null
+        if (!targetClass.canInstantiateAt(this)) return null
         return targetClass to constructor
     }
 
@@ -169,6 +184,7 @@ internal object ExactCodeAccessEvaluator {
         if (referenceName != "this" && referenceName != "super") return null
         val constructor = resolveMethod()?.takeIf { it.isConstructor && it.ownerDeclaresConstructors() }
             ?: return implicitDefaultSuperConstructorClass(referenceName)?.let { it to null }
+        if (!resolveMethodGenerics().isValidResult) return null
         val targetClass = constructor.containingClass ?: return null
         if (referenceName == "super" && !targetClass.hasValidSuperEnclosingInstance(this)) return null
         return targetClass to constructor
