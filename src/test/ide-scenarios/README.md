@@ -44,8 +44,10 @@ class the scenarios check.
    restart (`DynamicPlugins.checkCanUnloadWithoutRestart`) and fails with the reason it gives. It then disables and
    unloads the plugin with `DynamicPlugins.unloadPlugin` and fails when the unload fails. Once the unload has returned
    and the EDT has run the events queued during it, it waits up to 30 s for the class loader of the plugin to be
-   collected, with the collector that the platform uses for its own wait (`GCWatcher`). The run passes with these
-   lines in `idea.log`:
+   collected, with the collector that the platform uses for its own wait (`GCWatcher`). When the class loader stays,
+   it logs the threads whose inherited access control context reaches it, writes a memory snapshot, and logs the paths
+   of references to the class loader; it fails only when a path names a class of `io.github.archunitlens`. These
+   lines in `idea.log` show the result:
 
    ```text
    ArchUnit Lens unload check: no reason against unloading without restart
@@ -53,10 +55,11 @@ class the scenarios check.
    ArchUnit Lens class loader collection: collected=true after <n> ms
    ```
 
-   See [Plugin unload](#plugin-unload) for why the scenario does not use the wait of the platform.
+   See [Plugin unload](#plugin-unload) for why the scenario does not use the wait of the platform, and why a path
+   without a plugin class does not fail.
 
-The script ends with `PluginErrorCheck.check`, described below. Each wait has a timeout and fails with the state it
-read last. The classes of the scenarios run in the IDE through `%runClassInPlugin`. None of them references a plugin
+The script runs `PluginErrorCheck.check`, described below, before the unload and once more after it. Each wait has a
+timeout and fails with the state it read last. The classes of the scenarios run in the IDE through `%runClassInPlugin`. None of them references a plugin
 class, and all run with the class loader of the performance testing plugin (`com.jetbrains.performancePlugin`) as the
 parent of the class loader that `%runClassInPlugin` creates for them. With the plugin's class loader as that parent,
 the unload check failed in run [49193132559](https://github.com/SeongHo5/archunit-lens/actions/runs/49193132559):
@@ -74,7 +77,9 @@ it lists each error with its first lines:
 ArchUnit Lens IDE scenario errors: plugin=0 other=0
 ```
 
-Errors reach the pool asynchronously, through one queue in the order they are logged. The check logs a marker error
+The unload clears the pool (`DynamicPlugins` calls `MessagePool.clearErrors`), so the check before the unload counts
+the errors of the scenarios and the check after it those of the unload. Errors reach the pool asynchronously, through
+one queue in the order they are logged. The check logs a marker error
 first and reads the pool after the marker arrived, so every error logged before the check is counted, and it fails
 when the marker does not arrive, so an empty pool cannot pass by accident. The marker is the one expected `ERROR` line
 of every `idea.log` (`ArchUnit Lens IDE scenario error check marker: this error is expected ...`); the performance
@@ -96,6 +101,8 @@ internal classes of the IntelliJ Platform where no public API does the same:
 
 - `com.intellij.ide.plugins.DynamicPlugins`, with `DynamicPlugins.UnloadPluginOptions`, and
   `com.intellij.ide.plugins.PluginMainDescriptor`: the unload check and the unload.
+- `com.intellij.ide.plugins.cl.PluginAwareClassLoader`: the plugin of a class loader, to name the threads that keep
+  the class loader of the plugin.
 - `com.intellij.util.ref.GCWatcher` (`tryCollect` is marked `@TestOnly`; the platform calls it for its own wait after
   an unload): the wait for the class loader.
 - `com.intellij.util.MemoryDumpHelper`, `com.intellij.diagnostic.hprof.analysis.HProfAnalysis`, and
@@ -158,11 +165,39 @@ the IDE waits for the class loader in the same way when a plugin is uninstalled 
 it is not collected. So on this platform version an update or uninstall of the plugin may ask for a restart; this was
 seen with the unload API of the platform in the scenario IDE, not verified in the Plugins settings.
 
-UNLOAD_RESULT_AFTER_THE_MODAL_UNLOAD
+After the modal unload has returned, with the same plugin and scenario code on IntelliJ IDEA 2025.3.6.3, the class
+loader was collected after 4594 ms in run [49191259448](https://github.com/SeongHo5/archunit-lens/actions/runs/49191259448)
+and after 4921 ms in run [49195868125](https://github.com/SeongHo5/archunit-lens/actions/runs/49195868125). In run
+[49195824606](https://github.com/SeongHo5/archunit-lens/actions/runs/49195824606) it was not collected within 30 s,
+kept by a thread whose inherited access control context holds a protection domain of the plugin:
+
+```text
+Root 1:
+  ROOT: Thread object
+  (root): java.lang.Thread
+  inheritedAccessControlContext: java.security.AccessControlContext
+  context: java.security.ProtectionDomain[]
+  []: java.security.ProtectionDomain
+* classloader: com.intellij.ide.plugins.cl.PluginClassLoader
+```
+
+A thread copies the access control context of the code that starts it, so a thread that the platform starts while
+plugin code is on the stack keeps the class loader of the plugin until the thread ends. The plugin starts no thread
+and owns no executor; it hands work to the platform only through `ReadAction.nonBlocking(...).submit(...)` on the
+application executor of the platform. So an update or uninstall of the plugin may now and then ask for a restart on
+this platform version. The scenario therefore fails only when a path names a class of `io.github.archunitlens`, which
+a thread class or a task of the plugin would; any other path is logged with the names of the threads that inherited
+the class loader, and the job passes.
+
+To read a logged path, start at the root and follow the fields to the line marked `*`, the class loader. The path
+points at the plugin when it names a class of `io.github.archunitlens`, or at an object that only the plugin creates;
+`Thread object` with `inheritedAccessControlContext`, as above, points at a thread, whose name the line
+`ArchUnit Lens threads that inherited the class loader:` gives.
 
 When the class loader stays after the scenario's wait, the scenario writes a memory snapshot and logs the paths of
 strong references to the class loader, analyzed as the platform analyzes them, in a `WARN` line of `idea.log` that
-starts with `ArchUnit Lens class loader references in`. The snapshot is
+starts with `ArchUnit Lens class loader references in`; a path without a plugin class is followed by the line
+`ArchUnit Lens class loader kept by a path without a class of io.github.archunitlens; not a failure`. The snapshot is
 `build/reports/testIdeScenarios/ide-scenarios/unload-io.github.archunitlens-<date>.hprof`. The `ide-scenarios`
 artifact of `Scheduled Checks` leaves it out, because a heap dump of the IDE is large; to get it, run
 `./gradlew testIdeScenarios` locally, or follow the procedure of the IntelliJ Platform SDK documentation

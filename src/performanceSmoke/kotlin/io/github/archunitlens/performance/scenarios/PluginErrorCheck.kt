@@ -12,8 +12,9 @@ private const val ERROR_POOL_CAPACITY = 100
 private const val SHOWN_LINES = 12
 
 /**
- * The last command of every IDE scenario script. It reads the IDE's error pool, which collects every error that the
- * IDE logs, and fails when an error names the plugin in its message or stack trace. Other errors are only listed.
+ * Reads the IDE's error pool, which collects every error that the IDE logs, and fails when an error names the plugin
+ * in its message or stack trace. Other errors are only listed. The script runs it before the plugin unload and after
+ * it, because the unload clears the pool (`DynamicPlugins` calls `MessagePool.clearErrors`).
  *
  * Errors reach the pool asynchronously, through one queue in the order they were logged. The check therefore logs a
  * marker error first and reads the pool only after the marker arrived, so that every error logged before the check is
@@ -39,7 +40,8 @@ class PluginErrorCheck {
             },
         )
 
-        val errors = pool.getFatalErrors(true, true).filter { it.throwable !== marker }
+        // Leaves out this marker and the marker of an earlier check in the same IDE.
+        val errors = pool.getFatalErrors(true, true).filter { it.throwable.message != MARKER_MESSAGE }
         val (pluginErrors, otherErrors) = errors.partition { it.namesPlugin() }
         ideScenarioLog.info("ArchUnit Lens IDE scenario errors: plugin=${pluginErrors.size} other=${otherErrors.size}")
         otherErrors.forEachIndexed { index, error -> ideScenarioLog.warn("Other error ${index + 1}: ${error.firstLines()}") }
