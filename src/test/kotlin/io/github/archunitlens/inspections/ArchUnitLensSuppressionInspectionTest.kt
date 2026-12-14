@@ -116,6 +116,30 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         assertEmpty(highlights.filter { it.inspectionToolId == NOTICE_ID })
     }
 
+    /**
+     * Issue #263: a warning on the package name of `package-info.java` lies in no declaration and no statement, so
+     * neither a `//noinspection` comment before the package statement hides it nor does the platform offer a suppress
+     * action on it. A warning on a class of the same rule kind gets the class suppress actions.
+     */
+    fun testNoSuppressionReachesTheWarningOnThePackageStatement() {
+        val packageInfo = addFile("suppression/commented/package-info.java")
+        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
+        val highlights = myFixture.doHighlighting()
+        val warnings = highlights.filter { it.inspectionToolId == MAIN_ID }
+        assertEquals(listOf("com.example.suppression.commented"), warnings.map { it.text })
+        assertEmpty(highlights.filter { it.inspectionToolId == NOTICE_ID })
+        assertEmpty(offeredSuppressActions(warnings.single().startOffset))
+
+        val classes = addFile("suppression/convention/Widget.java")
+        val classWarning = highlightsPerClass(classes, MAIN_ID).getValue("Widget").single()
+        assertTrue(offeredSuppressActions(classWarning.startOffset).contains("Suppress for class"))
+    }
+
+    private fun offeredSuppressActions(offset: Int): List<String> {
+        val anchor = checkNotNull(myFixture.file.findElementAt(offset))
+        return ArchUnitLensInspection().getBatchSuppressActions(anchor).filter { it.isAvailable(project, anchor) }.map { it.name }
+    }
+
     fun testGeneratedOnThePackageSuppressesEveryInspectionWithoutNotice() {
         val packageInfo = addFile("suppression/generated/package-info.java")
         val target = addFile("suppression/generated/GeneratedPackageTarget.java")

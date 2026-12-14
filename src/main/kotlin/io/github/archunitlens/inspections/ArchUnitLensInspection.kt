@@ -12,7 +12,6 @@ import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
-import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiForeachStatement
 import com.intellij.psi.PsiImportStatement
@@ -263,6 +262,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 dependencies?.visitClass(aClass)
                 if (aClass is PsiAnonymousClass) {
                     reportAnonymousClass(aClass)
+                    reportImplicitMembers(aClass)
                     return
                 }
                 val nameIdentifier = aClass.nameIdentifier ?: return
@@ -283,9 +283,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 val anchor = statement.packageReference ?: return
                 val target = ViolationTarget.PackageInfo(packageName)
                 classConventionRules
-                    .filter { PackageInfoFacts.matches(it, packageName) }
+                    .filter { PackageInfoFacts.matches(it, statement, packageName) }
                     .forEach { rule ->
-                        PackageInfoFacts.violations(rule, packageName).forEach { detail ->
+                        PackageInfoFacts.violations(rule, statement, packageName).forEach { detail ->
                             reportUndeclared(anchor, ArchUnitViolation.ClassConvention(rule, detail), target)
                         }
                     }
@@ -303,25 +303,28 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         }
                 }
                 if (violations.isEmpty()) return
-                val anchor = if (aClass is PsiEnumConstantInitializer) {
-                    aClass.lBrace
-                } else {
-                    aClass.baseClassReference.takeIf { it.isPhysical } ?: aClass.lBrace
-                } ?: return
+                val anchor = ImplicitMembers.anonymousClassAnchor(aClass) ?: return
+                val target = ViolationTarget.AnonymousClass(aClass.baseClassType.presentableText, anonymousClassEnclosingName(aClass))
+                violations.forEach { reportUndeclared(anchor, it, target) }
+            }
+
+            private fun anonymousClassEnclosingName(aClass: PsiAnonymousClass): String {
                 val enclosingClass = generateSequence(PsiTreeUtil.getParentOfType(aClass, PsiClass::class.java)) {
                     PsiTreeUtil.getParentOfType(it, PsiClass::class.java)
                 }.firstOrNull { it !is PsiAnonymousClass }
-                val target = ViolationTarget.AnonymousClass(
-                    typeName = aClass.baseClassType.presentableText,
-                    enclosingName = enclosingClass?.jvmBinaryName ?: enclosingClass?.name ?: packageName,
-                )
-                violations.forEach { reportUndeclared(anchor, it, target) }
+                return enclosingClass?.jvmBinaryName ?: enclosingClass?.name ?: packageName
             }
 
             /** Evaluates member rules on the members the language mandates without a declaration in [aClass]. */
             private fun reportImplicitMembers(aClass: PsiClass) {
                 if (memberConventionRules.isEmpty()) return
-                ImplicitMembers.of(aClass).forEach { implicit ->
+                if (aClass is PsiAnonymousClass && memberConventionRules.none { it.subject == MemberSubjectKind.Constructors }) return
+                val implicitMembers = ImplicitMembers.of(aClass)
+                if (implicitMembers.isEmpty()) return
+                val anonymousTarget = (aClass as? PsiAnonymousClass)?.let {
+                    ViolationTarget.AnonymousClassConstructor(it.baseClassType.presentableText, anonymousClassEnclosingName(it))
+                }
+                implicitMembers.forEach { implicit ->
                     memberConventionRules
                         .filter { MemberSubjectEvaluator.matches(it, implicit.member, packageName, memberClassPredicateCache::evaluate) }
                         .forEach { rule ->
@@ -329,7 +332,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                                 reportUndeclared(
                                     implicit.anchor,
                                     ArchUnitViolation.MemberConvention(rule, detail),
-                                    ViolationTarget.ImplicitMember(implicit.signature),
+                                    anonymousTarget ?: ViolationTarget.ImplicitMember(implicit.signature),
                                 )
                             }
                         }
