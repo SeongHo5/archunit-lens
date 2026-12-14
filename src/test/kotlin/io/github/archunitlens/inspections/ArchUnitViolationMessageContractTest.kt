@@ -8,17 +8,19 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.assertSamplesCoverSealedLeaves
 import io.github.archunitlens.inspections.quickfix.GoToArchRuleQuickFix
+import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassModifier
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
+import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
+import io.github.archunitlens.rules.suffixConventionRule
 import io.github.archunitlens.unresolvedSourcePointer
 
 /**
@@ -27,12 +29,7 @@ import io.github.archunitlens.unresolvedSourcePointer
  * violation whose message key is missing from the bundle fails the rendering check.
  */
 class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
-    private val rule: LiveArchRule = ClassNameSuffixRule(
-        id = RuleId(null, RuleMemberKind.FIELD, "rule_name"),
-        sourcePackagePattern = "..p..",
-        requiredSuffix = "Suffix",
-        sourcePointer = unresolvedSourcePointer(),
-    )
+    private val rule: LiveArchRule = suffixConventionRule(RuleId(null, RuleMemberKind.FIELD, "rule_name"), "..p..", "Suffix", unresolvedSourcePointer())
 
     private val renderTarget by lazy { myFixture.configureByText("Rendered.java", "class Rendered {}") }
 
@@ -103,6 +100,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             MemberConditionViolation.WrongRawReturnType("java.lang.String"),
             MemberConditionViolation.MissingAnnotation("com.example.A"),
             MemberConditionViolation.ForbiddenAnnotation("com.example.A"),
+            MemberConditionViolation.ForbiddenMetaAnnotation("com.example.A"),
             MemberConditionViolation.RequiredModifier("final"),
             MemberConditionViolation.ForbiddenModifier("final"),
             MemberConditionViolation.RequiredName("name"),
@@ -125,12 +123,6 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
     fun testEveryArchUnitViolationTypeResolvesItsMessage() {
         val violations = listOf(
             ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", DependencyCategory.METHOD_CALL),
-            ArchUnitViolation.MissingClassNameSuffix(rule, "Suffix"),
-            ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_ANNOTATION, "com.example.A"),
-            ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.CLASS_META_ANNOTATION, "com.example.Meta"),
-            ArchUnitViolation.ForbiddenAnnotation(rule, "com.example.A", ForbiddenAnnotationKind.METHOD_META_ANNOTATION, "com.example.Meta"),
-            ArchUnitViolation.MissingInterface(rule),
-            ArchUnitViolation.MissingAssignableType(rule, "com.example.A"),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeEnum),
             ArchUnitViolation.ForbiddenFieldAccess(rule, ConditionExpr.AccessField("com.example.A", "field")),
             ArchUnitViolation.ForbiddenMethodCall(
@@ -143,15 +135,11 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ),
             ArchUnitViolation.MemberConvention(rule, MemberConditionViolation.MustBeStatic),
             ArchUnitViolation.UndeclaredTarget(
-                ArchUnitViolation.MissingClassNameSuffix(rule, "Suffix"),
+                ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Suffix")),
                 ViolationTarget.AnonymousClass("Runnable", "com.example.A"),
             ),
         )
         assertSamplesCoverSealedLeaves(ArchUnitViolation::class.java, violations)
-        assertEquals(
-            ForbiddenAnnotationKind.entries.toSet(),
-            violations.filterIsInstance<ArchUnitViolation.ForbiddenAnnotation>().map { it.kind }.toSet(),
-        )
 
         violations.forEach { violation ->
             val lines = violation.renderedMessage().lines()
@@ -165,29 +153,18 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
 
     fun testExactHandlerViolationsNameTheirRequirement() {
         val expectedDetails = listOf(
-            ArchUnitViolation.MissingClassNameSuffix(rule, "Controller") to
+            ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Controller")) to
                 ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Controller"),
-            ArchUnitViolation.MissingInterface(rule) to ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface"),
-            ArchUnitViolation.MissingAssignableType(rule, "com.example.QueryMapper") to
+            ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeInterface) to
+                ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface"),
+            ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingAssignableType("com.example.QueryMapper")) to
                 ArchUnitLensBundle.message("inspection.problem.class.assignableTo", "com.example.QueryMapper"),
-            ArchUnitViolation.ForbiddenAnnotation(
-                rule,
-                "com.example.Service",
-                ForbiddenAnnotationKind.CLASS_ANNOTATION,
-                "com.example.Service",
-            ) to ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.Service"),
-            ArchUnitViolation.ForbiddenAnnotation(
-                rule,
-                "com.example.Transactional",
-                ForbiddenAnnotationKind.CLASS_META_ANNOTATION,
-                "com.example.Proxy",
-            ) to ArchUnitLensBundle.message("inspection.problem.class.forbiddenMetaAnnotation", "com.example.Proxy"),
-            ArchUnitViolation.ForbiddenAnnotation(
-                rule,
-                "com.example.Transactional",
-                ForbiddenAnnotationKind.METHOD_META_ANNOTATION,
-                "com.example.Proxy",
-            ) to ArchUnitLensBundle.message("inspection.problem.member.forbiddenMetaAnnotation", "com.example.Proxy"),
+            ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.ForbiddenAnnotation("com.example.Service")) to
+                ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.Service"),
+            ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")) to
+                ArchUnitLensBundle.message("inspection.problem.class.forbiddenMetaAnnotation", "com.example.Proxy"),
+            ArchUnitViolation.MemberConvention(rule, MemberConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")) to
+                ArchUnitLensBundle.message("inspection.problem.member.forbiddenMetaAnnotation", "com.example.Proxy"),
         )
 
         expectedDetails.forEach { (violation, detail) ->
@@ -197,11 +174,6 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
                 violation.renderedMessage().lines(),
             )
         }
-        assertEquals(
-            "Each forbidden-annotation kind needs its own detail",
-            3,
-            expectedDetails.filter { it.first is ArchUnitViolation.ForbiddenAnnotation }.map { it.second }.distinct().size,
-        )
     }
 
     fun testEveryViolationTargetAddsADistinctResolvedLineAfterTheWrappedDetail() {
@@ -230,16 +202,11 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
      * navigation to every rule. A group of one rule keeps the message and fixes of its violation.
      */
     fun testViolationsOfSeveralRulesWithTheSameDetailShareOneMessage() {
-        fun suffixRule(name: String, reason: String?) = ClassNameSuffixRule(
-            id = RuleId(null, RuleMemberKind.FIELD, name),
-            sourcePackagePattern = "..p..",
-            requiredSuffix = "Suffix",
-            sourcePointer = unresolvedSourcePointer(),
-            reason = reason,
-        )
-        val second = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_b", "keep names uniform"), "Suffix", canAppendSuffix = true)
-        val first = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_a", null), "Suffix", canAppendSuffix = true)
-        val third = ArchUnitViolation.MissingClassNameSuffix(suffixRule("rule_c", "ADR #12"), "Suffix", canAppendSuffix = true)
+        fun suffixRule(name: String, reason: String?) = suffixConventionRule(RuleId(null, RuleMemberKind.FIELD, name), "..p..", "Suffix", unresolvedSourcePointer(), reason)
+        fun missingSuffix(rule: LiveArchRule) = ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Suffix"), canAppendSuffix = true)
+        val second = missingSuffix(suffixRule("rule_b", "keep names uniform"))
+        val first = missingSuffix(suffixRule("rule_a", null))
+        val third = missingSuffix(suffixRule("rule_c", "ADR #12"))
         val group = listOf(second, first, third)
 
         assertEquals(
@@ -267,10 +234,16 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         )
 
         // A corrective fix that not every rule of the warning offers is left out.
-        val mixed = listOf(
-            first,
-            ArchUnitViolation.ClassConvention(suffixRule("rule_d", null), ClassConditionViolation.MissingSuffix("Suffix"), canAppendSuffix = true),
+        val prefixAndSuffixRule = ClassConventionRule(
+            id = RuleId(null, RuleMemberKind.FIELD, "rule_d"),
+            predicate = PredicateExpr.All,
+            condition = ConditionExpr.And(
+                ConditionExpr.HaveSimpleNameStartingWith("Order", required = true),
+                ConditionExpr.HaveSimpleNameEndingWith("Suffix", required = true),
+            ),
+            sourcePointer = unresolvedSourcePointer(),
         )
+        val mixed = listOf(first, missingSuffix(prefixAndSuffixRule))
         assertEquals(
             listOf(ArchUnitLensBundle.message("quickfix.goto.name", "rule_a"), ArchUnitLensBundle.message("quickfix.goto.name", "rule_d")),
             mixed.quickFixes().map { it.name },

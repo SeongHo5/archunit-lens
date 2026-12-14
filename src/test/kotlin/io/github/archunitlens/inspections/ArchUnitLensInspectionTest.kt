@@ -33,20 +33,24 @@ import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
-import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
+import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
+import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
+import io.github.archunitlens.rules.requiredSuffix
+import io.github.archunitlens.rules.suffixConventionRule
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
@@ -252,7 +256,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         val activeRules = project
             .service<ArchRuleProjectService>()
             .rulesForPackage(file.packageName)
-        assertTrue(activeRules.any { it is ClassNameSuffixRule })
+        assertTrue(activeRules.any { it.requiredSuffix == "Controller" })
         assertFalse(activeRules.any { it is PackageDependencyBanRule })
 
         val references = PsiTreeUtil.findChildrenOfType(file, PsiJavaCodeReferenceElement::class.java)
@@ -687,31 +691,34 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
         val sourcePointer = SmartPointerManager.createPointer<PsiElement>(file)
-        val suffixRule = ClassNameSuffixRule(
-            id = RuleId("com.example.ArchitectureRules", RuleMemberKind.FIELD, "sample_rule"),
-            sourcePackagePattern = "..controller..",
-            requiredSuffix = "Controller",
-            sourcePointer = sourcePointer,
-            analyzeScope = AnalyzeScope.All,
+        val suffixRule = suffixConventionRule(
+            RuleId("com.example.ArchitectureRules", RuleMemberKind.FIELD, "sample_rule"),
+            "..controller..",
+            "Controller",
+            sourcePointer,
         )
-        val annotationRule = ForbiddenAnnotationRule(
+        val annotationRule = ClassConventionRule(
             id = RuleId("com.example.ArchitectureRules", RuleMemberKind.FIELD, "sample_rule"),
-            sourcePackagePattern = "..domain..",
-            forbiddenAnnotationQualifiedName = "org.springframework.stereotype.Service",
+            predicate = PredicateExpr.ResideInPackages(listOf("..domain..")),
+            condition = ConditionExpr.BeAnnotatedWith("org.springframework.stereotype.Service", required = true),
             sourcePointer = sourcePointer,
             analyzeScope = AnalyzeScope.All,
+            polarity = RulePolarity.NEGATIVE,
         )
 
-        val suffixFixes = ArchUnitViolation.MissingClassNameSuffix(suffixRule, "Controller", canAppendSuffix = true).quickFixes()
+        val suffixFixes = ArchUnitViolation.ClassConvention(
+            suffixRule,
+            ClassConditionViolation.MissingSuffix("Controller"),
+            canAppendSuffix = true,
+        ).quickFixes()
         assertTrue(suffixFixes.first().name.contains(appendControllerSuffixFixText()))
         assertTrue(suffixFixes.last() is LowPriorityAction)
         assertTrue(suffixFixes.last().name.contains(goToRuleFixText("sample_rule")))
 
-        val annotationFixes = ArchUnitViolation.ForbiddenAnnotation(
+        val annotationFixes = ArchUnitViolation.ClassConvention(
             annotationRule,
-            "Service",
-            ForbiddenAnnotationKind.CLASS_ANNOTATION,
-            "Service",
+            ClassConditionViolation.ForbiddenAnnotation("org.springframework.stereotype.Service"),
+            removableAnnotation = "Service",
         ).quickFixes()
         assertTrue(annotationFixes.first().name.contains(removeAnnotationFixText("Service")))
         assertTrue(annotationFixes.last() is LowPriorityAction)
@@ -1033,6 +1040,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 problemMessage(
                     "query_mappers_should_be_interfaces",
                     ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface"),
+                ),
+                problemMessage(
+                    "query_mappers_should_be_interfaces",
+                    ArchUnitLensBundle.message("inspection.problem.class.assignableTo", "com.example.QueryMapper"),
                 ),
             ),
             warningDescriptions(),
@@ -1386,6 +1397,35 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warnings[0].contains(ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")))
         assertTrue(warnings[1].contains(ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Mapper")))
         assertTrue(warnings[2].contains(ArchUnitLensBundle.message("inspection.problem.class.missingAnnotation", "com.example.Mapper")))
+    }
+
+    fun testClassConventionWithADefaultPackageAnnotationClassLiteralIsLive() {
+        myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", testData("realLibrary/junit/AnalyzeClasses.java"))
+        myFixture.addFileToProject("DefaultMarker.java", "public @interface DefaultMarker {}")
+        myFixture.addFileToProject(
+            "DefaultPackageRules.java",
+            """
+                import com.tngtech.archunit.junit.AnalyzeClasses;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                @AnalyzeClasses(packages = "")
+                class DefaultPackageRules {
+                    @ArchTest
+                    static final ArchRule orders_are_not_marked = classes().that().haveSimpleNameEndingWith("Order")
+                            .should().notBeAnnotatedWith(DefaultMarker.class);
+                }
+            """.trimIndent(),
+        )
+
+        assertSingleClassWarning(
+            "@DefaultMarker class Order {}",
+            "Order",
+            ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "DefaultMarker"),
+            expectedText = "@DefaultMarker",
+        )
+        assertNoClassWarning("class PlainOrder {}")
     }
 
     fun testClassConventionRequiresEveryLeafFamilySetting() {

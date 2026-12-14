@@ -12,11 +12,12 @@ import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiRecursiveElementVisitor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
+import io.github.archunitlens.rules.suffixConventionRule
 import io.github.archunitlens.unresolvedSourcePointer
 import java.nio.file.Path
 
@@ -85,15 +86,15 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
 
     fun testViolationMessageKeepsMarkersInRuleNameReasonAndPattern() {
         val element = highlightedElement()
-        val rule = ClassNameSuffixRule(
+        val rule = suffixConventionRule(
             id = RuleId(null, RuleMemberKind.FIELD, "rule#ref"),
-            sourcePackagePattern = "..p..",
-            requiredSuffix = "Suffix#loc",
+            packagePattern = "..p..",
+            suffix = "Suffix#loc",
             sourcePointer = unresolvedSourcePointer(),
             reason = "see adr.md#references and #loc",
         )
         val cases = listOf(
-            ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix) to
+            ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Suffix#loc")) to
                 ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Suffix#loc"),
             ArchUnitViolation.MemberConvention(rule, MemberConditionViolation.ForbiddenNamePattern("value(#ref)?")) to
                 ArchUnitLensBundle.message("inspection.problem.member.forbiddenNamePattern", "value(#ref)?"),

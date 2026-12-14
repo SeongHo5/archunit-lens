@@ -4,7 +4,6 @@ import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiPackageStatement
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassModifier
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
@@ -37,8 +36,6 @@ internal object PackageInfoFacts {
     fun violations(rule: ClassConventionRule, statement: PsiPackageStatement, packageName: String): List<ClassConditionViolation> = rule.effectiveCondition
         ?.let { evaluateCondition(statement, packageName, it) }
         .orEmpty()
-
-    fun isMissingRequiredSuffix(rule: ClassNameSuffixRule): Boolean = !SIMPLE_NAME.endsWith(rule.requiredSuffix)
 
     private fun evaluatePredicate(statement: PsiPackageStatement, packageName: String, predicate: PredicateExpr): Boolean? = when (predicate) {
         PredicateExpr.All -> true
