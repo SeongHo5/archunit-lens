@@ -50,9 +50,9 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 최초 live warning subset은 다음입니다.
 
-- `resideInAPackage(...)` / `resideInAnyPackage(...)`, explicit import, resolved Java reference 기반 package dependency ban
+- `resideInAPackage(...)` / `resideInAnyPackage(...)` 기반 package dependency ban. ArchUnit이 class 파일에서 dependency를 읽는 위치에서 경고합니다: supertype, field·method·constructor signature, class 파일에 남는 annotation, javac가 기록한 owner의 access, `instanceof` 검사, class literal
 - class suffix rule
-- forbidden annotation rule
+- forbidden annotation rule: 조건이 `beAnnotatedWith(...)` 하나뿐인 `noClasses()` rule. 지원되는 class selector는 무엇이든 쓸 수 있고, selector가 없어도 됩니다
 - annotation exclusivity rule
 - positive/negative annotation, literal meta-annotation, single/any package(동일 클래스의 안전한 `private static final` literal `String[]` 포함), suffix/not-suffix, interface/non-interface, enum/non-enum, record/non-record, `JavaModifier.FINAL` 조건으로 구성한 static class convention
 - 접근 수준(`arePublic()` ... `arePrivate()`, `bePublic()` ... `bePrivate()`, package-private 포함)과 ArchUnit이 클래스에서 읽는 modifier(`haveModifier`, `doNotHaveModifier`, `notHaveModifier`에 `PUBLIC`, `PROTECTED`, `PRIVATE`, `STATIC`, `FINAL`, `ABSTRACT`, `SYNTHETIC`)에 대한 class selector와 condition. member interface, enum, record가 static인 것처럼 javac가 암묵적으로 기록하는 modifier도 반영합니다
@@ -61,7 +61,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 - 타입 종류와 상속에 대한 class selector와 condition: `areAnnotations()`, `areAssignableTo`, `areAssignableFrom`, `implement`, `beAssignableTo`, `beAssignableFrom`과 각각의 부정형. 타입 인자는 resolve되는 class literal이나 String이어야 합니다. X가 라이브러리 코드이거나 `@AnalyzeClasses` package 밖에 있으면 ArchUnit이 X를 하위 클래스로 보지 못하므로 `areAssignableFrom(X)`는 상위 타입에 warning을 표시하지 않습니다
 - 모든 leaf가 정적으로 지원될 때 left-associative class predicate `and()` / `or()`와 독립적인 `andShould()` condition
 - `beAssignableTo(...)` 대상이 resolve되는 QueryMapper 형태 interface rule
-- 클래스 파일에 남는 direct annotation과 전이적으로 합성된 annotation을 포함한 literal class/method meta-annotation rule(CLASS/RUNTIME 또는 기본 CLASS retention, SOURCE 경로 제외)
+- 클래스 파일에 남는 direct annotation과 전이적으로 합성된 annotation을 포함한 literal class/method meta-annotation rule(CLASS/RUNTIME 또는 기본 CLASS retention, SOURCE 경로 제외). `methods().should().notBeMetaAnnotatedWith(...)`는 지원되는 selector를 모두 쓸 수 있습니다
 - annotation 검사는 ArchUnit과 같이 클래스 파일에 남는 선언 annotation만 일치로 봅니다. SOURCE retention annotation은 일치하지 않고, 반복해서 쓴 `@Repeatable` annotation은 container로만 일치하며, field, method, constructor에 붙은 type-use 전용 annotation은 일치하지 않습니다.
 - exact `noClasses()` field, signature-aware method, constructor access. 컴파일 시 인라인되는 상수 필드 읽기는 제외하며, enum 상수를 포함한 비상수 읽기와 명시적인 쓰기는 계속 검출합니다. method/constructor signature는 primitive, array, erasure된 vararg type을 포함한 순서 있는 literal parameter class FQN으로 비교합니다. 소스의 non-static member constructor는 enclosing-instance type을 첫 parameter로 포함하며, 증명할 수 없는 compiled inner signature는 경고하지 않습니다. 모든 sibling이 지원될 때만 left-associative `andShould()` / `orShould()`를 live 평가합니다.
 - positive method/constructor declaration convention과 annotation, 이름, convenience modifier, 지원되는 declaring-class fact를 사용하는 정적으로 판정 가능한 `noFields()`/`noMethods()` 규칙
@@ -113,7 +113,7 @@ IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. `@S
 모든 warning은 `ArchUnit rule 위반: ArchitectureRules.services_end_with_service`처럼 `Class.member` 형태로 rule을 표시하고, 그 rule로 가는 **Go to ArchUnit rule**을 붙입니다. 여러 rule이 같은 요소에서 같은 요구 사항 위반을 보고하면 `여러 ArchUnit rule 위반: ArchitectureRules.a, ArchitectureRules.b` 형태의 warning 하나로 합칩니다. 이 warning은 요구 사항을 한 번만 보여 주고, 각 rule의 `because` reason은 rule 이름과 함께 표시하며, rule마다 **Go to ArchUnit rule**을 붙입니다. 이 rule 중 두 rule의 `Class.member` 이름이 같으면 둘 다 package를 붙여 표시합니다. 일부 위반에는 직접 수정 action도 붙습니다.
 
 - class suffix 누락 -> 필요한 suffix를 붙이도록 class 이름 변경. annotation이나 `and()` selector, `andShould()` 조건을 쓰는 class convention을 포함해 실패한 조건이 `haveSimpleNameEndingWith(...)`인 모든 rule에 붙습니다. 한 rule에서 여러 조건이 실패하면 suffix warning에만 이름 변경이 붙고, `haveSimpleNameStartingWith(...)`처럼 클래스 이름을 다른 방식으로도 검사하는 rule에는 붙지 않습니다. `-Impl`처럼 붙이면 Java identifier가 되지 않는 suffix에는 navigation만 붙습니다. 이름을 바꾼 뒤 다른 rule은 확인하지 않으므로, 새 이름이 다른 rule을 어기면 그 rule이 평소처럼 warning을 표시합니다.
-- forbidden annotation, `classes()` rule의 `notBeAnnotatedWith(...)`/`notBeMetaAnnotatedWith(...)`, 조건이 `beAnnotatedWith(...)`나 `beMetaAnnotatedWith(...)` 하나뿐인 `noFields()`/`noMethods()` rule 위반 -> 금지된 annotation을 지니는 annotation마다 warning을 표시하고, fix는 그 annotation을 제거
+- forbidden annotation, `classes()` rule의 `notBeAnnotatedWith(...)`/`notBeMetaAnnotatedWith(...)`, `methods()` rule의 `notBeMetaAnnotatedWith(...)`, 조건이 `beAnnotatedWith(...)`나 `beMetaAnnotatedWith(...)` 하나뿐인 `noFields()`/`noMethods()` rule 위반 -> 금지된 annotation을 지니는 annotation마다 warning을 표시하고, fix는 그 annotation을 제거
 - rule에 중첩 타입을 점 표기로 쓴 경우(rule 결함 inspection) -> 문자열을 binary name으로 변경
 
 제거는 적용해도 같은 rule의 다른 조건이 실패하지 않을 때만 제공하므로, annotation을 요구하는 조건이 있는 rule에는 제공하지 않습니다. 조건이 둘 이상이면 금지된 annotation을 지니는 annotation이 하나뿐일 때만 제거할 수 있습니다. 여러 rule이 함께 쓰는 warning은 모든 rule이 제공하는 fix만 제공합니다.
@@ -129,9 +129,10 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 - custom `ArchCondition`, `DescribedPredicate`, helper method, rule-side lambda
 - method-style `@ArchTest` rule, `@ArchTest ArchTests` 포함, initializer가 rule call chain인 `static final ArchRule` field가 아닌 `@ArchTest` field(Rule Overview에 표시만 함)
 - Kotlin ArchUnit rule 파일(Rule Overview에 나오지 않음)과 Kotlin target 파일(rule을 위반한 Kotlin class에도 warning이 없음). Java와 Kotlin 소스가 함께 있는 프로젝트에서도 Java 파일은 그대로 검사하며, Java 코드가 Kotlin class를 참조하는 부분은 Java class 참조와 똑같이 평가합니다.
-- resolved referenced class가 없는 unused wildcard import statement
-- resolve되지 않는 dependency reference. resolve 실패는 의도적으로 warning을 만들지 않습니다.
-- access `Where` predicate, method reference, call graph, bytecode 분석, 완전한 literal class schema가 아닌 method/constructor access argument
+- import, Javadoc, local variable 타입, cast 등 source에만 있는 reference의 dependency 경고. ArchUnit이 보지 않기 때문입니다.
+- enum `switch`의 switch-map class나 bridge method처럼 컴파일러가 생성한 class·member에만 있는 dependency ([#251](https://github.com/SeongHo5/archunit-lens/issues/251))
+- resolve되지 않는 dependency reference와, 선언된 생성자가 없는 클래스에 대한 컴파일되지 않는 생성자 호출(예: `new Target(1)`). resolve 실패는 의도적으로 warning을 만들지 않습니다. 생성자를 선언한 클래스라면 컴파일되지 않는 호출에도 아직 warning이 납니다([#299](https://github.com/SeongHo5/archunit-lens/issues/299)).
+- access `Where` predicate, exact access rule의 method reference, call graph, bytecode 분석, 완전한 literal class schema가 아닌 method/constructor access argument
 - 문서화된 positive/negative declaration subset 밖의 임의 member rule
 - exact code-access subset 밖의 positive/class condition `orShould()`(bounded negative `noFields()`/`noMethods()` condition tree는 지원)
 - custom, dynamic, lambda를 포함한 helper-backed, unresolved 또는 그 밖의 미지원 sibling이 하나라도 포함된 condition tree

@@ -12,6 +12,8 @@ import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiModifierList
 import com.intellij.psi.PsiModifierListOwner
+import com.intellij.psi.PsiParameter
+import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiReferenceExpression
 import io.github.archunitlens.rules.jvmBinaryName
 
@@ -143,16 +145,21 @@ internal object DeclarationAnnotationFacts {
 
     /**
      * Whether an [annotationType] annotation written on [owner] is recorded as a declaration annotation, ignoring retention;
-     * `null` when `@Target` cannot be resolved or [owner] is not a class, field, method, or constructor.
+     * `null` when `@Target` cannot be resolved or [owner] is not a class, field, method, constructor, parameter, or record
+     * component.
      *
      * javac records a class annotation as a declaration annotation, including a type-use-only one, but records a
-     * type-use-only member annotation only as a type annotation of the field, return, or constructed type.
+     * type-use-only member or parameter annotation only as a type annotation of the field, return, parameter, or
+     * constructed type. A record component annotation counts when javac propagates it to the implicit private field;
+     * one that applies only to the accessor, the canonical constructor parameter, or the component stays `null`.
      */
     fun isDeclarationAnnotationOn(annotationType: PsiClass, owner: PsiModifierListOwner): Boolean? {
         val declarationTarget = when (owner) {
             is PsiClass -> return true
             is PsiField -> "FIELD"
+            is PsiRecordComponent -> "FIELD"
             is PsiMethod -> if (owner.isConstructor) "CONSTRUCTOR" else "METHOD"
+            is PsiParameter -> "PARAMETER"
             else -> return null
         }
         val target = when (val lookup = annotationType.metaAnnotation(TARGET_ANNOTATION)) {

@@ -22,10 +22,10 @@ roots remain metadata-only; helper bodies are never interpreted.
 </p>
 <p>
 The canonical support contract lives in <code>docs/rule-support-matrix.md</code>. Current live-warning
-families include package dependency bans for explicit imports and resolved Java references, class suffix rules, forbidden annotations,
+families include package dependency bans, class suffix rules, forbidden annotations,
 annotation exclusivity, typed class conventions over annotation/meta-annotation/package/suffix/interface/enum/record/final-modifier facts, QueryMapper-style interface rules,
 literal class/method meta-annotation rules, and positive method/constructor declaration conventions for private constructors,
-static methods, and resolved exact raw return types, plus statically decidable negative
+static methods, resolved exact raw return types, and forbidden meta-annotations of methods, plus statically decidable negative
 <code>noFields()</code>/<code>noMethods()</code> annotation, name, modifier, and declaring-class rules. Negative polarity is applied once
 to the complete supported condition tree. Exact <code>noClasses()</code> field accesses, signature-aware method calls, and constructor
 accesses are also supported. Inlined primitive/String constant reads are excluded; enum constant reads, other nonconstant reads and explicit writes remain detectable.
@@ -35,6 +35,16 @@ from mandated forms: implicit default constructors, enum <code>values()</code>/<
 component fields, and <code>equals</code>/<code>hashCode</code>/<code>toString</code>, anonymous classes, and the <code>package-info</code> class of an annotated package.
 Compiler-synthesized members such as <code>$values()</code>, <code>$VALUES</code>, and lambda methods are not evaluated. Class predicate <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, and left-associative
 code-access <code>andShould()</code>/<code>orShould()</code> are live only when every leaf is exact, statically supported, and resolved.
+</p>
+<p>
+Package dependency bans warn where ArchUnit 1.4.1 reads a dependency from the class file: supertypes; field, return,
+parameter, and <code>throws</code> types with the classes in their type arguments; type parameter bounds; retained
+annotations and their member values; field accesses, calls, and method references with the owner javac records;
+<code>instanceof</code> checks and class literals; and the calls javac generates for try-with-resources, enhanced
+<code>for</code>, enum <code>switch</code>, and record patterns. Accesses are highlighted on the accessed name, other
+dependencies on the type that causes them. Imports, Javadoc, local variable types, casts, type arguments in code, inlined
+constants, array creation, a class's references to itself, and constructor calls that do not compile on a class without a
+declared constructor produce no warning, because ArchUnit does not see them.
 </p>
 <p>
 Class selectors and conditions on the simple name (<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>,
@@ -105,9 +115,10 @@ When several rules report the same requirement on the same element, they share o
 the requirement once and the reason of each rule after its name, and offers navigation to each rule.
 </p>
 <p>
-A forbidden annotation or meta-annotation of a <code>classes()</code> rule, or of a <code>noFields()</code>/<code>noMethods()</code>
-rule whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
-quick fix can remove it. Other warnings, such as those of a member rule with more than one condition, stay on the name. A rename
+A forbidden annotation or meta-annotation of a <code>classes()</code> rule, the annotation of a <code>noClasses()</code> rule whose only condition is
+<code>beAnnotatedWith(...)</code>, a forbidden meta-annotation of a <code>methods()</code> rule, or that of a <code>noFields()</code>/<code>noMethods()</code> rule
+whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
+quick fix can remove it. Other warnings, such as those of a <code>noFields()</code>/<code>noMethods()</code> rule with more than one condition, stay on the name. A rename
 or removal is offered only when applying it cannot make another condition of the same rule fail, and a warning that several
 rules share offers only the fixes that every rule offers.
 </p>

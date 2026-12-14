@@ -13,6 +13,7 @@ import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.effectiveCondition
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
+import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.shownRuleNames
 
@@ -25,41 +26,12 @@ import io.github.archunitlens.rules.shownRuleNames
 internal sealed interface ArchUnitViolation {
     val rule: LiveArchRule
 
+    /** [targetName] is the JVM binary name, or the array type name, of the class the source depends on. */
     data class ForbiddenDependency(
         override val rule: LiveArchRule,
-        val targetQualifiedName: String,
+        val targetName: String,
         val forbiddenPackagePattern: String,
-        val referenceKind: String,
-    ) : ArchUnitViolation
-
-    /**
-     * [canAppendSuffix] states that the reported class's name with [requiredSuffix] appended is a Java identifier at the
-     * class's language level; the rename quick fix is offered only then.
-     */
-    data class MissingClassNameSuffix(
-        override val rule: LiveArchRule,
-        val requiredSuffix: String,
-        val canAppendSuffix: Boolean = false,
-    ) : ArchUnitViolation
-
-    /**
-     * [annotationName] is the annotation present on the element, which the removal quick fix targets;
-     * [forbiddenQualifiedName] is the annotation or meta-annotation the rule forbids, which the message names.
-     */
-    data class ForbiddenAnnotation(
-        override val rule: LiveArchRule,
-        val annotationName: String,
-        val kind: ForbiddenAnnotationKind,
-        val forbiddenQualifiedName: String,
-    ) : ArchUnitViolation
-
-    data class MissingInterface(
-        override val rule: LiveArchRule,
-    ) : ArchUnitViolation
-
-    data class MissingAssignableType(
-        override val rule: LiveArchRule,
-        val assignableToQualifiedName: String,
+        val category: DependencyCategory,
     ) : ArchUnitViolation
 
     /**
@@ -91,8 +63,8 @@ internal sealed interface ArchUnitViolation {
     ) : ArchUnitViolation
 
     /**
-     * [removableAnnotation] is the annotation the warning is reported on when the rule forbids only that annotation, so
-     * removing it resolves [detail]; the removal quick fix is offered for it.
+     * [removableAnnotation] is the annotation the warning is reported on when removing it alone resolves [detail]; the
+     * removal quick fix is offered for it.
      */
     data class MemberConvention(
         override val rule: LiveArchRule,
@@ -165,13 +137,9 @@ private class FixIdentity(val fix: LocalQuickFix) {
  * that failed, and only when applying it cannot make another condition of the same rule fail.
  */
 private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (this) {
-    is ArchUnitViolation.MissingClassNameSuffix -> listOfNotNull(AppendClassSuffixQuickFix(requiredSuffix).takeIf { canAppendSuffix })
-    is ArchUnitViolation.ForbiddenAnnotation -> listOf(RemoveAnnotationQuickFix(annotationName))
     is ArchUnitViolation.ClassConvention -> classConventionFixes()
     is ArchUnitViolation.MemberConvention -> listOfNotNull(removableAnnotation?.let(::RemoveAnnotationQuickFix))
     is ArchUnitViolation.ForbiddenDependency,
-    is ArchUnitViolation.MissingInterface,
-    is ArchUnitViolation.MissingAssignableType,
     is ArchUnitViolation.ForbiddenFieldAccess,
     is ArchUnitViolation.ForbiddenMethodCall,
     is ArchUnitViolation.ForbiddenConstructorCall,
@@ -216,15 +184,6 @@ private fun ConditionExpr.readsNameOtherThan(suffix: String): Boolean = when (th
 /** A leaf that requires an annotation may be satisfied by the annotation a removal would delete. */
 private fun ConditionExpr.requiresAnnotation(): Boolean = (this is ConditionExpr.BeAnnotatedWith && required) ||
     (this is ConditionExpr.BeMetaAnnotatedWith && required)
-
-/**
- * Element and requirement a [ArchUnitViolation.ForbiddenAnnotation] reports.
- */
-internal enum class ForbiddenAnnotationKind {
-    CLASS_ANNOTATION,
-    CLASS_META_ANNOTATION,
-    METHOD_META_ANNOTATION,
-}
 
 /**
  * Builds the description template passed to `ProblemsHolder.registerProblem`. The message embeds user-written
@@ -327,29 +286,9 @@ private fun ArchUnitViolation.navigationFix(): LocalQuickFix = GoToArchRuleQuick
 internal fun ArchUnitViolation.detailMessage(): String = when (this) {
     is ArchUnitViolation.ForbiddenDependency -> ArchUnitLensBundle.message(
         "inspection.problem.dependency",
-        referenceKind,
-        targetQualifiedName,
+        category.label(),
+        targetName,
         forbiddenPackagePattern,
-    )
-    is ArchUnitViolation.MissingClassNameSuffix -> ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", requiredSuffix)
-    is ArchUnitViolation.ForbiddenAnnotation -> when (kind) {
-        ForbiddenAnnotationKind.CLASS_ANNOTATION -> ArchUnitLensBundle.message(
-            "inspection.problem.class.forbiddenAnnotation",
-            forbiddenQualifiedName,
-        )
-        ForbiddenAnnotationKind.CLASS_META_ANNOTATION -> ArchUnitLensBundle.message(
-            "inspection.problem.class.forbiddenMetaAnnotation",
-            forbiddenQualifiedName,
-        )
-        ForbiddenAnnotationKind.METHOD_META_ANNOTATION -> ArchUnitLensBundle.message(
-            "inspection.problem.member.forbiddenMetaAnnotation",
-            forbiddenQualifiedName,
-        )
-    }
-    is ArchUnitViolation.MissingInterface -> ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")
-    is ArchUnitViolation.MissingAssignableType -> ArchUnitLensBundle.message(
-        "inspection.problem.class.assignableTo",
-        assignableToQualifiedName,
     )
     is ArchUnitViolation.ClassConvention -> detail.message()
     is ArchUnitViolation.ForbiddenFieldAccess -> ArchUnitLensBundle.message(
@@ -387,6 +326,7 @@ private fun MemberConditionViolation.message(): String = when (this) {
     )
     is MemberConditionViolation.MissingAnnotation -> ArchUnitLensBundle.message("inspection.problem.member.missingAnnotation", qualifiedName)
     is MemberConditionViolation.ForbiddenAnnotation -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenAnnotation", qualifiedName)
+    is MemberConditionViolation.ForbiddenMetaAnnotation -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenMetaAnnotation", qualifiedName)
     is MemberConditionViolation.RequiredModifier -> ArchUnitLensBundle.message("inspection.problem.member.requiredModifier", modifier)
     is MemberConditionViolation.ForbiddenModifier -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenModifier", modifier)
     is MemberConditionViolation.RequiredName -> ArchUnitLensBundle.message("inspection.problem.member.requiredName", name)
@@ -465,4 +405,22 @@ private fun ClassConditionViolation.message(): String = when (this) {
         qualifiedName,
     )
     is ClassConditionViolation.MissingAssignableType -> ArchUnitLensBundle.message("inspection.problem.class.assignableTo", qualifiedName)
+}
+
+private fun DependencyCategory.label(): String = when (this) {
+    DependencyCategory.FIELD_ACCESS -> ArchUnitLensBundle.message("inspection.problem.dependency.fieldAccess")
+    DependencyCategory.METHOD_CALL -> ArchUnitLensBundle.message("inspection.problem.dependency.methodCall")
+    DependencyCategory.CONSTRUCTOR_CALL -> ArchUnitLensBundle.message("inspection.problem.dependency.constructorCall")
+    DependencyCategory.METHOD_REFERENCE -> ArchUnitLensBundle.message("inspection.problem.dependency.methodReference")
+    DependencyCategory.CONSTRUCTOR_REFERENCE -> ArchUnitLensBundle.message("inspection.problem.dependency.constructorReference")
+    DependencyCategory.INHERITANCE -> ArchUnitLensBundle.message("inspection.problem.dependency.inheritance")
+    DependencyCategory.FIELD_TYPE -> ArchUnitLensBundle.message("inspection.problem.dependency.fieldType")
+    DependencyCategory.RETURN_TYPE -> ArchUnitLensBundle.message("inspection.problem.dependency.returnType")
+    DependencyCategory.PARAMETER_TYPE -> ArchUnitLensBundle.message("inspection.problem.dependency.parameterType")
+    DependencyCategory.THROWS_CLAUSE -> ArchUnitLensBundle.message("inspection.problem.dependency.throwsClause")
+    DependencyCategory.TYPE_PARAMETER_BOUND -> ArchUnitLensBundle.message("inspection.problem.dependency.typeParameterBound")
+    DependencyCategory.ANNOTATION -> ArchUnitLensBundle.message("inspection.problem.dependency.annotation")
+    DependencyCategory.ANNOTATION_MEMBER -> ArchUnitLensBundle.message("inspection.problem.dependency.annotationMember")
+    DependencyCategory.INSTANCEOF_CHECK -> ArchUnitLensBundle.message("inspection.problem.dependency.instanceofCheck")
+    DependencyCategory.CLASS_LITERAL -> ArchUnitLensBundle.message("inspection.problem.dependency.classLiteral")
 }

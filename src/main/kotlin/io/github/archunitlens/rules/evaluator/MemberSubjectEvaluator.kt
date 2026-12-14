@@ -22,6 +22,7 @@ internal sealed interface MemberConditionViolation {
     data class WrongRawReturnType(val qualifiedName: String) : MemberConditionViolation
     data class MissingAnnotation(val qualifiedName: String) : MemberConditionViolation
     data class ForbiddenAnnotation(val qualifiedName: String) : MemberConditionViolation
+    data class ForbiddenMetaAnnotation(val qualifiedName: String) : MemberConditionViolation
     data class RequiredModifier(val modifier: String) : MemberConditionViolation
     data class ForbiddenModifier(val modifier: String) : MemberConditionViolation
     data class RequiredName(val name: String) : MemberConditionViolation
@@ -119,7 +120,11 @@ internal object MemberSubjectEvaluator {
                 val matches = member.annotationMatch(condition.qualifiedName, condition.metaAnnotated) ?: return null
                 conditionResult(
                     matches == condition.required,
-                    if (condition.required) MemberConditionViolation.MissingAnnotation(condition.qualifiedName) else MemberConditionViolation.ForbiddenAnnotation(condition.qualifiedName),
+                    when {
+                        condition.required -> MemberConditionViolation.MissingAnnotation(condition.qualifiedName)
+                        condition.metaAnnotated -> MemberConditionViolation.ForbiddenMetaAnnotation(condition.qualifiedName)
+                        else -> MemberConditionViolation.ForbiddenAnnotation(condition.qualifiedName)
+                    },
                 )
             }
             is MemberConditionExpr.HaveModifier -> {

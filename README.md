@@ -50,9 +50,9 @@ Live rules require a uniquely resolved static entry-point declaration owned by `
 
 The initial live-warning subset includes:
 
-- package dependency bans for `resideInAPackage(...)` / `resideInAnyPackage(...)`, explicit imports, and resolved Java references
+- package dependency bans for `resideInAPackage(...)` / `resideInAnyPackage(...)`, reported where ArchUnit reads a dependency from the class file: supertypes, field, method, and constructor signatures, retained annotations, accesses with the owner javac records, `instanceof` checks, and class literals
 - class suffix rules
-- forbidden annotations
+- forbidden annotations: `noClasses()` with any supported class selector, or none, and the single condition `beAnnotatedWith(...)`
 - annotation exclusivity
 - static class conventions for positive/negative annotations and literal meta-annotations, single/any package patterns (including safe private static-final literal package arrays), suffix/not-suffix, interface/non-interface, enum/non-enum, record/non-record, and `JavaModifier.FINAL` checks
 - class selectors and conditions on visibility (`arePublic()` ... `arePrivate()`, `bePublic()` ... `bePrivate()`, including package-private) and on the class modifiers that ArchUnit reads (`haveModifier`, `doNotHaveModifier`, `notHaveModifier` with `PUBLIC`, `PROTECTED`, `PRIVATE`, `STATIC`, `FINAL`, `ABSTRACT`, or `SYNTHETIC`), with the implicit modifiers javac writes, such as static member interfaces, enums, and records
@@ -61,7 +61,7 @@ The initial live-warning subset includes:
 - class selectors and conditions on the type kind and inheritance: `areAnnotations()`, `areAssignableTo`, `areAssignableFrom`, `implement`, `beAssignableTo`, `beAssignableFrom`, and their negations, with resolvable class or String type arguments. `areAssignableFrom(X)` stays silent for supertypes when X is library code or outside the `@AnalyzeClasses` packages, because ArchUnit then cannot see X as a subclass
 - left-associative class predicate `and()` / `or()` and independent `andShould()` conditions when every leaf is statically supported
 - QueryMapper-style interface rules with resolvable `beAssignableTo(...)`
-- literal class and method meta-annotation rules, including direct and transitively composed annotations retained in class files (CLASS/RUNTIME or default CLASS; SOURCE edges are excluded)
+- literal class and method meta-annotation rules, with any supported selector for `methods().should().notBeMetaAnnotatedWith(...)`, including direct and transitively composed annotations retained in class files (CLASS/RUNTIME or default CLASS; SOURCE edges are excluded)
 - annotation checks match only declaration annotations that remain in class files, as ArchUnit sees them: SOURCE-retained annotations never match, a repeated `@Repeatable` annotation matches only as its container, and a type-use-only annotation on a field, method, or constructor does not match
 - exact `noClasses()` field, signature-aware method, and constructor accesses. Inlined compile-time constant field reads are ignored; enum constant reads, other nonconstant reads and explicit writes remain detectable. Method and constructor signatures use ordered literal parameter class FQNs, including primitive, array, and erased vararg types. Source non-static member constructors include the enclosing-instance type as the first parameter. Compiled inner signatures that cannot be proven produce no warning. Bounded left-associative `andShould()` / `orShould()` is live only when every sibling is supported
 - positive method/constructor declaration conventions plus statically decidable `noFields()`/`noMethods()` rules for annotations, names, convenience modifiers, and supported declaring-class facts
@@ -113,7 +113,7 @@ IDE suppression does not affect the ArchUnit test result. Suppressing `ArchUnitL
 Every warning names its rule as `Class.member`, such as `ArchUnit rule violation: ArchitectureRules.services_end_with_service`, and includes **Go to ArchUnit rule** for it. When several rules report the same requirement on the same element, they share one warning, `ArchUnit rule violations: ArchitectureRules.a, ArchitectureRules.b`, that shows the requirement once, the `because` reason of each rule after its name, and one **Go to ArchUnit rule** per rule. When two of these rules have the same `Class.member` name, the warning adds the package to both. Some violations also include a direct fix:
 
 - Missing class suffix -> rename the class by appending the required suffix. This applies to every rule whose failed condition is `haveSimpleNameEndingWith(...)`, including class conventions with annotation or `and()` selectors and `andShould()` conditions; when several conditions of one rule fail, only the suffix warning offers the rename, and a rule that also checks the class name in another way, such as with `haveSimpleNameStartingWith(...)`, offers none. A suffix that would not leave a Java identifier, such as `-Impl`, offers navigation only. The rename does not check other rules: if the new name breaks one, that rule warns as usual.
-- Forbidden annotation, `notBeAnnotatedWith(...)` or `notBeMetaAnnotatedWith(...)` in a `classes()` rule, or a `noFields()`/`noMethods()` rule whose only condition is `beAnnotatedWith(...)` or `beMetaAnnotatedWith(...)` -> the warning is on each annotation that carries the forbidden annotation, and the fix removes it.
+- Forbidden annotation, `notBeAnnotatedWith(...)` or `notBeMetaAnnotatedWith(...)` in a `classes()` rule, `notBeMetaAnnotatedWith(...)` in a `methods()` rule, or a `noFields()`/`noMethods()` rule whose only condition is `beAnnotatedWith(...)` or `beMetaAnnotatedWith(...)` -> the warning is on each annotation that carries the forbidden annotation, and the fix removes it.
 - Nested type named in dot notation in a rule (rule defect inspection) -> replace the string with the binary name.
 
 A removal is offered only when it cannot make another condition of the same rule fail: a rule that also requires an annotation gets none. With more than one condition, an annotation is removable only when it is the only one that carries the forbidden annotation. A warning that several rules share offers a fix only when every rule offers it.
@@ -129,9 +129,10 @@ ArchUnit Lens does not execute ArchUnit rules or user/project code. It intention
 - custom `ArchCondition`, `DescribedPredicate`, helper methods, or rule-side lambdas
 - method-style `@ArchTest` rules, `@ArchTest ArchTests` inclusions, and `@ArchTest` fields that are not `static final ArchRule` fields with a rule call chain initializer (listed in the Rule Overview only)
 - Kotlin ArchUnit rule files (they are not listed in the Rule Overview) or Kotlin target files (a Kotlin class that violates a rule gets no warning). In a project with Java and Kotlin sources, Java files are inspected as usual, and their references to Kotlin classes are evaluated like references to Java classes.
-- unused wildcard import statements without a resolved referenced class
-- unresolved dependency references; resolve failures intentionally produce no warning
-- access `Where` predicates, method references, call graphs, bytecode analysis, and method/constructor access arguments that are not complete literal class schemas
+- dependency warnings on imports, Javadoc, local variable types, casts, and other source-only references, because ArchUnit does not see them
+- dependencies that only compiler-generated classes and members hold, such as the switch-map class of an enum `switch` or a bridge method ([#251](https://github.com/SeongHo5/archunit-lens/issues/251))
+- unresolved dependency references and constructor calls that do not compile on a class without a declared constructor, such as `new Target(1)`; resolve failures intentionally produce no warning. A call that does not compile still warns when the class declares a constructor ([#299](https://github.com/SeongHo5/archunit-lens/issues/299))
+- access `Where` predicates, method references in exact access rules, call graphs, bytecode analysis, and method/constructor access arguments that are not complete literal class schemas
 - arbitrary member rules beyond the documented positive and negative declaration subsets
 - positive/class condition `orShould()` outside the exact code-access subset (bounded negative `noFields()`/`noMethods()` condition trees are supported)
 - any condition tree containing a custom, dynamic, helper-backed (including lambda), unresolved, or otherwise unsupported sibling

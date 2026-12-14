@@ -5,9 +5,10 @@ import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.evaluator.ClassConditionViolation
+import io.github.archunitlens.rules.suffixConventionRule
 import io.github.archunitlens.unresolvedSourcePointer
 
 /** Pins that the reports of one visitor callback are registered with that callback only. */
@@ -18,11 +19,11 @@ class ViolationReporterTest : BasePlatformTestCase() {
         val reporter = ViolationReporter(holder)
         val order = file.classes.single()
         val total = order.fields.single()
-        val rule = ClassNameSuffixRule(RuleId(null, RuleMemberKind.FIELD, "entities_end_with_Entity"), "..p..", "Entity", unresolvedSourcePointer())
+        val rule = suffixConventionRule(RuleId(null, RuleMemberKind.FIELD, "entities_end_with_Entity"), "..p..", "Entity", unresolvedSourcePointer())
 
         try {
             reporter.collect {
-                reporter.report(order.nameIdentifier!!, ArchUnitViolation.MissingClassNameSuffix(rule, "Entity"))
+                reporter.report(order.nameIdentifier!!, ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Entity")))
                 throw ProcessCanceledException()
             }
             fail("The exception of the callback must propagate")
@@ -31,7 +32,7 @@ class ViolationReporterTest : BasePlatformTestCase() {
         }
         assertEmpty(holder.results)
 
-        reporter.collect { reporter.report(total.nameIdentifier, ArchUnitViolation.MissingClassNameSuffix(rule, "Entity")) }
+        reporter.collect { reporter.report(total.nameIdentifier, ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MissingSuffix("Entity"))) }
 
         assertEquals(listOf(total.nameIdentifier), holder.results.map { it.psiElement })
     }
