@@ -4,6 +4,9 @@ import com.intellij.codeInsight.daemon.impl.HighlightInfo
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.application.ApplicationInfo
+import com.intellij.openapi.application.WriteAction
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
@@ -137,6 +140,31 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         val classWarning = highlightsPerClass(classes, MAIN_ID).getValue("Widget").single()
         assertTrue(offeredSuppressActions(classWarning.startOffset).contains("Suppress for class"))
     }
+
+    /**
+     * From IntelliJ IDEA 2026.2 (build 262) `PsiPackageStatement` is a `PsiJavaDocumentedElement`, so the platform suppressor
+     * reads an `@noinspection` tag in a doc comment before the package statement; earlier lines ignore it. The notice does not
+     * mark that comment (#327). The branch before 262 goes away when `since-build` reaches 262.
+     */
+    fun testNoinspectionDocCommentOnThePackageStatementFollowsTheReleaseLine() {
+        val plain = "@Deprecated\npackage com.example.suppression.commented;\n"
+        val packageInfo = myFixture.addJavaFileAtPackagePath("package-info.java", plain)
+        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
+        assertEquals(listOf("com.example.suppression.commented"), packageWarnings(MAIN_ID))
+
+        WriteAction.runAndWait<Throwable> {
+            VfsUtil.saveText(packageInfo.virtualFile, "/** @noinspection ArchUnitLens */\n$plain")
+        }
+        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
+        if (ApplicationInfo.getInstance().build.baselineVersion >= 262) {
+            assertEmpty(packageWarnings(MAIN_ID))
+        } else {
+            assertEquals(listOf("com.example.suppression.commented"), packageWarnings(MAIN_ID))
+        }
+        assertEmpty(packageWarnings(NOTICE_ID))
+    }
+
+    private fun packageWarnings(toolId: String): List<String> = myFixture.doHighlighting().filter { it.inspectionToolId == toolId }.map { it.text }
 
     fun testDeclarationsKeepThePlatformSuppressActions() {
         val file = myFixture.addJavaFileAtPackagePath(
