@@ -2847,7 +2847,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
         myFixture.addFileToProject(
             "src/test/java/org/example/Visible.java",
-            "package org.example; public class Visible extends Hidden {}",
+            "package org.example; public class Visible extends org.example.Hidden {}",
         )
     }
 
