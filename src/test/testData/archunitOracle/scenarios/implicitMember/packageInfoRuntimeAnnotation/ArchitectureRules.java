@@ -30,6 +30,21 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
             .should().beAnnotatedWith(Composed.class);
 
     @ArchTest
+    static final ArchRule no_pkg_except_package_info_is_Marker = noClasses()
+            .that().resideInAPackage("..pkg..").and().doNotHaveSimpleName("package-info")
+            .should().beAnnotatedWith(Marker.class);
+
+    @ArchTest
+    static final ArchRule pkg_are_not_Marker = classes()
+            .that().resideInAPackage("..pkg..")
+            .should().notBeAnnotatedWith(Marker.class);
+
+    @ArchTest
+    static final ArchRule pkg_except_package_info_are_not_Marker = classes()
+            .that().resideInAPackage("..pkg..").and().doNotHaveSimpleName("package-info")
+            .should().notBeAnnotatedWith(Marker.class);
+
+    @ArchTest
     static final ArchRule pkg_are_Marker = classes()
             .that().resideInAPackage("..pkg..")
             .should().beAnnotatedWith(Marker.class);
