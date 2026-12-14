@@ -27,6 +27,10 @@ data class InclusionStep(
  *
  * A path whose scope cannot be proven has [AnalyzeScope.Unknown]; [inclusionCycle] marks one whose inclusion route
  * runs into a cycle, which the engine cannot run (its discovery overflows the stack).
+ *
+ * The engine imports only classes on the classpath of the JVM it runs in, which is the test runtime classpath of the
+ * module of [runnableFileUrl]. Discovery sets that [module] by name on every collection; it is `null` until then and
+ * when the file no longer belongs to a module, and such a path imports no file, see [importsFile].
  */
 data class ExecutionPath(
     val runnableClass: String,
@@ -34,6 +38,8 @@ data class ExecutionPath(
     val inclusions: List<InclusionStep>,
     val scope: AnalyzeScope,
     val inclusionCycle: Boolean = false,
+    val runnableFileUrl: String = "",
+    val module: String? = null,
 )
 
 /**
@@ -98,7 +104,7 @@ internal class ExecutionGraph(
         for ((owner, member) in collectMembers(runnable, skipInterfaces)) {
             val ignored = isIgnored(runnableFacts) || member.archIgnored
             val via = if (owner == runnable) ExecutionVia.DECLARED else ExecutionVia.INHERITED
-            record(owner.ruleKey(member), ExecutionPath(runnable.binaryName, via, emptyList(), scope), ignored)
+            record(owner.ruleKey(member), ExecutionPath(runnable.binaryName, via, emptyList(), scope, runnableFileUrl = runnable.fileUrl), ignored)
             val target = member.inclusion as? InclusionTarget.Resolved ?: continue
             val route = Route(runnable, scope)
             route.include(owner, member.name, target.target, Inclusions.NONE, ignored)
@@ -146,7 +152,7 @@ internal class ExecutionGraph(
             val ignored = ignoredBefore || isIgnored(includedFacts)
             for ((owner, member) in collectMembers(target, skipInterfaces = false)) {
                 val memberIgnored = ignored || member.archIgnored
-                val path = ExecutionPath(runnable.binaryName, ExecutionVia.INCLUDED, inclusions.steps, scope)
+                val path = ExecutionPath(runnable.binaryName, ExecutionVia.INCLUDED, inclusions.steps, scope, runnableFileUrl = runnable.fileUrl)
                 recorded += Triple(owner.ruleKey(member), path, memberIgnored)
                 val next = member.inclusion as? InclusionTarget.Resolved ?: continue
                 include(owner, member.name, next.target, inclusions, memberIgnored)

@@ -39,6 +39,7 @@ class ArchRuleStatusLineMarkerProvider : LineMarkerProviderDescriptor() {
         elements: List<PsiElement>,
         result: MutableCollection<in LineMarkerInfo<*>>,
     ) {
+        val showModules by lazy { elements.first().project.hasSeveralModules() }
         for (element in elements) {
             val identifier = element as? PsiIdentifier ?: continue
             val member: PsiMember = when (val parent = identifier.parent) {
@@ -49,7 +50,7 @@ class ArchRuleStatusLineMarkerProvider : LineMarkerProviderDescriptor() {
             ProgressManager.checkCanceled()
             val discovery = RuleFileStatus.projectDiscoveryFor(member) ?: continue
             val fileUrl = member.containingFile.virtualFile?.url ?: continue
-            result += statusMarker(identifier, discovery, RuleOverviewSelectionKey(fileUrl, discovery.id))
+            result += statusMarker(identifier, discovery, RuleOverviewSelectionKey(fileUrl, discovery.id), showModules)
         }
     }
 }
@@ -70,6 +71,7 @@ private fun statusMarker(
     identifier: PsiIdentifier,
     discovery: DiscoveredArchRule,
     key: RuleOverviewSelectionKey,
+    showModules: Boolean,
 ): LineMarkerInfo<PsiElement> {
     val live = discovery.liveRule != null
     val headline = ArchUnitLensBundle.message(
@@ -79,7 +81,7 @@ private fun statusMarker(
             else -> "ruleFile.marker.metadataOnly"
         },
     )
-    val tooltip = ruleStatusTooltip(headline, discovery)
+    val tooltip = ruleStatusTooltip(headline, discovery, showModules)
     return LineMarkerInfo(
         identifier,
         identifier.textRange,
@@ -94,6 +96,7 @@ private fun statusMarker(
 private fun ruleStatusTooltip(
     headline: String,
     discovery: DiscoveredArchRule,
+    showModules: Boolean,
 ): String {
     val descriptor = discovery.descriptor
     val hint = discovery.statusHint()
@@ -106,6 +109,10 @@ private fun ruleStatusTooltip(
         .append(ArchUnitLensBundle.message("overview.subject", descriptor.subject.label()))
         .br()
         .apply { if (!discovery.executionPathUnconfirmed) append(ArchUnitLensBundle.message("overview.scope", descriptor.scope.label())).br() }
+        .apply {
+            val modulesShown = discovery.executionPaths.isNotEmpty() && (showModules || discovery.executionPaths.any { it.module == null })
+            if (modulesShown) append(ArchUnitLensBundle.message("overview.modules", discovery.moduleLabel())).br()
+        }
         .append(ArchUnitLensBundle.message("ruleFile.marker.showInOverview"))
         .wrapWithHtmlBody()
         .toString()

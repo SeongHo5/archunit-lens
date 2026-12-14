@@ -62,6 +62,32 @@ class ShownRuleNamesTest : TestCase() {
         assertEquals(mapOf(id to "ArchitectureTest.rule"), shownRuleNames(listOf(id, equalId)))
     }
 
+    /**
+     * Rules of equal ids declared in two modules add their module; in one module they keep one name, and the module of a
+     * rule without an equal id is not asked.
+     */
+    fun testRulesOfEqualIdsInTwoModulesAddTheModule() {
+        val inApp = DeclaredRule(field("com.a.ArchitectureTest", "rule"), "app")
+        val inLib = DeclaredRule(field("com.a.ArchitectureTest", "rule"), "lib")
+        val secondInLib = DeclaredRule(field("com.a.ArchitectureTest", "rule"), "lib")
+        val unique = DeclaredRule(field("com.a.ArchitectureTest", "other"), "unasked")
+        val asked = mutableListOf<DeclaredRule>()
+        fun names(vararg rules: DeclaredRule) = shownRuleNames(rules.toList(), DeclaredRule::id) {
+            asked += it
+            it.module
+        }
+
+        assertEquals(
+            mapOf(inApp to "ArchitectureTest.rule [app]", inLib to "ArchitectureTest.rule [lib]", unique to "ArchitectureTest.other"),
+            names(inApp, inLib, unique),
+        )
+        assertFalse(unique in asked)
+        assertEquals(
+            mapOf(inLib to "ArchitectureTest.rule", secondInLib to "ArchitectureTest.rule"),
+            names(inLib, secondInLib),
+        )
+    }
+
     fun testMethodNextToAFieldOfTheSameNameKeepsItsShortName() {
         val field = field("com.a.Rules", "rule")
         val method = RuleId("com.a.Rules", RuleMemberKind.METHOD, "rule")
@@ -71,3 +97,6 @@ class ShownRuleNamesTest : TestCase() {
 
     private fun field(declaringClass: String?, name: String) = RuleId(declaringClass, RuleMemberKind.FIELD, name)
 }
+
+/** A rule with an identity of its own, as two declarations of one id are. */
+private class DeclaredRule(val id: RuleId, val module: String?)

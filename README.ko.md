@@ -42,7 +42,7 @@ static final ArchRule mapperAnnotationMustBeExclusive =
         .because("Mapper annotations must be exclusive.");
 ```
 
-## 0.3.3 지원 범위
+## 0.4.0 지원 범위
 
 ArchUnit Lens는 정적으로 증명 가능한 Java rule field 패턴만 live warning으로 표시합니다. 지원하지 않거나 의미가 불확실한 DSL chain은 가능한 경우 Rule Overview metadata로만 보존하며 live warning을 만들지 않습니다. canonical 지원 범위는 [`docs/rule-support-matrix.md`](docs/rule-support-matrix.md)입니다. ArchUnit과 판정이 다른 것으로 알려진 경우는 [Known differences from ArchUnit](docs/rule-support-matrix.md#known-differences-from-archunit)에 정리되어 있습니다.
 
@@ -67,7 +67,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 - positive method/constructor declaration convention과 annotation, 이름, convenience modifier, 지원되는 declaring-class fact를 사용하는 정적으로 판정 가능한 `noFields()`/`noMethods()` 규칙
 - ArchUnit과 같이 javac가 언어 명세에 따라 생성하는 멤버와 클래스도 평가합니다: 암묵적 기본 생성자(로컬 클래스 포함), enum의 `values()`/`valueOf(String)`와 private 생성자, record의 canonical 생성자, accessor, component field, `equals`/`hashCode`/`toString`, 익명 클래스(단순 이름이 빈 문자열)와 그 생성자, 애너테이션이 붙은 패키지의 `package-info`와 그 애너테이션. warning은 record header 또는 component, 타입 이름, 익명 클래스의 기반 타입, `package` 선언의 패키지 이름에 표시하고 대상을 함께 알려 줍니다. `$values()`, `$VALUES`, `this$0`, lambda 메서드처럼 컴파일러가 합성하는 멤버는 평가하지 않습니다
 - literal/Java 상수 `packages`와 해석 가능한 `packagesOf` class literal의 `@AnalyzeClasses` package scope, 두 배열이 비어 있으면 test class의 package
-- ArchUnit JUnit 5 engine이 rule을 실행하는 방식에 따른 실행 범위: 직접 붙이거나 runtime에 유지되는 meta-annotation으로 붙인 `@AnalyzeClasses`, test class가 superclass와 interface에서 상속하거나 `@ArchTest ArchTests` field로 포함하는 rule. 여러 test class가 실행하는 rule은 그 범위의 합집합에 적용되며, Rule Overview에 rule을 실행하는 test class가 모두 표시됩니다(`실행`)
+- ArchUnit JUnit 5 engine이 rule을 실행하는 방식에 따른 실행 범위: 직접 붙이거나 runtime에 유지되는 meta-annotation으로 붙인 `@AnalyzeClasses`, test class가 superclass와 interface에서 상속하거나 `@ArchTest ArchTests` field로 포함하는 rule. 여러 test class가 실행하는 rule은 그 범위의 합집합에 적용되며, Rule Overview에 rule을 실행하는 test class가 모두 표시됩니다(`실행`). test class는 자기 module의 test runtime classpath에 있는 class만 가져오므로, rule은 그 module과 그 module이 의존하는 module의 파일에서만 경고합니다
 - 순서와 개수에 관계없이 rule 끝에 붙은 `.because(...)`, `.as(...)`, `.allowEmptyShould(...)` 호출. 이 호출은 warning 대상을 바꾸지 않습니다. `because` reason은 literal이나 컴파일 타임 상수 식이면 표시하고, 상수가 아니면 reason 없이 live rule로 유지합니다. ArchUnit의 최종 rule 설명과 같이 `.as(...)`는 설명 전체를 바꾸므로 마지막 `.as(...)` 뒤의 `because`만 reason으로 표시합니다. modifier 뒤에 다른 호출이 이어지면 rule 전체를 metadata로만 보존합니다.
 - rule field나 method에 직접 또는 meta-annotation으로 붙은 실제 ArchUnit `@ArchIgnore`는 해당 rule을 live warning과 Rule Overview에서 제외합니다. rule을 실행하는 test class, `ArchTests` 포함 field, 포함된 class에 붙으면 그 경로로 실행되는 경우만 건너뜁니다. test class나 포함된 class가 구현한 interface에 `@ArchIgnore`가 있거나, superclass에 `@ArchIgnore`를 담은 `@Inherited` annotation이 있어도 건너뜁니다. ArchUnit과 마찬가지로 superclass에 직접 붙은 `@ArchIgnore`는 효과가 없습니다. JUnit 4 runner(`@RunWith(ArchUnitRunner.class)`)로 실행되는 class는 class나 member에 직접 붙은 `@ArchIgnore`만 읽지만, ArchUnit Lens는 모든 class에 meta-annotation, interface, `@Inherited` annotation을 따라가는 JUnit 5 방식을 적용하므로, 이런 class에서는 JUnit 4 실행이 보고하는 위반보다 경고가 적게 보일 수 있습니다. 이름만 같은 다른 annotation은 rule을 비활성화하지 않으며, annotation을 제거하면 PSI 갱신 후 다시 발견합니다.
 
@@ -81,9 +81,9 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 오른쪽 tool window bar에서 **ArchUnit Lens**를 열면 발견된 rule을 확인할 수 있습니다. overview에는 지원/미지원 `@ArchTest` field와 method filter, 검색, source navigation, 현재 파일 기준 보기, subject/unsupported reason grouping, reason, scan metrics, package cache metrics가 표시됩니다. scan exclusion 때문에 건너뛴 indexed candidate 파일이 있으면 스캔 진단(**진단**을 선택했을 때 표시)에 그 수를 generated source root의 파일과 제외 디렉터리의 파일로 나누어 한 줄 더 표시하며, `ArchUnit Lens scan completed` debug 로그에도 같은 수를 기록합니다([문제 확인](#문제-확인) 참고). ArchUnit은 컴파일된 클래스만 분석하므로, 프로덕션 또는 테스트 Java source root 아래의 Java 파일만 rule source와 inspection 대상이 됩니다. resource 디렉터리의 템플릿이나 source root가 아닌 테스트 데이터 디렉터리처럼 그 밖에 있는 rule candidate는 무시하며, 스캔 진단에 그 수를 한 줄 더 표시합니다. 스캔은 제외 설정을 적용하기 전에 source root 밖의 후보를 무시 수에 집계합니다. 제외 디렉터리에 있는 후보도 source root 밖에 있으면 무시 수에 포함됩니다. 경고가 보이지 않으면 해당 디렉터리가 source root로 표시되어 있는지 확인하세요.
 
-각 rule은 `Class.member` 형태로 표시합니다. package를 뺀 선언 class 이름 뒤에 member 이름을 붙이고, 중첩 class는 `.`으로 잇고(`Outer.Inner.rule`), `@ArchTest` method에는 `()`를 붙입니다. overview에 있는 두 rule class의 단순 이름이 같으면 둘 다 package를 붙여 `com.a.ArchitectureTest.services_x`, `com.b.ArchitectureTest.services_x`처럼 표시합니다. local class나 anonymous class의 rule은 member 이름만 표시합니다. 두 module처럼 두 파일이 같은 package에 같은 class를 선언하면 이름은 하나로 보이지만, 선택과 navigation은 파일로 구분합니다. 검색은 상세 화면에 표시된 그대로의 rule 이름(member 이름만으로도 찾을 수 있음), 대상, polarity, scope, 대상 조건, 위반 조건, 이유, 지원 상태, rule 파일 이름을 대상으로 합니다. 그래서 상세 화면에서 복사한 `resideInPackages(..svc..)` 같은 조건으로 해당 rule을 찾을 수 있습니다. 검색어와 **지원**, **미지원**, **진단** filter를 바꾸면 다시 스캔하지 않고 마지막 스캔 결과를 다시 거릅니다. tool window가 보이는 동안에는 Java 소스를 수정하면 **새로고침** 없이 잠시 후 목록과 상세 내용에 반영되고, 숨겨져 있는 동안 수정한 내용은 다시 표시될 때 반영됩니다. 선택한 rule은 갱신과 filter 변경 후에도 선택된 상태로 남으며, 선택한 rule이 목록에서 사라졌을 때만 첫 번째 rule을 선택합니다. 같은 이름의 field와 `@ArchTest` method도 따로 선택됩니다.
+각 rule은 `Class.member` 형태로 표시합니다. package를 뺀 선언 class 이름 뒤에 member 이름을 붙이고, 중첩 class는 `.`으로 잇고(`Outer.Inner.rule`), `@ArchTest` method에는 `()`를 붙입니다. overview에 있는 두 rule class의 단순 이름이 같으면 둘 다 package를 붙여 `com.a.ArchitectureTest.services_x`, `com.b.ArchitectureTest.services_x`처럼 표시합니다. local class나 anonymous class의 rule은 member 이름만 표시합니다. 두 module처럼 두 파일이 같은 package에 같은 class를 선언하면 `ArchitectureTest.services_x [app]`처럼 이름 뒤에 선언한 module을 붙입니다. 검색은 상세 화면에 표시된 그대로의 rule 이름(member 이름만으로도 찾을 수 있음), 대상, polarity, scope, 대상 조건, 위반 조건, 이유, 지원 상태, rule 파일 이름을 대상으로 합니다. 그래서 상세 화면에서 복사한 `resideInPackages(..svc..)` 같은 조건으로 해당 rule을 찾을 수 있습니다. 검색어와 **지원**, **미지원**, **진단** filter를 바꾸면 다시 스캔하지 않고 마지막 스캔 결과를 다시 거릅니다. tool window가 보이는 동안에는 Java 소스를 수정하면 **새로고침** 없이 잠시 후 목록과 상세 내용에 반영되고, 숨겨져 있는 동안 수정한 내용은 다시 표시될 때 반영됩니다. 선택한 rule은 갱신과 filter 변경 후에도 선택된 상태로 남으며, 선택한 rule이 목록에서 사라졌을 때만 첫 번째 rule을 선택합니다. 같은 이름의 field와 `@ArchTest` method도 따로 선택됩니다.
 
-**Current file only**를 켜면 선택한 Java 편집기를 자동으로 따라가며 해당 package에 적용되는 rule을 표시합니다. Java가 아닌 파일을 선택하거나 모든 편집기를 닫으면 전체 프로젝트 rule을 표시하고 선택한 Java package가 없음을 표시합니다.
+**Current file only**를 켜면 선택한 Java 편집기를 자동으로 따라가며 그 파일에 적용되는 rule, 즉 파일의 package가 범위에 들고 파일이 그 module classpath에 있는 test class가 실행하는 rule을 표시합니다. Java가 아닌 파일을 선택하거나 모든 편집기를 닫으면 전체 프로젝트 rule을 표시하고 선택한 Java package가 없음을 표시합니다.
 
 ![Rule Overview의 signature-aware code-access rule](docs/images/issue-50-signature-code-access-overview.png)
 
@@ -120,7 +120,7 @@ IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. `@S
 
 dependency 위반은 navigation/explanation 중심입니다. 플러그인은 import나 아키텍처 의존성을 자동으로 바꾸지 않습니다.
 
-익명 클래스, `package-info` 클래스, record accessor 같은 암묵적 멤버에 대한 warning은 navigation만 제공합니다. 이름을 바꿀 선언이나 제거할 annotation이 소스에 없기 때문입니다. 그래서 suffix rule처럼 package selector만 있는 class rule은 해당 package의 모든 익명 클래스에도 warning을 표시합니다. ArchUnit에서도 이 rule은 실패합니다. `classes()` rule에서 익명 클래스를 제외하려면 selector에 `.and().areNotAnonymousClasses()`를 추가하세요. member rule에는 익명 클래스나 로컬 클래스를 제외하는 지원 형태가 없습니다. `areDeclaredInClassesThat().areNotAnonymousClasses()`를 쓰면 rule이 metadata-only가 되므로, 대신 `haveSimpleNameEndingWith(...)`처럼 지원되는 selector로 선언 클래스를 좁히세요(익명 클래스의 단순 이름은 빈 문자열입니다). `package-info.java`의 패키지 이름에 표시된 warning은 어떤 억제 형태나 억제 동작으로도 숨길 수 없습니다. `classes()` rule이나 `noClasses()...should().beAnnotatedWith(...)` rule에서 `package-info`를 제외하려면 selector에 `.and().doNotHaveSimpleName("package-info")`를 추가하세요.
+익명 클래스, `package-info` 클래스, record accessor 같은 암묵적 멤버에 대한 warning은 navigation만 제공합니다. 이름을 바꿀 선언이나 제거할 annotation이 소스에 없기 때문입니다. 그래서 suffix rule처럼 package selector만 있는 class rule은 해당 package의 모든 익명 클래스에도 warning을 표시합니다. ArchUnit에서도 이 rule은 실패합니다. `classes()` rule에서 익명 클래스를 제외하려면 selector에 `.and().areNotAnonymousClasses()`를 추가하세요. member rule에는 익명 클래스나 로컬 클래스를 제외하는 지원 형태가 없습니다. `areDeclaredInClassesThat().areNotAnonymousClasses()`를 쓰면 rule이 metadata-only가 되므로, 대신 `haveSimpleNameEndingWith(...)`처럼 지원되는 selector로 선언 클래스를 좁히세요(익명 클래스의 단순 이름은 빈 문자열입니다). `package-info.java`의 패키지 이름에 표시된 warning에는 지원하는 모든 IDE 버전에서 억제 동작이 제공되지 않으며, package 문의 `@SuppressWarnings`나 그 앞의 `//noinspection` 주석으로도 숨길 수 없습니다. IntelliJ IDEA 2026.2부터는 package 문을 문서화 가능한 요소로 다루므로 package 문 앞의 doc 주석 `/** @noinspection ArchUnitLens */`가 이 warning을 숨기지만(2025.3, 2026.1에서는 숨기지 않음), 억제 알림 inspection은 이 주석을 표시하지 않습니다([#327](https://github.com/SeongHo5/archunit-lens/issues/327)). 모든 버전에서 `classes()` rule이나 `noClasses()...should().beAnnotatedWith(...)` rule에서 `package-info`를 제외하려면 selector에 `.and().doNotHaveSimpleName("package-info")`를 추가하세요.
 
 ## 알려진 한계
 
@@ -145,7 +145,7 @@ IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가�
 
 ## 호환성과 로컬 개발
 
-- 플러그인 버전: `0.3.3`
+- 플러그인 버전: `0.4.0`
 - 지원 IDE: IntelliJ IDEA 2025.3(build 253) 이상. 지원 범위와 지원 종료 기준은 [호환성 정책](docs/compatibility-policy.md)에서 정합니다.
 - Gradle toolchain과 GitHub Actions CI: JDK 21 사용
 - ArchUnit reference source는 `gradle/libs.versions.toml`의 `archunit` 버전으로 고정하고 로컬 DSL 분석용으로만 풀어둡니다. ArchUnit은 플러그인 compile/runtime classpath에 올라가지 않습니다.
@@ -173,5 +173,5 @@ warning이 뜨지 않는다면 다음을 확인하세요.
 1. rule이 initializer가 rule call chain인 `@ArchTest static final ArchRule` field인지 확인합니다. 다른 선언 형태이면 Rule Overview가 그 형태를 알려 줍니다.
 2. `@AnalyzeClasses(packages = ...)`가 있다면 현재 Java 파일 package가 scope 안인지 확인합니다.
 3. [support matrix](docs/rule-support-matrix.md)에서 rule 형태를 확인합니다.
-4. rule field의 gutter 아이콘을 확인하거나([Rule 파일의 rule 상태](#rule-파일의-rule-상태) 참고), **ArchUnit Lens** tool window에서 unsupported metadata, scan metrics, 스캔 제외 설정이나 source root 밖에 있어서 건너뛴 후보를 확인합니다([설정](#설정) 참고). rule은 프로젝트 index로 찾으므로 rule 파일을 열어 둘 필요가 없습니다. 발견된 rule이 없으면 overview에서 ArchUnit 라이브러리 누락, 스캔 중 건너뛴 후보, `ArchTest`를 언급하지만 표시할 수 있는 `@ArchTest` member가 없는 파일(예: annotation이 ArchUnit의 것으로 resolve되지 않는 경우) 등 가능한 원인을 확인할 수 있습니다. **현재 파일만**을 켠 상태에서 "이 package에 적용되는 rule이 없습니다"가 보이면 rule은 프로젝트의 다른 곳에 있다는 뜻입니다.
+4. rule field의 gutter 아이콘을 확인하거나([Rule 파일의 rule 상태](#rule-파일의-rule-상태) 참고), **ArchUnit Lens** tool window에서 unsupported metadata, scan metrics, 스캔 제외 설정이나 source root 밖에 있어서 건너뛴 후보를 확인합니다([설정](#설정) 참고). rule은 프로젝트 index로 찾으므로 rule 파일을 열어 둘 필요가 없습니다. 발견된 rule이 없으면 overview에서 ArchUnit 라이브러리 누락, 스캔 중 건너뛴 후보, `ArchTest`를 언급하지만 표시할 수 있는 `@ArchTest` member가 없는 파일(예: annotation이 ArchUnit의 것으로 resolve되지 않는 경우) 등 가능한 원인을 확인할 수 있습니다. **현재 파일만**을 켠 상태에서 "이 파일에 적용되는 rule이 없습니다(전체 {0}개)."가 보이면(`{0}`은 프로젝트의 rule 수) rule은 있지만 파일의 package가 범위에 들고 파일이 그 module classpath에 있는 test class가 실행하는 rule은 없다는 뜻입니다.
 5. **ArchUnit Lens** tool window에서 **진단**을 선택하면 마지막 rule 스캔의 스캔 진단(index에서 찾은 후보 파일 수와 건너뛰거나 무시한 후보 파일 수, rule 수, 스캔 시간, package cache metrics)을 확인할 수 있습니다. rule을 스캔할 때마다 IDE log에도 한 줄씩 기록하려면 **Help | Diagnostic Tools | Debug Log Settings**에 `#io.github.archunitlens.rules.ArchRuleProjectService`를 추가한 뒤 `idea.log`(Windows에서는 **Help | Show Log in Explorer**, macOS에서는 **Help | Show Log in Finder**, Linux에서는 **Help | Show Log in Files**로 폴더를 열 수 있음)에서 `ArchUnit Lens scan completed`를 검색합니다. 이 줄은 debug 수준으로 기록하므로 해당 category를 켜지 않으면 log에 남지 않습니다.

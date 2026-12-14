@@ -1,5 +1,7 @@
 package io.github.archunitlens.ui
 
+import com.intellij.openapi.module.ModuleManager
+import com.intellij.openapi.project.Project
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.DiscoveredArchRule
@@ -52,8 +54,12 @@ internal fun AnalyzeScope.label(): String = when (this) {
     is AnalyzeScope.Packages -> ArchUnitLensBundle.message("overview.scope.packages", packageNames.joinToString(separator = ","))
 }
 
-/** One "Run by" line of the Rule Overview: the test class, how it reaches the rule, and the scope it runs it with. */
-internal fun ExecutionPath.label(): String {
+/**
+ * One "Run by" line of the Rule Overview: the test class, how it reaches the rule, and the scope it runs it with. With
+ * [showModule], as in a project of several modules, the line names the module whose classpath the path imports; a
+ * path whose module is not determined says so in any project.
+ */
+internal fun ExecutionPath.label(showModule: Boolean = false): String {
     val how = when (via) {
         ExecutionVia.DECLARED -> ArchUnitLensBundle.message("overview.executionPath.declared")
         ExecutionVia.INHERITED -> ArchUnitLensBundle.message("overview.executionPath.inherited")
@@ -63,8 +69,19 @@ internal fun ExecutionPath.label(): String {
         )
     }
     val scopeLabel = if (inclusionCycle) ArchUnitLensBundle.message("overview.executionPath.inclusionCycle") else scope.label()
-    return ArchUnitLensBundle.message("overview.executionPath", runnableClass, how, scopeLabel)
+    val line = ArchUnitLensBundle.message("overview.executionPath", runnableClass, how, scopeLabel)
+    return when {
+        module == null -> "$line, ${ArchUnitLensBundle.message("overview.module.notDetermined")}"
+        showModule -> "$line, ${ArchUnitLensBundle.message("overview.module", module)}"
+        else -> line
+    }
 }
+
+/** The modules whose classpaths the paths of this rule import, for a project of several modules. */
+internal fun DiscoveredArchRule.moduleLabel(): String = executionPaths
+    .map { it.module ?: ArchUnitLensBundle.message("overview.module.notDetermined") }
+    .distinct()
+    .joinToString(", ")
 
 /** Unsupported reason text shown by the Rule Overview and by rule-file tooltips and call highlights. */
 internal fun UnsupportedReason.label(): String = when (this) {
@@ -132,3 +149,6 @@ private fun UnsupportedDeclarationShape.hintKey(): String = when (this) {
     UnsupportedDeclarationShape.REFERENCE_INITIALIZER -> "overview.hint.declaration.referenceInitializer"
     UnsupportedDeclarationShape.OTHER_INITIALIZER -> "overview.hint.declaration.otherInitializer"
 }
+
+/** Whether the project has several modules, so that a rule's paths are told apart by module in what the UI shows. */
+internal fun Project.hasSeveralModules(): Boolean = ModuleManager.getInstance(this).modules.size > 1

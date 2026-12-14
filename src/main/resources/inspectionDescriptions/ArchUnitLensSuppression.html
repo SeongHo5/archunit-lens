@@ -19,8 +19,9 @@ component; the id in a <code>//noinspection</code> line comment directly before 
 <code>@noinspection</code> tag of the doc comment of a class (also a local class), method, or field. An annotation on a parameter covers
 the parameter declaration only, not the method body. A <code>@SuppressWarnings</code> in <code>package-info.java</code> or on a type
 parameter and a <code>//noinspection</code> comment before a class or member suppress nothing and are not reported, nor are a block
-comment, another id, and <code>ALL</code>; <code>ALL</code> also hides this notice. No form reaches a warning on the <code>package</code>
-statement, because it lies outside every declaration; an <code>import</code> statement gets no warning. <code>@Generated</code> on an enclosing
+comment, another id, and <code>ALL</code>; <code>ALL</code> also hides this notice. A warning on the <code>package</code>
+statement gets no suppress action, and <code>@SuppressWarnings</code> or <code>//noinspection</code> there does not hide it; from IntelliJ IDEA 2026.2 a
+<code>/** @noinspection ArchUnitLens */</code> doc comment before the package statement hides it and gets no notice (#327). An <code>import</code> statement gets no warning. <code>@Generated</code> on an enclosing
 declaration or on the package suppresses every inspection, ArchUnit Lens included, and gets no notice. Only Java files under production
 or test source roots are inspected, the same files as the <b>ArchUnit Lens</b> inspection.
 </p>

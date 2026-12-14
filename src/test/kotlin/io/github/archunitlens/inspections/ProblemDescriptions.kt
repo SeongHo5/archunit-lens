@@ -29,8 +29,11 @@ internal fun violatedRuleLabels(description: String?): List<String>? {
  */
 internal fun violatedRuleNames(description: String?): List<String>? = violatedRuleLabels(description)?.map(::memberNameOf)
 
-/** The member name in a rule label: the part after the last `.`, without the `()` of a method. */
-internal fun memberNameOf(label: String): String = label.substringAfterLast('.').removeSuffix("()")
+/**
+ * The member name in a rule label: the part after the last `.`, without the `()` of a method and without the
+ * ` [module]` that tells apart rules of equal ids in two modules.
+ */
+internal fun memberNameOf(label: String): String = label.substringBefore(" [").substringAfterLast('.').removeSuffix("()")
 
 /**
  * The warnings of ArchUnit Lens among [this], in both forms of their message: the warning of one rule and the warning
