@@ -29,9 +29,10 @@ class the scenarios check.
    `Class name must end with Service`, and puts the caret on it. The script then runs `%altEnter Rename class to end
    with|true`, the command of the bundled performance testing plugin that invokes an intention the way the Alt+Enter
    popup does (`ShowIntentionActionsHandler.chooseActionAndInvoke`), so the platform starts the quick fix in a write
-   action exactly when the fix asks for one. `SuffixRenameScenario.verify` waits until the class is `BillingService`,
-   `app/App.java` uses the new name, and a daemon pass that started after the rename leaves no warning of the
-   `ArchUnitLens` inspection in the file.
+   action exactly when the fix asks for one. `SuffixRenameScenario.verify` waits until `service/Billing.java` is gone
+   and `service/BillingService.java` declares `class BillingService`, `app/App.java` uses the new name, and a daemon
+   pass that started after the rename leaves no warning of the `ArchUnitLens` inspection in the file. It reads files
+   and documents, not Java PSI, because the class loader it runs with does not see the Java plugin.
 2. Rule refresh. `RuleRefreshScenario.run` shows the `ArchUnit Lens` tool window, opens `handler/OrderHandler.java` and
    waits for a daemon pass without a warning, selects the rule `handlers_should_end_with_handler` in the Rule Overview,
    and changes its `haveSimpleNameEndingWith("Handler")` to `"Command"` in the document of the rule file, in a write

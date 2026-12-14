@@ -2,14 +2,12 @@ package io.github.archunitlens.performance.scenarios
 
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.guessProjectDir
 import com.intellij.openapi.util.Disposer
-import com.intellij.psi.JavaPsiFacade
-import com.intellij.psi.search.GlobalSearchScope
 
 private const val VIOLATING_FILE = "src/main/java/com/example/service/Billing.java"
+private const val RENAMED_FILE = "src/main/java/com/example/service/BillingService.java"
 private const val USAGE_FILE = "src/main/java/com/example/app/App.java"
-private const val OLD_CLASS = "com.example.service.Billing"
-private const val NEW_CLASS = "com.example.service.BillingService"
 private const val MISSING_SUFFIX_WARNING = "Class name must end with Service"
 
 /** Startup includes the module setup of the opened directory and the first indexing. */
@@ -19,7 +17,8 @@ private const val RENAME_TIMEOUT_SECONDS = 60L
 /**
  * The suffix rename scenario of the IDE scenarios. The script opens nothing itself: [prepare] opens the violating
  * class and puts the caret on the warning, the script's `%altEnter` command invokes the quick fix the way the Alt+Enter
- * popup does, and [verify] checks the result.
+ * popup does, and [verify] checks the result. The script runs this class with the class loader of the performance
+ * testing plugin, which does not see the Java plugin, so the result is read from the files and their documents.
  */
 class SuffixRenameScenario {
     /** Opens the violating class, waits for the missing suffix warning, and moves the caret onto it. */
@@ -46,10 +45,10 @@ class SuffixRenameScenario {
         try {
             val passes = DaemonPasses(project, parent)
             awaitState(
-                "the class $OLD_CLASS renamed to $NEW_CLASS",
+                "Billing.java renamed to BillingService.java with the class BillingService",
                 RENAME_TIMEOUT_SECONDS,
-                read = { classNames(project) },
-                done = { it == listOf(NEW_CLASS) },
+                read = { renameState(project) },
+                done = { (oldFileExists, renamedText) -> !oldFileExists && renamedText?.contains("class BillingService") == true },
             )
             val usageFile = projectFile(project, USAGE_FILE)
             awaitState(
@@ -58,10 +57,7 @@ class SuffixRenameScenario {
                 read = { documentOf(usageFile).text },
                 done = { text -> "BillingService" in text && !Regex("\\bBilling\\b").containsMatchIn(text) },
             )
-            val renamedFile = onEdt("find the renamed file") {
-                val psiClass = JavaPsiFacade.getInstance(project).findClass(NEW_CLASS, GlobalSearchScope.projectScope(project))
-                psiClass?.containingFile?.virtualFile ?: error("No file for $NEW_CLASS")
-            }
+            val renamedFile = projectFile(project, RENAMED_FILE)
             check(onEdt("read the selected file") { FileEditorManager.getInstance(project).selectedFiles.toList() }.contains(renamedFile)) {
                 "The renamed file ${renamedFile.path} is not the selected file of the editor"
             }
@@ -79,9 +75,12 @@ class SuffixRenameScenario {
         }
     }
 
-    private fun classNames(project: Project): List<String> = onEdt("look up the classes") {
-        val facade = JavaPsiFacade.getInstance(project)
-        val scope = GlobalSearchScope.projectScope(project)
-        listOf(OLD_CLASS, NEW_CLASS).filter { facade.findClass(it, scope) != null }
+    /** Whether the old file still exists, and the text of the renamed file, or `null` while it does not exist. */
+    private fun renameState(project: Project): Pair<Boolean, String?> {
+        val (oldFile, renamedFile) = onEdt("look up the class files") {
+            val projectDir = project.guessProjectDir()
+            projectDir?.findFileByRelativePath(VIOLATING_FILE) to projectDir?.findFileByRelativePath(RENAMED_FILE)
+        }
+        return (oldFile != null) to renamedFile?.let { documentOf(it).text }
     }
 }
