@@ -11,6 +11,8 @@ import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ModuleRootEvent
+import com.intellij.openapi.roots.ModuleRootListener
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
@@ -190,6 +192,15 @@ internal class ArchUnitLensRuleOverviewPanel(
             },
         )
         connection.subscribe(ARCH_UNIT_LENS_PROJECT_SETTINGS_CHANGED, ArchUnitLensSettingsListener { refresh() })
+        // Which rules apply to a file depends on the module roots and dependencies, which change without a PSI change.
+        connection.subscribe(
+            ModuleRootListener.TOPIC,
+            object : ModuleRootListener {
+                override fun rootsChanged(event: ModuleRootEvent) {
+                    if (!disposed) scheduleRefreshAfterSourceChange()
+                }
+            },
+        )
         PsiManager.getInstance(project).addPsiTreeChangeListener(
             object : PsiTreeAnyChangeAbstractAdapter() {
                 override fun onChange(file: PsiFile?) {
