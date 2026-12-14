@@ -14,9 +14,10 @@ import io.github.archunitlens.rules.effectiveCondition
  * Class facts of `package-info`, which javac compiles to an interface named `package-info` whenever the package
  * declaration carries an annotation (`-Xpkginfo:legacy`, the default), and which ArchUnit imports as a class.
  *
- * Only the package, the simple name, and the class kind are known: `package-info` is an abstract synthetic
- * interface that is neither an enum nor a record, is not final, and extends only `Object`. Annotation,
- * meta-annotation, and assignability facts stay unknown, so a rule that depends on them produces no warning.
+ * The package, the simple name, the class kind, and the annotations are known: `package-info` is an abstract
+ * synthetic interface that is neither an enum nor a record, is not final, and extends only `Object`, and its class
+ * annotations are the package annotations that javac retains, with retention and `@Target` handled as for any other
+ * declaration. Assignability facts stay unknown, so a rule that depends on them produces no warning.
  */
 internal object PackageInfoFacts {
     const val SIMPLE_NAME = "package-info"
@@ -30,13 +31,13 @@ internal object PackageInfoFacts {
         return file.name == "$SIMPLE_NAME.java" && statement.annotationList?.annotations?.isNotEmpty() == true
     }
 
-    fun matches(rule: ClassConventionRule, packageName: String): Boolean = rule.analyzeScope.includes(packageName) && evaluatePredicate(packageName, rule.predicate) == true
+    fun matches(rule: ClassConventionRule, statement: PsiPackageStatement, packageName: String): Boolean = rule.analyzeScope.includes(packageName) && evaluatePredicate(statement, packageName, rule.predicate) == true
 
-    fun violations(rule: ClassConventionRule, packageName: String): List<ClassConditionViolation> = rule.effectiveCondition
-        ?.let { evaluateCondition(packageName, it) }
+    fun violations(rule: ClassConventionRule, statement: PsiPackageStatement, packageName: String): List<ClassConditionViolation> = rule.effectiveCondition
+        ?.let { evaluateCondition(statement, packageName, it) }
         .orEmpty()
 
-    private fun evaluatePredicate(packageName: String, predicate: PredicateExpr): Boolean? = when (predicate) {
+    private fun evaluatePredicate(statement: PsiPackageStatement, packageName: String, predicate: PredicateExpr): Boolean? = when (predicate) {
         PredicateExpr.All -> true
         is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
         is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
@@ -54,19 +55,20 @@ internal object PackageInfoFacts {
         is PredicateExpr.AreAnnotations -> !predicate.expected
         is PredicateExpr.AreEnums -> !predicate.expected
         is PredicateExpr.AreRecords -> !predicate.expected
-        is PredicateExpr.And -> combine(evaluatePredicate(packageName, predicate.left), evaluatePredicate(packageName, predicate.right), Boolean::and)
-        is PredicateExpr.Or -> combine(evaluatePredicate(packageName, predicate.left), evaluatePredicate(packageName, predicate.right), Boolean::or)
+        is PredicateExpr.AreAnnotatedWith -> DeclarationAnnotationFacts.isAnnotatedWith(statement, predicate.qualifiedName)
+        is PredicateExpr.AreNotAnnotatedWith -> DeclarationAnnotationFacts.isAnnotatedWith(statement, predicate.qualifiedName)?.not()
+        is PredicateExpr.AreMetaAnnotatedWith -> MetaAnnotationFacts.matches(statement, predicate.qualifiedName)
+            ?.let { isMetaAnnotated -> isMetaAnnotated == predicate.expected }
+        is PredicateExpr.And -> combine(evaluatePredicate(statement, packageName, predicate.left), evaluatePredicate(statement, packageName, predicate.right), Boolean::and)
+        is PredicateExpr.Or -> combine(evaluatePredicate(statement, packageName, predicate.left), evaluatePredicate(statement, packageName, predicate.right), Boolean::or)
         is PredicateExpr.Leaf,
-        is PredicateExpr.AreAnnotatedWith,
-        is PredicateExpr.AreNotAnnotatedWith,
-        is PredicateExpr.AreMetaAnnotatedWith,
         is PredicateExpr.AreAssignableTo,
         is PredicateExpr.AreAssignableFrom,
         is PredicateExpr.Implement,
         -> null
     }
 
-    private fun evaluateCondition(packageName: String, condition: ConditionExpr): List<ClassConditionViolation>? = when (condition) {
+    private fun evaluateCondition(statement: PsiPackageStatement, packageName: String, condition: ConditionExpr): List<ClassConditionViolation>? = when (condition) {
         is ConditionExpr.ResideInPackages -> violationUnless(
             condition.compiledPatterns.any { it.matches(packageName) },
             ClassConditionViolation.OutsidePackages(condition.patterns),
@@ -131,11 +133,25 @@ internal object PackageInfoFacts {
             ClassConditionViolation.MissingModifier(condition.modifier),
             ClassConditionViolation.ForbiddenModifier(condition.modifier),
         )
-        is ConditionExpr.And -> conjunction(evaluateCondition(packageName, condition.left), evaluateCondition(packageName, condition.right))
-        is ConditionExpr.Or -> disjunction(evaluateCondition(packageName, condition.left), evaluateCondition(packageName, condition.right))
+        is ConditionExpr.BeAnnotatedWith -> DeclarationAnnotationFacts.isAnnotatedWith(statement, condition.qualifiedName)?.let { annotated ->
+            requirement(
+                annotated,
+                condition.required,
+                ClassConditionViolation.MissingAnnotation(condition.qualifiedName),
+                ClassConditionViolation.ForbiddenAnnotation(condition.qualifiedName),
+            )
+        }
+        is ConditionExpr.BeMetaAnnotatedWith -> MetaAnnotationFacts.matches(statement, condition.qualifiedName)?.let { metaAnnotated ->
+            requirement(
+                metaAnnotated,
+                condition.required,
+                ClassConditionViolation.MissingMetaAnnotation(condition.qualifiedName),
+                ClassConditionViolation.ForbiddenMetaAnnotation(condition.qualifiedName),
+            )
+        }
+        is ConditionExpr.And -> conjunction(evaluateCondition(statement, packageName, condition.left), evaluateCondition(statement, packageName, condition.right))
+        is ConditionExpr.Or -> disjunction(evaluateCondition(statement, packageName, condition.left), evaluateCondition(statement, packageName, condition.right))
         is ConditionExpr.Leaf,
-        is ConditionExpr.BeAnnotatedWith,
-        is ConditionExpr.BeMetaAnnotatedWith,
         is ConditionExpr.BeAssignableTo,
         is ConditionExpr.BeAssignableFrom,
         is ConditionExpr.Implement,

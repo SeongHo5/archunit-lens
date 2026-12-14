@@ -11,4 +11,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
             .should().dependOnClassesThat().resideInAPackage("com.example.forbidden");
     @ArchTest static final ArchRule convention_suffix = classes().that().resideInAPackage("com.example.suppression.convention")
             .should().haveSimpleNameEndingWith("Thing");
+    @ArchTest static final ArchRule commented_suffix = classes().that().resideInAPackage("com.example.suppression.commented")
+            .should().haveSimpleNameEndingWith("Thing");
 }
