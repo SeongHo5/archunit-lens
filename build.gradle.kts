@@ -471,6 +471,9 @@ intellijPlatformTesting.testIdePerformance.register("testIdeScenarios") {
         // The dynamic plugins troubleshooting of the IntelliJ Platform SDK documentation runs the IDE with this option
         // to diagnose a class loader that stays after an unload.
         jvmArgs("-XX:+UnlockDiagnosticVMOptions")
+        // Lets the unload scenario read the inherited access control context of a thread, to name the threads that
+        // keep the class loader of the plugin.
+        jvmArgs("--add-opens=java.base/java.security=ALL-UNNAMED")
 
         val otherPlatformVersion = providers.gradleProperty("platformVersion")
         doFirst {

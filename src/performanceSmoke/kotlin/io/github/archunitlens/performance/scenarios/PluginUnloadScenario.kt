@@ -38,11 +38,16 @@ private const val SNAPSHOT_ON_UNLOAD_FAIL_KEY = "ide.plugins.snapshot.on.unload.
  */
 class PluginUnloadScenario {
     /**
-     * Fails when the platform names a reason why the plugin cannot be unloaded without restart, when the unload fails,
-     * or when, 30 s after the unload returned, a path of references through a class of the plugin keeps its class
-     * loader. A path without such a class is logged and does not fail: on IntelliJ IDEA 2025.3.6.3 a platform thread
+     * Fails when the platform names a reason why the plugin cannot be unloaded without restart, when an error that
+     * names the plugin is logged from the error check before the unload until the unload returned, when the unload
+     * fails, or when, 30 s after the unload returned, the class loader of the plugin is kept by any path of references
+     * other than the one allowed path of [isAllowedClassLoaderReport]: on IntelliJ IDEA 2025.3.6.3 a platform thread
      * started while plugin code was on the stack can keep the class loader through its inherited access control
-     * context (src/test/ide-scenarios/README.md).
+     * context (src/test/ide-scenarios/README.md). Before the scenario relies on that matcher, it checks it against
+     * [CLASS_LOADER_REPORT_SAMPLES].
+     *
+     * The unload clears the error pool of the IDE after it disposed the services, extensions, and tool windows of the
+     * plugin, so the errors of the unload are read through [ErrorPoolRecorder], not by the error check after it.
      *
      * The platform's own wait for the class loader (`UnloadPluginOptions.waitForClassloaderUnload`) runs on the EDT
      * inside the modal unload, where nothing queued for the EDT can run; on IntelliJ IDEA 2025.3.6.3 a continuation of
@@ -53,6 +58,7 @@ class PluginUnloadScenario {
      */
     @Suppress("unused")
     fun unload() {
+        checkClassLoaderReportMatcher()
         val descriptor = PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID)) as? PluginMainDescriptor
             ?: error("Plugin $PLUGIN_ID is not loaded")
         val reason = onEdt("check whether $PLUGIN_ID can be unloaded") {
@@ -65,10 +71,15 @@ class PluginUnloadScenario {
         }
 
         val classLoaderWatcher = trackClassLoader(descriptor)
-        val unloaded = onEdt("unload $PLUGIN_ID", UNLOAD_TIMEOUT_SECONDS) {
-            DynamicPlugins.unloadPlugin(descriptor, DynamicPlugins.UnloadPluginOptions(disable = true))
+        // Records from here on, with what the pool holds already: the errors since the check before the unload.
+        val (unloaded, unloadErrors) = ErrorPoolRecorder().use { recorder ->
+            val unloaded = onEdt("unload $PLUGIN_ID", UNLOAD_TIMEOUT_SECONDS) {
+                DynamicPlugins.unloadPlugin(descriptor, DynamicPlugins.UnloadPluginOptions(disable = true))
+            }
+            ideScenarioLog.info("ArchUnit Lens unload result: unloaded=$unloaded")
+            unloaded to recorder.awaitRecorded()
         }
-        ideScenarioLog.info("ArchUnit Lens unload result: unloaded=$unloaded")
+        failOnPluginErrors("ArchUnit Lens errors until the unload returned", unloadErrors)
         check(unloaded) { "The platform did not unload $PLUGIN_ID; see idea.log" }
 
         onEdt("let the EDT run the events queued during the unload") { }
@@ -81,12 +92,23 @@ class PluginUnloadScenario {
             val snapshot = writeMemorySnapshot()
             val references = classLoaderReferences(snapshot)
             ideScenarioLog.warn("ArchUnit Lens class loader references in $snapshot:\n$references")
-            check(PLUGIN_ID !in references) {
-                "A path through classes of $PLUGIN_ID keeps its class loader after the unload; see idea.log and $snapshot"
+            check(isAllowedClassLoaderReport(references)) {
+                "A path other than the allowed thread path keeps the class loader of $PLUGIN_ID after the unload; " +
+                    "see idea.log and $snapshot"
             }
-            ideScenarioLog.warn("ArchUnit Lens class loader kept by a path without a class of $PLUGIN_ID; not a failure")
+            ideScenarioLog.warn("ArchUnit Lens class loader kept only by the allowed thread path; not a failure")
         }
     }
+}
+
+/** Fails unless [isAllowedClassLoaderReport] accepts and refuses each of [CLASS_LOADER_REPORT_SAMPLES] as expected. */
+private fun checkClassLoaderReportMatcher() {
+    val wrong = CLASS_LOADER_REPORT_SAMPLES.filter { sample ->
+        val allowed = isAllowedClassLoaderReport(sample.report)
+        ideScenarioLog.info("ArchUnit Lens class loader path matcher: ${sample.name}: allowed=$allowed, expected ${sample.allowed}")
+        allowed != sample.allowed
+    }
+    check(wrong.isEmpty()) { "The class loader path matcher is wrong for: ${wrong.joinToString { it.name }}" }
 }
 
 /** Tracks the class loader of [descriptor] in a function of its own, so that no local variable of the caller holds it. */

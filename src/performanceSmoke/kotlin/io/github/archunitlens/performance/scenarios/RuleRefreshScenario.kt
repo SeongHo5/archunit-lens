@@ -34,12 +34,11 @@ class RuleRefreshScenario {
             val overview = showRuleOverview(project)
             val handlerFile = projectFile(project, HANDLER_FILE)
             val handlerEditor = openEditor(project, handlerFile)
-            val passesBeforeOpen = passes.count
-            restartDaemon(project)
+            val restarted = restartDaemon(project, passes)
             awaitState(
                 "a daemon pass over ${handlerFile.name} without a warning while the rule requires 'Handler'",
                 REFRESH_TIMEOUT_SECONDS,
-                read = { (passes.count - passesBeforeOpen) to lensWarnings(project, handlerEditor.document) },
+                read = { passes.finishedSince(restarted) to lensWarnings(project, handlerEditor.document) },
                 done = { (finishedPasses, warnings) -> finishedPasses > 0 && warnings.isEmpty() },
             )
             selectRule(overview)
@@ -51,7 +50,7 @@ class RuleRefreshScenario {
             )
 
             editRuleFile(project)
-            val passesBeforeEdit = passes.count
+            val edited = passes.mark()
             awaitState(
                 "the Rule Overview to show '$NEW_SUFFIX' for the still selected rule $RULE_NAME",
                 REFRESH_TIMEOUT_SECONDS,
@@ -61,7 +60,7 @@ class RuleRefreshScenario {
             awaitState(
                 "the warning '$NEW_SUFFIX_WARNING' in ${handlerFile.name} after a daemon pass",
                 REFRESH_TIMEOUT_SECONDS,
-                read = { (passes.count - passesBeforeEdit) to lensWarnings(project, handlerEditor.document) },
+                read = { passes.finishedSince(edited) to lensWarnings(project, handlerEditor.document) },
                 done = { (finishedPasses, warnings) -> finishedPasses > 0 && warnings.any { NEW_SUFFIX_WARNING in it.description } },
             )
         } finally {

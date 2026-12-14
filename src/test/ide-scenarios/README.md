@@ -40,23 +40,29 @@ class the scenarios check.
    `Command` and a daemon pass must put the warning `Class name must end with Command` on `OrderHandler`.
 
 3. Plugin unload, after the scenarios above used the plugin and with the Rule Overview still shown.
-   `PluginUnloadScenario.unload` asks the platform whether the plugin can be unloaded without
-   restart (`DynamicPlugins.checkCanUnloadWithoutRestart`) and fails with the reason it gives. It then disables and
-   unloads the plugin with `DynamicPlugins.unloadPlugin` and fails when the unload fails. Once the unload has returned
-   and the EDT has run the events queued during it, it waits up to 30 s for the class loader of the plugin to be
-   collected, with the collector that the platform uses for its own wait (`GCWatcher`). When the class loader stays,
-   it logs the threads whose inherited access control context reaches it, writes a memory snapshot, and logs the paths
-   of references to the class loader; it fails only when a path names a class of `io.github.archunitlens`. These
-   lines in `idea.log` show the result:
+   `PluginUnloadScenario.unload` first checks its class loader path matcher against three embedded reports (see
+   [Plugin unload](#plugin-unload)) and fails when one gives the wrong answer. It asks the platform whether the plugin
+   can be unloaded without restart (`DynamicPlugins.checkCanUnloadWithoutRestart`) and fails with the reason it gives.
+   It then disables and unloads the plugin with `DynamicPlugins.unloadPlugin`, recording the errors logged meanwhile
+   (see [Error check](#error-check)), and fails when one of them names the plugin or when the unload fails. Once the
+   unload has returned and the EDT has run the events queued during it, it waits up to 30 s for the class loader of
+   the plugin to be collected, with the collector that the platform uses for its own wait (`GCWatcher`). When the
+   class loader stays, it logs the threads whose inherited access control context reaches it, writes a memory
+   snapshot, and logs the paths of references to the class loader; it fails unless every path is the one allowed
+   thread path. These lines in `idea.log` show the result:
 
    ```text
+   ArchUnit Lens class loader path matcher: the thread path observed on CI: allowed=true, expected true
+   ArchUnit Lens class loader path matcher: a path through Thread.contextClassLoader: allowed=false, expected false
+   ArchUnit Lens class loader path matcher: a path through a java.lang.Class: allowed=false, expected false
    ArchUnit Lens unload check: no reason against unloading without restart
    ArchUnit Lens unload result: unloaded=true
+   ArchUnit Lens errors until the unload returned: plugin=0 other=0
    ArchUnit Lens class loader collection: collected=true after <n> ms
    ```
 
-   See [Plugin unload](#plugin-unload) for why the scenario does not use the wait of the platform, and why a path
-   without a plugin class does not fail.
+   See [Plugin unload](#plugin-unload) for why the scenario does not use the wait of the platform, and which path
+   does not fail.
 
 The script runs `PluginErrorCheck.check`, described below, before the unload and once more after it. Each wait has a
 timeout and fails with the state it read last. The classes of the scenarios run in the IDE through `%runClassInPlugin`.
@@ -77,13 +83,31 @@ it lists each error with its first lines:
 ArchUnit Lens IDE scenario errors: plugin=0 other=0
 ```
 
-The unload clears the pool (`DynamicPlugins` calls `MessagePool.clearErrors`), so the check before the unload counts
-the errors of the scenarios and the check after it those of the unload. Errors reach the pool asynchronously, through
-one queue in the order they are logged. The check logs a marker error
+Errors reach the pool asynchronously, through one queue in the order they are logged. The check logs a marker error
 first and reads the pool after the marker arrived, so every error logged before the check is counted, and it fails
-when the marker does not arrive, so an empty pool cannot pass by accident. The marker is the one expected `ERROR` line
-of every `idea.log` (`ArchUnit Lens IDE scenario error check marker: this error is expected ...`); the performance
-testing plugin also copies it, like every error, to `errors/` next to `idea.log`.
+when the marker does not arrive, so an empty pool cannot pass by accident. The marker is the expected `ERROR` line of
+`idea.log` (`ArchUnit Lens IDE scenario error check marker: this error is expected ...`), three times in a full run;
+the performance testing plugin also copies it, like every error, to `errors/` next to `idea.log`.
+
+The unload clears the pool: `DynamicPlugins.unloadPluginWithoutProgress` disposes the services, extensions, and tool
+windows of the plugin and then calls `MessagePool.clearErrors`. An error that a `dispose()` of the plugin logs, or any
+error logged between the check before the unload and the unload, is therefore gone when the check after the unload
+reads the pool. The unload scenario reads those errors itself, with a listener of the pool (`MessagePoolListener`,
+whose `beforeEntryAdded` receives each error before the pool adds it):
+
+- It registers the listener just before `DynamicPlugins.unloadPlugin` and also takes what the pool holds at that
+  moment, which is every error since the IDE started that reached the pool, including those after the check before
+  the unload.
+- After the unload has returned, it logs the marker and waits until the listener received it, so every error logged
+  until then is recorded, and removes the listener.
+- It applies the rule of the check to what it recorded and logs
+  `ArchUnit Lens errors until the unload returned: plugin=<n> other=<n>`, with each error as the check lists them.
+- It keeps the text of each error only, because an error created by plugin code holds the classes of its stack trace
+  and with them the class loader whose collection the scenario checks next.
+
+So the check before the unload covers the scenarios, the unload scenario everything up to the end of the unload, and
+the check after the unload the errors that reached the pool after it was cleared, such as an error logged by a task
+that the unload cancelled.
 
 Limits:
 
@@ -92,7 +116,8 @@ Limits:
 - An error whose stack trace passes through a scenario class counts as a plugin error, since the scenario classes are
   in `io.github.archunitlens.performance.scenarios`.
 - An error logged after the check, while the IDE exits, is not counted; it is still in `idea.log`.
-- The pool keeps 100 errors. When it is full, the check fails because it cannot tell whether every error reached it.
+- The pool keeps 100 errors and drops later ones before any listener sees them. When it is full, the check and the
+  unload scenario fail because they cannot tell whether every error reached them.
 
 ## Platform classes
 
@@ -108,8 +133,9 @@ internal classes of the IntelliJ Platform where no public API does the same:
 - `com.intellij.util.MemoryDumpHelper`, `com.intellij.diagnostic.hprof.analysis.HProfAnalysis`, and
   `com.intellij.diagnostic.hprof.analysis.AnalyzeClassloaderReferencesGraph`, not annotated but part of the platform's
   diagnostics: the memory snapshot and its analysis when the class loader stays.
-- `com.intellij.diagnostic.MessagePool` and `com.intellij.diagnostic.AbstractMessage`: the error pool of the error
-  check.
+- `com.intellij.diagnostic.MessagePool`, `com.intellij.diagnostic.MessagePoolListener`, and
+  `com.intellij.diagnostic.AbstractMessage`: the error pool of the error check and the errors recorded during the
+  unload.
 
 They are tied to the IDE release that the task runs, the one of the `intellijIdea(...)` target in `build.gradle.kts`,
 so `testIdeScenarios` refuses `-PplatformVersion` and `Scheduled Checks` runs it on the compile target only. The
@@ -183,24 +209,37 @@ Root 1:
 ```
 
 A thread copies the access control context of the code that starts it, so a thread that the platform starts while
-plugin code is on the stack keeps the class loader of the plugin until the thread ends. The plugin starts no thread
-and owns no executor; it hands work to the platform only through `ReadAction.nonBlocking(...).submit(...)` on the
-application executor of the platform. So an update or uninstall of the plugin may now and then ask for a restart on
-this platform version. The scenario therefore fails only when a path names a class of `io.github.archunitlens`, which
-a thread class or a task of the plugin would; any other path is logged with the names of the threads that inherited
-the class loader, and the job passes.
+plugin code is on the stack keeps the class loader of the plugin until the thread ends; a pool of the platform that
+starts a worker when plugin code submits a task does that. The plugin starts no thread and owns no executor: a search
+of `src/main` for `Thread`, `thread {`, `Executors`, `ExecutorService`, `ForkJoin`, `CoroutineScope`, `launch`,
+`executeOnPooledThread`, and `Task.Backgroundable` finds none, and the plugin hands work to the platform only through
+`ReadAction.nonBlocking(...).submit(AppExecutorUtil.getAppExecutorService())` in the Rule Overview, whose two
+`javax.swing.Timer`s run on the EDT. So an update or uninstall of the plugin may now and then ask for a restart on
+this platform version.
 
-To read a logged path, start at the root and follow the fields to the line marked `*`, the class loader. The path
-points at the plugin when it names a class of `io.github.archunitlens`, or at an object that only the plugin creates;
-`Thread object` with `inheritedAccessControlContext`, as above, points at a thread. The line
-`ArchUnit Lens threads that inherited the class loader:` names such threads when it can read their access control
-context; in the IDE of the scenarios it cannot (`module java.base does not "opens java.security"`), and the line says
-so. The snapshot then shows the thread: open it locally and look for the `Thread` object on the path.
+The scenario therefore allows exactly the path above, the lines from `ROOT: Thread object` to
+`* classloader: com.intellij.ide.plugins.cl.PluginClassLoader` with the same fields and types, and fails on a report
+with any other path, or with no path. Allowing a path rather than forbidding the name of the plugin matters because
+the report prints runtime classes: a platform cache that holds a class of the plugin shows `java.lang.Class`, and
+`Thread.contextClassLoader` shows only the thread, so neither names `io.github.archunitlens`.
+`isAllowedClassLoaderReport` in `ClassLoaderPaths.kt` is a pure function of the report text, and every run checks it
+first against three embedded reports: the path above must be allowed, a path through `contextClassLoader` and one
+through a `java.lang.Class` must not.
 
-When the class loader stays after the scenario's wait, the scenario writes a memory snapshot and logs the paths of
-strong references to the class loader, analyzed as the platform analyzes them, in a `WARN` line of `idea.log` that
-starts with `ArchUnit Lens class loader references in`; a path without a plugin class is followed by the line
-`ArchUnit Lens class loader kept by a path without a class of io.github.archunitlens; not a failure`. The snapshot is
+The allowed path cannot tell a thread of the platform from a thread that the plugin would start: both are a
+`java.lang.Thread` whose inherited context holds a protection domain of the plugin. The search above, repeated when
+the plugin's use of threads changes, is what rules out the second. The line
+`ArchUnit Lens threads that inherited the class loader:` names the threads whose inherited context holds a protection
+domain of the plugin; `testIdeScenarios` opens `java.security` to read it
+(`--add-opens=java.base/java.security=ALL-UNNAMED`). The path was observed on IntelliJ IDEA 2025.3.6.3; when the
+`intellijIdea(...)` target changes, confirm it again in the `idea.log` of a run before relying on it, and change
+`ALLOWED_PATH` and the README together.
+
+To read a logged path, start at the root and follow the fields to the line marked `*`, the class loader. When the
+class loader stays after the scenario's wait, the scenario writes a memory snapshot and logs the paths of strong
+references to the class loader, analyzed as the platform analyzes them, in a `WARN` line of `idea.log` that starts
+with `ArchUnit Lens class loader references in`; when they are all the allowed path, the line
+`ArchUnit Lens class loader kept only by the allowed thread path; not a failure` follows. The snapshot is
 `build/reports/testIdeScenarios/ide-scenarios/unload-io.github.archunitlens-<date>.hprof`. The `ide-scenarios`
 artifact of `Scheduled Checks` leaves it out, because a heap dump of the IDE is large; to get it, run
 `./gradlew testIdeScenarios` locally, or follow the procedure of the IntelliJ Platform SDK documentation

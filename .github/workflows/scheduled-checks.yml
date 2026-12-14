@@ -227,11 +227,11 @@ jobs:
           fi
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
 
-      # Each script of src/test/ide-scenarios starts an IDE of its own. The script
-      # gives the two runs 12 minutes, which leaves room for the memory snapshot and its
-      # analysis when the class loader of the plugin stays after the unload; a
-      # hang ends with the diagnostics of the performance smoke, uploaded inside
-      # the job timeout.
+      # The one script of src/test/ide-scenarios runs in one IDE, which
+      # run-performance-smoke.sh gives 12 minutes. That leaves room for the
+      # memory snapshot and its analysis when the class loader of the plugin
+      # stays after the unload; a hang ends with the diagnostics of the
+      # performance smoke, uploaded inside the job timeout.
       - name: Run the IDE scenarios
         timeout-minutes: 14
         run: |

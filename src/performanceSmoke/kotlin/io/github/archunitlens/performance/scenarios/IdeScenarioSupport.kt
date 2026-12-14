@@ -17,8 +17,9 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.guessProjectDir
 import com.intellij.openapi.vfs.VirtualFile
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /** The short name of the inspection whose warnings the scenarios read; `plugin.xml` registers it. */
 internal const val ARCH_UNIT_LENS_INSPECTION = "ArchUnitLens"
@@ -123,33 +124,50 @@ internal fun lensWarnings(
 }
 
 /**
- * Counts the finished daemon passes of [project] from its creation until [parent] is disposed, so that a scenario can
- * wait for a pass that started after a change.
+ * Records the starts and ends of the daemon passes of [project] from its creation until [parent] is disposed, so that
+ * a scenario can wait for a pass that started after a change.
+ *
+ * A pass that the restart cancels still reports `daemonFinished` when it stops, possibly after the restart, so only an
+ * end after a start that came after the [mark] counts.
  */
 internal class DaemonPasses(
     project: Project,
     parent: Disposable,
 ) {
-    private val finished = AtomicInteger()
+    private val events = AtomicLong()
+    private val starts = ConcurrentLinkedQueue<Long>()
+    private val ends = ConcurrentLinkedQueue<Long>()
 
     init {
         project.messageBus.connect(parent).subscribe(
             DaemonCodeAnalyzer.DAEMON_EVENT_TOPIC,
             object : DaemonCodeAnalyzer.DaemonListener {
+                override fun daemonStarting(fileEditors: Collection<FileEditor>) {
+                    starts.add(events.incrementAndGet())
+                }
+
                 override fun daemonFinished(fileEditors: Collection<FileEditor>) {
-                    finished.incrementAndGet()
+                    ends.add(events.incrementAndGet())
                 }
             },
         )
     }
 
-    val count: Int
-        get() = finished.get()
+    /** The point after the events recorded so far. */
+    fun mark(): Long = events.get()
+
+    /** How many passes finished after the first pass that started after [mark] started. */
+    fun finishedSince(mark: Long): Int {
+        val firstStart = starts.firstOrNull { it > mark } ?: return 0
+        return ends.count { it > firstStart }
+    }
 }
 
-/** Restarts the daemon, so that the next finished pass starts after the call. */
-internal fun restartDaemon(project: Project) {
-    onEdt("restart the daemon") {
-        DaemonCodeAnalyzer.getInstance(project).restart("ArchUnit Lens IDE scenario")
-    }
+/** Restarts the daemon and returns the [DaemonPasses.mark] of [passes] read on the EDT right after the restart. */
+internal fun restartDaemon(
+    project: Project,
+    passes: DaemonPasses,
+): Long = onEdt("restart the daemon") {
+    DaemonCodeAnalyzer.getInstance(project).restart("ArchUnit Lens IDE scenario")
+    passes.mark()
 }

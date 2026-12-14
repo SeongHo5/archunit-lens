@@ -61,13 +61,12 @@ class SuffixRenameScenario {
             check(onEdt("read the selected file") { FileEditorManager.getInstance(project).selectedFiles.toList() }.contains(renamedFile)) {
                 "The renamed file ${renamedFile.path} is not the selected file of the editor"
             }
-            val passesBefore = passes.count
-            restartDaemon(project)
             val document = documentOf(renamedFile)
+            val restarted = restartDaemon(project, passes)
             awaitState(
                 "a daemon pass after the rename without a warning of $ARCH_UNIT_LENS_INSPECTION in ${renamedFile.name}",
                 RENAME_TIMEOUT_SECONDS,
-                read = { (passes.count - passesBefore) to lensWarnings(project, document) },
+                read = { passes.finishedSince(restarted) to lensWarnings(project, document) },
                 done = { (finishedPasses, warnings) -> finishedPasses > 0 && warnings.isEmpty() },
             )
         } finally {
