@@ -19,7 +19,7 @@ Java에서 실제로 억제가 되는 형태만 보고합니다. class, method, 
 <code>@noinspection</code> tag 안의 id입니다. parameter에 붙은 annotation은 그 parameter 선언에만 적용되고 method 본문에는 적용되지
 않습니다. <code>package-info.java</code>나 type parameter의 <code>@SuppressWarnings</code>, class나 member 앞의 <code>//noinspection</code>
 주석은 아무것도 억제하지 않으므로 보고하지 않고, block 주석, 다른 id, <code>ALL</code>도 보고하지 않습니다. <code>ALL</code>은 이 알림도
-숨깁니다. <code>package</code> 문의 경고는 어떤 선언에도 속하지 않으므로 어떤 형태로도 억제되지 않습니다. <code>import</code> 문에는 경고가 없습니다.
+숨깁니다. <code>package</code> 문의 경고에는 억제 동작이 없고 <code>@SuppressWarnings</code>나 <code>//noinspection</code>으로도 숨길 수 없습니다. IntelliJ IDEA 2026.2부터는 package 문 앞의 <code>/** @noinspection ArchUnitLens */</code> doc 주석이 이 경고를 숨기며 알림은 붙지 않습니다(#327). <code>import</code> 문에는 경고가 없습니다.
 바깥 선언이나 package에 붙은 <code>@Generated</code>는 ArchUnit Lens를 포함한 모든 inspection을 억제하며 알림도 붙지 않습니다.
 <b>ArchUnit Lens</b> inspection과 같은 파일, 즉 production 또는 test source root 아래의 Java 파일만 검사합니다.
 </p>

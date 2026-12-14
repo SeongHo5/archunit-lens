@@ -2,6 +2,7 @@ package io.github.archunitlens.inspections
 
 import com.intellij.codeInspection.LocalInspectionTool
 import com.intellij.codeInspection.ProblemsHolder
+import com.intellij.codeInspection.SuppressQuickFix
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.roots.ProjectFileIndex
@@ -78,6 +79,12 @@ class ArchUnitLensInspection : LocalInspectionTool() {
     override fun getDisplayName() = ArchUnitLensBundle.message("inspection.display.name")
 
     override fun getGroupDisplayName() = ArchUnitLensBundle.message("inspection.group.name")
+
+    /**
+     * Returns the platform actions, each unavailable on the package statement (see [PackageStatementSuppressGuard]). The array must
+     * not depend on [element]: the Inspect Code results view reuses the array of one element for every element of the tool.
+     */
+    override fun getBatchSuppressActions(element: PsiElement?): Array<SuppressQuickFix> = super.getBatchSuppressActions(element).map(PackageStatementSuppressGuard::guard).toTypedArray()
 
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor = buildVisitor(holder, ClassHierarchySession())
 

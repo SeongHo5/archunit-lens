@@ -1,10 +1,18 @@
 package io.github.archunitlens.inspections
 
 import com.intellij.codeInsight.daemon.impl.HighlightInfo
+import com.intellij.codeInspection.ContainerBasedSuppressQuickFix
 import com.intellij.codeInspection.InspectionManager
+import com.intellij.codeInspection.LocalInspectionTool
 import com.intellij.codeInspection.ProblemsHolder
+import com.intellij.codeInspection.SuppressQuickFix
 import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.application.ApplicationInfo
+import com.intellij.openapi.application.WriteAction
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.util.PsiTreeUtil
@@ -118,8 +126,10 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
 
     /**
      * Issue #263: a warning on the package name of `package-info.java` lies in no declaration and no statement, so
-     * neither a `//noinspection` comment before the package statement hides it nor does the platform offer a suppress
-     * action on it. A warning on a class of the same rule kind gets the class suppress actions.
+     * a `//noinspection` comment before the package statement does not hide it, and no suppress action is available on it
+     * on any release line: from 2026.2 the platform "Suppress for field" action would write a doc comment there. The
+     * Inspect Code results view reuses the actions of one element for the others, so the actions of a class warning,
+     * which include that action, must not be available on the package statement either.
      */
     fun testNoSuppressionReachesTheWarningOnThePackageStatement() {
         val packageInfo = addFile("suppression/commented/package-info.java")
@@ -129,15 +139,133 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("com.example.suppression.commented"), warnings.map { it.text })
         assertEmpty(highlights.filter { it.inspectionToolId == NOTICE_ID })
         assertEmpty(offeredSuppressActions(warnings.single().startOffset))
+        val packageAnchor = checkNotNull(myFixture.file.findElementAt(warnings.single().startOffset))
 
         val classes = addFile("suppression/convention/Widget.java")
         val classWarning = highlightsPerClass(classes, MAIN_ID).getValue("Widget").single()
         assertTrue(offeredSuppressActions(classWarning.startOffset).contains("Suppress for class"))
+        val classActions = ArchUnitLensInspection().getBatchSuppressActions(myFixture.file.findElementAt(classWarning.startOffset))
+        assertEmpty(classActions.filter { it.isAvailable(project, packageAnchor) }.map { it.name })
+        assertEmpty(classActions.mapNotNull { (it as? ContainerBasedSuppressQuickFix)?.getContainer(packageAnchor) })
     }
+
+    /** The results view may also take the actions from the package statement first and reuse them for every declaration. */
+    fun testActionsTakenOnThePackageStatementServeEveryDeclaration() {
+        val packageInfo = addFile("suppression/commented/package-info.java")
+        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
+        val packageActions = ArchUnitLensInspection().getBatchSuppressActions(myFixture.file.findElementAt(myFixture.file.text.indexOf("com.")))
+
+        val holder = addHolder()
+        for (declaration in HOLDER_DECLARATIONS) {
+            val anchor = checkNotNull(holder.findElementAt(holder.text.indexOf(declaration)))
+            val platformNames = availableNames(PlatformSuppressTool().getBatchSuppressActions(anchor), anchor)
+            assertNotEmpty(platformNames)
+            assertEquals(declaration, platformNames, availableNames(packageActions, anchor))
+        }
+    }
+
+    /**
+     * From IntelliJ IDEA 2026.2 (build 262) `PsiPackageStatement` is a `PsiJavaDocumentedElement`, so the platform suppressor
+     * reads an `@noinspection` tag in a doc comment before the package statement; earlier lines ignore it. The notice does not
+     * mark that comment (#327). The branch before 262 goes away when `since-build` reaches 262.
+     */
+    fun testNoinspectionDocCommentOnThePackageStatementFollowsTheReleaseLine() {
+        val plain = "@Deprecated\npackage com.example.suppression.commented;\n"
+        val packageInfo = myFixture.addJavaFileAtPackagePath("package-info.java", plain)
+        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
+        assertEquals(listOf("com.example.suppression.commented"), packageWarnings(MAIN_ID))
+
+        WriteAction.runAndWait<Throwable> {
+            VfsUtil.saveText(packageInfo.virtualFile, "/** @noinspection ArchUnitLens */\n$plain")
+        }
+        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
+        if (ApplicationInfo.getInstance().build.baselineVersion >= 262) {
+            assertEmpty(packageWarnings(MAIN_ID))
+        } else {
+            assertEquals(listOf("com.example.suppression.commented"), packageWarnings(MAIN_ID))
+        }
+        assertEmpty(packageWarnings(NOTICE_ID))
+    }
+
+    private fun packageWarnings(toolId: String): List<String> = myFixture.doHighlighting().filter { it.inspectionToolId == toolId }.map { it.text }
+
+    fun testDeclarationsKeepThePlatformSuppressActions() {
+        val holder = addHolder()
+        for (declaration in HOLDER_DECLARATIONS) {
+            val anchor = checkNotNull(holder.findElementAt(holder.text.indexOf(declaration)))
+            val platformNames = availableNames(PlatformSuppressTool().getBatchSuppressActions(anchor), anchor)
+            assertEquals(declaration, platformNames, availableNames(ArchUnitLensInspection().getBatchSuppressActions(anchor), anchor))
+        }
+        myFixture.configureFromExistingVirtualFile(holder.virtualFile)
+        val text = holder.text
+        assertTrue(offeredSuppressActions(text.indexOf("Holder {")).contains("Suppress for class"))
+        assertTrue(offeredSuppressActions(text.indexOf("count")).contains("Suppress for field"))
+        assertTrue(offeredSuppressActions(text.indexOf("Holder()")).contains("Suppress for method"))
+        assertTrue(offeredSuppressActions(text.indexOf("run")).contains("Suppress for method"))
+    }
+
+    fun testWrappedSuppressForClassWritesTheAnnotationAndHidesTheWarning() {
+        assertEquals("@SuppressWarnings(\"ArchUnitLens\")", applySuppressActionOnWidget("Suppress for class", suppressAll = false))
+    }
+
+    fun testWrappedSuppressAllForClassWritesTheAnnotationAndHidesTheWarning() {
+        assertEquals("@SuppressWarnings(\"ALL\")", applySuppressActionOnWidget("Suppress all inspections for class", suppressAll = true))
+    }
+
+    /** Applies the action named [name] on the warning of `Widget` through Alt+Enter and returns the annotation it wrote. */
+    private fun applySuppressActionOnWidget(
+        name: String,
+        suppressAll: Boolean,
+    ): String {
+        val widget = addFile("suppression/convention/Widget.java")
+        val warning = highlightsPerClass(widget, MAIN_ID).getValue("Widget").single()
+        val anchor = checkNotNull(myFixture.file.findElementAt(warning.startOffset))
+        val action = ArchUnitLensInspection().getBatchSuppressActions(anchor).filter { it.isAvailable(project, anchor) }.single { it.name == name }
+        assertInstanceOf(action, PackageStatementSuppressGuard::class.java)
+        assertEquals(suppressAll, action.isSuppressAll)
+
+        myFixture.editor.caretModel.moveToOffset(warning.startOffset)
+        myFixture.launchAction(myFixture.filterAvailableIntentions(name).first { it.text == name })
+        assertEmpty(highlightsPerClass(widget, MAIN_ID).getValue("Widget"))
+        val widgetClass = (myFixture.file as PsiJavaFile).classes.single { it.name == "Widget" }
+        return checkNotNull(widgetClass.modifierList).annotations.single().text
+    }
+
+    private fun addHolder(): PsiFile = myFixture.addJavaFileAtPackagePath(
+        "Holder.java",
+        """
+        package com.example.suppression.holder;
+
+        public class Holder {
+            private int count;
+
+            public Holder() {
+            }
+
+            void run() {
+            }
+        }
+        """.trimIndent(),
+    )
+
+    private fun availableNames(
+        actions: Array<SuppressQuickFix>,
+        anchor: PsiElement,
+    ): List<String> = actions.filter { it.isAvailable(project, anchor) }.map { it.name }
 
     private fun offeredSuppressActions(offset: Int): List<String> {
         val anchor = checkNotNull(myFixture.file.findElementAt(offset))
-        return ArchUnitLensInspection().getBatchSuppressActions(anchor).filter { it.isAvailable(project, anchor) }.map { it.name }
+        return availableNames(ArchUnitLensInspection().getBatchSuppressActions(anchor), anchor)
+    }
+
+    /** The same inspection id without the plugin's actions: the platform's own suppress actions. */
+    private class PlatformSuppressTool : LocalInspectionTool() {
+        override fun getShortName() = MAIN_ID
+
+        override fun buildVisitor(
+            holder: ProblemsHolder,
+            isOnTheFly: Boolean,
+        ): PsiElementVisitor = PsiElementVisitor.EMPTY_VISITOR
     }
 
     fun testGeneratedOnThePackageSuppressesEveryInspectionWithoutNotice() {
@@ -312,5 +440,6 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
 }
 
 private const val MAIN_ID = "ArchUnitLens"
+private val HOLDER_DECLARATIONS = listOf("Holder {", "count", "Holder()", "run")
 private const val RULE_LINT_ID = "ArchUnitLensRuleLint"
 private const val NOTICE_ID = "ArchUnitLensSuppression"
