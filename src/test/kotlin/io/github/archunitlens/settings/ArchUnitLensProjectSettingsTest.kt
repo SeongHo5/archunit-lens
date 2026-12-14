@@ -168,6 +168,27 @@ class ArchUnitLensProjectSettingsTest : BasePlatformTestCase() {
         assertEquals(3, published.get())
     }
 
+    fun testOptInBeforeAQueuedApplicationRefreshComparesWithTheValuesTheProjectWasRefreshedWith() {
+        myFixture.configureByText("Plain.java", "class Plain {}")
+        myFixture.doHighlighting()
+        val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
+        val published = subscribeToProjectSettingsChanges()
+
+        val loaded = ArchUnitLensSettingsState().also { it.dependencyRulesEnabled = false }
+        ApplicationManager.getApplication().executeOnPooledThread { service<ArchUnitLensSettings>().loadState(loaded) }.get(10, TimeUnit.SECONDS)
+        assertTrue("The application refresh is still queued", daemon.isAllAnalysisFinished(myFixture.file))
+
+        projectSettings.update {
+            it.useProjectSettings = true
+            it.dependencyRulesEnabled = false
+        }
+        assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+        assertEquals(1, published.get())
+
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(1, published.get())
+    }
+
     fun testStateLoadedFromTheProjectFileRefreshesLikeAnApply() {
         myFixture.configureByText("Plain.java", "class Plain {}")
         myFixture.doHighlighting()

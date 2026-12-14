@@ -88,7 +88,11 @@ class ArchUnitLensSettings : PersistentStateComponent<ArchUnitLensSettingsState>
         val overviewChanged = previous.overviewPreferences() != updated.overviewPreferences()
         if (inspectionsChanged || discoveryChanged || ruleFileStatusChanged) {
             ProjectManager.getInstance().openProjects.filterNot { it.isDisposed }
-                .filter { ruleFileStatusChanged || it.serviceIfCreated<ArchUnitLensProjectSettings>()?.followedApplicationValues() ?: true }
+                .filter { project ->
+                    val followsApplicationValues =
+                        project.serviceIfCreated<ArchUnitLensProjectSettings>()?.applicationRuleValuesChanged(updated.ruleValues()) ?: true
+                    ruleFileStatusChanged || followsApplicationValues
+                }
                 .forEach { DaemonCodeAnalyzer.getInstance(it).restart("ArchUnit Lens settings changed") }
         }
         if (inspectionsChanged || discoveryChanged || overviewChanged) {

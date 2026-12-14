@@ -27,12 +27,21 @@ class ArchUnitLensProjectSettings(private val project: Project) : PersistentStat
     @Volatile
     private var initialized = false
 
-    /** State last compared for a refresh; read and written on the EDT after initialization. */
+    /** Whether the project used its own values when it was last refreshed; read and written on the EDT after initialization. */
     @Volatile
-    private var lastPublished = currentState.copy()
+    private var usedProjectSettings = currentState.useProjectSettings
+
+    /**
+     * The rule values that held for the project when it was last refreshed, including the application values it
+     * followed then. A change compares with these and not with the application values of now, which may already hold a
+     * loaded change whose refresh is still queued. Read and written on the EDT after initialization.
+     */
+    @Volatile
+    private var refreshedRuleValues: List<Any> = emptyList()
 
     override fun initializeComponent() {
-        lastPublished = currentState.copy()
+        usedProjectSettings = currentState.useProjectSettings
+        refreshedRuleValues = currentState.ruleValues(service<ArchUnitLensSettings>().state)
         initialized = true
     }
 
@@ -63,17 +72,22 @@ class ArchUnitLensProjectSettings(private val project: Project) : PersistentStat
     }
 
     /**
-     * Whether the application rule values held for this project when it was last refreshed. Read on the EDT, where a
-     * change of the application values decides which projects to refresh.
+     * Called on the EDT when the application rule values change to [ruleValues]. Returns whether the project followed
+     * the application values when it was last refreshed, and if so records [ruleValues] as refreshed, because the
+     * caller refreshes the project.
      */
-    internal fun followedApplicationValues(): Boolean = !lastPublished.useProjectSettings
+    internal fun applicationRuleValuesChanged(ruleValues: List<Any>): Boolean {
+        if (usedProjectSettings) return false
+        refreshedRuleValues = ruleValues
+        return true
+    }
 
     private fun publishPendingChange() {
-        val previous = lastPublished
-        val updated = currentState
-        lastPublished = updated.copy()
-        val application = service<ArchUnitLensSettings>().state
-        if (previous.ruleValues(application) == updated.ruleValues(application) || project.isDisposed) return
+        val previous = refreshedRuleValues
+        val updated = currentState.ruleValues(service<ArchUnitLensSettings>().state)
+        usedProjectSettings = currentState.useProjectSettings
+        refreshedRuleValues = updated
+        if (previous == updated || project.isDisposed) return
         DaemonCodeAnalyzer.getInstance(project).restart("ArchUnit Lens project settings changed")
         project.messageBus.syncPublisher(ARCH_UNIT_LENS_PROJECT_SETTINGS_CHANGED).settingsChanged()
     }
