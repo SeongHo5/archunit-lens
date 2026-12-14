@@ -8,9 +8,7 @@ import com.intellij.ide.plugins.PluginMainDescriptor
 import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.progress.EmptyProgressIndicator
-import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.registry.Registry
-import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.util.MemoryDumpHelper
 import com.intellij.util.SystemProperties
 import com.intellij.util.ref.GCWatcher
@@ -21,10 +19,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 
 private const val PLUGIN_ID = "io.github.archunitlens"
-private const val TOOL_WINDOW_ID = "ArchUnit Lens"
-private const val VIOLATING_FILE = "src/main/java/com/example/service/Billing.java"
-private const val MISSING_SUFFIX_WARNING = "Class name must end with Service"
-private const val FIRST_WARNING_TIMEOUT_SECONDS = 180L
 
 /** How long the scenario waits for the class loader of the plugin to be collected after the unload returned. */
 private const val CLASS_LOADER_COLLECTION_TIMEOUT_MILLIS = 30_000
@@ -35,40 +29,12 @@ private const val NANOS_PER_MILLISECOND = 1_000_000L
 private const val SNAPSHOT_ON_UNLOAD_FAIL_KEY = "ide.plugins.snapshot.on.unload.fail"
 
 /**
- * The unload scenario of the IDE scenarios: the plugin is used, then unloaded without restart, and its class loader
- * must be collected. The script runs this class with the class loader of the performance testing plugin, and the class
- * references no plugin class, so the scenario itself never holds the class loader that must be collected.
+ * The unload scenario of the IDE scenarios: after the other scenarios used the plugin in the same IDE, with the Rule
+ * Overview shown, the plugin is unloaded without restart, and its class loader must be collected. The script runs this
+ * class with the class loader of the performance testing plugin, and the class references no plugin class, so the
+ * scenario itself never holds the class loader that must be collected.
  */
 class PluginUnloadScenario {
-    /** Opens the violating class until the inspection warns in it, and shows the Rule Overview. */
-    @Suppress("unused")
-    fun prepare(project: Project) {
-        val file = projectFile(project, VIOLATING_FILE)
-        val editor = openEditor(project, file)
-        awaitState(
-            "the warning '$MISSING_SUFFIX_WARNING' in ${file.name}",
-            FIRST_WARNING_TIMEOUT_SECONDS,
-            read = { lensWarnings(project, editor.document) },
-            done = { warnings -> warnings.any { MISSING_SUFFIX_WARNING in it.description } },
-        )
-        onEdt("show the $TOOL_WINDOW_ID tool window") {
-            val toolWindow = ToolWindowManager.getInstance(project).getToolWindow(TOOL_WINDOW_ID)
-                ?: error("No tool window $TOOL_WINDOW_ID is registered")
-            toolWindow.show()
-        }
-        awaitState(
-            "the $TOOL_WINDOW_ID tool window showing its content",
-            FIRST_WARNING_TIMEOUT_SECONDS,
-            read = {
-                onEdt("read the tool window content") {
-                    ToolWindowManager.getInstance(project).getToolWindow(TOOL_WINDOW_ID)
-                        ?.contentManager?.contents?.firstOrNull()?.component?.isShowing == true
-                }
-            },
-            done = { it },
-        )
-    }
-
     /**
      * Fails when the platform names a reason why the plugin cannot be unloaded without restart, when the unload fails,
      * or when the class loader of the plugin is not collected within 30 s after the unload returned.

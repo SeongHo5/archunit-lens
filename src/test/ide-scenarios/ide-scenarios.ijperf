@@ -1,8 +1,9 @@
-%%project suffix-rename-project
+%%project scenario-project
 %waitForSmart
 %runClassInPlugin io.github.archunitlens io.github.archunitlens.performance.scenarios.SuffixRenameScenario prepare @PERFORMANCE_SMOKE_CLASSES@
 %altEnter Rename class to end with|true
 %runClassInPlugin io.github.archunitlens io.github.archunitlens.performance.scenarios.SuffixRenameScenario verify @PERFORMANCE_SMOKE_CLASSES@
 %runClassInPlugin io.github.archunitlens io.github.archunitlens.performance.scenarios.RuleRefreshScenario run @PERFORMANCE_SMOKE_CLASSES@
+%runClassInPlugin com.jetbrains.performancePlugin io.github.archunitlens.performance.scenarios.PluginUnloadScenario unload @PERFORMANCE_SMOKE_CLASSES@
 %runClassInPlugin com.jetbrains.performancePlugin io.github.archunitlens.performance.scenarios.PluginErrorCheck check @PERFORMANCE_SMOKE_CLASSES@
 %exitApp

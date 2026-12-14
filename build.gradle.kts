@@ -394,13 +394,16 @@ val preparePerformanceSmokeTestData = tasks.register<Sync>("preparePerformanceSm
     description = "Copy the performance smoke scripts and projects with the classes directory of the smoke filled in."
 
     inputs.files(performanceSmokeClasses).withPropertyName("performanceSmokeClasses").withNormalizer(ClasspathNormalizer::class)
-    inputs.property("performanceSmokeClassesArgument", performanceSmokeClassesArgument)
+    // The filter runs at execution time; it must capture this local value, because the configuration cache cannot
+    // store a reference to the build script.
+    val classesArgument = performanceSmokeClassesArgument
+    inputs.property("performanceSmokeClassesArgument", classesArgument)
     from(layout.projectDirectory.dir("src/test/performance")) {
         exclude("README.md")
     }
     into(layout.buildDirectory.dir("performance-smoke"))
     filesMatching("*.ijperf") {
-        filter { line -> line.replace("@PERFORMANCE_SMOKE_CLASSES@", performanceSmokeClassesArgument.get()) }
+        filter { line -> line.replace("@PERFORMANCE_SMOKE_CLASSES@", classesArgument.get()) }
     }
 }
 
@@ -426,36 +429,36 @@ tasks.named<TestIdePerformanceTask>("testIdePerformance") {
 }
 
 /**
- * The test data directory of testIdeScenarios: the scripts of src/test/ide-scenarios with @PERFORMANCE_SMOKE_CLASSES@
- * filled in as for the smoke, and one copy of scenario-java-project per script, because a script changes its project.
- * Each copy gets the ArchUnit stubs of the unit tests, so that the rule entry points resolve without a library.
+ * The test data directory of testIdeScenarios: the script of src/test/ide-scenarios with @PERFORMANCE_SMOKE_CLASSES@
+ * filled in as for the smoke, and its project, scenario-java-project with the ArchUnit stubs of the unit tests, so that
+ * the rule entry points resolve without a library.
  */
 val prepareIdeScenarioTestData = tasks.register<Sync>("prepareIdeScenarioTestData") {
-    description = "Copy the IDE scenario scripts with the classes directory filled in, and one project for each script."
+    description = "Copy the IDE scenario script with the classes directory filled in, and its project."
 
     val scenarios = layout.projectDirectory.dir("src/test/ide-scenarios")
     inputs.files(performanceSmokeClasses).withPropertyName("performanceSmokeClasses").withNormalizer(ClasspathNormalizer::class)
-    inputs.property("performanceSmokeClassesArgument", performanceSmokeClassesArgument)
+    // The filter runs at execution time; it must capture this local value, because the configuration cache cannot
+    // store a reference to the build script.
+    val classesArgument = performanceSmokeClassesArgument
+    inputs.property("performanceSmokeClassesArgument", classesArgument)
     from(scenarios) {
         include("*.ijperf")
-        filter { line -> line.replace("@PERFORMANCE_SMOKE_CLASSES@", performanceSmokeClassesArgument.get()) }
+        filter { line -> line.replace("@PERFORMANCE_SMOKE_CLASSES@", classesArgument.get()) }
     }
-    // The %%project of each script.
-    listOf("suffix-rename-project", "unload-plugin-project").forEach { projectName ->
-        from(scenarios.dir("scenario-java-project")) {
-            into(projectName)
-        }
-        from(layout.projectDirectory.dir("src/test/testData/archunitEntryPoints")) {
-            into("$projectName/src/main/java/com/tngtech/archunit")
-        }
+    // The %%project of the script.
+    from(scenarios.dir("scenario-java-project")) {
+        into("scenario-project")
+    }
+    from(layout.projectDirectory.dir("src/test/testData/archunitEntryPoints")) {
+        into("scenario-project/src/main/java/com/tngtech/archunit")
     }
     into(layout.buildDirectory.dir("ide-scenarios"))
 }
 
 /**
- * Runs the scenarios of src/test/ide-scenarios/README.md, each script in an IDE of its own, on the IDE of the
- * intellijIdea(...) target. The scenario classes use internal platform classes that are tied to that release, so the
- * task refuses another IntelliJ Platform version.
+ * Runs the script of src/test/ide-scenarios/README.md in an IDE of the intellijIdea(...) target. The scenario classes
+ * use internal platform classes that are tied to that release, so the task refuses another IntelliJ Platform version.
  */
 intellijPlatformTesting.testIdePerformance.register("testIdeScenarios") {
     task {

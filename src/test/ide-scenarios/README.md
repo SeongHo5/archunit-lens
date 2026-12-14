@@ -11,10 +11,11 @@ mkdir -p build/reports/testIdeScenarios
 
 `testIdeScenarios` is a second `TestIdePerformanceTask`, registered through `intellijPlatformTesting` in
 `build.gradle.kts`, with a sandbox of its own and the unattended start of `testIdePerformance`
-(`src/test/performance/README.md`). It runs every `*.ijperf` script of this directory, each in an IDE of its own,
-in the order of their names, and stops at the first script that fails, so the unload script must sort last. `prepareIdeScenarioTestData` copies the scripts to `build/ide-scenarios`, fills in the
-classes directory of the `performanceSmoke` source set as for the smoke, and makes one copy of `scenario-java-project`
-for each script, because a script changes its project. Each copy also gets the ArchUnit stubs of the unit tests
+(`src/test/performance/README.md`). It runs the script `ide-scenarios.ijperf` in one IDE. All scenarios are in that
+one script, because the unload must come last and the task runs several scripts in the order in which the file system
+lists them, stopping at the first that fails. `prepareIdeScenarioTestData` copies the script to `build/ide-scenarios`,
+fills in the classes directory of the `performanceSmoke` source set as for the smoke, and copies
+`scenario-java-project` there as `scenario-project`, with the ArchUnit stubs of the unit tests
 (`src/test/testData/archunitEntryPoints`), so the rule entry points resolve without an ArchUnit library; the project
 has its own stubs of `@ArchTest` and `@AnalyzeClasses`. Its rule class carries `@AnalyzeClasses(packages =
 "com.example")`, because ArchUnit Lens evaluates only rules that ArchUnit would run, and that scope contains every
@@ -22,7 +23,7 @@ class the scenarios check.
 
 ## Scenarios
 
-`suffix-rename-and-rule-refresh.ijperf`:
+`ide-scenarios.ijperf` runs them in this order:
 
 1. Suffix rename. `SuffixRenameScenario.prepare` opens `service/Billing.java`, waits up to 180 s for the warning
    `Class name must end with Service`, and puts the caret on it. The script then runs `%altEnter Rename class to end
@@ -37,10 +38,8 @@ class the scenarios check.
    command as a user edit. Without any refresh by the scenario, the details of the still selected rule must show
    `Command` and a daemon pass must put the warning `Class name must end with Command` on `OrderHandler`.
 
-`unload-plugin.ijperf`:
-
-3. Plugin unload. `PluginUnloadScenario.prepare` opens `service/Billing.java` until the inspection warns in it and
-   shows the Rule Overview. `PluginUnloadScenario.unload` asks the platform whether the plugin can be unloaded without
+3. Plugin unload, after the scenarios above used the plugin and with the Rule Overview still shown.
+   `PluginUnloadScenario.unload` asks the platform whether the plugin can be unloaded without
    restart (`DynamicPlugins.checkCanUnloadWithoutRestart`) and fails with the reason it gives. It then disables and
    unloads the plugin with `DynamicPlugins.unloadPlugin` and fails when the unload fails. Once the unload has returned
    and the EDT has run the events queued during it, it waits up to 30 s for the class loader of the plugin to be
@@ -55,7 +54,7 @@ class the scenarios check.
 
    See [Plugin unload](#plugin-unload) for why the scenario does not use the wait of the platform.
 
-Every script ends with `PluginErrorCheck.check`, described below. Each wait has a timeout and fails with the state it
+The script ends with `PluginErrorCheck.check`, described below. Each wait has a timeout and fails with the state it
 read last. The classes of the scenarios run in the IDE through `%runClassInPlugin`; `PluginErrorCheck` and
 `PluginUnloadScenario` reference no plugin class and run with the class loader of the performance testing plugin
 (`com.jetbrains.performancePlugin`), so they run after the unload and never hold the class loader that the unload
@@ -161,7 +160,7 @@ UNLOAD_RESULT_AFTER_THE_MODAL_UNLOAD
 When the class loader stays after the scenario's wait, the scenario writes a memory snapshot and logs the paths of
 strong references to the class loader, analyzed as the platform analyzes them, in a `WARN` line of `idea.log` that
 starts with `ArchUnit Lens class loader references in`. The snapshot is
-`build/reports/testIdeScenarios/unload-plugin/unload-io.github.archunitlens-<date>.hprof`. The `ide-scenarios`
+`build/reports/testIdeScenarios/ide-scenarios/unload-io.github.archunitlens-<date>.hprof`. The `ide-scenarios`
 artifact of `Scheduled Checks` leaves it out, because a heap dump of the IDE is large; to get it, run
 `./gradlew testIdeScenarios` locally, or follow the procedure of the IntelliJ Platform SDK documentation
 (Dynamic Plugins, Diagnosing Leaks) in an IDE that `./gradlew runIde` starts:
@@ -177,6 +176,6 @@ artifact of `Scheduled Checks` leaves it out, because a heap dump of the IDE is 
 The `ide-scenarios` job of the `Scheduled Checks` workflow (`.github/workflows/scheduled-checks.yml`) runs the task
 every Monday and on demand, on the compile target and the virtual display `:99`, with the 12 minute limit and the
 diagnostics of `.github/scripts/run-performance-smoke.sh`. It keeps `build/reports/testIdeScenarios`, with the
-`idea.log` and `errors/` of each script under the name of the script, as the `ide-scenarios` artifact for 90 days,
+`idea.log` and `errors/` of the script in `ide-scenarios/`, as the `ide-scenarios` artifact for 90 days,
 without the `.hprof` files, whether the run passed or not. A failed job is reported like the other jobs of the
 workflow.

@@ -239,10 +239,11 @@ jobs:
           .github/scripts/run-performance-smoke.sh 720 build/reports/testIdeScenarios/diagnostics \
             ./gradlew testIdeScenarios --no-daemon
 
-      # Holds the idea.log of each script, the errors that the performance
+      # Holds the idea.log of the script, the errors that the performance
       # testing plugin copied under errors/, and the diagnostics of a run that
-      # did not finish. A memory snapshot of a failed unload is left out; its
-      # analysis is in idea.log (src/test/ide-scenarios/README.md).
+      # did not finish. A memory snapshot of a class loader that stayed after
+      # the unload is left out; its analysis is in idea.log
+      # (src/test/ide-scenarios/README.md).
       - name: Upload IDE scenario artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
