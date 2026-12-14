@@ -116,14 +116,10 @@ internal object DeclarationAnnotationFacts {
         return entries
     }
 
-    /** The entry compiled from [annotation], or `null` when it is not written on a declaration or a package statement. */
+    /** The entry compiled from [annotation], or `null` when it is not written in a declaration modifier list. */
     fun of(annotation: PsiAnnotation): DeclarationAnnotation? {
-        val entries = when (val owner = (annotation.owner as? PsiModifierList)?.parent) {
-            is PsiModifierListOwner -> of(owner)
-            is PsiPackageStatement -> of(owner)
-            else -> return null
-        }
-        return entries.firstOrNull { entry -> entry.sources.any { it === annotation } }
+        val owner = (annotation.owner as? PsiModifierList)?.parent as? PsiModifierListOwner ?: return null
+        return of(owner).firstOrNull { entry -> entry.sources.any { it === annotation } }
     }
 
     fun isAnnotatedWith(owner: PsiModifierListOwner, qualifiedName: String): Boolean? = of(owner).map { it.matches(qualifiedName) }.anyMatch()
