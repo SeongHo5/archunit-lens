@@ -170,8 +170,9 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
             ),
             warnings("com/example/annotated/package-info.java"),
         )
-        // The supported exclusion of package-info keeps the rule live: it still warns on a class of the package.
-        assertTrue(warnings("com/example/annotated/Tagged.java").any { it.second == "annotated_classes_are_not_Marker" })
+        // The supported exclusion of package-info keeps the rules live: they still warn on a class of the package.
+        val taggedRules = warnings("com/example/annotated/Tagged.java").map { it.second }
+        assertTrue(taggedRules.toString(), taggedRules.containsAll(listOf("annotated_classes_are_not_Marker", "annotated_no_classes_are_Marker")))
         myFixture.configureFromTempProjectFile("com/example/annotated/package-info.java")
         val warning = myFixture.doHighlighting().archUnitLensWarnings().first()
         assertTrue(

@@ -5,12 +5,11 @@ import com.intellij.psi.PsiPackageStatement
 import com.intellij.psi.SmartPointerManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.RulePolarity
 import java.nio.file.Path
 
 private const val PACKAGE = "com.example.decl"
@@ -99,9 +98,9 @@ class PackageInfoAnnotationFactsTest : BasePlatformTestCase() {
             val violated = expected != null && expected != required
             assertEquals("$label required=$required", if (violated) 1 else 0, PackageInfoFacts.violations(condition, statement, PACKAGE).size)
         }
-        val exact = ForbiddenAnnotationRule(rule(), "..decl..", qualifiedName, pointer)
-        val forbidden = statement.annotationList!!.annotations.any { ClassSubjectEvaluator.isForbiddenAnnotation(it, exact) }
-        assertEquals(label, expected == true, forbidden)
+        // noClasses().should().beAnnotatedWith(X)
+        val banned = ClassConventionRule(rule(), PredicateExpr.All, ConditionExpr.BeAnnotatedWith(qualifiedName, true), pointer, polarity = RulePolarity.NEGATIVE)
+        assertEquals(label, if (expected == true) 1 else 0, PackageInfoFacts.violations(banned, statement, PACKAGE).size)
     }
 
     private fun assertMetaFacts(annotation: String, expected: Boolean?) {
@@ -116,8 +115,10 @@ class PackageInfoAnnotationFactsTest : BasePlatformTestCase() {
             val violated = expected != null && expected != required
             assertEquals("$annotation required=$required", if (violated) 1 else 0, PackageInfoFacts.violations(condition, statement, PACKAGE).size)
         }
-        val exact = ClassMetaAnnotationRule(rule(), marker, pointer)
-        assertEquals(annotation, expected == true, ClassSubjectEvaluator.isForbiddenMetaAnnotation(statement.annotationList!!.annotations.single(), exact))
+        // classes().that().areInterfaces().should().notBeMetaAnnotatedWith(X)
+        val interfaces = ClassConventionRule(rule(), PredicateExpr.AreInterfaces(expected = true), ConditionExpr.BeMetaAnnotatedWith(marker, false), pointer)
+        assertTrue(PackageInfoFacts.matches(interfaces, statement, PACKAGE))
+        assertEquals(annotation, if (expected == true) 1 else 0, PackageInfoFacts.violations(interfaces, statement, PACKAGE).size)
     }
 
     private fun configurePackageInfo(annotations: String): PsiPackageStatement {

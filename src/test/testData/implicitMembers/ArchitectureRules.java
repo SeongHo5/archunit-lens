@@ -49,6 +49,9 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
     @ArchTest static final ArchRule annotated_classes_are_not_Marker = classes()
             .that().resideInAPackage("..annotated..").and().doNotHaveSimpleName("package-info")
             .should().notBeAnnotatedWith(Marker.class);
+    @ArchTest static final ArchRule annotated_no_classes_are_Marker = noClasses()
+            .that().resideInAPackage("..annotated..").and().doNotHaveSimpleName("package-info")
+            .should().beAnnotatedWith(Marker.class);
     @ArchTest static final ArchRule plain_end_with_Service = classes()
             .that().resideInAPackage("..plain..")
             .should().haveSimpleNameEndingWith("Service");
