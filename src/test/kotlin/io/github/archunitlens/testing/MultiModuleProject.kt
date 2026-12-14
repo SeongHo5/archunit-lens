@@ -124,12 +124,25 @@ fun <T> Project.withModuleDependency(
 /** Adds to the archunit module the ArchUnit and `java.lang.annotation` stubs that rule classes and test classes need. */
 fun Project.addArchUnitStubs() {
     ARCHUNIT_STUBS.forEach { (path, source) -> addModuleFile(FixtureModule.ARCHUNIT, path, Path.of(source).toFile().readText()) }
+    addModuleFile(FixtureModule.ARCHUNIT, "com/tngtech/archunit/lang/syntax/elements/GivenClasses.java", GIVEN_CLASSES)
 }
+
+/** `classes().should()` with the two class kind conditions the fixtures use. */
+private val GIVEN_CLASSES = """
+    package com.tngtech.archunit.lang.syntax.elements;
+
+    import com.tngtech.archunit.lang.ArchRule;
+
+    public interface GivenClasses {
+        GivenClasses should();
+        ArchRule beInterfaces();
+        ArchRule notBeInterfaces();
+    }
+""".trimIndent()
 
 private val ARCHUNIT_STUBS = listOf(
     "com/tngtech/archunit/lang/ArchRule.java" to "src/test/testData/archunitEntryPoints/lang/ArchRule.java",
     "com/tngtech/archunit/lang/syntax/ArchRuleDefinition.java" to "src/test/testData/archunitEntryPoints/lang/syntax/ArchRuleDefinition.java",
-    "com/tngtech/archunit/lang/syntax/elements/GivenClasses.java" to "src/test/testData/archunitEntryPoints/lang/syntax/elements/GivenClasses.java",
     "com/tngtech/archunit/junit/AnalyzeClasses.java" to "src/test/testData/executionScope/stubs/AnalyzeClasses.java",
     "com/tngtech/archunit/junit/ArchTest.java" to "src/test/testData/executionScope/stubs/ArchTest.java",
     "java/lang/annotation/Retention.java" to "src/test/testData/executionScope/stubs/Retention.java",

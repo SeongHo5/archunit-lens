@@ -68,6 +68,22 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
         assertEquals(emptyList<String>(), warnedRules(inB))
     }
 
+    /** An annotated `package-info` is a class ArchUnit imports like any other, so it follows the same classpath. */
+    fun testPackageInfoWarnsOnlyOnTheTestRuntimeClasspath() {
+        project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/marker/Marker.java", "package com.example.marker; public @interface Marker {}")
+        project.addModuleFile(
+            FixtureModule.A,
+            "com/example/arch/ArchitectureTest.java",
+            ruleClass("com.example.target", condition = "notBeInterfaces()"),
+            test = true,
+        )
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/package-info.java", PACKAGE_INFO)
+        val inC = project.addModuleFile(FixtureModule.C, "com/example/target/package-info.java", PACKAGE_INFO)
+
+        assertEquals(listOf(RULE), warnedRules(inC))
+        assertEquals(emptyList<String>(), warnedRules(inB))
+    }
+
     fun testRuleOfATestSourceSetModuleWarnsInTheMainSourceSetModule() {
         project.addModuleFile(FixtureModule.APP_TEST, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
         val inMain = project.addModuleFile(FixtureModule.APP_MAIN, "com/example/target/InMain.java", target("InMain"))
@@ -356,6 +372,7 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
         fun ruleClass(
             scope: String,
             ruleName: String = RULE,
+            condition: String = "beInterfaces()",
         ) = """
             package com.example.arch;
 
@@ -368,9 +385,11 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
             @AnalyzeClasses(packages = "$scope")
             public class ArchitectureTest {
                 @ArchTest
-                static final ArchRule $ruleName = classes().should().beInterfaces();
+                static final ArchRule $ruleName = classes().should().$condition;
             }
         """.trimIndent()
+
+        const val PACKAGE_INFO = "@com.example.marker.Marker\npackage com.example.target;\n"
 
         const val SHARED_RULE = "supertypes_of_Sub_are_interfaces"
 
