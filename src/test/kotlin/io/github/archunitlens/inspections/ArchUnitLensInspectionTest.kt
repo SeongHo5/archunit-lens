@@ -2697,20 +2697,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertEquals(
-            listOf(
-                "static class ValidSuper extends org.example.Base { ValidSuper() { super(\"x\"); } }",
-                "new org.example.Target(\"x\");",
-                "org.example.Target.call(\"x\");",
-                "target.instanceMethod();",
-                "org.example.Visible.shared();",
-                "org.example.Target.open = 1;",
-                "int read = target.instanceField;",
-                "org.example.Visible.sharedField = 1;",
-            ),
-            warnedLines(calls),
-        )
-        // Valid accesses whose access check is not trivial still warn.
+        // Valid accesses whose access check is not trivial still warn; the rules name these classes, so they exist first.
         val subclass = myFixture.addFileToProject(
             "src/test/java/com/example/Sub.java",
             """
@@ -2724,10 +2711,6 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertEquals(
-            listOf("Sub() { super(\"x\"); }", "other.guardedMethod();", "int value = other.guardedField;"),
-            warnedLines(subclass),
-        )
         val nest = myFixture.addFileToProject(
             "src/test/java/com/example/Nest.java",
             """
@@ -2739,6 +2722,24 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                     }
                 }
             """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(
+                "static class ValidSuper extends org.example.Base { ValidSuper() { super(\"x\"); } }",
+                "new org.example.Target(\"x\");",
+                "org.example.Target.call(\"x\");",
+                "target.instanceMethod();",
+                "org.example.Visible.shared();",
+                "org.example.Target.open = 1;",
+                "int read = target.instanceField;",
+                "org.example.Visible.sharedField = 1;",
+            ),
+            warnedLines(calls),
+        )
+        assertEquals(
+            listOf("Sub() { super(\"x\"); }", "other.guardedMethod();", "int value = other.guardedField;"),
+            warnedLines(subclass),
         )
         assertEquals(listOf("Object make() { return new Nest(\"x\"); }"), warnedLines(nest))
         assertEquals(listOf("Chained(boolean flag) { this(\"x\"); }"), warnedLines(chained))
