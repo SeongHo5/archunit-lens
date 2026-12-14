@@ -74,7 +74,9 @@ internal fun ExecutionPath.importsFile(
  *
  * ArchUnit evaluates a rule once per execution path, on the classes that path imports. A verdict that depends on a
  * second imported class therefore needs one path that imports both files; the union of a rule's package scopes may
- * come from different test classes.
+ * come from different test classes. The module side of this check cannot decide a verdict yet: `areAssignableFrom`
+ * looks the named subclass up from the module of the checked class, so a subclass it finds lies in that module and is
+ * on every classpath that holds the checked class ([#333](https://github.com/SeongHo5/archunit-lens/issues/333)).
  */
 fun interface ImportedClasses {
     fun includes(aClass: PsiClass): Boolean
