@@ -1,4 +1,4 @@
-%%project plugin-unload-project
+%%project unload-plugin-project
 %waitForSmart
 %runClassInPlugin com.jetbrains.performancePlugin io.github.archunitlens.performance.scenarios.PluginUnloadScenario prepare @PERFORMANCE_SMOKE_CLASSES@
 %runClassInPlugin com.jetbrains.performancePlugin io.github.archunitlens.performance.scenarios.PluginUnloadScenario unload @PERFORMANCE_SMOKE_CLASSES@

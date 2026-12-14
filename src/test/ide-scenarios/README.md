@@ -12,7 +12,7 @@ mkdir -p build/reports/testIdeScenarios
 `testIdeScenarios` is a second `TestIdePerformanceTask`, registered through `intellijPlatformTesting` in
 `build.gradle.kts`, with a sandbox of its own and the unattended start of `testIdePerformance`
 (`src/test/performance/README.md`). It runs every `*.ijperf` script of this directory, each in an IDE of its own,
-and fails when a script fails. `prepareIdeScenarioTestData` copies the scripts to `build/ide-scenarios`, fills in the
+in the order of their names, and stops at the first script that fails, so the unload script must sort last. `prepareIdeScenarioTestData` copies the scripts to `build/ide-scenarios`, fills in the
 classes directory of the `performanceSmoke` source set as for the smoke, and makes one copy of `scenario-java-project`
 for each script, because a script changes its project. Each copy also gets the ArchUnit stubs of the unit tests
 (`src/test/testData/archunitEntryPoints`), so the rule entry points resolve without an ArchUnit library; the project
@@ -37,19 +37,23 @@ class the scenarios check.
    command as a user edit. Without any refresh by the scenario, the details of the still selected rule must show
    `Command` and a daemon pass must put the warning `Class name must end with Command` on `OrderHandler`.
 
-`plugin-unload.ijperf`:
+`unload-plugin.ijperf`:
 
 3. Plugin unload. `PluginUnloadScenario.prepare` opens `service/Billing.java` until the inspection warns in it and
    shows the Rule Overview. `PluginUnloadScenario.unload` asks the platform whether the plugin can be unloaded without
-   restart (`DynamicPlugins.checkCanUnloadWithoutRestart`) and fails with the reason it gives. It then unloads the
-   plugin as the Plugins settings do when the plugin is disabled, and waits up to 30 s for its class loader to be
-   collected. The run passes with these lines in `idea.log`:
+   restart (`DynamicPlugins.checkCanUnloadWithoutRestart`) and fails with the reason it gives. It then disables and
+   unloads the plugin with `DynamicPlugins.unloadPlugin` and fails when the unload fails. Once the unload has returned
+   and the EDT has run the events queued during it, it waits up to 30 s for the class loader of the plugin to be
+   collected, with the collector that the platform uses for its own wait (`GCWatcher`). The run passes with these
+   lines in `idea.log`:
 
    ```text
    ArchUnit Lens unload check: no reason against unloading without restart
-   Successfully unloaded plugin io.github.archunitlens (classloader unload checked=true)
    ArchUnit Lens unload result: unloaded=true
+   ArchUnit Lens class loader collection: collected=true after <n> ms
    ```
+
+   See [Plugin unload](#plugin-unload) for why the scenario does not use the wait of the platform.
 
 Every script ends with `PluginErrorCheck.check`, described below. Each wait has a timeout and fails with the state it
 read last. The classes of the scenarios run in the IDE through `%runClassInPlugin`; `PluginErrorCheck` and
@@ -89,7 +93,12 @@ The scenario classes are never packaged into the plugin (`verifyPluginJarExclude
 internal classes of the IntelliJ Platform where no public API does the same:
 
 - `com.intellij.ide.plugins.DynamicPlugins`, with `DynamicPlugins.UnloadPluginOptions`, and
-  `com.intellij.ide.plugins.PluginMainDescriptor`: the unload check and the unload with the wait for the class loader.
+  `com.intellij.ide.plugins.PluginMainDescriptor`: the unload check and the unload.
+- `com.intellij.util.ref.GCWatcher` (`tryCollect` is marked `@TestOnly`; the platform calls it for its own wait after
+  an unload): the wait for the class loader.
+- `com.intellij.util.MemoryDumpHelper`, `com.intellij.diagnostic.hprof.analysis.HProfAnalysis`, and
+  `com.intellij.diagnostic.hprof.analysis.AnalyzeClassloaderReferencesGraph`, not annotated but part of the platform's
+  diagnostics: the memory snapshot and its analysis when the class loader stays.
 - `com.intellij.diagnostic.MessagePool` and `com.intellij.diagnostic.AbstractMessage`: the error pool of the error
   check.
 
@@ -109,13 +118,50 @@ Two checks cover dynamic loading and unloading:
 - `verifyPlugin` fails with the `NOT_DYNAMIC` level of `docs/compatibility-policy.md` when Plugin Verifier says
   `Plugin probably cannot be enabled or disabled without IDE restart`. Plugin Verifier prints that verdict only to its
   console output (`Dynamic Plugin Eligibility:`), not to its report files.
-- The unload scenario above checks the running IDE: the reasons of the platform and the collection of the class
-  loader.
+- The unload scenario above checks the running IDE: the reasons of the platform, the unload, and the collection of
+  the class loader.
 
-When the class loader stays, the platform writes a memory snapshot and logs the result of its analysis, the chain of
-references that holds the class loader, in an `ERROR` line of `idea.log` that starts with `Snapshot analysis result:`
-(the registry key `ide.plugins.analyze.snapshot` is on by default). The snapshot is
-`build/reports/testIdeScenarios/plugin-unload/unload-io.github.archunitlens-<date>.hprof`. The `ide-scenarios`
+The scenario does not use the wait of the platform (`UnloadPluginOptions.waitForClassloaderUnload`). That wait runs on
+the EDT inside the modal unload (`DynamicPlugins.unloadPlugin` always runs it in a modal context), where nothing queued
+for the EDT can run, so it cannot tell a class loader that plugin code holds from one that the platform has not
+released yet. In run [49032046732](https://github.com/SeongHo5/archunit-lens/actions/runs/49032046732) of
+`Scheduled Checks`, on IntelliJ IDEA 2025.3.6.3, the class loader was not collected within that wait of 30 s, held by
+a continuation of the tool window waiting for the EDT; no class of the plugin is on the path:
+
+```text
+Snapshot analysis result: Root 1:
+  ROOT: Global JNI
+  (root): com.intellij.util.lang.PathClassLoader
+  classes: java.util.ArrayList
+  elementData: java.lang.Object[]
+  []: java.lang.Class
+  reflectionData: com.intellij.openapi.application.impl.NonBlockingFlushQueue
+  skippedWriteIntentQueue: com.intellij.openapi.util.Ref
+  myValue: it.unimi.dsi.fastutil.objects.ObjectArrayList
+  a: java.lang.Object[]
+  []: com.intellij.openapi.application.impl.NonBlockingFlushQueue$RunnableInfo
+  runnable: com.intellij.openapi.application.TransactionGuardImpl$2
+  val$runnable: com.intellij.openapi.application.impl.DispatchedRunnable
+  _completionHandle: kotlinx.coroutines.InvokeOnCancelling
+  job: kotlinx.coroutines.DispatchedCoroutine
+  uCont: com.intellij.openapi.wm.impl.ToolWindowImpl$1$1
+  this$0: com.intellij.openapi.wm.impl.ToolWindowImpl
+  stripeTitleProvider: com.intellij.toolWindow.ToolwindowKt$$Lambda
+* arg$1: com.intellij.ide.plugins.cl.PluginClassLoader
+```
+
+The stripe title supplier of the platform captures the class loader of every plugin whose tool window takes its title
+from the plugin's resource bundle. The IntelliJ Platform SDK documentation (Dynamic Plugins, Troubleshooting) says that
+the IDE waits for the class loader in the same way when a plugin is uninstalled or updated, and asks for a restart when
+it is not collected. So on this platform version an update or uninstall of the plugin may ask for a restart; this was
+seen with the unload API of the platform in the scenario IDE, not verified in the Plugins settings.
+
+UNLOAD_RESULT_AFTER_THE_MODAL_UNLOAD
+
+When the class loader stays after the scenario's wait, the scenario writes a memory snapshot and logs the paths of
+strong references to the class loader, analyzed as the platform analyzes them, in a `WARN` line of `idea.log` that
+starts with `ArchUnit Lens class loader references in`. The snapshot is
+`build/reports/testIdeScenarios/unload-plugin/unload-io.github.archunitlens-<date>.hprof`. The `ide-scenarios`
 artifact of `Scheduled Checks` leaves it out, because a heap dump of the IDE is large; to get it, run
 `./gradlew testIdeScenarios` locally, or follow the procedure of the IntelliJ Platform SDK documentation
 (Dynamic Plugins, Diagnosing Leaks) in an IDE that `./gradlew runIde` starts:

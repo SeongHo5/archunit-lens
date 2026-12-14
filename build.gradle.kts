@@ -441,7 +441,7 @@ val prepareIdeScenarioTestData = tasks.register<Sync>("prepareIdeScenarioTestDat
         filter { line -> line.replace("@PERFORMANCE_SMOKE_CLASSES@", performanceSmokeClassesArgument.get()) }
     }
     // The %%project of each script.
-    listOf("suffix-rename-project", "plugin-unload-project").forEach { projectName ->
+    listOf("suffix-rename-project", "unload-plugin-project").forEach { projectName ->
         from(scenarios.dir("scenario-java-project")) {
             into(projectName)
         }
