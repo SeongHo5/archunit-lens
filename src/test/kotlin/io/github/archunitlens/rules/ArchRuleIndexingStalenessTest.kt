@@ -83,7 +83,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         }
 
         assertEquals(1, service.recollect().parsedRuleCandidateFiles)
-        assertEquals("Service", (service.discoveries().single().liveRule as ClassNameSuffixRule).requiredSuffix)
+        assertEquals("Service", service.discoveries().single().liveRule.requiredSuffix)
     }
 
     fun testPackagesOfAnchorIndexedAfterRootChangeResolvesAnalyzeScope() {

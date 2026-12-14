@@ -36,20 +36,14 @@ import com.intellij.psi.PsiTypeTestPattern
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.PsiUtil
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.ImportedClasses
-import io.github.archunitlens.rules.InterfaceNamingRule
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberSubjectKind
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.RulePolarity
@@ -107,12 +101,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         fun importsOf(rule: LiveArchRule): ImportedClasses = importsByRule.getOrPut(rule) { fileRules.importedClasses(rule) }
 
         val dependencyRules = rules.filterIsInstance<PackageDependencyBanRule>()
-        val suffixRules = rules.filterIsInstance<ClassNameSuffixRule>()
-        val annotationRules = rules.filterIsInstance<ForbiddenAnnotationRule>()
-        val annotationExclusivityRules = rules.filterIsInstance<AnnotationExclusivityRule>()
-        val interfaceNamingRules = rules.filterIsInstance<InterfaceNamingRule>()
-        val classMetaAnnotationRules = rules.filterIsInstance<ClassMetaAnnotationRule>()
-        val methodMetaAnnotationRules = rules.filterIsInstance<MethodMetaAnnotationRule>()
         val memberConventionRules = rules.filterIsInstance<MemberConventionRule>()
         val classConventionRules = rules.filterIsInstance<ClassConventionRule>()
         val codeAccessRules = rules.filterIsInstance<NoClassesCodeAccessRule>()
@@ -283,9 +271,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     reportAnonymousClass(aClass)
                     return
                 }
-                aClass.modifierList?.annotations?.forEach { annotation -> reportClassAnnotation(aClass, annotation) }
                 val nameIdentifier = aClass.nameIdentifier ?: return
-                val className = aClass.name ?: return
                 classConventionRules
                     .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession, importsOf(it)) }
                     .forEach { rule ->
@@ -293,33 +279,12 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             reportClassConvention(aClass, nameIdentifier, rule, detail)
                         }
                     }
-                suffixRules
-                    .firstOrNull { ClassSubjectEvaluator.isMissingRequiredSuffix(aClass, it) }
-                    ?.let { rule ->
-                        reporter.report(
-                            nameIdentifier,
-                            ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix, aClass.acceptsAppendedSuffix(rule.requiredSuffix)),
-                        )
-                    }
-                interfaceNamingRules
-                    .filter { className.endsWith(it.requiredSuffix) }
-                    .firstOrNull { ClassSubjectEvaluator.isMissingInterface(aClass) }
-                    ?.let { rule -> reporter.report(nameIdentifier, ArchUnitViolation.MissingInterface(rule)) }
                 reportImplicitMembers(aClass)
-                interfaceNamingRules
-                    .filter {
-                        aClass.isInterface &&
-                            className.endsWith(it.requiredSuffix)
-                    }
-                    .firstOrNull { rule -> ClassSubjectEvaluator.isMissingAssignableType(aClass, rule, hierarchySession) }
-                    ?.let { rule ->
-                        reporter.report(nameIdentifier, ArchUnitViolation.MissingAssignableType(rule, rule.assignableToQualifiedName))
-                    }
             }
 
             private fun reportPackageInfo(statement: PsiPackageStatement) {
                 dependencies?.visitPackageStatement(statement)
-                if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
+                if (classConventionRules.isEmpty()) return
                 if (!PackageInfoFacts.isCompiledToClass(statement)) return
                 val anchor = statement.packageReference ?: return
                 val target = ViolationTarget.PackageInfo(packageName)
@@ -330,16 +295,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             reportUndeclared(anchor, ArchUnitViolation.ClassConvention(rule, detail), target)
                         }
                     }
-                suffixRules
-                    .firstOrNull(PackageInfoFacts::isMissingRequiredSuffix)
-                    ?.let { rule ->
-                        reportUndeclared(anchor, ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix), target)
-                    }
             }
 
             /** ArchUnit checks an anonymous class like a named one; its simple name is empty. */
             private fun reportAnonymousClass(aClass: PsiAnonymousClass) {
-                if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
+                if (classConventionRules.isEmpty()) return
                 val violations = buildList<ArchUnitViolation> {
                     classConventionRules
                         .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession, importsOf(it)) }
@@ -347,9 +307,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession, importsOf(rule))
                                 .mapTo(this) { detail -> ArchUnitViolation.ClassConvention(rule, detail) }
                         }
-                    suffixRules
-                        .firstOrNull { ClassSubjectEvaluator.isMissingRequiredSuffix(aClass, it) }
-                        ?.let { rule -> add(ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix)) }
                 }
                 if (violations.isEmpty()) return
                 val anchor = if (aClass is PsiEnumConstantInitializer) {
@@ -416,9 +373,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             /**
-             * A `noFields()`/`noMethods()` rule whose only condition is an annotation is reported on each annotation of
-             * [member] that is certain to carry it, so the removal quick fix can delete it; any other violation, on
-             * [nameAnchor] with navigation only.
+             * A `noFields()`/`noMethods()` rule whose only condition is an annotation, and a forbidden meta-annotation of a
+             * `methods()` rule, are reported on each annotation of [member] that is certain to carry it, so the removal
+             * quick fix can delete it; any other violation, on [nameAnchor] with navigation only.
              */
             private fun reportMemberConvention(
                 member: PsiModifierListOwner,
@@ -427,72 +384,33 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 detail: MemberConditionViolation,
             ) {
                 val condition = rule.condition
-                val offending = if (
+                val offending = when {
                     rule.polarity == RulePolarity.NEGATIVE &&
-                    condition is MemberConditionExpr.BeAnnotatedWith &&
-                    condition.required &&
-                    detail is MemberConditionViolation.ForbiddenCondition
-                ) {
-                    offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated)
-                } else {
-                    emptyList()
+                        condition is MemberConditionExpr.BeAnnotatedWith &&
+                        condition.required &&
+                        detail is MemberConditionViolation.ForbiddenCondition ->
+                        offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated)
+                    detail is MemberConditionViolation.ForbiddenMetaAnnotation ->
+                        offendingAnnotations(member, detail.qualifiedName, metaAnnotated = true)
+                    else -> emptyList()
                 }
                 if (offending.isEmpty()) {
                     reporter.report(nameAnchor, ArchUnitViolation.MemberConvention(rule, detail))
                     return
                 }
+                // With more conditions, removing one of several such annotations leaves the reported violation in place.
+                val removalResolves = offending.size == 1 ||
+                    (condition !is MemberConditionExpr.And && condition !is MemberConditionExpr.Or)
                 offending.forEach { (annotation, annotationName) ->
-                    reporter.report(annotation, ArchUnitViolation.MemberConvention(rule, detail, annotationName))
+                    reporter.report(
+                        annotation,
+                        ArchUnitViolation.MemberConvention(rule, detail, annotationName.takeIf { removalResolves }),
+                    )
                 }
             }
 
             private fun reportUndeclared(anchor: PsiElement, violation: ArchUnitViolation, target: ViolationTarget) {
                 reporter.report(anchor, ArchUnitViolation.UndeclaredTarget(violation, target))
-            }
-
-            /** The exact annotation shapes report on the annotation of [annotatedClass] that they forbid. */
-            private fun reportClassAnnotation(annotatedClass: PsiClass, annotation: PsiAnnotation) {
-                val annotationName = annotation.qualifiedName ?: return
-                annotationRules
-                    .firstOrNull { ClassSubjectEvaluator.isForbiddenAnnotation(annotation, it) }
-                    ?.let { rule ->
-                        reporter.report(
-                            annotation,
-                            ArchUnitViolation.ForbiddenAnnotation(
-                                rule,
-                                annotationName,
-                                ForbiddenAnnotationKind.CLASS_ANNOTATION,
-                                rule.forbiddenAnnotationQualifiedName,
-                            ),
-                        )
-                    }
-                annotationExclusivityRules
-                    .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenAnnotation(annotation, rule, annotatedClass) }
-                    ?.let { rule ->
-                        reporter.report(
-                            annotation,
-                            ArchUnitViolation.ForbiddenAnnotation(
-                                rule,
-                                annotationName,
-                                ForbiddenAnnotationKind.CLASS_ANNOTATION,
-                                rule.forbiddenAnnotationQualifiedName,
-                            ),
-                        )
-                    }
-                classMetaAnnotationRules
-                    .filter { annotatedClass.isInterface }
-                    .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule) }
-                    ?.let { rule ->
-                        reporter.report(
-                            annotation,
-                            ArchUnitViolation.ForbiddenAnnotation(
-                                rule,
-                                annotationName,
-                                ForbiddenAnnotationKind.CLASS_META_ANNOTATION,
-                                rule.forbiddenMetaAnnotationQualifiedName,
-                            ),
-                        )
-                    }
             }
 
             private fun reportMethod(method: PsiMethod) {
@@ -528,23 +446,6 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             MemberSubjectEvaluator.violations(rule, method).forEach { detail ->
                                 reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
                             }
-                        }
-                }
-                if (method.containingClass?.isInterface != true) return
-                method.modifierList.annotations.forEach { annotation ->
-                    val annotationName = annotation.qualifiedName ?: return@forEach
-                    methodMetaAnnotationRules
-                        .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule) }
-                        ?.let { rule ->
-                            reporter.report(
-                                annotation,
-                                ArchUnitViolation.ForbiddenAnnotation(
-                                    rule,
-                                    annotationName,
-                                    ForbiddenAnnotationKind.METHOD_META_ANNOTATION,
-                                    rule.forbiddenMetaAnnotationQualifiedName,
-                                ),
-                            )
                         }
                 }
             }
@@ -661,17 +562,10 @@ private data class CodeAccessObservation(
 private fun LiveArchRule.isEnabledBy(
     settings: ArchUnitLensSettingsState,
 ): Boolean = when (this) {
-    is ClassNameSuffixRule -> settings.classNamingRulesEnabled
     // The selector only narrows which classes are checked; the conditions decide which family a rule belongs to.
     is ClassConventionRule -> condition.isEnabledBy(settings)
     is PackageDependencyBanRule -> settings.dependencyRulesEnabled
-    is ForbiddenAnnotationRule,
-    is AnnotationExclusivityRule,
-    is ClassMetaAnnotationRule,
-    is MethodMetaAnnotationRule,
-    -> settings.annotationRulesEnabled
     is MemberConventionRule -> settings.memberDeclarationRulesEnabled
-    is InterfaceNamingRule -> settings.interfaceRulesEnabled
     is NoClassesCodeAccessRule -> settings.dependencyRulesEnabled
 }
 

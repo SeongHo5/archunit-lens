@@ -107,7 +107,7 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
             "exact_annotation_exclusivity" to setOf(RuleFamilySetting.ANNOTATION),
             "exact_interface_naming" to setOf(RuleFamilySetting.INTERFACE),
             "exact_class_meta_annotation" to setOf(RuleFamilySetting.ANNOTATION),
-            "exact_method_meta_annotation" to setOf(RuleFamilySetting.ANNOTATION),
+            "exact_method_meta_annotation" to setOf(RuleFamilySetting.MEMBER_DECLARATION),
             "exact_dependency_ban" to setOf(RuleFamilySetting.DEPENDENCY),
             "exact_code_access" to setOf(RuleFamilySetting.DEPENDENCY),
             "twin_forbidden_annotation" to setOf(RuleFamilySetting.ANNOTATION),
