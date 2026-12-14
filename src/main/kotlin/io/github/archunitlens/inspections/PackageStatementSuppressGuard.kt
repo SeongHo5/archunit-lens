@@ -36,11 +36,9 @@ internal class PackageStatementSuppressGuard private constructor(
     Iconable {
     override fun perform(project: Project, descriptor: ProblemDescriptor): ModCommand = command.perform(project, descriptor)
 
-    override fun generatePreview(project: Project, previewDescriptor: ProblemDescriptor): IntentionPreviewInfo =
-        command.generatePreview(project, previewDescriptor)
+    override fun generatePreview(project: Project, previewDescriptor: ProblemDescriptor): IntentionPreviewInfo = command.generatePreview(project, previewDescriptor)
 
-    override fun getRangesToHighlight(project: Project, descriptor: ProblemDescriptor): List<RangeToHighlight> =
-        command.getRangesToHighlight(project, descriptor)
+    override fun getRangesToHighlight(project: Project, descriptor: ProblemDescriptor): List<RangeToHighlight> = command.getRangesToHighlight(project, descriptor)
 
     override fun availableInBatchMode(): Boolean = command.availableInBatchMode()
 
@@ -79,7 +77,6 @@ internal class PackageStatementSuppressGuard private constructor(
             fix
         }
 
-        private fun inPackageStatement(context: PsiElement?): Boolean =
-            PsiTreeUtil.getParentOfType(context, PsiPackageStatement::class.java, false) != null
+        private fun inPackageStatement(context: PsiElement?): Boolean = PsiTreeUtil.getParentOfType(context, PsiPackageStatement::class.java, false) != null
     }
 }

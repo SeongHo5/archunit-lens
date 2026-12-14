@@ -84,8 +84,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
      * Returns the platform actions, each unavailable on the package statement (see [PackageStatementSuppressGuard]). The array must
      * not depend on [element]: the Inspect Code results view reuses the array of one element for every element of the tool.
      */
-    override fun getBatchSuppressActions(element: PsiElement?): Array<SuppressQuickFix> =
-        super.getBatchSuppressActions(element).map(PackageStatementSuppressGuard::guard).toTypedArray()
+    override fun getBatchSuppressActions(element: PsiElement?): Array<SuppressQuickFix> = super.getBatchSuppressActions(element).map(PackageStatementSuppressGuard::guard).toTypedArray()
 
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor = buildVisitor(holder, ClassHierarchySession())
 
