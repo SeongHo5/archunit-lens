@@ -2727,6 +2727,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """
                 package com.example.callers;
                 class InvalidCalls {
+                    static class BadSuper extends org.example.Base { BadSuper() { super(1); } }
                     void run() {
                         new org.example.Target();
                         new org.example.HiddenTarget("x");
@@ -2745,6 +2746,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """
                 package com.example.callers;
                 class ValidCalls {
+                    static class GoodSuper extends org.example.Base { GoodSuper() { super("x"); } }
                     void run() {
                         new org.example.Target("x");
                         org.example.Target.call("x");
@@ -2754,9 +2756,12 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertEmpty(warnedLines(invalid))
+        // The superclass is a dependency either way; only the valid super(...) adds a constructor call.
+        val badSuper = "static class BadSuper extends org.example.Base { BadSuper() { super(1); } }"
+        assertEquals(listOf(badSuper), warnedLines(invalid))
+        val goodSuper = "static class GoodSuper extends org.example.Base { GoodSuper() { super(\"x\"); } }"
         assertEquals(
-            listOf("new org.example.Target(\"x\");", "org.example.Target.call(\"x\");", "org.example.Target.open = 1;"),
+            listOf(goodSuper, goodSuper, "new org.example.Target(\"x\");", "org.example.Target.call(\"x\");", "org.example.Target.open = 1;"),
             warnedLines(valid),
         )
     }
