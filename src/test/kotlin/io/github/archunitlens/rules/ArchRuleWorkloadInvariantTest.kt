@@ -416,6 +416,47 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
     }
 
     /**
+     * Issue #263: the constructors of anonymous and local classes are evaluated where the implicit members of named
+     * classes are, with the same declaring-class predicate cache, so one pass still looks each named type up once.
+     */
+    fun testImplicitConstructorsOfAnonymousAndLocalClassesShareOneLookupPerNamedType() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        myFixture.addFileToProject("com/example/targets/T1.java", "package com.example.targets; public interface T1 {}")
+        myFixture.addFileToProject(
+            "com/example/rules/ConstructorRules.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ConstructorRules {
+                    @ArchTest static final ArchRule a = constructors().that().areDeclaredInClassesThat().areAssignableTo("com.example.targets.T1").should().bePrivate();
+                }
+            """.trimIndent(),
+        )
+        val work = myFixture.addFileToProject(
+            "com/example/work/Work.java",
+            "package com.example.work;\nimport com.example.targets.T1;\n" + (1..WORK_CLASSES).joinToString("\n") {
+                "class Work$it implements T1 { Object make() { class Step implements T1 {} new Step(); return new T1() {}; } }"
+            },
+        ) as PsiJavaFile
+        assertEquals(1, project.service<ArchRuleProjectService>().discoveries().count { it.liveRule != null })
+
+        var lookups = 0
+        val session = ClassHierarchySession { project, binaryName, scope ->
+            lookups++
+            findClassByBinaryName(project, binaryName, scope)
+        }
+        val holder = ProblemsHolder(InspectionManager.getInstance(project), work, false)
+        val visitor = ArchUnitLensInspection().buildVisitor(holder, session) as JavaElementVisitor
+        PsiTreeUtil.findChildrenOfType(work, PsiClass::class.java).forEach(visitor::visitClass)
+
+        assertEquals("the class, its local class, and its anonymous class have a package-private constructor", 3 * WORK_CLASSES, holder.resultCount)
+        assertEquals("one lookup per named type", 1, lookups)
+    }
+
+    /**
      * Interface naming checks assignability on every class its suffix selects, interface or not. A class that does not
      * inherit the type asks `isInheritor` once per rule, and its `extends`/`implements` hierarchy is walked once per
      * pass however many rules ask: three rules triple the `isInheritor` calls and leave the walks at one per class.

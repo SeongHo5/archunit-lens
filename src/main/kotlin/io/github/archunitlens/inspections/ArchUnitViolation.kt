@@ -93,6 +93,9 @@ internal sealed interface ViolationTarget {
     /** An anonymous class of type [typeName], declared in [enclosingName]; ArchUnit's simple name for it is empty. */
     data class AnonymousClass(val typeName: String, val enclosingName: String) : ViolationTarget
 
+    /** The implicitly declared constructor of an anonymous class of type [typeName], declared in [enclosingName]. */
+    data class AnonymousClassConstructor(val typeName: String, val enclosingName: String) : ViolationTarget
+
     /** The `package-info` class of [packageName], compiled because the package declaration is annotated. */
     data class PackageInfo(val packageName: String) : ViolationTarget
 
@@ -314,6 +317,7 @@ internal fun ArchUnitViolation.detailMessage(): String = when (this) {
 
 private fun ViolationTarget.message(): String = when (this) {
     is ViolationTarget.AnonymousClass -> ArchUnitLensBundle.message("inspection.problem.target.anonymousClass", typeName, enclosingName)
+    is ViolationTarget.AnonymousClassConstructor -> ArchUnitLensBundle.message("inspection.problem.target.anonymousClassConstructor", typeName, enclosingName)
     is ViolationTarget.PackageInfo -> ArchUnitLensBundle.message("inspection.problem.target.packageInfo", packageName)
     is ViolationTarget.ImplicitMember -> ArchUnitLensBundle.message("inspection.problem.target.implicitMember", signature)
 }
