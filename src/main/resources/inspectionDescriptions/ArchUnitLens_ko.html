@@ -23,7 +23,7 @@ package dependency ban은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽
 타입과 그 type argument의 class, type parameter bound, class 파일에 남는 annotation과 member 값, javac가 기록한 owner의 field access·호출·method reference,
 <code>instanceof</code> 검사와 class literal, 그리고 try-with-resources, 향상된 <code>for</code>, enum <code>switch</code>, record pattern에서 javac가 생성하는 호출이
 대상입니다. access는 접근한 이름에, 나머지 dependency는 원인이 된 타입에 표시합니다. import, Javadoc, local variable 타입, cast, 코드 안의 type argument,
-inline되는 상수, 배열 생성, class 자신에 대한 reference, 선언된 생성자가 없는 class에 대한 컴파일되지 않는 생성자 호출은
+inline되는 상수, 배열 생성, class 자신에 대한 reference, 인자가 어떤 선언에도 맞지 않거나 대상에 접근할 수 없거나 static context에서 instance member를 쓰는 호출과 field access는
 ArchUnit이 보지 않으므로 경고하지 않습니다.
 </p>
 <p>

@@ -63,8 +63,9 @@ private const val ITERATOR = "java.util.Iterator"
  * Declarations contribute their inheritance, field, return, parameter, `throws`, and type parameter bound types,
  * raw and with the classes in their type arguments, and the annotations javac keeps in the class file with their
  * member values, defaults included. Code contributes the owner javac records for field accesses, calls, and method
- * and constructor references ([SymbolicAccessOwner]), the class of a constructor call unless the call is known not to
- * compile ([ExactCodeAccessEvaluator.constructedClass]), `instanceof` checks, and class literals, plus the calls javac
+ * and constructor references ([SymbolicAccessOwner]), the class of a constructor call, each only from code that
+ * compiles ([ExactCodeAccessEvaluator.constructedClass], [ExactCodeAccessEvaluator.calledMethod],
+ * [ExactCodeAccessEvaluator.accessedField]), `instanceof` checks, and class literals, plus the calls javac
  * generates without a written owner: `close()` of try-with-resources, `iterator()` of an enhanced `for`, `ordinal()`
  * of an enum `switch`, and the accessors of a record pattern. Anything else that names a type, such as an import,
  * Javadoc, a local variable type, a cast, a type argument in code, or an array creation, leaves no dependency.
@@ -139,7 +140,7 @@ internal class DependencyEvidenceCollector(
 
     override fun visitReferenceExpression(expression: PsiReferenceExpression) {
         if (expression.parent is PsiMethodCallExpression || expression.isInAnnotationValue() || expression.isCaseLabelOrAnnotationValue()) return
-        val field = expression.resolve() as? PsiField ?: return
+        val field = ExactCodeAccessEvaluator.accessedField(expression) ?: return
         if (expression.isInlinedConstantRead(field) || PsiUtil.isArrayClass(field.containingClass)) return
         val origin = expression.codeOrigin() ?: return
         ownerTargets(SymbolicAccessOwner.of(expression, field)).forEach {
@@ -165,7 +166,7 @@ internal class DependencyEvidenceCollector(
             classTarget(constructedClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, anchor) }
             return
         }
-        val method = expression.resolveMethod() ?: return
+        val method = ExactCodeAccessEvaluator.calledMethod(expression) ?: return
         val origin = expression.codeOrigin() ?: return
         ownerTargets(SymbolicAccessOwner.of(expression.methodExpression, method)).forEach {
             emit(origin, it, DependencyCategory.METHOD_CALL, anchor)
