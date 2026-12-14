@@ -3,6 +3,8 @@ package io.github.archunitlens.inspections
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.components.service
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.roots.DependencyScope
 import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.vfs.VfsUtil
@@ -17,6 +19,7 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ExecutionPath
 import io.github.archunitlens.testing.FixtureModule
 import io.github.archunitlens.testing.MultiModuleProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitStubs
 import io.github.archunitlens.testing.addModuleFile
 import io.github.archunitlens.testing.cleanMultiModuleFiles
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
@@ -24,7 +27,6 @@ import io.github.archunitlens.testing.withModuleDependency
 import io.github.archunitlens.ui.hasSeveralModules
 import io.github.archunitlens.ui.label
 import org.jetbrains.jps.model.java.JavaSourceRootType
-import java.nio.file.Path
 
 /**
  * Rules in a project of several modules whose classes share a root package. ArchUnit imports only the classes on the
@@ -37,7 +39,7 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         useDefaultSettingsUntilDisposed(testRootDisposable)
-        ARCHUNIT_STUBS.forEach { (path, source) -> project.addModuleFile(FixtureModule.ARCHUNIT, path, Path.of(source).toFile().readText()) }
+        project.addArchUnitStubs()
         myFixture.enableInspections(ArchUnitLensInspection())
     }
 
@@ -202,6 +204,129 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /** The classpath goes from the test class's module to its dependencies, never to the modules that depend on it. */
+    fun testFileOfAModuleThatDependsOnTheTestClassModuleGetsNoWarning() {
+        project.addModuleFile(FixtureModule.C, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        val inC = project.addModuleFile(FixtureModule.C, "com/example/target/InC.java", target("InC"))
+        val inA = project.addModuleFile(FixtureModule.A, "com/example/target/InA.java", target("InA"))
+
+        assertEquals(listOf(RULE), warnedRules(inC))
+        assertEquals(emptyList<String>(), warnedRules(inA))
+    }
+
+    fun testTestScopeDependencyIsOnTheTestRuntimeClasspath() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", target("InB"))
+        assertEquals(emptyList<String>(), warnedRules(inB))
+
+        project.withModuleDependency(FixtureModule.A, FixtureModule.B, DependencyScope.TEST) {
+            assertEquals(listOf(RULE), warnedRules(inB))
+        }
+    }
+
+    /**
+     * Pins a documented limit, not a verdict of ArchUnit: Gradle imports `compileOnly project(...)` and
+     * `testCompileOnly project(...)` as `PROVIDED`, which the platform's runtime classpath includes although the test JVM
+     * does not load it, so the plugin warns where ArchUnit does not ([#332](https://github.com/SeongHo5/archunit-lens/issues/332)).
+     */
+    fun testProvidedScopeDependencyWarnsAsTheDocumentedLimit() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", target("InB"))
+        assertEquals(emptyList<String>(), warnedRules(inB))
+
+        project.withModuleDependency(FixtureModule.A, FixtureModule.B, DependencyScope.PROVIDED) {
+            assertEquals(listOf(RULE), warnedRules(inB))
+        }
+    }
+
+    /**
+     * One test class scans both packages, but `Sub` lies in module b, which a does not depend on, so ArchUnit does not
+     * import it and does not select `Base`. Today the path check is not what decides this: `Sub` does not resolve from
+     * the module of `Base` at all, so the verdict is unknown before any path is asked
+     * ([#333](https://github.com/SeongHo5/archunit-lens/issues/333)). The positive case of two paths is
+     * [testAssignableFromNeedsOnePathThatImportsBothClasses].
+     */
+    fun testAssignableFromWithTheSubclassOffTheClasspathOfThePathGivesNoWarning() {
+        val base = addAssignableFromFixture()
+
+        assertEquals(emptyList<String>(), warnedRules(base))
+    }
+
+    /**
+     * Known gap, pinned so that it flips when [#333](https://github.com/SeongHo5/archunit-lens/issues/333) is fixed: with
+     * a depending on b, ArchUnit imports `Sub` and reports `Base`, but the plugin looks `Sub` up from the module of
+     * `Base`, where it does not resolve, and stays silent (false negative).
+     */
+    fun testKnownGapAssignableFromMissesASubclassThatResolvesOnlyOnThePathClasspath() {
+        val base = addAssignableFromFixture()
+
+        project.withModuleDependency(FixtureModule.A, FixtureModule.B) {
+            assertEquals(emptyList<String>(), warnedRules(base))
+        }
+    }
+
+    private fun addAssignableFromFixture(): VirtualFile {
+        project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/rules/SharedRules.java", SHARED_RULES)
+        val base = project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/base/Base.java", "package com.example.base; public class Base {}")
+        project.addModuleFile(FixtureModule.B, "com/example/sub/Sub.java", "package com.example.sub; public class Sub extends com.example.base.Base {}")
+        project.addModuleFile(
+            FixtureModule.A,
+            "com/example/arch/BothTest.java",
+            sharedRulesRunner("BothTest", "{\"com.example.base\", \"com.example.sub\"}"),
+            test = true,
+        )
+        return base
+    }
+
+    /** A renamed module keeps its paths: the warning of an open file stays without an edit of any file. */
+    fun testRenamingTheModuleOfTheTestClassKeepsTheWarnings() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        val inA = project.addModuleFile(FixtureModule.A, "com/example/target/InA.java", target("InA"))
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", target("InB"))
+        assertEquals(listOf(RULE), warnedRules(inA))
+
+        val moduleA = FixtureModule.A.module(project)
+        try {
+            renameModules(moduleA to "a_renamed")
+            assertEquals(listOf(RULE), warnedRules(inA))
+            assertEquals(emptyList<String>(), warnedRules(inB))
+        } finally {
+            renameModules(moduleA to FixtureModule.A.moduleName)
+        }
+    }
+
+    /** Modules a and c exchange their names; no file changes its verdict. */
+    fun testSwappingModuleNamesChangesNoVerdict() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        val inA = project.addModuleFile(FixtureModule.A, "com/example/target/InA.java", target("InA"))
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", target("InB"))
+        val inC = project.addModuleFile(FixtureModule.C, "com/example/target/InC.java", target("InC"))
+        fun verdicts() = listOf(inA, inB, inC).map(::warnedRules)
+        val before = verdicts()
+        assertEquals(listOf(listOf(RULE), emptyList(), listOf(RULE)), before)
+
+        val moduleA = FixtureModule.A.module(project)
+        val moduleC = FixtureModule.C.module(project)
+        try {
+            renameModules(moduleA to "swap", moduleC to FixtureModule.A.moduleName, moduleA to FixtureModule.C.moduleName)
+            assertEquals(before, verdicts())
+        } finally {
+            renameModules(moduleA to "swap", moduleC to FixtureModule.C.moduleName, moduleA to FixtureModule.A.moduleName)
+        }
+    }
+
+    /** Renames each module in turn, one committed model per rename, since a model checks a new name against the project. */
+    private fun renameModules(vararg renames: Pair<Module, String>) {
+        renames.forEach { (module, name) ->
+            WriteAction.run<RuntimeException> {
+                val model = ModuleManager.getInstance(project).getModifiableModel()
+                model.renameModule(module, name)
+                model.commit()
+            }
+        }
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+    }
+
     private fun moveSourceRoot(
         root: VirtualFile,
         from: FixtureModule?,
@@ -279,15 +404,5 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
             name: String,
             packageName: String = "com.example.target",
         ) = "package $packageName; public class $name {}"
-
-        val ARCHUNIT_STUBS = listOf(
-            "com/tngtech/archunit/lang/ArchRule.java" to "src/test/testData/archunitEntryPoints/lang/ArchRule.java",
-            "com/tngtech/archunit/lang/syntax/ArchRuleDefinition.java" to "src/test/testData/archunitEntryPoints/lang/syntax/ArchRuleDefinition.java",
-            "com/tngtech/archunit/lang/syntax/elements/GivenClasses.java" to "src/test/testData/archunitEntryPoints/lang/syntax/elements/GivenClasses.java",
-            "com/tngtech/archunit/junit/AnalyzeClasses.java" to "src/test/testData/executionScope/stubs/AnalyzeClasses.java",
-            "com/tngtech/archunit/junit/ArchTest.java" to "src/test/testData/executionScope/stubs/ArchTest.java",
-            "java/lang/annotation/Retention.java" to "src/test/testData/executionScope/stubs/Retention.java",
-            "java/lang/annotation/RetentionPolicy.java" to "src/test/testData/executionScope/stubs/RetentionPolicy.java",
-        )
     }
 }
