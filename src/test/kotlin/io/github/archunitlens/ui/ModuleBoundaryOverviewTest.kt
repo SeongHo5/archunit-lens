@@ -14,6 +14,7 @@ import io.github.archunitlens.testing.MultiModuleProjectDescriptor
 import io.github.archunitlens.testing.addArchUnitStubs
 import io.github.archunitlens.testing.addModuleFile
 import io.github.archunitlens.testing.cleanMultiModuleFiles
+import io.github.archunitlens.testing.renameModules
 import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withModuleDependency
@@ -65,6 +66,36 @@ class ModuleBoundaryOverviewTest : BasePlatformTestCase() {
             awaitCondition { rows(panel).isEmpty() }
         } finally {
             Disposer.dispose(panel)
+        }
+    }
+
+    /**
+     * After the test class's module is renamed and its old name is given to another module, a file of the renamed
+     * module keeps its rule and a file of the module that took the name gets none.
+     */
+    fun testCurrentFileListKeepsTheModuleBoundaryAcrossModuleRenames() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", RULE_CLASS, test = true)
+        val inA = project.addModuleFile(FixtureModule.A, "com/example/target/InA.java", "package com.example.target; public class InA {}")
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", "package com.example.target; public class InB {}")
+        FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, inA), true)
+        val panel = ArchUnitLensRuleOverviewPanel(project, isOverviewVisible = { true })
+        val moduleA = FixtureModule.A.module(project)
+        val moduleB = FixtureModule.B.module(project)
+        try {
+            awaitRefresh()
+            checkbox(panel).doClick()
+            awaitCondition { rows(panel) == listOf(ROW) }
+
+            project.renameModules(moduleA to "a_renamed", moduleB to FixtureModule.A.moduleName)
+            awaitCondition { rows(panel) == listOf(ROW) }
+
+            FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, inB), true)
+            awaitCondition { rows(panel).isEmpty() }
+            FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, inA), true)
+            awaitCondition { rows(panel) == listOf(ROW) }
+        } finally {
+            Disposer.dispose(panel)
+            project.renameModules(moduleB to FixtureModule.B.moduleName, moduleA to FixtureModule.A.moduleName)
         }
     }
 
