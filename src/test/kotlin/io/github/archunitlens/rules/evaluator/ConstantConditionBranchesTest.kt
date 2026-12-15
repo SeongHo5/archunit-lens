@@ -37,6 +37,10 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
                     if (flag) keptUnderParameter();
                     final boolean local = false;
                     if (local) removedUnderLocal();
+                    boolean effectivelyFinal = false;
+                    if (effectivelyFinal) keptUnderEffectivelyFinalLocal();
+                    final boolean fromParameter = flag;
+                    if (fromParameter) keptUnderFinalLocalWithoutConstant();
                     boolean a = Other.ON && DEBUG && removedThird() || keptAfterOr();
                     boolean b = flag && keptAfterUnknown();
                     boolean c = keptFirst() || Other.ON;
@@ -61,7 +65,7 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
         val removed = calls.filter(branches::isRemoved).map { it.methodExpression.referenceName }
 
         assertEquals(calls.map { it.methodExpression.referenceName }.filter { it.orEmpty().startsWith("removed") }, removed)
-        assertEquals(11, calls.count { it.methodExpression.referenceName.orEmpty().startsWith("kept") })
+        assertEquals(13, calls.count { it.methodExpression.referenceName.orEmpty().startsWith("kept") })
         assertEquals("each condition is evaluated once", evaluated.size, evaluated.toSet().size)
         val evaluations = evaluated.size
         calls.forEach(branches::isRemoved)

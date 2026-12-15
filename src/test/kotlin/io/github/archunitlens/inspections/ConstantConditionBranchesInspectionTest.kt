@@ -44,7 +44,10 @@ class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    /** A condition that is no constant expression, such as a non-final or boxed field or a parameter, keeps the access. */
+    /**
+     * A condition that is no constant expression keeps the access: a non-final or boxed field, a parameter, a local
+     * variable that is only effectively final, and a `final` local variable with an initializer that is not constant.
+     */
     fun testAccessesUnderAConditionThatIsNotConstantWarn() {
         assertEquals(
             listOf(
@@ -54,6 +57,9 @@ class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
                 "Infra.level = 3;" to "no_level",
                 "boolean checked = flag && Infra.enabled();" to "no_enabled",
                 "boolean checked = flag && Infra.enabled();" to "no_enabled_and_level",
+                "Infra.level = 4;" to "no_enabled_and_level",
+                "Infra.level = 4;" to "no_level",
+                "new Infra();" to "no_constructor",
             ),
             warningsIn("UnknownConditions"),
         )

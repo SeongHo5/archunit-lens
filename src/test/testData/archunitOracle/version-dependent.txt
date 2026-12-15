@@ -46,3 +46,12 @@ codeAccessOwner/staticImportViaSubclass | no_Base_staticMethod | com.example.acc
 # branch with the class. The enclosing method holds no call in any version. (#284, #142)
 dependencyBan/constantConditionBranch | domain_must_not_depend_on_infrastructure | com.example.domain.AnonymousClassInRemovedBranch$1 | absent | absent | true | 17,21
 dependencyBan/constantConditionBranch | domain_must_not_depend_on_infrastructure | com.example.domain.AnonymousClassInRemovedBranch | false | false | false | 17,21,25
+constantConditionAccess/removedBranches | no_InfraLog_enabled | com.example.access.AnonymousClassInRemovedBranch$1 | absent | absent | true | 17,21
+constantConditionAccess/removedBranches | no_InfraLog_level | com.example.access.AnonymousClassInRemovedBranch$1 | absent | absent | false | 17,21,25
+constantConditionAccess/removedBranches | no_InfraLog_constructor | com.example.access.AnonymousClassInRemovedBranch$1 | absent | absent | false | 17,21,25
+constantConditionAccess/removedBranches | no_InfraLog_enabled | com.example.access.AnonymousClassInRemovedBranch | false | false | false | 17,21,25
+
+# javac 17 and 21 run LambdaToMethod before Lower and still write the synthetic method of a lambda in a removed branch
+# with the call in it, yet ArchUnit reports no violation for the class in any version.
+# (#284)
+constantConditionAccess/removedBranches | no_InfraLog_enabled | com.example.access.LambdaInRemovedBranch | false | false | false | 17,21,25

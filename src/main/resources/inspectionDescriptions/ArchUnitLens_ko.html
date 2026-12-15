@@ -26,7 +26,8 @@ package dependency ban은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽
 inline되는 상수, 배열 생성, class 자신에 대한 reference, 인자가 어떤 선언에도 맞지 않거나 대상에 접근할 수 없거나 static context에서 instance member를 쓰는 호출과 field access는
 ArchUnit이 보지 않으므로 경고하지 않습니다. 상수 조건 때문에 javac가 제거하는 코드도 package dependency ban과 exact access rule 모두에서 경고하지 않습니다.
 상수 조건이 선택하지 않는 <code>if</code> branch와 <code>?:</code> 피연산자, 상수 <code>false</code> 뒤의 <code>&amp;&amp;</code> 오른쪽 피연산자,
-상수 <code>true</code> 뒤의 <code>||</code> 오른쪽 피연산자가 여기에 해당합니다.
+상수 <code>true</code> 뒤의 <code>||</code> 오른쪽 피연산자가 여기에 해당합니다. 상수식이 아닌 조건 아래의 코드는 계속 경고하며,
+<code>if (call() &amp;&amp; DEBUG)</code>의 본문처럼 javac의 code generator가 그런 조건의 상수 피연산자 뒤에서 생성하지 않는 코드도 마찬가지입니다.
 </p>
 <p>
 필드나 메서드에 실제 <code>com.tngtech.archunit.junit.ArchIgnore</code>가 직접 또는 meta-annotation으로 있으면 rule을 discovery, live warning, Rule Overview에서 제외합니다.

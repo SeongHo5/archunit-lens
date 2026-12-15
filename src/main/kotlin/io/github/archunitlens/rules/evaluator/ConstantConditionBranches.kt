@@ -20,14 +20,17 @@ import com.intellij.psi.util.PsiUtil
  * javac (`Lower.visitIf`, `visitConditional`, `visitBinary`) removes the branch of an `if` statement and the operand of
  * `?:` that a constant condition does not select, the right operand of `&&` after a constant `false`, and the right
  * operand of `||` after a constant `true`. A condition is constant when it is a constant expression of the language
- * (`PsiConstantEvaluationHelper`), with constants of other classes and `final` local variables, or when javac reduces
- * it to one by these rules: `DEBUG && call()` with a constant `false` `DEBUG` is `false`, and so is the negation of a
- * reduced `true`. A condition that is not known to be constant keeps the code.
+ * (`PsiConstantEvaluationHelper`), with constants of other classes and `final` local variables with a constant
+ * initializer, or when javac reduces it to one by these rules: `DEBUG && call()` with a constant `false` `DEBUG` is
+ * `false`, and so is the negation of a reduced `true`. A condition that is not known to be constant, such as a local
+ * variable that is only effectively final, keeps the code, also where javac's code generator (`Gen.genCond`) skips
+ * code after a constant operand of a non-constant condition, such as the branch of `if (call() && DEBUG)` (#344).
  *
  * The walk from an element goes up through lambdas and through local and anonymous classes, and ends at the first
- * class that is neither. javac drops a lambda of a removed branch, and javac 17 and 21 write no class file for a
- * local or anonymous class declared there; javac 25 still writes that class file for an `if` or `?:` branch, so the
- * verdict on the code inside it depends on the javac version (`version-dependent.txt`).
+ * class that is neither. For a lambda in a removed branch, javac 17 and 21 still write its synthetic method with the
+ * code in it, and ArchUnit 1.4.1 reports no violation from it with any of javac 17, 21, and 25 (oracle). javac 17 and
+ * 21 write no class file for a local or anonymous class declared there; javac 25 still writes that class file for an
+ * `if` or `?:` branch, so the verdict on the code inside it depends on the javac version (`version-dependent.txt`).
  *
  * Callers ask only for elements they are about to report. One instance serves one inspection pass, evaluates each
  * condition at most once, and holds PSI, so it must not outlive the pass. [constantValue] evaluates a condition that
@@ -64,7 +67,7 @@ internal class ConstantConditionBranches(
         }
         is PsiPolyadicExpression -> {
             val shortCircuit = parent.shortCircuitValue()
-            val index = parent.operands.indexOf(child)
+            val index = if (shortCircuit == null) -1 else parent.operands.indexOf(child)
             shortCircuit != null && index > 0 && reducedPrefix(parent, index, shortCircuit) == shortCircuit
         }
         else -> false

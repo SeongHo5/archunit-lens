@@ -14,5 +14,13 @@ class UnknownConditions {
             Infra.level = 3;
         }
         boolean checked = flag && Infra.enabled();
+        boolean quiet = false;
+        if (quiet) {
+            Infra.level = 4;
+        }
+        final boolean loud = flag;
+        if (loud) {
+            new Infra();
+        }
     }
 }
