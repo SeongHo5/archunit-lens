@@ -399,37 +399,49 @@ val verifyChangelogLinks = tasks.register("verifyChangelogLinks") {
     inputs.property("checkVersionSection", checkVersionSection)
     outputs.file(report).withPropertyName("report")
     doLast {
-        // The targets that are not absolute http(s) or mailto URLs, with the 1-based line in the given lines. Fenced
-        // code blocks and inline code spans hold no links.
+        // The targets that are not absolute http(s) or mailto URLs in a section, with the 1-based line, counted from
+        // the first line of the section, where the target starts. CommonMark allows a line ending before the
+        // destination of an inline link and of a reference definition, so the regexes read the text as a whole.
+        // Fenced code blocks and inline code spans hold no links; they are replaced by spaces, which keeps the
+        // offsets of the text and its line endings.
         fun relativeTargets(lines: List<String>): List<Pair<Int, String>> {
             val fenceStart = Regex("""^ {0,3}(`{3,}|~{3,})""")
-            val inlineCode = Regex("""`+[^`]*`+""")
+            val codeSpan = Regex("""(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)""")
             val inlineLink = Regex("""\]\(\s*<?([^)\s>]*)""")
-            val referenceDefinition = Regex("""^ {0,3}\[[^\]]+]:\s*<?(\S+)""")
+            val referenceDefinition = Regex("""^ {0,3}\[[^\]]+]:\s*<?(\S+)""", RegexOption.MULTILINE)
             val autolink = Regex("""<([A-Za-z][A-Za-z0-9+.-]*:[^>\s]*)>""")
             val htmlAttribute = Regex("""\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))""", RegexOption.IGNORE_CASE)
             val absolute = Regex("""(?i)(https?://\S+|mailto:\S+)""")
-            val found = mutableListOf<Pair<Int, String>>()
+            fun blank(text: String): String = text.replace(Regex("""[^\n]"""), " ")
+
             var fence: String? = null
-            lines.forEachIndexed { index, line ->
+            val withoutFences = lines.map { line ->
                 val marker = fenceStart.find(line)?.groupValues?.get(1)
                 val open = fence
-                if (open != null) {
-                    if (marker != null && marker[0] == open[0] && marker.length >= open.length) fence = null
-                    return@forEachIndexed
+                when {
+                    open != null -> {
+                        if (marker != null && marker[0] == open[0] && marker.length >= open.length) fence = null
+                        blank(line)
+                    }
+                    marker != null -> {
+                        fence = marker
+                        blank(line)
+                    }
+                    else -> line
                 }
-                if (marker != null) {
-                    fence = marker
-                    return@forEachIndexed
-                }
-                val text = line.replace(inlineCode, "")
-                val targets = inlineLink.findAll(text).map { it.groupValues[1] } +
-                    referenceDefinition.findAll(text).map { it.groupValues[1] } +
-                    autolink.findAll(text).map { it.groupValues[1] } +
-                    htmlAttribute.findAll(text).map { match -> match.groupValues.drop(1).first { it.isNotEmpty() } }
-                targets.filterNot { absolute.matches(it) }.forEach { found += (index + 1) to it }
+            }.joinToString("\n")
+            val text = codeSpan.replace(withoutFences) { blank(it.value) }
+
+            val targets = mutableListOf<MatchGroup>()
+            inlineLink.findAll(text).forEach { targets += it.groups[1]!! }
+            referenceDefinition.findAll(text).forEach { targets += it.groups[1]!! }
+            autolink.findAll(text).forEach { targets += it.groups[1]!! }
+            htmlAttribute.findAll(text).forEach { match ->
+                (1..3).mapNotNull { match.groups[it] }.firstOrNull { it.value.isNotEmpty() }?.let { targets += it }
             }
-            return found
+            return targets.filterNot { absolute.matches(it.value) }
+                .map { (text.substring(0, it.range.first).count { c -> c == '\n' } + 1) to it.value }
+                .sortedBy { it.first }
         }
 
         val lines = changelog.asFile.readLines()
