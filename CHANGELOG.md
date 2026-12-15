@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Stopped package dependency bans and `callMethod`, `accessField`, and `callConstructor` rules from warning on code that javac removes for a constant condition, which ArchUnit never sees in the class file: the `if` branch and the `?:` operand that a constant condition does not select, and the right operand of `&&` after a constant `false` and of `||` after a constant `true`, also a lambda or a local or anonymous class there. A constant of another class, a `final` local variable, and a condition that javac reduces to a constant, such as `DEBUG && call()`, count; a condition that is not a constant expression keeps the warning, and the selected code still warns. javac 25 still writes the class file of an anonymous or local class declared in a removed `if` branch or `?:` operand, so with javac 25 the code in it is a violation that Lens does not report ([#284](https://github.com/SeongHo5/archunit-lens/issues/284)).
+
 ## [0.4.0] - 2026-12-14
 
 Minor release focused on warnings that follow what ArchUnit 1.4.1 checks: rules apply in the scopes and on the module classpaths of the test classes that run them, dependencies and accesses are read as the class file records them, more class rules are evaluated live, and two new inspections report rule defects and suppressed warnings.

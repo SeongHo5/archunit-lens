@@ -51,6 +51,7 @@ import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.ConstantConditionBranches
 import io.github.archunitlens.rules.evaluator.DeclarationAnnotationFacts
 import io.github.archunitlens.rules.evaluator.DependencyEvidence
 import io.github.archunitlens.rules.evaluator.DependencyEvidenceCollector
@@ -88,8 +89,15 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor = buildVisitor(holder, ClassHierarchySession())
 
-    /** [hierarchySession] memoizes class hierarchy facts for this visitor only; it holds PSI and must not outlive it. */
-    internal fun buildVisitor(holder: ProblemsHolder, hierarchySession: ClassHierarchySession): PsiElementVisitor {
+    /**
+     * [hierarchySession] memoizes class hierarchy facts and [removedCode] the constant conditions for this visitor only;
+     * both hold PSI and must not outlive it.
+     */
+    internal fun buildVisitor(
+        holder: ProblemsHolder,
+        hierarchySession: ClassHierarchySession,
+        removedCode: ConstantConditionBranches = ConstantConditionBranches(),
+    ): PsiElementVisitor {
         // The offline inspection results viewer re-runs local inspections without waiting for smart mode.
         if (DumbService.isDumb(holder.project)) return PsiElementVisitor.EMPTY_VISITOR
         val javaFile = holder.file as? PsiJavaFile ?: return PsiElementVisitor.EMPTY_VISITOR
@@ -125,7 +133,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val codeAccessReporter = CodeAccessReporter(reporter)
         // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
         val dependencies = dependencyRules.takeIf { it.isNotEmpty() }
-            ?.let { DependencyEvidenceCollector(DependencyReporter(reporter, it)::report) }
+            ?.let { DependencyEvidenceCollector(DependencyReporter(reporter, it, removedCode)::report) }
         val memberClassPredicateCache = ClassPredicateEvaluationCache { aClass, classPackageName, predicate ->
             ClassSubjectEvaluator.matchesPredicate(aClass, classPackageName, predicate, hierarchySession)
         }
@@ -149,16 +157,16 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 if (PsiTreeUtil.getParentOfType(expression, PsiImportStatement::class.java) != null) return
                 val candidates = fieldAccessRulesByName[expression.referenceName] ?: return
                 val access = ExactCodeAccessEvaluator.resolveFieldAccess(expression) ?: return
-                candidates
-                    .filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, access) }
-                    .forEach { (rule, condition) ->
-                        codeAccessReporter.record(
-                            rule,
-                            condition,
-                            expression.referenceNameElement ?: expression,
-                            ArchUnitViolation.ForbiddenFieldAccess(rule, condition),
-                        )
-                    }
+                val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, access) }
+                if (matched.isEmpty() || removedCode.isRemoved(expression)) return
+                matched.forEach { (rule, condition) ->
+                    codeAccessReporter.record(
+                        rule,
+                        condition,
+                        expression.referenceNameElement ?: expression,
+                        ArchUnitViolation.ForbiddenFieldAccess(rule, condition),
+                    )
+                }
             }
 
             private fun reportMethodCall(expression: PsiMethodCallExpression) {
@@ -167,30 +175,30 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 if (referenceName == "this" || referenceName == "super") {
                     if (constructorCallRules.isEmpty()) return
                     val call = ExactCodeAccessEvaluator.resolveExplicitConstructorCall(expression) ?: return
-                    constructorCallRules
-                        .filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
-                        .forEach { (rule, condition) ->
-                            codeAccessReporter.record(
-                                rule,
-                                condition,
-                                expression.methodExpression.referenceNameElement ?: expression.methodExpression,
-                                ArchUnitViolation.ForbiddenConstructorCall(rule, condition),
-                            )
-                        }
-                    return
-                }
-                val candidates = methodCallRulesByName[referenceName] ?: return
-                val call = ExactCodeAccessEvaluator.resolveMethodCall(expression) ?: return
-                candidates
-                    .filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
-                    .forEach { (rule, condition) ->
+                    val matched = constructorCallRules.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
+                    if (matched.isEmpty() || removedCode.isRemoved(expression)) return
+                    matched.forEach { (rule, condition) ->
                         codeAccessReporter.record(
                             rule,
                             condition,
                             expression.methodExpression.referenceNameElement ?: expression.methodExpression,
-                            ArchUnitViolation.ForbiddenMethodCall(rule, condition),
+                            ArchUnitViolation.ForbiddenConstructorCall(rule, condition),
                         )
                     }
+                    return
+                }
+                val candidates = methodCallRulesByName[referenceName] ?: return
+                val call = ExactCodeAccessEvaluator.resolveMethodCall(expression) ?: return
+                val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
+                if (matched.isEmpty() || removedCode.isRemoved(expression)) return
+                matched.forEach { (rule, condition) ->
+                    codeAccessReporter.record(
+                        rule,
+                        condition,
+                        expression.methodExpression.referenceNameElement ?: expression.methodExpression,
+                        ArchUnitViolation.ForbiddenMethodCall(rule, condition),
+                    )
+                }
             }
 
             private fun reportNewExpression(expression: PsiNewExpression) {
@@ -199,16 +207,16 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 val classReference = expression.classReference ?: return
                 val candidates = constructorCallRulesByClassName[classReference.referenceName] ?: return
                 val call = ExactCodeAccessEvaluator.resolveNewExpression(expression) ?: return
-                candidates
-                    .filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
-                    .forEach { (rule, condition) ->
-                        codeAccessReporter.record(
-                            rule,
-                            condition,
-                            classReference.referenceNameElement ?: classReference,
-                            ArchUnitViolation.ForbiddenConstructorCall(rule, condition),
-                        )
-                    }
+                val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
+                if (matched.isEmpty() || removedCode.isRemoved(expression)) return
+                matched.forEach { (rule, condition) ->
+                    codeAccessReporter.record(
+                        rule,
+                        condition,
+                        classReference.referenceNameElement ?: classReference,
+                        ArchUnitViolation.ForbiddenConstructorCall(rule, condition),
+                    )
+                }
             }
 
             override fun visitMethodReferenceExpression(expression: PsiMethodReferenceExpression) {
@@ -485,11 +493,13 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 /**
  * Reports each dependency on every rule whose target packages it matches, at most once per element and rule, through
  * [reporter], so rules that report the same dependency on one element share a warning. All rules share one
- * collection, so each element is resolved once however many rules apply.
+ * collection, so each element is resolved once however many rules apply. A dependency that a rule matches is dropped
+ * when javac removes its element for a constant condition ([removedCode]).
  */
 private class DependencyReporter(
     private val reporter: ViolationReporter,
     private val rules: List<PackageDependencyBanRule>,
+    private val removedCode: ConstantConditionBranches,
 ) {
     private val matchesByPackage = HashMap<String, List<Pair<PackageDependencyBanRule, String>>>()
     private val reported = HashSet<Pair<PsiElement, PackageDependencyBanRule>>()
@@ -500,6 +510,7 @@ private class DependencyReporter(
                 ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, evidence.target.packageName)?.let { rule to it }
             }
         }
+        if (matches.isEmpty() || removedCode.isRemoved(evidence.anchor)) return
         matches.forEach { (rule, pattern) ->
             if (!reported.add(evidence.anchor to rule)) return@forEach
             reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, evidence.target.name, pattern, evidence.category))
