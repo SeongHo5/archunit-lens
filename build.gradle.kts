@@ -71,6 +71,18 @@ val archUnitDslCompared: NamedDomainObjectProvider<Configuration> = configuratio
 }
 
 /**
+ * The ArchUnit release whose verdicts the oracle records next to those of the reference version, so that the verdicts
+ * that change with the ArchUnit version are pinned in archunit-version-dependent.txt (#142). It is the newest ArchUnit
+ * that VersionBehaviorTable knows, which a test checks; raise the two together. It is not the reference version.
+ */
+val archUnitOracleComparedVersion = "1.5.1"
+val archUnitOracleCompared: NamedDomainObjectProvider<Configuration> = configurations.register("archUnitOracleCompared") {
+    description = "ArchUnit $archUnitOracleComparedVersion for the oracle run that pins the verdicts that depend on the " +
+        "ArchUnit version; read by that run, and by the tests as a PSI library root only."
+    isCanBeConsumed = false
+}
+
+/**
  * Pure-JVM source set that runs real ArchUnit as the oracle of the differential tests. Its configurations
  * extend nothing from the plugin, so ArchUnit and SLF4J stay off every plugin and IntelliJ test classpath, and
  * its resources leave out the plugin descriptor.
@@ -123,6 +135,7 @@ dependencies {
     "oracleTestImplementation"(libs.junit)
 
     archUnitDslPinned(libs.archunit)
+    archUnitOracleCompared("${libs.archunit.get().module}:$archUnitOracleComparedVersion")
     archUnitDslCompared("${libs.archunit.get().module}:${archUnitComparedVersion.getOrElse("+")}")
 
     testImplementation(libs.junit)
@@ -248,6 +261,29 @@ val archUnitOracleVerdictTasks: Map<Int, TaskProvider<JavaExec>> = archUnitOracl
     }
 }
 
+/**
+ * Records the verdicts of ArchUnit [archUnitOracleComparedVersion] for the corpus compiled with the baseline javac. The
+ * oracle program is compiled against the reference version and runs on this one.
+ */
+val archUnitOracleComparedVerdictTask = tasks.register<JavaExec>("generateArchUnitOracleVerdictsComparedArchUnit") {
+    group = "verification"
+    description = "Record ArchUnit $archUnitOracleComparedVersion verdicts for the oracle corpus compiled with javac " +
+        "$archUnitOracleBaselineJavacVersion in build/archunit-oracle/archunit$archUnitOracleComparedVersion/verdicts.tsv."
+
+    val corpus = archUnitOracleCorpus
+    val verdicts = layout.buildDirectory.file("archunit-oracle/archunit$archUnitOracleComparedVersion/verdicts.tsv")
+    val workDirectory = temporaryDir
+    classpath = files(oracle.output.classesDirs, archUnitOracleCompared)
+    mainClass = "io.github.archunitlens.oracle.ArchUnitOracle"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(archUnitOracleBaselineJavacVersion) }
+    systemProperty("slf4j.internal.verbosity", "ERROR")
+    inputs.dir(corpus).withPropertyName("corpus").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(verdicts).withPropertyName("verdicts")
+    argumentProviders.add(
+        CommandLineArgumentProvider { listOf(corpus.asFile.path, verdicts.get().asFile.path, workDirectory.path) },
+    )
+}
+
 /** Hands the generated oracle verdicts to the test JVM as declared, relocatable task inputs. */
 class ArchUnitOracleVerdicts(
     @get:Internal
@@ -277,6 +313,24 @@ class ArchUnitOracleLibrary(
     override fun asArguments(): Iterable<String> = listOf("-Darchunitlens.oracle.archunitJar=${archUnitJar.singleFile.path}")
 }
 
+/**
+ * Hands the verdicts and the JAR of ArchUnit [archUnitOracleComparedVersion] to the test JVM as declared, relocatable task
+ * inputs. Like the reference JAR, the compared JAR is attached as a PSI library root only.
+ */
+class ArchUnitOracleComparedRun(
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    val verdicts: FileCollection,
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    val archUnitJar: FileCollection,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf(
+        "-Darchunitlens.oracle.verdicts.comparedArchUnit=${verdicts.singleFile.path}",
+        "-Darchunitlens.oracle.comparedArchUnitJar=${archUnitJar.singleFile.path}",
+    )
+}
+
 tasks.test {
     // Tests read fixtures by relative path at run time, so edits must invalidate the up-to-date and build cache checks.
     inputs.dir("src/test/testData").withPropertyName("testFixtures").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -293,11 +347,22 @@ tasks.test {
         }.files
     }
     jvmArgumentProviders.add(ArchUnitOracleLibrary(objects.fileCollection().from(archUnitJar)))
+    val comparedArchUnitJar = archUnitOracleCompared.map { compared ->
+        compared.incoming.artifactView {
+            componentFilter { id -> id is ModuleComponentIdentifier && id.group == archUnitGroup && id.module == archUnitName }
+        }.files
+    }
+    jvmArgumentProviders.add(
+        ArchUnitOracleComparedRun(
+            objects.fileCollection().from(archUnitOracleComparedVerdictTask.map { it.outputs.files.singleFile }),
+            objects.fileCollection().from(comparedArchUnitJar),
+        ),
+    )
 }
 
 /**
  * Guards the condition under which the oracle dependencies were approved: ArchUnit and SLF4J are resolved
- * for the `oracle` source set only and never for a plugin or IntelliJ test classpath.
+ * for the `oracle` source set and the compared ArchUnit run only and never for a plugin or IntelliJ test classpath.
  */
 val verifyArchUnitOracleIsolation = tasks.register("verifyArchUnitOracleIsolation") {
     group = "verification"
@@ -309,7 +374,7 @@ val verifyArchUnitOracleIsolation = tasks.register("verifyArchUnitOracleIsolatio
         .associateWith { name -> configurations.named(name).flatMap { it.incoming.resolutionResult.rootComponent } }
     // Files added to a source set or test task classpath directly never show up in a dependency graph, so they
     // are compared too.
-    val oracleFiles: FileCollection = oracle.runtimeClasspath
+    val oracleFiles: FileCollection = oracle.runtimeClasspath + files(archUnitOracleCompared)
     val pluginFiles: FileCollection = files(
         sourceSets.main.map { it.compileClasspath + it.runtimeClasspath },
         sourceSets.test.map { it.compileClasspath + it.runtimeClasspath },

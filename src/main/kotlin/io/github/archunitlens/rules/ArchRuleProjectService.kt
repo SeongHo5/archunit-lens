@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicReference
 @Service(Service.Level.PROJECT)
 class ArchRuleProjectService(private val project: Project) {
     private val cache = AtomicReference(ArchRuleCacheSnapshot())
+    private val baselines = VerdictBaselines(project)
 
     /**
      * Returns live rules that apply to some file of [packageName]: an execution path includes the package, and the rule's
@@ -230,7 +231,7 @@ class ArchRuleProjectService(private val project: Project) {
                     scanExclusions.exclusionReason(file, projectFileIndex) == null
             },
         )
-        val graph = ExecutionPathsWithModules(executionGraph.result, projectFileIndex)
+        val graph = ExecutionPathsWithModules(executionGraph.result, projectFileIndex, baselines)
         val nextRuleFiles = mutableMapOf<String, CachedRuleFile>()
         val rules = mutableListOf<DiscoveredArchRule>()
         pendingFiles.forEach { pending ->
@@ -451,7 +452,7 @@ internal class FileRules(
      */
     @RequiresReadLock
     fun importedClasses(rule: LiveArchRule): ImportedClasses {
-        val paths = discoveries.firstOrNull { it.liveRule === rule }?.executionPaths.orEmpty().filter { it.importsFile(file, classpaths) }
+        val paths = pathsImportingFile(rule)
         if (paths.isEmpty()) return ImportedClasses { false }
         return ImportedClasses { aClass ->
             val javaFile = aClass.containingFile as? PsiJavaFile
@@ -464,6 +465,20 @@ internal class FileRules(
             }
         }
     }
+
+    /**
+     * Whether the ArchUnit that checks [file] against [rule] has [behavior]: the ArchUnit of some test class that runs the
+     * rule on the file is known to have it. Every such ArchUnit runs, so one is enough; an unknown one counts as not having it.
+     */
+    @RequiresReadLock
+    fun archUnitHas(
+        behavior: VersionBehaviorTable.ArchUnitBehavior,
+        rule: LiveArchRule,
+    ): Boolean = pathsImportingFile(rule).any { behavior.isPresentIn(it.baseline.archUnit) == true }
+
+    private fun pathsImportingFile(rule: LiveArchRule): List<ExecutionPath> = discoveries.firstOrNull { it.liveRule === rule }
+        ?.executionPaths.orEmpty()
+        .filter { it.importsFile(file, classpaths) }
 }
 
 internal data class ArchRuleScanMetrics(
@@ -584,18 +599,24 @@ private sealed interface MemberStatus {
 
 /**
  * The paths of an [ExecutionGraphResult] with the module of each path's test class, looked up once per file in this
- * collection. The graph itself holds no module, so a root change that moves a file to another module changes only this
- * step, which every collection repeats.
+ * collection, and that module's [VerdictBaseline], looked up once per module in this collection. The graph itself holds
+ * no module, so a root change that moves a file to another module, or that changes a module SDK or library, and a module
+ * rename change only this step, which every collection repeats.
  */
 private class ExecutionPathsWithModules(
     private val graph: ExecutionGraphResult,
     private val projectFileIndex: ProjectFileIndex,
+    private val baselines: VerdictBaselines,
 ) {
     private val modules = HashMap<String, String?>()
+    private val baselineByModule = HashMap<String?, VerdictBaseline>()
     private val resolved = HashMap<DeclaredRuleKey, List<ExecutionPath>>()
 
     fun pathsOf(member: RuleMemberIdentity): List<ExecutionPath> = resolved.getOrPut(member.key) {
-        graph.paths[member.key].orEmpty().map { path -> path.copy(module = moduleOf(path.runnableFileUrl)) }
+        graph.paths[member.key].orEmpty().map { path ->
+            val module = moduleOf(path.runnableFileUrl)
+            path.copy(module = module, baseline = baselineByModule.getOrPut(module) { baselines.of(module) })
+        }
     }
 
     fun statusOf(member: RuleMemberIdentity): MemberStatus {

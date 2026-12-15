@@ -58,6 +58,8 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.PsiTypesUtil
 import com.intellij.psi.util.PsiUtil
 import com.intellij.psi.util.TypeConversionUtil
+import io.github.archunitlens.rules.ProjectToolVersions
+import io.github.archunitlens.rules.VersionBehaviorTable
 import io.github.archunitlens.rules.jvmBinaryName
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -118,7 +120,9 @@ internal val SymbolicOwner.binaryNameOrNull: String?
  * - An unqualified static member found through an enclosing class records its declaring class; an instance
  *   member records the innermost enclosing class that has it.
  * - An unqualified static member found through a static import records the class named by the import.
- * - A member declared in `java.lang.Object` records `java.lang.Object` unless the recorded site is an interface.
+ * - A member declared in `java.lang.Object` records `java.lang.Object`. On an interface site, javac 18 and later record the
+ *   interface instead; the javac of the module that compiles the access decides, and an unknown one leaves the owner
+ *   unknown ([VersionBehaviorTable.JavacBehavior.INTERFACE_OWNS_OBJECT_METHOD]).
  * - An array-only member (`clone()`, `length`) records the array type.
  *
  * Method references record the method handle owner, which is the declaring class. javac instead desugars
@@ -164,7 +168,7 @@ internal object SymbolicAccessOwner {
         // The receiver of an unbound reference is the first parameter of its function type, which javac infers from the
         // context of the reference, so a written bound that the PSI drops may be its erasure.
         if (!member.hasModifierProperty(PsiModifier.STATIC) && reference.contextMayHaveWrittenBounds()) return SymbolicOwner.Unknown
-        return siteOwner(siteType, declaringClass)
+        return siteOwner(siteType, declaringClass, reference)
     }
 
     private fun PsiMethodReferenceExpression.contextMayHaveWrittenBounds(): Boolean {
@@ -184,9 +188,9 @@ internal object SymbolicAccessOwner {
         val siteType = qualifier.qualifierSiteType() ?: return SymbolicOwner.Unknown
         val written = qualifier.writtenConjunctsReachingInferredType() ?: return SymbolicOwner.Unknown
         // javac erases the element type of an array as it erases any other type, so a written bound may be its erasure.
-        if (siteType is PsiArrayType) return if (written.isEmpty()) siteOwner(siteType, declaringClass) else SymbolicOwner.Unknown
+        if (siteType is PsiArrayType) return if (written.isEmpty()) siteOwner(siteType, declaringClass, qualifier) else SymbolicOwner.Unknown
         val erasures = if (written.isEmpty()) {
-            qualifier.javacErasures() ?: return siteOwner(siteType, declaringClass)
+            qualifier.javacErasures() ?: return siteOwner(siteType, declaringClass, qualifier)
         } else {
             val inferred = qualifier.javacErasures() ?: setOfNotNull(PsiUtil.resolveClassInClassTypeOnly(siteType))
             if (inferred.isEmpty()) return SymbolicOwner.Unknown
@@ -195,7 +199,7 @@ internal object SymbolicAccessOwner {
         val owners = erasures.mapTo(HashSet()) { erasure ->
             // javac (TransTypes.visitSelect) casts such a qualifier to the declaring class when its erasure is not one.
             if (InheritanceUtil.isInheritorOrSelf(erasure, declaringClass, true)) {
-                binaryQualifier(erasure, declaringClass)
+                binaryQualifier(erasure, declaringClass, qualifier)
             } else {
                 declaringClass.owner()
             }
@@ -364,11 +368,15 @@ internal object SymbolicAccessOwner {
         return (longest + 1).also { ranks[this] = it }
     }
 
-    private fun siteOwner(siteType: PsiType, declaringClass: PsiClass): SymbolicOwner {
+    private fun siteOwner(
+        siteType: PsiType,
+        declaringClass: PsiClass,
+        context: PsiElement,
+    ): SymbolicOwner {
         if (siteType is PsiArrayType && !declaringClass.isJavaLangObject()) return typeOwner(siteType)
         if (siteType is PsiArrayType) return SymbolicOwner.Type(CommonClassNames.JAVA_LANG_OBJECT)
         val site = PsiUtil.resolveClassInClassTypeOnly(siteType) ?: return SymbolicOwner.Unknown
-        return binaryQualifier(site, declaringClass)
+        return binaryQualifier(site, declaringClass, context)
     }
 
     private fun typeOwner(erasedType: PsiType): SymbolicOwner {
@@ -396,20 +404,29 @@ internal object SymbolicAccessOwner {
             ?: lexicalClasses(currentClass).firstOrNull { InheritanceUtil.isInheritorOrSelf(it, declaringClass, true) }
             ?: return SymbolicOwner.Unknown
         return when {
-            memberClass == currentClass -> binaryQualifier(currentClass, declaringClass)
+            memberClass == currentClass -> binaryQualifier(currentClass, declaringClass, reference)
             isStatic -> declaringClass.owner()
-            else -> binaryQualifier(memberClass, declaringClass)
+            else -> binaryQualifier(memberClass, declaringClass, reference)
         }
     }
 
     /**
-     * javac 18+ records an interface site for `Object` members (JDK-8272564); javac 17 and earlier record
-     * `java.lang.Object`. Interface sites keep the newer behavior until the compiler version is known (#142).
+     * javac records `java.lang.Object` for an `Object` member on a class site. On an interface site, javac 18 and later
+     * record the interface and earlier javac `java.lang.Object` (JDK-8272564), so the javac of the module that compiles
+     * [context] decides, and an unknown javac leaves the owner unknown (#142).
      */
-    private fun binaryQualifier(site: PsiClass, declaringClass: PsiClass): SymbolicOwner = if (declaringClass.isJavaLangObject() && !site.isInterface) {
-        SymbolicOwner.Type(CommonClassNames.JAVA_LANG_OBJECT)
-    } else {
-        site.owner()
+    private fun binaryQualifier(
+        site: PsiClass,
+        declaringClass: PsiClass,
+        context: PsiElement,
+    ): SymbolicOwner {
+        if (!declaringClass.isJavaLangObject()) return site.owner()
+        if (!site.isInterface) return SymbolicOwner.Type(CommonClassNames.JAVA_LANG_OBJECT)
+        return when (VersionBehaviorTable.JavacBehavior.INTERFACE_OWNS_OBJECT_METHOD.isPresentIn(ProjectToolVersions.javacOf(context))) {
+            true -> site.owner()
+            false -> SymbolicOwner.Type(CommonClassNames.JAVA_LANG_OBJECT)
+            null -> SymbolicOwner.Unknown
+        }
     }
 
     private fun PsiClass.owner(): SymbolicOwner = jvmBinaryName?.let(SymbolicOwner::Type) ?: SymbolicOwner.Unknown

@@ -4,6 +4,7 @@ import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.PsiAnonymousClass
+import com.intellij.psi.PsiCatchSection
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiDeconstructionList
 import com.intellij.psi.PsiDeconstructionPattern
@@ -19,6 +20,7 @@ import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiModifierList
 import com.intellij.psi.PsiNewExpression
+import com.intellij.psi.PsiParameter
 import com.intellij.psi.PsiParameterList
 import com.intellij.psi.PsiPattern
 import com.intellij.psi.PsiPrimaryPattern
@@ -27,6 +29,7 @@ import com.intellij.psi.PsiReferenceList
 import com.intellij.psi.PsiResourceList
 import com.intellij.psi.PsiResourceListElement
 import com.intellij.psi.PsiSwitchStatement
+import com.intellij.psi.PsiTryStatement
 import com.intellij.psi.PsiType
 import com.intellij.psi.PsiTypeElement
 import com.intellij.psi.PsiTypeParameter
@@ -110,6 +113,32 @@ internal fun countInspectionResolutions(file: PsiJavaFile): ResolutionCounts {
     val methodCallProblems = methodCallResults.sumOf { violatedRuleNames(it.descriptionTemplate).orEmpty().size }
     val problems = holder.results.sumOf { violatedRuleNames(it.descriptionTemplate).orEmpty().size }
     return ResolutionCounts(fieldResolves, methodResolves, constructorResolves, methodCallProblems, methodCallResults.size, problems)
+}
+
+/**
+ * Runs the inspection visitor once over every `catch` section of [file] and counts the reads of its `try` statement and
+ * its parameter, which come before the caught type is resolved.
+ */
+internal fun countCatchSectionReads(file: PsiJavaFile): Int {
+    val holder = ProblemsHolder(InspectionManager.getInstance(file.project), file, false)
+    val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
+    var reads = 0
+    PsiTreeUtil.findChildrenOfType(file, PsiCatchSection::class.java).forEach { section ->
+        visitor.visitCatchSection(
+            object : PsiCatchSection by section {
+                override fun getTryStatement(): PsiTryStatement {
+                    reads++
+                    return section.tryStatement
+                }
+
+                override fun getParameter(): PsiParameter? {
+                    reads++
+                    return section.parameter
+                }
+            },
+        )
+    }
+    return reads
 }
 
 /** The parts of a file, other than references, calls, and constructions, that dependency rules resolve. */

@@ -428,4 +428,5 @@ private fun DependencyCategory.label(): String = when (this) {
     DependencyCategory.ANNOTATION_MEMBER -> ArchUnitLensBundle.message("inspection.problem.dependency.annotationMember")
     DependencyCategory.INSTANCEOF_CHECK -> ArchUnitLensBundle.message("inspection.problem.dependency.instanceofCheck")
     DependencyCategory.CLASS_LITERAL -> ArchUnitLensBundle.message("inspection.problem.dependency.classLiteral")
+    DependencyCategory.CATCH_CLAUSE -> ArchUnitLensBundle.message("inspection.problem.dependency.catchClause")
 }

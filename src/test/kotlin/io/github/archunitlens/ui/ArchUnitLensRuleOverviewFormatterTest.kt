@@ -5,7 +5,9 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleScanMetrics
+import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.VerdictBaseline
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.settings.ArchUnitLensSettings
@@ -754,6 +756,42 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertTrue(withIgnored.contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
         assertTrue(withIgnored.contains(causeLine))
         assertFalse(renderEmpty(ignored = 0).contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
+    }
+
+    fun testShowsTheVerdictBaselineOfALiveRuleOverAllTestClassesThatRunIt() {
+        myFixture.addFileToProject("com/example/ArchitectureRules.java", controllerSuffixRule("ArchitectureRules", "controllers_end_with_controller"))
+        val discovery = project.service<ArchRuleProjectService>().discoveries().single()
+        val path = discovery.executionPaths.single()
+        val prefix = ArchUnitLensBundle.message("overview.baseline", "", "").substringBefore(":")
+        fun baselineLines(
+            liveRule: Boolean,
+            vararg baselines: VerdictBaseline,
+        ): List<String> {
+            val shown = discovery.copy(
+                liveRule = discovery.liveRule?.takeIf { liveRule },
+                executionPaths = baselines.map { path.copy(baseline = it) },
+            )
+            val output = ArchUnitLensRuleOverviewFormatter.render(listOf(RuleOverviewItem(shown, "ArchitectureRules.java")), ArchRuleScanMetrics())
+            return output.lines().map { it.trim() }.filter { it.startsWith(prefix) }
+        }
+        fun unverified(version: String) = ArchUnitLensBundle.message("overview.baseline.unverified", version)
+        val unknown = ArchUnitLensBundle.message("overview.baseline.unknown")
+
+        assertEquals(
+            listOf(ArchUnitLensBundle.message("overview.baseline", "1.5.1", "17, 21")),
+            baselineLines(true, VerdictBaseline(ArchUnitVersion(1, 5, 1), listOf(17, 21))),
+        )
+        assertEquals(
+            listOf(ArchUnitLensBundle.message("overview.baseline", "1.4.1, 1.5.1", "21")),
+            baselineLines(true, VerdictBaseline(ArchUnitVersion(1, 5, 1), listOf(21)), VerdictBaseline(ArchUnitVersion(1, 4, 1), listOf(21))),
+        )
+        assertEquals(
+            listOf(ArchUnitLensBundle.message("overview.baseline", unverified("1.6.0"), "21, ${unverified("26")}, $unknown")),
+            baselineLines(true, VerdictBaseline(ArchUnitVersion(1, 6, 0), listOf(21, 26, null))),
+        )
+        assertEquals(listOf(ArchUnitLensBundle.message("overview.baseline", unknown, unknown)), baselineLines(true, VerdictBaseline.UNKNOWN))
+        // A metadata-only rule gives no verdict, so it has no baseline.
+        assertEquals(emptyList<String>(), baselineLines(false, VerdictBaseline(ArchUnitVersion(1, 5, 1), listOf(21))))
     }
 
     private fun controllerSuffixRule(

@@ -133,22 +133,35 @@ internal object JavacMatrix {
     }
 
     /** Returns the javac versions whose oracle verdict equals the verdict of ArchUnit Lens for [row]. */
-    fun matchingVersions(row: VersionedVerdict, lensViolated: Boolean): Set<Int> = VERSIONS.filterTo(sortedSetOf()) { row.violatedByJavac.getValue(it) == lensViolated }
+    fun matchingVersions(row: VersionedVerdict, lensViolated: Boolean): Set<Int> = matchingVersions(row, VERSIONS.associateWith { lensViolated })
+
+    /**
+     * Returns the javac versions whose oracle verdict equals the verdict ArchUnit Lens gives for [row] when the module SDK
+     * is a JDK of that version.
+     */
+    fun matchingVersions(row: VersionedVerdict, lensViolatedByJavac: Map<Int, Boolean>): Set<Int> = VERSIONS.filterTo(sortedSetOf()) { row.violatedByJavac.getValue(it) == lensViolatedByJavac.getValue(it) }
 
     /**
      * Returns one message per row of [table] whose recorded javac matches differ from the versions ArchUnit Lens
-     * actually agrees with, given the `(rule, class)` pairs it warns about per scenario.
+     * actually agrees with, given the `(rule, class)` pairs it warns about per scenario with a module SDK of each javac
+     * version.
      */
     fun lensMatchFailures(
         table: List<VersionedVerdict>,
-        lensViolations: Map<String, Set<RuleClass>>,
+        lensViolationsByJavac: Map<Int, Map<String, Set<RuleClass>>>,
     ): List<String> = table.mapNotNull { row ->
-        val lensViolated = RuleClass(row.rule, row.className) in lensViolations.getValue(row.scenario)
+        val lensViolated = VERSIONS.associateWith { RuleClass(row.rule, row.className) in lensViolationsByJavac.getValue(it).getValue(row.scenario) }
         val actual = matchingVersions(row, lensViolated)
         if (actual == row.lensMatchesJavac) return@mapNotNull null
-        "${row.scenario} | ${row.rule} | ${row.className}: ArchUnit Lens ${if (lensViolated) "warns" else "is silent"}, which matches " +
+        "${row.scenario} | ${row.rule} | ${row.className}: ArchUnit Lens ${describeLens(lensViolated)}, which matches " +
             "javac ${actual.joinToString(",").ifEmpty { NO_MATCH }}, but the table lists " +
             "${row.lensMatchesJavac.joinToString(",").ifEmpty { NO_MATCH }}. Update the last column of $VERSION_TABLE_FILE."
+    }
+
+    private fun describeLens(lensViolatedByJavac: Map<Int, Boolean>): String {
+        fun verdict(violated: Boolean) = if (violated) "warns" else "is silent"
+        lensViolatedByJavac.values.toSet().singleOrNull()?.let { return verdict(it) }
+        return VERSIONS.joinToString { "${verdict(lensViolatedByJavac.getValue(it))} with JDK $it" }
     }
 
     /** Describes, per row, the javac versions ArchUnit Lens matches; printed so that a passing run shows them. */

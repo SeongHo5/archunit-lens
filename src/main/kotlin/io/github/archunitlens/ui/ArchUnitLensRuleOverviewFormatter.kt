@@ -9,6 +9,7 @@ import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.VersionBehaviorTable
 import io.github.archunitlens.rules.shownRuleNames
 
 /**
@@ -226,6 +227,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
         }
         if (!discovery.executionPathUnconfirmed) appendLine(indented("overview.scope", descriptor.scope.label()))
         discovery.executionPathLines(item.showPathModules).forEach { appendLine("   $it") }
+        discovery.verdictBaselineLine()?.let(::appendLine)
         if (discovery.hasRuleCallChain()) {
             appendLine(indented("overview.predicate", descriptor.predicate.display()))
             appendLine(indented("overview.condition", descriptor.condition.display()))
@@ -282,6 +284,26 @@ internal object ArchUnitLensRuleOverviewFormatter {
 
     private fun DiscoveredArchRule.executionPathLines(showModules: Boolean): List<String> = executionPaths.map { it.label(showModules) }
         .ifEmpty { listOf(ArchUnitLensBundle.message("overview.executionPath.none")) }
+
+    /**
+     * The ArchUnit and javac versions that the version-dependent verdicts of a live rule follow, over all test classes
+     * that run it; a version outside [VersionBehaviorTable] is marked as not verified.
+     */
+    private fun DiscoveredArchRule.verdictBaselineLine(): String? {
+        if (liveRule == null || executionPaths.isEmpty()) return null
+        val archUnit = executionPaths.map { it.baseline.archUnit }.distinct().sortedWith(nullsLast(naturalOrder()))
+            .map { version -> version?.let { baselineLabel(it.toString(), VersionBehaviorTable.isKnownArchUnit(it)) } ?: unknownBaseline() }
+        val javac = executionPaths.flatMap { it.baseline.javac.ifEmpty { listOf(null) } }.distinct().sortedWith(nullsLast(naturalOrder()))
+            .map { feature -> feature?.let { baselineLabel(it.toString(), VersionBehaviorTable.isKnownJavac(it)) } ?: unknownBaseline() }
+        return indented("overview.baseline", archUnit.distinct().joinToString(", "), javac.distinct().joinToString(", "))
+    }
+
+    private fun baselineLabel(
+        version: String,
+        known: Boolean,
+    ): String = if (known) version else ArchUnitLensBundle.message("overview.baseline.unverified", version)
+
+    private fun unknownBaseline(): String = ArchUnitLensBundle.message("overview.baseline.unknown")
 
     /** Without a rule call chain the polarity, predicate, and condition are placeholders, so they are neither shown nor searched. */
     private fun DiscoveredArchRule.hasRuleCallChain(): Boolean = descriptor.subject != SubjectKind.NotDetermined

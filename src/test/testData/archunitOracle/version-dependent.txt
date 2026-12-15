@@ -11,17 +11,23 @@
 #                 ArchitectureRules.java; absent when javac NN compiles the scenario but writes no class file for
 #                 the class, so that ArchUnit reports no violation for it
 #   lens-matches  the javac versions whose verdict ArchUnit Lens gives, as a comma-separated list, or none.
-#                 ArchUnit Lens reads no javac version yet (#142), so it gives one verdict for all of them.
-#                 ArchUnitOracleDifferentialTest recomputes this column from the live warnings.
+#                 ArchUnitOracleDifferentialTest recomputes this column from the live warnings, once per javac
+#                 version with a module SDK of that version. ArchUnit Lens reads the javac version from the module
+#                 SDK only for the behaviors in VersionBehaviorTable (#142); the other rows get one verdict for all.
 # The scenarios are compared with ArchUnit Lens at javac 21 in known-differences.txt; a verdict that
 # Lens misses only for another version has no entry there and is documented by this column alone.
 
 # JDK-8272564: since javac 18 a call of an Object method on an interface receiver records the interface
-# as owner, whatever --release says. Earlier javac versions record java.lang.Object. (#136, #142)
-codeAccessOwner/objectMethodOnInterfaceReceiver | no_Object_toString | com.example.access.ObjectMethodOnInterfaceReceiver | true | false | false | 21,25
-codeAccessOwner/objectMethodOnInterfaceReceiver | no_Runnable_toString | com.example.access.ObjectMethodOnInterfaceReceiver | false | true | true | 21,25
-codeAccessOwner/objectMethodOnInterfaceReceiverEquals | no_Object_equals | com.example.access.ObjectMethodOnInterfaceReceiverEquals | true | false | false | 21,25
-codeAccessOwner/objectMethodOnInterfaceReceiverEquals | no_CharSequence_equals | com.example.access.ObjectMethodOnInterfaceReceiverEquals | false | true | true | 21,25
+# as owner, whatever --release says. Earlier javac versions record java.lang.Object. ArchUnit Lens follows the
+# javac version of the module SDK. (#136, #142)
+codeAccessOwner/objectMethodOnInterfaceReceiver | no_Object_toString | com.example.access.ObjectMethodOnInterfaceReceiver | true | false | false | 17,21,25
+codeAccessOwner/objectMethodOnInterfaceReceiver | no_Runnable_toString | com.example.access.ObjectMethodOnInterfaceReceiver | false | true | true | 17,21,25
+codeAccessOwner/objectMethodOnInterfaceReceiverEquals | no_Object_equals | com.example.access.ObjectMethodOnInterfaceReceiverEquals | true | false | false | 17,21,25
+codeAccessOwner/objectMethodOnInterfaceReceiverEquals | no_CharSequence_equals | com.example.access.ObjectMethodOnInterfaceReceiverEquals | false | true | true | 17,21,25
+# The same owner decides the method call dependency of a package dependency ban. HandleOnInfraPort, which calls a
+# method that InfraPort declares, is the control.
+dependencyBan/objectMethodOnInterfaceReceiver | domain_must_not_depend_on_infrastructure | com.example.domain.EqualsOnInfraPort | false | true | true | 17,21,25
+dependencyBan/objectMethodOnInterfaceReceiver | domain_must_not_depend_on_infrastructure | com.example.domain.HandleOnInfraPort | true | true | true | 17,21,25
 
 # JDK-8164714: javac with a default target release of 25 makes the constructor of an inner class check its
 # outer instance with Objects.requireNonNull. No source line calls it, so ArchUnit Lens is silent. (#139, #142)

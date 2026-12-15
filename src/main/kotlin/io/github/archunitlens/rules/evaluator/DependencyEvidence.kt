@@ -8,7 +8,7 @@ import com.intellij.psi.PsiElement
  *
  * [isAccess] marks the accesses (`JavaAccess`): field accesses, calls, and method and constructor references, which
  * ArchUnit records with the owner javac writes into the instruction. The other kinds come from declarations and from
- * `instanceof` checks and class literals in code.
+ * `instanceof` checks and class literals in code. [CATCH_CLAUSE] is read by ArchUnit 1.5.0 and later only.
  */
 internal enum class DependencyCategory(val isAccess: Boolean) {
     FIELD_ACCESS(true),
@@ -26,6 +26,7 @@ internal enum class DependencyCategory(val isAccess: Boolean) {
     ANNOTATION_MEMBER(false),
     INSTANCEOF_CHECK(false),
     CLASS_LITERAL(false),
+    CATCH_CLAUSE(false),
 }
 
 /**

@@ -9,6 +9,7 @@ import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiArrayInitializerMemberValue
 import com.intellij.psi.PsiArrayType
 import com.intellij.psi.PsiCaseLabelElementList
+import com.intellij.psi.PsiCatchSection
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiClassOwner
@@ -68,7 +69,9 @@ private const val ITERATOR = "java.util.Iterator"
  * [ExactCodeAccessEvaluator.accessedField]), `instanceof` checks, and class literals, plus the calls javac
  * generates without a written owner: `close()` of try-with-resources, `iterator()` of an enhanced `for`, `ordinal()`
  * of an enum `switch`, and the accessors of a record pattern. Anything else that names a type, such as an import,
- * Javadoc, a local variable type, a cast, a type argument in code, or an array creation, leaves no dependency.
+ * Javadoc, a local variable type, a cast, a type argument in code, or an array creation, leaves no dependency. The type
+ * of a `catch` clause, which only ArchUnit 1.5.0 and later read ([CatchClauseDependencies]), comes as
+ * [DependencyCategory.CATCH_CLAUSE] for the caller to count or drop by the ArchUnit version.
  *
  * A dependency of a class on itself is dropped, as ArchUnit does, and so is every target without a stable binary
  * name or that does not resolve. Each element is resolved at most once per visit.
@@ -235,6 +238,12 @@ internal class DependencyEvidenceCollector(
         }
         iterable?.let { emit(origin, it, DependencyCategory.METHOD_CALL, iteratedValue) }
         emit(origin, DependencyTarget(ITERATOR, "java.util"), DependencyCategory.METHOD_CALL, iteratedValue)
+    }
+
+    override fun visitCatchSection(section: PsiCatchSection) {
+        val caught = CatchClauseDependencies.caughtClasses(section).ifEmpty { return }
+        val origin = section.codeOrigin() ?: return
+        caught.forEach { (caughtClass, anchor) -> classTarget(caughtClass)?.let { emit(origin, it, DependencyCategory.CATCH_CLAUSE, anchor) } }
     }
 
     override fun visitSwitchStatement(statement: PsiSwitchStatement) = enumSwitch(statement)

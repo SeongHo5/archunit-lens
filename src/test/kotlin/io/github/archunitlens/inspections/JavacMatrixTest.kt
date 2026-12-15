@@ -188,12 +188,29 @@ class JavacMatrixTest {
     @Test
     fun lensMatchColumnOfTheTableMustFollowTheLiveVerdict() {
         val row = row(javac17 = true, javac21 = false, javac25 = false, lensMatches = setOf(21, 25))
-        val silent = mapOf("family/case" to emptySet<RuleClass>())
-        val warns = mapOf("family/case" to setOf(RuleClass("rule", owner)))
+        val silent = JavacMatrix.VERSIONS.associateWith { mapOf("family/case" to emptySet<RuleClass>()) }
+        val warns = JavacMatrix.VERSIONS.associateWith { mapOf("family/case" to setOf(RuleClass("rule", owner))) }
 
         assertTrue(JavacMatrix.lensMatchFailures(listOf(row), silent).isEmpty())
 
         val failure = JavacMatrix.lensMatchFailures(listOf(row), warns).single()
         assertTrue(failure, failure.contains("ArchUnit Lens warns, which matches javac 17, but the table lists 21,25"))
+    }
+
+    @Test
+    fun lensVerdictOfEachJavacVersionIsComparedWithTheOracleVerdictOfThatVersion() {
+        val row = row(javac17 = true, javac21 = false, javac25 = false, lensMatches = setOf(21, 25))
+        val followsTheJdk = mapOf(
+            17 to mapOf("family/case" to setOf(RuleClass("rule", owner))),
+            21 to mapOf("family/case" to emptySet()),
+            25 to mapOf("family/case" to emptySet()),
+        )
+
+        assertEquals(setOf(17, 21, 25), JavacMatrix.matchingVersions(row, mapOf(17 to true, 21 to false, 25 to false)))
+        val failure = JavacMatrix.lensMatchFailures(listOf(row), followsTheJdk).single()
+        assertTrue(
+            failure,
+            failure.contains("ArchUnit Lens warns with JDK 17, is silent with JDK 21, is silent with JDK 25, which matches javac 17,21,25"),
+        )
     }
 }
