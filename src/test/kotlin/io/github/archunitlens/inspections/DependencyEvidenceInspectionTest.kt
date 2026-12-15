@@ -227,6 +227,27 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * javac removes the branch or operand that a constant condition does not select, and the right operand of `&&` and
+     * `||` that a constant left operand decides, so only the selected code and the code under a non-constant condition
+     * warn (#284). The removed code holds a call, a method reference, an anonymous class, a construction, a class
+     * literal, an `instanceof` check, and a field access.
+     */
+    fun testCodeThatJavacRemovesForAConstantConditionDoesNotWarnUnlikeTheSelectedCode() {
+        addShared("Flags.java")
+        configure("ConstantConditions.java")
+
+        assertEquals(
+            listOf(
+                "Holder.get().doIt()" to dependency("methodCall", INFRA),
+                "Infra.created =" to dependency("fieldAccess", INFRA),
+                "? null : Holder.get().name" to dependency("fieldAccess", INFRA),
+                "value instanceof Infra && DEBUG" to dependency("instanceofCheck", INFRA),
+            ).map { (context, message) -> highlightIn(context) to message },
+            warnings(),
+        )
+    }
+
     fun testAClassDoesNotDependOnItselfButOnItsArrayTypeAndFromItsNestedClasses() {
         configure("SelfReference.java")
 
@@ -355,6 +376,8 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "(InfraConstructed outer)" to "InfraConstructed",
             "outer.super()" to "super",
             "WithoutEnclosingInstance extends Inner" to "Inner",
+            "? null : Holder.get().name" to "name",
+            "value instanceof Infra && DEBUG" to "Infra",
         )
     }
 }

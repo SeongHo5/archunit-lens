@@ -4,6 +4,7 @@ import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
 import com.intellij.psi.JavaElementVisitor
+import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethodCallExpression
@@ -17,7 +18,9 @@ import io.github.archunitlens.inspections.DependencyPath
 import io.github.archunitlens.inspections.ResolutionCounts
 import io.github.archunitlens.inspections.countDependencyPathQueries
 import io.github.archunitlens.inspections.countInspectionResolutions
+import io.github.archunitlens.inspections.violatedRuleNames
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
+import io.github.archunitlens.rules.evaluator.ConstantConditionBranches
 import io.github.archunitlens.rules.evaluator.IntersectionCastWalks
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
@@ -44,6 +47,9 @@ import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
  * - `walkedQualifiers`, `walkedSources` ([IntersectionCastWalks]): receivers whose type javac may infer and sources of
  *   implicitly typed variables that were walked for casts to an intersection type. A file without such a cast has no
  *   walks; in a file with one, each receiver and each source is walked once, however many callers ask.
+ * - Constant condition evaluations ([ConstantConditionBranches]): conditions evaluated to tell whether javac removes a
+ *   reported element. Only elements that a rule reports are walked, each condition is evaluated once per pass, and
+ *   more dependency rules add none.
  *
  * A low reparse count is only correct if reuse was safe, so after each re-collection the tests also compare the cached
  * discoveries with those of a freshly constructed service (`assertCachedDiscoveriesMatchFreshCollection`).
@@ -209,6 +215,97 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         }
         assertEquals(readsOfOneRule, readsOfThreeRules)
     }
+
+    /**
+     * Issue #284: an element that a dependency rule reports walks up to its enclosing member for a constant condition
+     * that removes it. The walk adds no resolve of the reported elements, evaluates each condition once per pass however
+     * many rules apply, and evaluates no condition around an element that no rule reports.
+     */
+    fun testConstantConditionsAreEvaluatedOncePerPassOnlyForReportedElements() {
+        val synthetic = myFixture.addSyntheticArchProject(THIRTY_BY_FIFTEEN)
+        val service = project.service<ArchRuleProjectService>()
+        synthetic.assertEveryRuleIsLive(service)
+        val targetPackage = "com.example.infra0x1.infra0x6.infra1x1"
+        myFixture.addFileToProject(
+            "${targetPackage.replace('.', '/')}/Dependency.java",
+            "package $targetPackage; public class Dependency { public static int value; public static void run() {} }",
+        )
+        val oneRule = addConstantConditionTarget("com.example.domain0x1")
+        val threeRules = addConstantConditionTarget("com.example.domain0x1.domain0x6.domain1x1")
+        val noRule = addConstantConditionTarget("com.example.nodependency")
+        assertEquals(0, service.rulesForPackage("com.example.nodependency").count { it is PackageDependencyBanRule })
+
+        val withoutProblems = { counts: ResolutionCounts -> counts.copy(methodCallProblems = 0, methodCallWarnings = 0, problems = 0) }
+        assertEquals(withoutProblems(countInspectionResolutions(oneRule)), withoutProblems(countInspectionResolutions(threeRules)))
+
+        val ofOneRule = countConstantConditionWork(oneRule)
+        val ofThreeRules = countConstantConditionWork(threeRules)
+        // Only the selected else branch is reported: a call, a construction, and a field read per repetition.
+        assertEquals(DEPENDENCY_REFERENCES * 3, ofOneRule.problems)
+        assertEquals(DEPENDENCY_REFERENCES * 3 * 3, ofThreeRules.problems)
+        assertEquals("DEBUG is evaluated once, VERBOSE around unreported calls never", 1, ofOneRule.evaluations)
+        assertEquals(ofOneRule.evaluations, ofThreeRules.evaluations)
+        assertEquals(0, countConstantConditionWork(noRule).evaluations)
+    }
+
+    /**
+     * A class whose removed and selected branches of one constant condition each call, construct, and read
+     * `Dependency` [DEPENDENCY_REFERENCES] times, and whose unrelated calls sit under another constant condition.
+     */
+    private fun addConstantConditionTarget(packageName: String): PsiJavaFile = myFixture.addFileToProject(
+        "${packageName.replace('.', '/')}/Guarded.java",
+        buildString {
+            appendLine("package $packageName;")
+            appendLine()
+            appendLine("import com.example.infra0x1.infra0x6.infra1x1.Dependency;")
+            appendLine()
+            appendLine("class Guarded {")
+            appendLine("    static final boolean DEBUG = false;")
+            appendLine("    static final boolean VERBOSE = true;")
+            appendLine("    int counter;")
+            appendLine()
+            appendLine("    void run() {")
+            appendLine("        if (DEBUG) {")
+            repeat(DEPENDENCY_REFERENCES) { appendDependencyReferences() }
+            appendLine("        } else {")
+            repeat(DEPENDENCY_REFERENCES) { appendDependencyReferences() }
+            appendLine("        }")
+            appendLine("        if (VERBOSE) {")
+            repeat(SMALL_TARGET_REFERENCES) { appendLine("            helper();") }
+            appendLine("        }")
+            appendLine("    }")
+            appendLine()
+            appendLine("    void helper() {}")
+            appendLine("}")
+        },
+    ) as PsiJavaFile
+
+    private fun StringBuilder.appendDependencyReferences() {
+        appendLine("            Dependency.run();")
+        appendLine("            new Dependency();")
+        appendLine("            counter += Dependency.value;")
+    }
+
+    /**
+     * Runs one inspection pass over every reference, call, and construction of [file] and counts the problems and the
+     * evaluated conditions.
+     */
+    private fun countConstantConditionWork(file: PsiJavaFile): ConstantConditionWork {
+        var evaluations = 0
+        val removedCode = ConstantConditionBranches { expression ->
+            evaluations++
+            JavaPsiFacade.getInstance(project).constantEvaluationHelper.computeConstantExpression(expression)
+        }
+        val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
+        val visitor = ArchUnitLensInspection().buildVisitor(holder, ClassHierarchySession(), removedCode) as JavaElementVisitor
+        PsiTreeUtil.findChildrenOfType(file, PsiReferenceExpression::class.java).forEach(visitor::visitReferenceExpression)
+        PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java).forEach(visitor::visitMethodCallExpression)
+        PsiTreeUtil.findChildrenOfType(file, PsiNewExpression::class.java).forEach(visitor::visitNewExpression)
+        val problems = holder.results.sumOf { violatedRuleNames(it.descriptionTemplate).orEmpty().size }
+        return ConstantConditionWork(problems, evaluations)
+    }
+
+    private data class ConstantConditionWork(val problems: Int, val evaluations: Int)
 
     /**
      * Adds to [packageName] the types that `Declarations` depends on through its header, members, annotations with a

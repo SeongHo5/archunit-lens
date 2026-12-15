@@ -21,8 +21,11 @@ dependencyBan/enumSwitchWithoutConstants | domain_must_not_depend_on_infrastruct
 dependencyBan/recordPatternSwitch | domain_must_not_depend_on_infrastructure | com.example.domain.NestedDifferentRecords | archunit-only | #251: javac merges the cases of the same record type but keeps the instanceof checks of their different nested record types
 dependencyBan/recordPatternSwitch | domain_must_not_depend_on_infrastructure | com.example.domain.UnconditionalFirstComponent | archunit-only | #251: javac stops merging the cases of the same record type at a first component that matches every value and keeps the instanceof checks of the second components
 
-# Package dependency bans: code that javac compiles away although the source names a type (#284)
-dependencyBan/constantConditionBranch | domain_must_not_depend_on_infrastructure | com.example.domain.ConstantConditionBranch | lens-only | #284: javac drops the branch of an if statement whose condition is a constant false, with the call in it
+# Package dependency bans: code that javac's code generator skips after a constant operand of a condition that is not
+# a constant expression (#344)
+dependencyBan/generatorFoldedCondition | domain_must_not_depend_on_infrastructure | com.example.domain.ConstantRightOperandCondition | lens-only | #344: javac's code generator skips the then branch of if (call() && false)
+dependencyBan/generatorFoldedCondition | domain_must_not_depend_on_infrastructure | com.example.domain.NegatedConstantRightOperandElse | lens-only | #344: javac's code generator skips the else branch of if (call() || !false)
+dependencyBan/generatorFoldedCondition | domain_must_not_depend_on_infrastructure | com.example.domain.ConstantMiddleOperand | lens-only | #344: javac's code generator does not generate the operand after call() && false
 
 # Exact access owners: the order of an intersection that javac infers is not proven (#324)
 codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.AssignedVarCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown

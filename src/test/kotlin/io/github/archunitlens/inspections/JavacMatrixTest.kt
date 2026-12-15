@@ -157,6 +157,27 @@ class JavacMatrixTest {
     }
 
     @Test
+    fun classWithoutClassFileInAnOlderJavacIsWrittenAsAbsentAndCountsAsNotViolated() {
+        val local = "$owner\$1"
+        val onlyIn25 = matrix(true, true, true) + (25 to verdicts("25.0.2", "rule\t$owner\ttrue", "rule\t$local\ttrue"))
+        val table = JavacMatrix.parseTable(listOf("family/case | rule | $local | absent | absent | true | 17,21"))
+        val row = table.single()
+
+        assertEquals(mapOf(17 to false, 21 to false, 25 to true), row.violatedByJavac)
+        assertEquals(setOf(17, 21), row.absentInJavac)
+        assertEquals("family/case | rule | $local | absent | absent | true | 17,21", row.toEntry())
+        assertTrue(row.isVersionDependent)
+        assertEquals(setOf(17, 21), JavacMatrix.matchingVersions(row, lensViolated = false))
+        assertTrue(JavacMatrix.oracleFailures(onlyIn25, table).isEmpty())
+
+        val unlisted = JavacMatrix.oracleFailures(onlyIn25, emptyList()).single()
+        assertTrue(unlisted, unlisted.contains("family/case | rule | $local | absent | absent | true | <javac versions Lens matches>"))
+        val present = JavacMatrix.oracleFailures(matrix(true, true, true), listOf(row.copy(className = owner)))
+        assertEquals(2, present.size)
+        assertTrue(present.first(), present.first().contains("the table expects no class file, the ArchUnit oracle gives violated=true"))
+    }
+
+    @Test
     fun versionsThatAgreeWithTheLensVerdictAreTheMatches() {
         val row = row(javac17 = true, javac21 = false, javac25 = false, lensMatches = setOf(21, 25))
 

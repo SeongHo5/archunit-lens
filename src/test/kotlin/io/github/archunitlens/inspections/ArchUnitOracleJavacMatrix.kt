@@ -5,7 +5,9 @@ package io.github.archunitlens.inspections
  * compiled with each javac version, and which of those versions ArchUnit Lens agrees with.
  *
  * [violatedByJavac] is keyed by the major version of javac; the value is `null` for a javac that does not
- * compile the scenario (`-` in the table). [lensMatchesJavac] is empty when ArchUnit Lens agrees with none of them.
+ * compile the scenario (`-` in the table). [absentInJavac] holds the versions that compile the scenario but write no
+ * class file for [className] (`absent` in the table); ArchUnit reports no violation for a class it does not import, so
+ * their value is `false`. [lensMatchesJavac] is empty when ArchUnit Lens agrees with none of them.
  */
 internal data class VersionedVerdict(
     val scenario: String,
@@ -13,6 +15,7 @@ internal data class VersionedVerdict(
     val className: String,
     val violatedByJavac: Map<Int, Boolean?>,
     val lensMatchesJavac: Set<Int>,
+    val absentInJavac: Set<Int> = emptySet(),
 ) {
     val key: ScenarioVerdict get() = ScenarioVerdict(scenario, RuleClass(rule, className))
 
@@ -20,10 +23,17 @@ internal data class VersionedVerdict(
     val isVersionDependent: Boolean get() = violatedByJavac.values.filterNotNull().toSet().size > 1
 
     fun toEntry(): String = listOf(scenario, rule, className).plus(
-        JavacMatrix.VERSIONS.map { violatedByJavac[it]?.toString() ?: JavacMatrix.NOT_COMPILED },
+        JavacMatrix.VERSIONS.map(::cell),
     ).plus(
         lensMatchesJavac.sorted().joinToString(",").ifEmpty { JavacMatrix.NO_MATCH },
     ).joinToString(" | ")
+
+    /** The table cell of javac [version]. */
+    fun cell(version: Int): String = if (version in absentInJavac) {
+        JavacMatrix.ABSENT
+    } else {
+        violatedByJavac[version]?.toString() ?: JavacMatrix.NOT_COMPILED
+    }
 }
 
 /** A [RuleClass] verdict qualified with the corpus scenario it belongs to. */
@@ -40,6 +50,7 @@ internal object JavacMatrix {
     const val VERSION_TABLE_FILE = "version-dependent.txt"
     const val NO_MATCH = "none"
     const val NOT_COMPILED = "-"
+    const val ABSENT = "absent"
     val VERSIONS = listOf(17, 21, 25)
     private const val FIELD_SEPARATOR = '|'
     private const val COMMENT_PREFIX = "#"
@@ -54,8 +65,10 @@ internal object JavacMatrix {
                     "$VERSION_TABLE_FILE:${index + 1}: expected " +
                         "'scenario | rule | class | ${VERSIONS.joinToString(" | ") { "javac$it" }} | lens-matches', got: $line"
                 }
-                val violated = VERSIONS.indices.associate { VERSIONS[it] to parseViolated(fields[3 + it], index) }
-                VersionedVerdict(fields[0], fields[1], fields[2], violated, parseLensMatches(fields.last(), index))
+                val cells = VERSIONS.indices.associate { VERSIONS[it] to fields[3 + it] }
+                val absent = cells.filterValues { it == ABSENT }.keys
+                val violated = cells.mapValues { (version, cell) -> if (version in absent) false else parseViolated(cell, index) }
+                VersionedVerdict(fields[0], fields[1], fields[2], violated, parseLensMatches(fields.last(), index), absent)
             }
         val repeated = table.groupingBy { it.key }.eachCount().filterValues { it > 1 }.keys
         require(repeated.isEmpty()) { "$VERSION_TABLE_FILE lists a verdict more than once: ${repeated.joinToString()}" }
@@ -66,7 +79,8 @@ internal object JavacMatrix {
      * Returns one message per reason the oracle verdicts of the javac versions disagree with [table]: a file that
      * a different javac produced, a row whose verdict differs, and a verdict that differs between versions
      * without a row. A javac that skips a scenario as too old for it gives no verdict, which the table writes as `-`
-     * and which counts as no difference.
+     * and which counts as no difference. A javac that compiles the scenario but writes no class file for the class gives
+     * no verdict either, which the table writes as `absent`.
      */
     fun oracleFailures(
         verdictsByJavac: Map<Int, OracleVerdicts>,
@@ -86,8 +100,15 @@ internal object JavacMatrix {
         table.forEach { row ->
             VERSIONS.forEach { version ->
                 val actual = byVersion.getValue(version)[row.key]
-                val expected = row.violatedByJavac.getValue(version)
                 val skipped = row.scenario in skippedByVersion.getValue(version)
+                if (version in row.absentInJavac) {
+                    if (actual != null || skipped) {
+                        failures += "javac $version: ${row.scenario} | ${row.rule} | ${row.className}: the table expects no class " +
+                            "file, the ArchUnit oracle gives ${actual?.let { "violated=$it" } ?: "a skipped scenario"}."
+                    }
+                    return@forEach
+                }
+                val expected = row.violatedByJavac.getValue(version)
                 if (actual != expected || (expected == null && !skipped)) {
                     failures += "javac $version: ${row.scenario} | ${row.rule} | ${row.className}: the table expects " +
                         "${expected?.let { "violated=$it" } ?: "a skipped scenario"}, the ArchUnit oracle gives " +
@@ -100,9 +121,12 @@ internal object JavacMatrix {
             val violated = VERSIONS.associateWith { byVersion.getValue(it)[key] }
             val compiledBy = VERSIONS.filterNot { key.scenario in skippedByVersion.getValue(it) }
             if (compiledBy.map { violated.getValue(it) }.toSet().size > 1) {
+                val cells = VERSIONS.map { version ->
+                    violated.getValue(version)?.toString() ?: if (version in compiledBy) ABSENT else NOT_COMPILED
+                }
                 failures += "Unlisted version-dependent verdict. List it in $VERSION_TABLE_FILE as:\n    " +
                     "${key.scenario} | ${key.verdict.rule} | ${key.verdict.className} | " +
-                    "${violated.values.joinToString(" | ") { it?.toString() ?: NOT_COMPILED }} | <javac versions Lens matches>"
+                    "${cells.joinToString(" | ")} | <javac versions Lens matches>"
             }
         }
         return failures
@@ -130,7 +154,7 @@ internal object JavacMatrix {
     /** Describes, per row, the javac versions ArchUnit Lens matches; printed so that a passing run shows them. */
     fun summary(table: List<VersionedVerdict>): String = table.filter { it.isVersionDependent }.joinToString("\n") { row ->
         "  ${row.scenario} ${row.rule} ${row.className}: " +
-            VERSIONS.joinToString(" ") { "javac$it=${row.violatedByJavac.getValue(it) ?: NOT_COMPILED}" } +
+            VERSIONS.joinToString(" ") { "javac$it=${row.cell(it)}" } +
             "; ArchUnit Lens matches javac ${row.lensMatchesJavac.sorted().joinToString(",").ifEmpty { NO_MATCH }}"
     }
 

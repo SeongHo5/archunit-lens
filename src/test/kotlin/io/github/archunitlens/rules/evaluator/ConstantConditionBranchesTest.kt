@@ -1,0 +1,74 @@
+package io.github.archunitlens.rules.evaluator
+
+import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiExpression
+import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+
+/**
+ * Issue #284: which calls javac removes for a constant condition, by their method name. Every case that is removed
+ * sits next to a `kept` call under the same condition or a condition that is not known to be constant.
+ */
+class ConstantConditionBranchesTest : BasePlatformTestCase() {
+    fun testRemovedBranchesAndOperandsFollowTheConditionThatJavacReduces() {
+        myFixture.addFileToProject(
+            "com/example/Other.java",
+            "package com.example; public class Other { public static final boolean ON = true; public static final int LEVEL = 2; }",
+        )
+        myFixture.configureByText(
+            "Sample.java",
+            """
+            package com.example;
+
+            class Sample {
+                static final boolean DEBUG = false;
+                static boolean verbose;
+                static final Object PICKED = DEBUG ? removedInInitializer() : keptInInitializer();
+
+                void run(boolean flag) {
+                    if (DEBUG) removedThen(); else keptElse();
+                    if (Other.ON) keptThen(); else removedElse();
+                    if (((DEBUG))) removedParenthesized();
+                    if (!Other.ON || Other.LEVEL > 3) removedComposed();
+                    if (DEBUG && removedInCondition()) removedAfterReducedCondition();
+                    if (!(DEBUG && removedInNegatedCondition())) keptAfterNegation(); else removedAfterNegation();
+                    if (verbose) keptUnderField();
+                    if (flag) keptUnderParameter();
+                    final boolean local = false;
+                    if (local) removedUnderLocal();
+                    boolean effectivelyFinal = false;
+                    if (effectivelyFinal) keptUnderEffectivelyFinalLocal();
+                    final boolean fromParameter = flag;
+                    if (fromParameter) keptUnderFinalLocalWithoutConstant();
+                    boolean a = Other.ON && DEBUG && removedThird() || keptAfterOr();
+                    boolean b = flag && keptAfterUnknown();
+                    boolean c = keptFirst() || Other.ON;
+                    Object d = Other.ON ? keptSelected() : removedUnselected();
+                    if (DEBUG) {
+                        Runnable task = () -> removedInLambda();
+                        class Local { void go() { removedInLocalClass(); } }
+                        new Object() { void go() { removedInAnonymousClass(); } };
+                    }
+                    Runnable later = () -> { if (DEBUG) removedInsideLambda(); else keptInsideLambda(); };
+                }
+            }
+            """.trimIndent(),
+        )
+        val evaluated = mutableListOf<PsiExpression>()
+        val branches = ConstantConditionBranches { expression ->
+            evaluated += expression
+            JavaPsiFacade.getInstance(project).constantEvaluationHelper.computeConstantExpression(expression)
+        }
+        val calls = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiMethodCallExpression::class.java)
+
+        val removed = calls.filter(branches::isRemoved).map { it.methodExpression.referenceName }
+
+        assertEquals(calls.map { it.methodExpression.referenceName }.filter { it.orEmpty().startsWith("removed") }, removed)
+        assertEquals(13, calls.count { it.methodExpression.referenceName.orEmpty().startsWith("kept") })
+        assertEquals("each condition is evaluated once", evaluated.size, evaluated.toSet().size)
+        val evaluations = evaluated.size
+        calls.forEach(branches::isRemoved)
+        assertEquals("a second walk evaluates nothing again", evaluations, evaluated.size)
+    }
+}
