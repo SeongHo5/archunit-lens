@@ -75,8 +75,19 @@ SOURCE retention 경로는 일치나 annotation 제거 fix를 만들지 않습�
 소스의 non-static member constructor는 바로 바깥 클래스 타입을 첫 JVM parameter로 포함합니다. compiled inner constructor의 시그니처를 확정할 수 없으면 warning을 만들지 않습니다.
 Package scope는 literal/Java 상수 <code>@AnalyzeClasses(packages = ...)</code>와 해석 가능한
 <code>packagesOf</code> class literal의 package를 합칩니다. bare annotation이나 빈 배열은 rule을 실행하는 test class의 package를 사용합니다.
-해석할 수 없는 범위 원소, 비어 있지 않은 location provider/import option/개별 클래스, 전체 classpath import가 있으면
-rule 전체를 metadata로만 보존합니다. 프로젝트 provider와 option은 실행하지 않습니다.
+해석할 수 없는 범위 원소, 비어 있지 않은 location provider/개별 클래스, 사용자 정의이거나 해석할 수 없는 import option,
+전체 classpath import가 있으면 rule 전체를 metadata로만 보존합니다. 프로젝트 provider와 option은 실행하지 않습니다.
+</p>
+<p>
+ArchUnit 기본 import option(<code>ImportOption.DoNotIncludeTests</code>, <code>OnlyIncludeTests</code>,
+<code>DoNotIncludeGradleTestFixtures</code>, <code>DoNotIncludeJars</code>, <code>DoNotIncludeArchives</code>,
+<code>DoNotIncludePackageInfos</code>)은 파일의 source root로 판정해 적용합니다. ArchUnit은 이 option을 class 파일 위치로
+판정하므로, 모든 build(Maven, Gradle, IntelliJ IDEA 자체 build)와 project model의 module output 디렉터리가 그 파일의 class를 option이 포함하는 위치에 둘 때만
+ArchUnit 1.4.1과 1.5의 pattern 모두로 경고합니다. <code>DoNotIncludeTests</code>에서는 <code>src/test/java</code>의 파일,
+<code>OnlyIncludeTests</code>에서는 <code>src/main/java</code>의 파일에 경고하지 않고, <code>src/integrationTest/java</code> 같은
+다른 test source set이나 <code>src/&lt;source set&gt;/&lt;language&gt;</code> 구조가 아닌 source root의 파일에는 둘 다 경고하지
+않습니다. <code>DoNotIncludeJars</code>나 <code>DoNotIncludeArchives</code>에서는 다른 build project가 test classpath에 JAR로
+올라갈 수 있으므로 test class와 같은 build project의 파일에만 경고합니다. Rule Overview는 범위와 함께 option을 보여 줍니다.
 </p>
 <p>
 rule은 ArchUnit JUnit 5 engine처럼 그 rule을 실행하는 test class 범위의 합집합에 적용됩니다.
