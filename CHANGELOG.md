@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-15
+## [0.5.0] - 2026-12-16
 
 Minor release focused on warnings that follow the project: rules of test classes that use ArchUnit's built-in import options are now evaluated, verdicts that differ between ArchUnit and javac versions follow the versions of the project, and code that javac removes for a constant condition no longer gets warnings.
 
