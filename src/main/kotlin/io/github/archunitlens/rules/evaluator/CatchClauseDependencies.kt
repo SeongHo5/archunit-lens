@@ -22,10 +22,10 @@ import com.intellij.psi.util.PsiUtil
  * ArchUnit imports a try-catch block only when the first instruction of the `try` range carries a line number, and javac
  * writes a line number only for an instruction on another line than the previous line number. A block is therefore
  * certain to be imported only when the first instruction comes from code that nothing else shares a line with: the first
- * resource of a try-with-resources, or else the first statement of the `try` block, which must be a statement that
- * compiles to code, preceded by nothing but the `try` header, on a line that does not end the `try` statement, with
- * nothing but indentation before `try` on its line. Any other clause yields nothing. This assumes the line numbers
- * that javac writes by default; a build with `-g:none` leaves ArchUnit no try-catch block.
+ * resource of a try-with-resources, or else the first statement of the `try` block, which must be a statement whose
+ * code javac keeps in the `try` range, preceded by nothing but the `try` header, on a line that does not end the `try`
+ * statement, with nothing but indentation before `try` on its line. Any other clause yields nothing. This assumes the
+ * line numbers that javac writes by default; a build with `-g:none` leaves ArchUnit no try-catch block.
  */
 internal object CatchClauseDependencies {
     /** The class of each type of [section] with the type element that names it, or nothing when the block may be skipped. */
@@ -56,11 +56,16 @@ internal object CatchClauseDependencies {
             text.hasLineBreak(startEnd, textRange.endOffset)
     }
 
-    /** The element whose code javac compiles first into the `try` range, or `null` when it may compile to nothing. */
+    /**
+     * The element whose code javac compiles first into the `try` range, or `null` when that range may hold no code. javac
+     * leaves the jump of a `return` without a value, a `break`, and a `continue` out of the range, so a block of only
+     * such a statement has no exception table entry; of a `return` with a value, the range keeps the code of the value.
+     */
     private fun PsiTryStatement.firstCode(): PsiElement? {
         resourceList?.let { resources -> return resources.firstOrNull() as? PsiResourceVariable }
         return when (val first = tryBlock?.statements?.firstOrNull()) {
-            is PsiExpressionStatement, is PsiReturnStatement, is PsiThrowStatement -> first
+            is PsiExpressionStatement, is PsiThrowStatement -> first
+            is PsiReturnStatement -> first.takeIf { it.returnValue != null }
             // javac may compile a constant initializer to nothing.
             is PsiDeclarationStatement -> first.takeIf { statement ->
                 val variable = statement.declaredElements.firstOrNull() as? PsiLocalVariable

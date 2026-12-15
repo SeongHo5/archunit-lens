@@ -189,6 +189,27 @@ class VersionDependentVerdictInspectionTest : BasePlatformTestCase() {
         }
     }
 
+    /**
+     * A JAR overwritten in place with another ArchUnit release keeps its URL and, here, its length; its new modification
+     * stamp makes the version be read again.
+     */
+    fun testArchUnitJarOverwrittenInPlaceIsReadAgain() {
+        val service = addCatchFixture()
+        val jar = archUnitLookalikeJar("1.4.1")
+
+        module.withJarLibrary(testRootDisposable, "ArchUnit", jar) {
+            assertEquals(ArchUnitVersion(1, 4, 1), dependencyRuleBaseline().archUnit)
+            assertEquals(listOf("report: method call"), dependencyWarnings(service))
+
+            val length = jar.length()
+            writeArchUnitLookalikeJar(jar, archUnitManifest("1.5.1"))
+            assertEquals(length, jar.length())
+            VfsUtil.markDirtyAndRefresh(false, true, true, checkNotNull(LocalFileSystem.getInstance().refreshAndFindFileByIoFile(jar)))
+            assertEquals(ArchUnitVersion(1, 5, 1), dependencyRuleBaseline().archUnit)
+            assertEquals(listOf("InfraException: catch clause", "report: method call"), dependencyWarnings(service))
+        }
+    }
+
     /** ArchUnit 1.4 reads no catch clause, so the inspection does not read one either; ArchUnit 1.5 makes it read them. */
     fun testCatchClausesAreReadOnlyForAnArchUnitThatReadsThem() {
         val service = addCatchFixture()

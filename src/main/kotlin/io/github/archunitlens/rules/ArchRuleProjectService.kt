@@ -598,9 +598,10 @@ private sealed interface MemberStatus {
 }
 
 /**
- * The paths of an [ExecutionGraphResult] with the module of each path's test class and that module's [VerdictBaseline],
- * looked up once per file in this collection. The graph itself holds no module, so a root change that moves a file to
- * another module, or that changes a module SDK or library, changes only this step, which every collection repeats.
+ * The paths of an [ExecutionGraphResult] with the module of each path's test class, looked up once per file in this
+ * collection, and that module's [VerdictBaseline], looked up once per module in this collection. The graph itself holds
+ * no module, so a root change that moves a file to another module, or that changes a module SDK or library, and a module
+ * rename change only this step, which every collection repeats.
  */
 private class ExecutionPathsWithModules(
     private val graph: ExecutionGraphResult,
@@ -608,12 +609,13 @@ private class ExecutionPathsWithModules(
     private val baselines: VerdictBaselines,
 ) {
     private val modules = HashMap<String, String?>()
+    private val baselineByModule = HashMap<String?, VerdictBaseline>()
     private val resolved = HashMap<DeclaredRuleKey, List<ExecutionPath>>()
 
     fun pathsOf(member: RuleMemberIdentity): List<ExecutionPath> = resolved.getOrPut(member.key) {
         graph.paths[member.key].orEmpty().map { path ->
             val module = moduleOf(path.runnableFileUrl)
-            path.copy(module = module, baseline = baselines.of(module))
+            path.copy(module = module, baseline = baselineByModule.getOrPut(module) { baselines.of(module) })
         }
     }
 

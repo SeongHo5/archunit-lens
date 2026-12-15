@@ -8,14 +8,13 @@ import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.projectRoots.JavaSdk
 import com.intellij.openapi.roots.ModuleRootManager
-import com.intellij.openapi.roots.ProjectRootModificationTracker
+import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import com.intellij.util.lang.JavaVersion
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicReference
 import java.util.jar.Attributes
 import java.util.jar.JarFile
 import java.util.jar.Manifest
@@ -24,14 +23,19 @@ private const val CLASS_FILE_IMPORTER = "com/tngtech/archunit/core/importer/Clas
 private const val ARCHUNIT_IMPLEMENTATION_TITLE = "com.tngtech.archunit"
 private val LOG = logger<ProjectToolVersions>()
 
-/**
- * The [VerdictBaseline] of a module as [ProjectToolVersions.baselineOf] read it. [complete] is `false` when a manifest
- * could not be read, so the baseline holds an unknown that a later read may resolve and must not be kept.
- */
-internal data class BaselineRead(
-    val baseline: VerdictBaseline,
-    val complete: Boolean,
-)
+/** What a library root on a test runtime classpath holds, as [ProjectToolVersions.contentOf] reads it. */
+internal sealed interface LibraryRootContent {
+    /** A root without the class file importer of ArchUnit. */
+    data object NoArchUnit : LibraryRootContent
+
+    /** A root with the class file importer of ArchUnit, of [version], or `null` when its manifest names no release. */
+    data class ArchUnit(
+        val version: ArchUnitVersion?,
+    ) : LibraryRootContent
+
+    /** A root with the class file importer of ArchUnit whose manifest cannot be read; a later read may succeed. */
+    data object UnreadableArchUnit : LibraryRootContent
+}
 
 /**
  * Reads the versions of javac and ArchUnit that [VersionBehaviorTable] needs from the project model.
@@ -58,9 +62,9 @@ internal object ProjectToolVersions {
     /** The feature version that a JDK version string such as `java version "17.0.2"` names. */
     fun javacFeatureOf(versionString: String?): Int? = versionString?.let(JavaVersion::tryParse)?.feature
 
-    /** The [VerdictBaseline] of the test classes in [module]. */
+    /** The javac versions of [module] and of the modules it depends on, which compile its test runtime classpath. */
     @RequiresReadLock
-    fun baselineOf(module: Module): BaselineRead {
+    fun javacOfClasspath(module: Module): List<Int?> {
         val modules = linkedSetOf(module)
         ModuleRootManager.getInstance(module)
             .orderEntries()
@@ -71,33 +75,26 @@ internal object ProjectToolVersions {
                 modules.add(it)
                 true
             }
-        val javac = modules.mapTo(HashSet(), ::javacOf).sortedWith(nullsLast(naturalOrder()))
-        val (archUnit, complete) = archUnitOf(module)
-        return BaselineRead(VerdictBaseline(archUnit, javac), complete)
+        return modules.mapTo(HashSet(), ::javacOf).sortedWith(nullsLast(naturalOrder()))
     }
 
-    /**
-     * The ArchUnit on the test runtime classpath of [module], or `null` when there is none or it is unknown, and whether
-     * every ArchUnit manifest could be read.
-     */
-    private fun archUnitOf(module: Module): Pair<ArchUnitVersion?, Boolean> {
-        val roots = ModuleRootManager.getInstance(module)
-            .orderEntries()
-            .recursively()
-            .withoutSdk()
-            .librariesOnly()
-            .classes()
-            .roots
-        val versions = HashSet<ArchUnitVersion?>()
-        var complete = true
-        roots.forEach { root ->
-            ProgressManager.checkCanceled()
-            if (root.findFileByRelativePath(CLASS_FILE_IMPORTER) == null) return@forEach
-            val manifest = readManifest(root)
-            if (manifest == null) complete = false
-            versions += manifest?.let(::archUnitVersion)
-        }
-        return versions.singleOrNull() to complete
+    /** The library roots on the test runtime classpath of [module]. */
+    @RequiresReadLock
+    fun libraryRootsOf(module: Module): Array<VirtualFile> = ModuleRootManager.getInstance(module)
+        .orderEntries()
+        .recursively()
+        .withoutSdk()
+        .librariesOnly()
+        .classes()
+        .usingCache()
+        .roots
+
+    /** Whether [root] holds ArchUnit and, if so, the version that its manifest names. */
+    @RequiresReadLock
+    fun contentOf(root: VirtualFile): LibraryRootContent {
+        if (root.findFileByRelativePath(CLASS_FILE_IMPORTER) == null) return LibraryRootContent.NoArchUnit
+        val manifest = readManifest(root) ?: return LibraryRootContent.UnreadableArchUnit
+        return LibraryRootContent.ArchUnit(archUnitVersion(manifest))
     }
 
     /** The main attributes of the manifest of [root]; empty when it has none, `null` when it cannot be read. */
@@ -118,28 +115,50 @@ internal object ProjectToolVersions {
 }
 
 /**
- * The [VerdictBaseline] of each module, read once per state of the project roots. A module SDK, a library, or a module
- * dependency that changes also changes the project roots, so a new state reads every baseline again. A baseline with a
- * manifest that could not be read is read again on the next request. Only names and versions are held.
+ * The [VerdictBaseline] of a module, read from the project model on every request; only what each library JAR holds is
+ * kept, under the URL of its root and the modification stamp and length of the JAR file.
+ *
+ * The module is found by its name, and its SDKs and library roots are read from it, on every request: a module rename
+ * changes no project root, so anything kept under a module name could give a module the versions of the module that
+ * had its name before. A JAR overwritten in place gets a new modification stamp and is read again. A root that is no
+ * JAR, such as a directory of classes, and a manifest that cannot be read are not kept. Only URLs, stamps, and versions
+ * are held.
  */
 internal class VerdictBaselines(private val project: Project) {
-    private val cache = AtomicReference(Snapshot(rootModificationCount = -1))
+    private val jars = ConcurrentHashMap<String, KeptJar>()
 
     @RequiresReadLock
     fun of(moduleName: String?): VerdictBaseline {
-        if (moduleName == null) return VerdictBaseline.UNKNOWN
-        val count = ProjectRootModificationTracker.getInstance(project).modificationCount
-        val snapshot = cache.get().takeIf { it.rootModificationCount == count }
-            ?: Snapshot(count).also { cache.set(it) }
-        snapshot.byModule[moduleName]?.let { return it }
-        // Read outside the map, so other readers of the same module neither wait for the JAR reads nor block cancellation.
-        val read = ModuleManager.getInstance(project).findModuleByName(moduleName)?.let(ProjectToolVersions::baselineOf)
-            ?: BaselineRead(VerdictBaseline.UNKNOWN, complete = true)
-        if (!read.complete) return read.baseline
-        return snapshot.byModule.putIfAbsent(moduleName, read.baseline) ?: read.baseline
+        val module = moduleName?.let(ModuleManager.getInstance(project)::findModuleByName) ?: return VerdictBaseline.UNKNOWN
+        val versions = HashSet<ArchUnitVersion?>()
+        ProjectToolVersions.libraryRootsOf(module).forEach { root ->
+            ProgressManager.checkCanceled()
+            when (val content = contentOf(root)) {
+                LibraryRootContent.NoArchUnit -> Unit
+                is LibraryRootContent.ArchUnit -> versions += content.version
+                LibraryRootContent.UnreadableArchUnit -> versions += null
+            }
+        }
+        return VerdictBaseline(versions.singleOrNull(), ProjectToolVersions.javacOfClasspath(module))
     }
 
-    private class Snapshot(val rootModificationCount: Long) {
-        val byModule = ConcurrentHashMap<String, VerdictBaseline>()
+    private fun contentOf(root: VirtualFile): LibraryRootContent {
+        val jar = VfsUtilCore.getVirtualFileForJar(root) ?: return ProjectToolVersions.contentOf(root)
+        val state = JarState(jar.modificationStamp, jar.length)
+        jars[root.url]?.takeIf { it.state == state }?.let { return it.content }
+        // Read outside the map, so other readers of the same JAR neither wait for the read nor block cancellation.
+        val content = ProjectToolVersions.contentOf(root)
+        if (content != LibraryRootContent.UnreadableArchUnit) jars[root.url] = KeptJar(state, content)
+        return content
     }
+
+    private data class JarState(
+        val modificationStamp: Long,
+        val length: Long,
+    )
+
+    private class KeptJar(
+        val state: JarState,
+        val content: LibraryRootContent,
+    )
 }
