@@ -50,7 +50,7 @@ Live rules require a uniquely resolved static entry-point declaration owned by `
 
 The initial live-warning subset includes:
 
-- package dependency bans for `resideInAPackage(...)` / `resideInAnyPackage(...)`, reported where ArchUnit reads a dependency from the class file: supertypes, field, method, and constructor signatures, retained annotations, accesses with the owner javac records, `instanceof` checks, and class literals
+- package dependency bans for `resideInAPackage(...)` / `resideInAnyPackage(...)`, reported where ArchUnit reads a dependency from the class file: supertypes, field, method, and constructor signatures, retained annotations, accesses with the owner javac records, `instanceof` checks, and class literals, and, when the module's ArchUnit is 1.5.0 or later, the type of a `catch` clause
 - class suffix rules
 - forbidden annotations: `noClasses()` with any supported class selector, or none, and the single condition `beAnnotatedWith(...)`
 - annotation exclusivity
@@ -150,6 +150,7 @@ Use **Settings | Tools | ArchUnit Lens** for per-rule-family enable/disable, ove
 - Supported IDEs: IntelliJ IDEA 2025.3 (build 253) and later. The [compatibility policy](docs/compatibility-policy.md) defines the supported range and when support for a version ends.
 - Gradle toolchain and GitHub Actions CI: use JDK 21.
 - ArchUnit reference sources are pinned by the `archunit` version in `gradle/libs.versions.toml` and unpacked only for local DSL analysis; ArchUnit is not on the plugin compile/runtime classpath.
+- Verdicts that differ between ArchUnit or javac versions follow the versions of your project: the ArchUnit JAR on the classpath of the module whose test class runs the rule (ArchUnit 1.5.1 and earlier supported) and the module SDK as the javac version (javac 8 to 25 supported). When a version is unknown or outside that range, only the verdicts that depend on it are unknown and produce no warning. The Rule Overview shows each rule's **Verdict baseline**. See [Version-dependent verdicts](docs/rule-support-matrix.md#version-dependent-verdicts).
 
 ```sh
 ./gradlew runIde

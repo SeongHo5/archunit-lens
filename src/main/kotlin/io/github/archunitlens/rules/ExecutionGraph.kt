@@ -30,7 +30,8 @@ data class InclusionStep(
  *
  * The engine imports only classes on the classpath of the JVM it runs in, which is the test runtime classpath of the
  * module of [runnableFileUrl]. Discovery sets that [module] by name on every collection; it is `null` until then and
- * when the file no longer belongs to a module, and such a path imports no file, see [importsFile].
+ * when the file no longer belongs to a module, and such a path imports no file, see [importsFile]. Discovery sets the
+ * [baseline] of that module with it.
  */
 data class ExecutionPath(
     val runnableClass: String,
@@ -40,6 +41,7 @@ data class ExecutionPath(
     val inclusionCycle: Boolean = false,
     val runnableFileUrl: String = "",
     val module: String? = null,
+    val baseline: VerdictBaseline = VerdictBaseline.UNKNOWN,
 )
 
 /**

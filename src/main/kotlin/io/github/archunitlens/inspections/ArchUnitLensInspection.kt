@@ -9,6 +9,7 @@ import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnonymousClass
+import com.intellij.psi.PsiCatchSection
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiElement
@@ -47,12 +48,14 @@ import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.VersionBehaviorTable
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
 import io.github.archunitlens.rules.evaluator.ConstantConditionBranches
 import io.github.archunitlens.rules.evaluator.DeclarationAnnotationFacts
+import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.DependencyEvidence
 import io.github.archunitlens.rules.evaluator.DependencyEvidenceCollector
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
@@ -133,7 +136,10 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val codeAccessReporter = CodeAccessReporter(reporter)
         // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
         val dependencies = dependencyRules.takeIf { it.isNotEmpty() }
-            ?.let { DependencyEvidenceCollector(DependencyReporter(reporter, it, removedCode)::report) }
+            ?.let { rules ->
+                val catchCountingRules = rules.filterTo(HashSet()) { fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it) }
+                DependencyEvidenceCollector(DependencyReporter(reporter, rules, removedCode, catchCountingRules)::report)
+            }
         val memberClassPredicateCache = ClassPredicateEvaluationCache { aClass, classPackageName, predicate ->
             ClassSubjectEvaluator.matchesPredicate(aClass, classPackageName, predicate, hierarchySession)
         }
@@ -236,6 +242,10 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
             override fun visitResourceList(resourceList: PsiResourceList) {
                 reporter.collect { dependencies?.visitResourceList(resourceList) }
+            }
+
+            override fun visitCatchSection(section: PsiCatchSection) {
+                reporter.collect { dependencies?.visitCatchSection(section) }
             }
 
             override fun visitForeachStatement(statement: PsiForeachStatement) {
@@ -494,12 +504,14 @@ class ArchUnitLensInspection : LocalInspectionTool() {
  * Reports each dependency on every rule whose target packages it matches, at most once per element and rule, through
  * [reporter], so rules that report the same dependency on one element share a warning. All rules share one
  * collection, so each element is resolved once however many rules apply. A dependency that a rule matches is dropped
- * when javac removes its element for a constant condition ([removedCode]).
+ * when javac removes its element for a constant condition ([removedCode]). A `catch` clause type counts only for the
+ * [catchCountingRules], whose ArchUnit reads it.
  */
 private class DependencyReporter(
     private val reporter: ViolationReporter,
     private val rules: List<PackageDependencyBanRule>,
     private val removedCode: ConstantConditionBranches,
+    private val catchCountingRules: Set<PackageDependencyBanRule>,
 ) {
     private val matchesByPackage = HashMap<String, List<Pair<PackageDependencyBanRule, String>>>()
     private val reported = HashSet<Pair<PsiElement, PackageDependencyBanRule>>()
@@ -512,6 +524,7 @@ private class DependencyReporter(
         }
         if (matches.isEmpty() || removedCode.isRemoved(evidence.anchor)) return
         matches.forEach { (rule, pattern) ->
+            if (evidence.category == DependencyCategory.CATCH_CLAUSE && rule !in catchCountingRules) return@forEach
             if (!reported.add(evidence.anchor to rule)) return@forEach
             reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, evidence.target.name, pattern, evidence.category))
         }
