@@ -373,8 +373,107 @@ val verifyPluginJarExcludesTestOnlyCode = tasks.register("verifyPluginJarExclude
     }
 }
 
+/**
+ * Fails when a CHANGELOG.md section that a release publishes has a link that is not an absolute URL. A relative target
+ * works on GitHub, but the same text is published as the `<change-notes>` of the plugin and as the notes of the GitHub
+ * Release, where nothing resolves it against the repository. [Unreleased] is always read. The section of the project
+ * version is read when the build is for a release: on a tag build of the workflows (GITHUB_REF_TYPE=tag) or with
+ * -PcheckChangelogVersionSection=true, which the release preparation runs. The Gradle Changelog Plugin takes the
+ * `<change-notes>` from the section of the version, or from [Unreleased] when that is absent, and getChangelog writes
+ * the GitHub Release notes from the section of the version. Between a release and the next version bump, the project
+ * version names a section that is published already, so an ordinary build leaves it out, as it leaves out the sections
+ * of earlier versions.
+ */
+val verifyChangelogLinks = tasks.register("verifyChangelogLinks") {
+    group = "verification"
+    description = "Fail when the CHANGELOG.md section of the project version or [Unreleased] has a link that is not an absolute URL."
+
+    val changelog = layout.projectDirectory.file("CHANGELOG.md")
+    val report = layout.buildDirectory.file("reports/changelog-links/checked-sections.txt")
+    val versionName = project.version.toString()
+    val checkVersionSection = providers.gradleProperty("checkChangelogVersionSection").map(String::toBoolean)
+        .orElse(providers.environmentVariable("GITHUB_REF_TYPE").map { it == "tag" })
+        .orElse(false)
+    inputs.file(changelog).withPropertyName("changelog").withPathSensitivity(PathSensitivity.NONE)
+    inputs.property("projectVersion", versionName)
+    inputs.property("checkVersionSection", checkVersionSection)
+    outputs.file(report).withPropertyName("report")
+    doLast {
+        // The targets that are not absolute http(s) or mailto URLs in a section, with the 1-based line, counted from
+        // the first line of the section, where the target starts. CommonMark allows a line ending before the
+        // destination of an inline link and of a reference definition, so the regexes read the text as a whole.
+        // Fenced code blocks and inline code spans hold no links; they are replaced by spaces, which keeps the
+        // offsets of the text and its line endings.
+        fun relativeTargets(lines: List<String>): List<Pair<Int, String>> {
+            val fenceStart = Regex("""^ {0,3}(`{3,}|~{3,})""")
+            val codeSpan = Regex("""(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)""")
+            val inlineLink = Regex("""\]\(\s*<?([^)\s>]*)""")
+            val referenceDefinition = Regex("""^ {0,3}\[[^\]]+]:\s*<?(\S+)""", RegexOption.MULTILINE)
+            val autolink = Regex("""<([A-Za-z][A-Za-z0-9+.-]*:[^>\s]*)>""")
+            val htmlAttribute = Regex("""\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))""", RegexOption.IGNORE_CASE)
+            val absolute = Regex("""(?i)(https?://\S+|mailto:\S+)""")
+            fun blank(text: String): String = text.replace(Regex("""[^\n]"""), " ")
+
+            var fence: String? = null
+            val withoutFences = lines.map { line ->
+                val marker = fenceStart.find(line)?.groupValues?.get(1)
+                val open = fence
+                when {
+                    open != null -> {
+                        if (marker != null && marker[0] == open[0] && marker.length >= open.length) fence = null
+                        blank(line)
+                    }
+                    marker != null -> {
+                        fence = marker
+                        blank(line)
+                    }
+                    else -> line
+                }
+            }.joinToString("\n")
+            val text = codeSpan.replace(withoutFences) { blank(it.value) }
+
+            val targets = mutableListOf<MatchGroup>()
+            inlineLink.findAll(text).forEach { targets += it.groups[1]!! }
+            referenceDefinition.findAll(text).forEach { targets += it.groups[1]!! }
+            autolink.findAll(text).forEach { targets += it.groups[1]!! }
+            htmlAttribute.findAll(text).forEach { match ->
+                (1..3).mapNotNull { match.groups[it] }.firstOrNull { it.value.isNotEmpty() }?.let { targets += it }
+            }
+            return targets.filterNot { absolute.matches(it.value) }
+                .map { (text.substring(0, it.range.first).count { c -> c == '\n' } + 1) to it.value }
+                .sortedBy { it.first }
+        }
+
+        val lines = changelog.asFile.readLines()
+        val sectionHeading = Regex("""^## \[([^\]]+)]""")
+        val headings = lines.withIndex().mapNotNull { (index, line) ->
+            sectionHeading.find(line)?.let { index to it.groupValues[1] }
+        }
+        val published = if (checkVersionSection.get()) setOf(versionName, "Unreleased") else setOf("Unreleased")
+        val problems = mutableListOf<String>()
+        val checked = mutableListOf<String>()
+        headings.forEachIndexed { position, (start, name) ->
+            if (name !in published) return@forEachIndexed
+            checked += name
+            val end = headings.getOrNull(position + 1)?.first ?: lines.size
+            relativeTargets(lines.subList(start + 1, end)).forEach { (offset, target) ->
+                problems += "CHANGELOG.md:${start + 1 + offset} (section [$name]): '$target' is not an absolute http(s) URL"
+            }
+        }
+        report.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText("Checked CHANGELOG.md sections: ${checked.joinToString { "[$it]" }}\n")
+        }
+        check(problems.isEmpty()) {
+            "CHANGELOG.md has links that break in the Marketplace change notes and the GitHub Release notes, " +
+                "which publish its text without the repository around it. Use an absolute https URL, such as " +
+                "https://github.com/SeongHo5/archunit-lens/blob/<tag>/docs/<file>.md:\n" + problems.joinToString("\n")
+        }
+    }
+}
+
 tasks.check {
-    dependsOn(oracleTestTask, verifyArchUnitOracleIsolation, verifyPluginJarExcludesTestOnlyCode)
+    dependsOn(oracleTestTask, verifyArchUnitOracleIsolation, verifyPluginJarExcludesTestOnlyCode, verifyChangelogLinks)
     // Only the IDE test tasks run the performanceSmoke classes; compiling them here catches a change of an internal
     // declaration that they use in the pull request that makes it.
     dependsOn(tasks.named(performanceSmoke.getCompileTaskName("kotlin")))

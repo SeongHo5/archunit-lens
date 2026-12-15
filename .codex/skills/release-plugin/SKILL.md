@@ -37,6 +37,7 @@ git diff --check
 ./gradlew ktlintCheck --no-daemon
 ./gradlew test --no-daemon
 ./gradlew check --no-daemon
+./gradlew verifyChangelogLinks -PcheckChangelogVersionSection=true --no-daemon
 ./gradlew buildPlugin --no-daemon
 ./gradlew verifyPlugin --no-daemon
 ```
@@ -69,6 +70,8 @@ Patch release that republishes the PREVIOUS_VERSION plugin updates under a new i
 
 - Kept the published plugin behavior aligned with PREVIOUS_VERSION after the release pipeline retry required a new Marketplace version.
 ```
+
+Write every link in the notes as an absolute `https://` URL, because relative links break in the Marketplace change notes and the GitHub Release notes. Point a link to a repository file at the release tag, such as `https://github.com/SeongHo5/archunit-lens/blob/VERSION/docs/FILE.md`.
 
 Exclude dependency, CI, and workflow maintenance unless it changes user-visible distribution behavior. Keep unsupported/custom/helper rules described as metadata-only unless implementation and tests prove live-warning support.
 
