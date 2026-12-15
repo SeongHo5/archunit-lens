@@ -1,9 +1,12 @@
 package io.github.archunitlens.rules
 
+import com.intellij.openapi.module.Module
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.CompilerModuleExtension
 import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.ProjectFileIndex
+import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiClass
@@ -35,19 +38,38 @@ internal fun fileContextOf(
 ): FileContext {
     val index = ProjectFileIndex.getInstance(project)
     val root = index.getSourceRootForFile(file)
+    val layout = root?.let {
+        val test = index.isInTestSourceContent(file)
+        val module = index.getModuleForFile(file)
+        SourceRootLayout.of(it.path, test, module?.name, module?.let { m -> compilerOutputPath(m, test) })
+    }
     return FileContext(
         packageName = packageName,
         sourceRootUrl = root?.url,
-        layout = root?.let { SourceRootLayout.of(it.path, index.isInTestSourceContent(file), index.getModuleForFile(file)?.name) },
+        layout = layout,
         classFileName = file.nameWithoutExtension,
     )
+}
+
+/**
+ * The output directory the project model gives the production or [test] classes of [module], as the Maven or Gradle
+ * import sets it from a custom `testOutputDirectory` or build directory, or `null` when it has none.
+ */
+private fun compilerOutputPath(
+    module: Module,
+    test: Boolean,
+): String? {
+    val extension = CompilerModuleExtension.getInstance(module) ?: return null
+    val url = if (test) extension.compilerOutputUrlForTests else extension.compilerOutputUrl
+    return url?.let(VfsUtilCore::urlToPath)?.trimEnd('/')?.takeIf { it.isNotEmpty() }
 }
 
 /**
  * Where the builds that can run a test write the classes of one source root, as far as the root's place and the
  * project model tell. Maven and Gradle lay sources out as `<base>/src/<sourceSet>/<language>`; for such a root [base]
  * and [sourceSet] come from its path. For any other root [base] is the root's parent and [sourceSet] is `null`. [test]
- * tells whether the project model marks the root as a test root, and [module] names the module it belongs to.
+ * tells whether the project model marks the root as a test root, [module] names the module it belongs to, and
+ * [outputDirectory] is the output directory the project model gives the root's classes, if any.
  */
 internal data class SourceRootLayout(
     val base: String,
@@ -55,13 +77,16 @@ internal data class SourceRootLayout(
     val language: String?,
     val test: Boolean,
     val module: String?,
+    val outputDirectory: String? = null,
 ) {
     /**
      * The output directories of the classes of this root, one per build: Gradle (`build/classes/<language>/<sourceSet>`),
      * Maven (`target/classes`, `target/test-classes`), and IntelliJ IDEA's own build (`out/production/<module>`,
-     * `out/test/<module>`, and `out/<sourceSet>/classes` for a Gradle source set it builds itself). For a root outside
-     * the convention the Gradle source set is not known: [UNKNOWN_SOURCE_SET] stands for any name ArchUnit does not
-     * count as test, and `testFixtures` for a source set `DoNotIncludeGradleTestFixtures` leaves out.
+     * `out/test/<module>`, and `out/<sourceSet>/classes` for a Gradle source set it builds itself), and the
+     * [outputDirectory] of the project model, which a custom build or output directory moves. For a root outside the
+     * convention the Gradle source set is not known: [UNKNOWN_SOURCE_SET] stands for any name ArchUnit does not count
+     * as test, [UNKNOWN_TEST_SOURCE_SET] for a name that only ArchUnit 1.5.0 and later count as test, and `testFixtures`
+     * for a source set `DoNotIncludeGradleTestFixtures` leaves out.
      */
     fun classDirectories(): List<String> = buildList {
         val outputKind = if (test) "test" else "production"
@@ -72,11 +97,13 @@ internal data class SourceRootLayout(
             if (sourceSet != "main" && sourceSet != "test") add("$base/out/$sourceSet/classes")
         } else {
             add("$base/build/classes/java/$UNKNOWN_SOURCE_SET")
+            add("$base/build/classes/java/$UNKNOWN_TEST_SOURCE_SET")
             add("$base/build/classes/java/$TEST_FIXTURES_SOURCE_SET")
             add("$base/target/${if (test) "test-classes" else "classes"}")
             add("$base/out/$outputKind/${module ?: "classes"}")
         }
-    }
+        outputDirectory?.let(::add)
+    }.distinct()
 
     /**
      * The JARs a build can put the classes of this root in when another build project consumes them: the main JAR, or
@@ -111,13 +138,14 @@ internal data class SourceRootLayout(
             rootPath: String,
             test: Boolean,
             module: String?,
+            outputDirectory: String? = null,
         ): SourceRootLayout {
             val conventional = CONVENTIONAL_SOURCE_ROOT.matchEntire(rootPath)
             return if (conventional != null) {
                 val (base, sourceSet, language) = conventional.destructured
-                SourceRootLayout(base, sourceSet, language, test, module)
+                SourceRootLayout(base, sourceSet, language, test, module, outputDirectory)
             } else {
-                SourceRootLayout(rootPath.substringBeforeLast('/', ""), null, null, test, module)
+                SourceRootLayout(rootPath.substringBeforeLast('/', ""), null, null, test, module, outputDirectory)
             }
         }
     }
@@ -159,6 +187,7 @@ private fun String.withLeadingSlash(): String = if (startsWith('/')) this else "
 private val CONVENTIONAL_SOURCE_ROOT = Regex("(.*)/src/([^/]+)/([^/]+)")
 
 private const val UNKNOWN_SOURCE_SET = "unknown"
+private const val UNKNOWN_TEST_SOURCE_SET = "unknownTest"
 private const val TEST_FIXTURES_SOURCE_SET = "testFixtures"
 
 /**

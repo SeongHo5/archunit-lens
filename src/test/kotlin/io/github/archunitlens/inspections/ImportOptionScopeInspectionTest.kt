@@ -14,6 +14,7 @@ import io.github.archunitlens.rules.BuiltInImportOption
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitImportOptionDeclaration
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.markSourceFolder
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withSourceFolders
 import io.github.archunitlens.ui.label
@@ -230,6 +231,28 @@ class ImportOptionScopeInspectionTest : BasePlatformTestCase() {
 
             replaceText(importOption, "class OnlyIncludeTestsRenamed ", "class OnlyIncludeTests ")
             assertEquals(setOf("all_rule", "switch_rule"), warnedRules(inTest))
+        }
+    }
+
+    /**
+     * Marking `src/main/java` as a test root puts its classes in `out/test` for IntelliJ IDEA's build, which
+     * `DoNotIncludeTests` leaves out, and marking it back restores the warning: neither the file's layout nor the scan
+     * snapshot that holds the test classes' layouts is reused after the project roots change.
+     */
+    fun testRemarkedSourceRootChangesTheWarningsOfAnOpenFile() {
+        withBuildProject { project ->
+            project.testClass("AllTest", "all_rule")
+            project.testClass("NoTestsTest", "no_tests_rule", "ImportOption.DoNotIncludeTests.class")
+            val inMain = project.target(MAIN, "InMain")
+            val mainRoot = checkNotNull(inMain.parent?.parent?.parent?.parent)
+            assertEquals("java", mainRoot.name)
+            assertEquals(setOf("all_rule", "no_tests_rule"), warnedRules(inMain))
+
+            module.markSourceFolder(mainRoot, ContentRootKind.TEST_SOURCE)
+            assertEquals(setOf("all_rule"), warnedRules(inMain))
+
+            module.markSourceFolder(mainRoot, ContentRootKind.PRODUCTION_SOURCE)
+            assertEquals(setOf("all_rule", "no_tests_rule"), warnedRules(inMain))
         }
     }
 

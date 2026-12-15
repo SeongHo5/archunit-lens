@@ -102,8 +102,8 @@ and whole-classpath imports keep the whole rule metadata-only; project providers
 ArchUnit's built-in import options (<code>ImportOption.DoNotIncludeTests</code>, <code>OnlyIncludeTests</code>,
 <code>DoNotIncludeGradleTestFixtures</code>, <code>DoNotIncludeJars</code>, <code>DoNotIncludeArchives</code>, and
 <code>DoNotIncludePackageInfos</code>) are applied from the source root of the file instead: ArchUnit decides them from the
-location of the class file, so a file warns only where every build (Maven, Gradle, IntelliJ IDEA's own build) writes its
-classes to a location the options include, under the patterns of ArchUnit 1.4.1 and 1.5. A file in
+location of the class file, so a file warns only where every build (Maven, Gradle, IntelliJ IDEA's own build) and the
+module's output directory in the project model put its classes at a location the options include, under the patterns of ArchUnit 1.4.1 and 1.5. A file in
 <code>src/test/java</code> gets no warning under <code>DoNotIncludeTests</code>, a file in <code>src/main/java</code> none under
 <code>OnlyIncludeTests</code>, and a file in another test source set, such as <code>src/integrationTest/java</code>, or in a
 source root outside the <code>src/&lt;source set&gt;/&lt;language&gt;</code> layout, none under either. Under

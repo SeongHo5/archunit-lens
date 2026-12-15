@@ -82,7 +82,7 @@ Package scope는 literal/Java 상수 <code>@AnalyzeClasses(packages = ...)</code
 ArchUnit 기본 import option(<code>ImportOption.DoNotIncludeTests</code>, <code>OnlyIncludeTests</code>,
 <code>DoNotIncludeGradleTestFixtures</code>, <code>DoNotIncludeJars</code>, <code>DoNotIncludeArchives</code>,
 <code>DoNotIncludePackageInfos</code>)은 파일의 source root로 판정해 적용합니다. ArchUnit은 이 option을 class 파일 위치로
-판정하므로, 모든 build(Maven, Gradle, IntelliJ IDEA 자체 build)가 그 파일의 class를 option이 포함하는 위치에 쓸 때만
+판정하므로, 모든 build(Maven, Gradle, IntelliJ IDEA 자체 build)와 project model의 module output 디렉터리가 그 파일의 class를 option이 포함하는 위치에 둘 때만
 ArchUnit 1.4.1과 1.5의 pattern 모두로 경고합니다. <code>DoNotIncludeTests</code>에서는 <code>src/test/java</code>의 파일,
 <code>OnlyIncludeTests</code>에서는 <code>src/main/java</code>의 파일에 경고하지 않고, <code>src/integrationTest/java</code> 같은
 다른 test source set이나 <code>src/&lt;source set&gt;/&lt;language&gt;</code> 구조가 아닌 source root의 파일에는 둘 다 경고하지

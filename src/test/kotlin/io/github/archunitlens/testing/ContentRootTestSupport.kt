@@ -100,6 +100,19 @@ fun Module.markContentRoot(
     IndexingTestUtil.waitUntilIndexesAreReady(project)
 }
 
+/** Re-marks the source folder [folder] inside a content root of this module as [kind], as "Mark Directory as" does. */
+fun Module.markSourceFolder(
+    folder: VirtualFile,
+    kind: ContentRootKind,
+) {
+    updateRoots { model ->
+        val entry = model.contentEntries.single { entry -> entry.sourceFolders.any { it.file == folder } }
+        entry.sourceFolders.filter { it.file == folder }.forEach(entry::removeSourceFolder)
+        entry.addSourceFolderOf(folder, kind)
+    }
+    IndexingTestUtil.waitUntilIndexesAreReady(project)
+}
+
 private fun ContentEntry.addSourceFolderOf(
     root: VirtualFile,
     kind: ContentRootKind,

@@ -34,9 +34,10 @@ class BuiltInImportOptionTest {
 
     @Test
     fun recordedLocationsCoverEveryLocationOfTheMappedLayouts() {
-        val missing = LAYOUTS.flatMap { (rootPath, test) ->
+        val layouts = LAYOUTS.map { (rootPath, test) -> SourceRootLayout.of(rootPath, test, MODULE) } + CUSTOM_OUTPUT_LAYOUTS
+        val missing = layouts.flatMap { layout ->
             CLASS_FILES.flatMap { (packageName, classFileName) ->
-                val file = FileContext(packageName, "temp://$rootPath", SourceRootLayout.of(rootPath, test, MODULE), classFileName)
+                val file = FileContext(packageName, "temp://${layout.base}", layout, classFileName)
                 RUNNABLES.flatMap { runnable -> file.classLocations(runnable).orEmpty() }
             }
         }.map { it.uri }.distinct().filterNot(oracle::containsKey)
@@ -84,7 +85,7 @@ class BuiltInImportOptionTest {
             ("/work/shop/src/performanceTest/java" to false) to listOf(false, false, true, false, true),
             ("/work/shop/src/testFixtures/java" to false) to listOf(true, false, false, false, true),
             ("/work/shop/src/testFixtures/java" to true) to listOf(false, false, false, false, true),
-            ("/work/shop/src" to false) to listOf(true, false, false, true, true),
+            ("/work/shop/src" to false) to listOf(false, false, false, true, true),
             ("/work/shop/test" to true) to listOf(false, false, false, true, true),
         )
         val options = listOf(
@@ -99,6 +100,23 @@ class BuiltInImportOptionTest {
             val actual = options.map { file.isIncludedBy(setOf(it), runnable) }
             assertEquals("${root.first} (test root: ${root.second})", expected, actual)
         }
+    }
+
+    /**
+     * A custom build directory or Maven `testOutputDirectory` moves the classes to a directory that ArchUnit's test
+     * patterns may not match: the project model's output directory only takes warnings away.
+     */
+    @Test
+    fun outputDirectoryOfTheProjectModelIsOneMoreLocation() {
+        val runnable = SourceRootLayout.of("/work/shop/src/test/java", test = true, module = MODULE)
+        val (main, test) = CUSTOM_OUTPUT_LAYOUTS.map { FileContext("com.example", "temp://${it.base}", it, "Order") }
+        val onlyTests = setOf(BuiltInImportOption.ONLY_INCLUDE_TESTS)
+        val noTests = setOf(BuiltInImportOption.DO_NOT_INCLUDE_TESTS)
+
+        assertFalse(test.isIncludedBy(onlyTests, runnable))
+        assertTrue(test.copy(layout = test.layout?.copy(outputDirectory = null)).isIncludedBy(onlyTests, runnable))
+        assertTrue(main.isIncludedBy(noTests, runnable))
+        assertFalse(main.copy(layout = main.layout?.copy(outputDirectory = "/work/shop/build/classes/java/test")).isIncludedBy(noTests, runnable))
     }
 
     @Test
@@ -172,6 +190,12 @@ class BuiltInImportOptionTest {
             "/work/shop/src/testFixtures/java" to true,
             "/work/shop/src" to false,
             "/work/shop/test" to true,
+        )
+
+        /** Roots whose module has an output directory of its own in the project model, as a custom build directory gives. */
+        val CUSTOM_OUTPUT_LAYOUTS = listOf(
+            SourceRootLayout.of("/work/shop/src/main/java", test = false, module = MODULE, outputDirectory = "/work/shop/custom-build/main"),
+            SourceRootLayout.of("/work/shop/src/test/java", test = true, module = MODULE, outputDirectory = "/work/shop/custom-build/test"),
         )
 
         val CLASS_FILES = listOf("com.example" to "Order", "com.example" to "package-info", "" to "Order")
