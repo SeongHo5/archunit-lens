@@ -28,7 +28,9 @@ dependencyBan/catchClauseForms | domain_must_not_depend_on_infrastructure | com.
 dependencyBan/catchClauseForms | domain_must_not_depend_on_infrastructure | com.example.domain.TryAfterOpeningBrace | false | true | reference
 
 # Controls: a try block that starts on the line of the code before it leaves ArchUnit no try-catch block, javac compiles no
-# handler for a try block without code, and a caught class of the class's own package is no banned dependency.
+# handler for a try block without code, a caught class of the class's own package is no banned dependency, and javac
+# removes a try statement in the branch of a constant false condition with its handler (#284).
+dependencyBan/catchClauseForms | domain_must_not_depend_on_infrastructure | com.example.domain.CatchInRemovedBranch | false | false | reference,compared
 dependencyBan/catchClauseForms | domain_must_not_depend_on_infrastructure | com.example.domain.SameLineTry | false | false | reference,compared
 dependencyBan/catchClauseForms | domain_must_not_depend_on_infrastructure | com.example.domain.EmptyTryBody | false | false | reference,compared
 dependencyBan/catchClauseForms | domain_must_not_depend_on_infrastructure | com.example.domain.OwnPackageCatch | false | false | reference,compared
