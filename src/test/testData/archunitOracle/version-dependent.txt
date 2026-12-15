@@ -24,6 +24,10 @@ codeAccessOwner/objectMethodOnInterfaceReceiver | no_Object_toString | com.examp
 codeAccessOwner/objectMethodOnInterfaceReceiver | no_Runnable_toString | com.example.access.ObjectMethodOnInterfaceReceiver | false | true | true | 17,21,25
 codeAccessOwner/objectMethodOnInterfaceReceiverEquals | no_Object_equals | com.example.access.ObjectMethodOnInterfaceReceiverEquals | true | false | false | 17,21,25
 codeAccessOwner/objectMethodOnInterfaceReceiverEquals | no_CharSequence_equals | com.example.access.ObjectMethodOnInterfaceReceiverEquals | false | true | true | 17,21,25
+# The same owner decides the method call dependency of a package dependency ban. HandleOnInfraPort, which calls a
+# method that InfraPort declares, is the control.
+dependencyBan/objectMethodOnInterfaceReceiver | domain_must_not_depend_on_infrastructure | com.example.domain.EqualsOnInfraPort | false | true | true | 17,21,25
+dependencyBan/objectMethodOnInterfaceReceiver | domain_must_not_depend_on_infrastructure | com.example.domain.HandleOnInfraPort | true | true | true | 17,21,25
 
 # JDK-8164714: javac with a default target release of 25 makes the constructor of an inner class check its
 # outer instance with Objects.requireNonNull. No source line calls it, so ArchUnit Lens is silent. (#139, #142)

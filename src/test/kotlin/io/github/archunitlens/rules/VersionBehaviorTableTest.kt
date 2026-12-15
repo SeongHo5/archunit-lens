@@ -3,6 +3,7 @@ package io.github.archunitlens.rules
 import io.github.archunitlens.rules.VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY
 import io.github.archunitlens.rules.VersionBehaviorTable.JavacBehavior.INTERFACE_OWNS_OBJECT_METHOD
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,10 +17,19 @@ class VersionBehaviorTableTest {
     }
 
     @Test
-    fun javacOutsideTheKnownVersionsIsUnknown() {
+    fun unreadableOrOlderJavacIsUnknown() {
         assertNull(INTERFACE_OWNS_OBJECT_METHOD.isPresentIn(null))
         assertNull(INTERFACE_OWNS_OBJECT_METHOD.isPresentIn(7))
-        assertNull(INTERFACE_OWNS_OBJECT_METHOD.isPresentIn(VersionBehaviorTable.NEWEST_KNOWN_JAVAC + 1))
+        assertEquals(false, INTERFACE_OWNS_OBJECT_METHOD.isPresentIn(VersionBehaviorTable.OLDEST_KNOWN_JAVAC))
+    }
+
+    @Test
+    fun javacNewerThanTheKnownVersionsTakesTheBehaviorsOfTheNewestUnverified() {
+        val newest = VersionBehaviorTable.NEWEST_KNOWN_JAVAC
+
+        assertEquals(listOf(true, true, true), listOf(newest, newest + 1, newest + 2).map(INTERFACE_OWNS_OBJECT_METHOD::isPresentIn))
+        assertTrue(VersionBehaviorTable.isKnownJavac(newest))
+        assertFalse(VersionBehaviorTable.isKnownJavac(newest + 1))
     }
 
     @Test

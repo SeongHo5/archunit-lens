@@ -150,7 +150,7 @@ IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가�
 - 지원 IDE: IntelliJ IDEA 2025.3(build 253) 이상. 지원 범위와 지원 종료 기준은 [호환성 정책](docs/compatibility-policy.md)에서 정합니다.
 - Gradle toolchain과 GitHub Actions CI: JDK 21 사용
 - ArchUnit reference source는 `gradle/libs.versions.toml`의 `archunit` 버전으로 고정하고 로컬 DSL 분석용으로만 풀어둡니다. ArchUnit은 플러그인 compile/runtime classpath에 올라가지 않습니다.
-- ArchUnit이나 javac 버전에 따라 달라지는 판정은 프로젝트의 버전을 따릅니다. ArchUnit 버전은 rule을 실행하는 test class가 속한 module의 classpath에 있는 ArchUnit JAR(ArchUnit 1.5.1 이하 지원)에서, javac 버전은 module SDK(javac 8~25 지원)에서 읽습니다. 버전을 알 수 없거나 지원 범위 밖이면 그 버전에 달린 판정만 알 수 없는 것으로 보고 경고하지 않습니다. Rule Overview는 rule마다 **판정 기준 버전**을 표시합니다. [Version-dependent verdicts](docs/rule-support-matrix.md#version-dependent-verdicts)를 참고하세요.
+- ArchUnit이나 javac 버전에 따라 달라지는 판정은 프로젝트의 버전을 따릅니다. ArchUnit 버전은 rule을 실행하는 test class가 속한 module의 classpath에 있는 ArchUnit JAR(ArchUnit 1.5.1 이하 지원)에서, javac 버전은 module SDK(javac 8~25 지원. 그보다 새로운 JDK는 javac 25로 보고 검증되지 않음으로 표시)에서 읽습니다. exact `callMethod` rule과 package dependency ban이 세는 method call에 적용됩니다. 버전을 읽을 수 없거나 ArchUnit이 1.5.1보다 새로우면 그 버전에 달린 판정만 알 수 없는 것으로 보고 경고하지 않습니다. Rule Overview는 rule마다 **판정 기준 버전**을 표시합니다. [Version-dependent verdicts](docs/rule-support-matrix.md#version-dependent-verdicts)를 참고하세요.
 
 ```sh
 ./gradlew runIde

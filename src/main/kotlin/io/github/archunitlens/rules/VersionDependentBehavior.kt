@@ -46,10 +46,15 @@ data class VerdictBaseline(
  * The verdicts that change with the ArchUnit or javac version of the user's project (#142), and the versions for which
  * ArchUnit Lens knows them. The evaluators ask this table instead of assuming one version.
  *
- * A behavior is present from its `since` version on. A version outside the known range, or one that cannot be read,
- * makes only the verdicts of the behaviors on that axis unknown, and an unknown verdict produces no warning. The known
- * range ends at the newest version whose verdicts the ArchUnit oracle pins: javac in `version-dependent.txt`, ArchUnit in
- * `archunit-version-dependent.txt`. Raising it means adding that version to the oracle runs first.
+ * A behavior is present from its `since` version on. A version that cannot be read makes only the verdicts of the
+ * behaviors on that axis unknown, and an unknown verdict produces no warning. The known range ends at the newest version
+ * whose verdicts the ArchUnit oracle pins: javac in `version-dependent.txt`, ArchUnit in `archunit-version-dependent.txt`.
+ * Raising it means adding that version to the oracle runs first.
+ *
+ * Outside the known range the two axes differ. A javac newer than [NEWEST_KNOWN_JAVAC] takes the behaviors of
+ * [NEWEST_KNOWN_JAVAC], since each javac behavior has held in every release from its `since` on, and is shown as not
+ * verified; a javac older than [OLDEST_KNOWN_JAVAC] is unknown. An ArchUnit newer than [NEWEST_KNOWN_ARCHUNIT] is
+ * unknown, which for `catch` clauses gives the verdict of ArchUnit Lens 0.4.0.
  */
 internal object VersionBehaviorTable {
     /** The oldest javac the javac entries are known for: ArchUnit runs on Java 8 and later. */
@@ -73,8 +78,11 @@ internal object VersionBehaviorTable {
         INTERFACE_OWNS_OBJECT_METHOD(since = 18, reference = "https://bugs.openjdk.org/browse/JDK-8272564"),
         ;
 
-        /** Whether javac [feature] has this behavior; `null` when that javac is unknown or outside the known versions. */
-        fun isPresentIn(feature: Int?): Boolean? = feature?.takeIf(::isKnownJavac)?.let { it >= since }
+        /**
+         * Whether javac [feature] has this behavior; `null` when that javac is unknown or older than [OLDEST_KNOWN_JAVAC].
+         * A javac newer than [NEWEST_KNOWN_JAVAC] has the behaviors of [NEWEST_KNOWN_JAVAC].
+         */
+        fun isPresentIn(feature: Int?): Boolean? = feature?.takeIf { it >= OLDEST_KNOWN_JAVAC }?.let { minOf(it, NEWEST_KNOWN_JAVAC) >= since }
     }
 
     /** A behavior that depends on the ArchUnit that imports and evaluates the classes. */
@@ -90,6 +98,7 @@ internal object VersionBehaviorTable {
         fun isPresentIn(version: ArchUnitVersion?): Boolean? = version?.takeIf(::isKnownArchUnit)?.let { it >= since }
     }
 
+    /** Whether the verdicts of javac [feature] are verified; a newer javac is inferred from [NEWEST_KNOWN_JAVAC]. */
     fun isKnownJavac(feature: Int): Boolean = feature in OLDEST_KNOWN_JAVAC..NEWEST_KNOWN_JAVAC
 
     fun isKnownArchUnit(version: ArchUnitVersion): Boolean = version <= NEWEST_KNOWN_ARCHUNIT

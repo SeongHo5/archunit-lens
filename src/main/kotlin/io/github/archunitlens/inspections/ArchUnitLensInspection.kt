@@ -135,11 +135,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val reporter = ViolationReporter(holder)
         val codeAccessReporter = CodeAccessReporter(reporter)
         // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
+        val catchCountingRules = dependencyRules.filterTo(HashSet()) { fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it) }
         val dependencies = dependencyRules.takeIf { it.isNotEmpty() }
-            ?.let { rules ->
-                val catchCountingRules = rules.filterTo(HashSet()) { fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it) }
-                DependencyEvidenceCollector(DependencyReporter(reporter, rules, removedCode, catchCountingRules)::report)
-            }
+            ?.let { rules -> DependencyEvidenceCollector(DependencyReporter(reporter, rules, removedCode, catchCountingRules)::report) }
+        // Without a rule whose ArchUnit reads catch clauses, as with ArchUnit 1.4, no catch clause is read or resolved.
+        val catchDependencies = dependencies?.takeIf { catchCountingRules.isNotEmpty() }
         val memberClassPredicateCache = ClassPredicateEvaluationCache { aClass, classPackageName, predicate ->
             ClassSubjectEvaluator.matchesPredicate(aClass, classPackageName, predicate, hierarchySession)
         }
@@ -245,7 +245,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitCatchSection(section: PsiCatchSection) {
-                reporter.collect { dependencies?.visitCatchSection(section) }
+                reporter.collect { catchDependencies?.visitCatchSection(section) }
             }
 
             override fun visitForeachStatement(statement: PsiForeachStatement) {

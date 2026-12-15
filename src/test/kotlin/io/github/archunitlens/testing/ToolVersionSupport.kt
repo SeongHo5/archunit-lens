@@ -17,21 +17,22 @@ import org.jetbrains.org.objectweb.asm.ClassWriter
 import org.jetbrains.org.objectweb.asm.Opcodes
 import java.io.File
 import java.nio.file.Files
-import java.util.jar.Attributes
 import java.util.jar.JarEntry
+import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
-import java.util.jar.Manifest
 
 /**
  * Registers a JDK with the home of the test run whose version string is [versionString], until [disposable] is disposed.
- * The classes of `java.*` stay those of the test run; only the version that the project model reports differs.
+ * The classes of `java.*` stay those of the test run; only the version that the project model reports differs. [create]
+ * makes the SDK from its name and home, a JDK by default.
  */
 fun registerTestJdk(
     disposable: Disposable,
     name: String,
     versionString: String,
+    create: (name: String, home: String) -> Sdk = { sdkName, home -> JavaSdk.getInstance().createJdk(sdkName, home, false) },
 ): Sdk {
-    val sdk = JavaSdk.getInstance().createJdk(name, System.getProperty("java.home"), false)
+    val sdk = create(name, System.getProperty("java.home"))
     val modificator = sdk.sdkModificator
     modificator.versionString = versionString
     runWriteAction {
@@ -97,14 +98,26 @@ fun archUnitLookalikeJar(
     version: String,
     title: String = "com.tngtech.archunit",
 ): File {
-    val directory = FileUtil.createTempDirectory("archunitlens-lookalike", null, true).toPath()
-    val manifest = Manifest().apply {
-        mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
-        mainAttributes[Attributes.Name.IMPLEMENTATION_TITLE] = title
-        mainAttributes[Attributes.Name.IMPLEMENTATION_VERSION] = version
-    }
-    val jar = directory.resolve("archunit-$version.jar")
-    JarOutputStream(Files.newOutputStream(jar), manifest).use { output ->
+    val jar = FileUtil.createTempDirectory("archunitlens-lookalike", null, true).resolve("archunit-$version.jar")
+    writeArchUnitLookalikeJar(jar, archUnitManifest(version, title))
+    return jar
+}
+
+/** The manifest text of an ArchUnit JAR of [version]. */
+fun archUnitManifest(
+    version: String,
+    title: String = "com.tngtech.archunit",
+): String = "Manifest-Version: 1.0\r\nImplementation-Title: $title\r\nImplementation-Version: $version\r\n\r\n"
+
+/** Writes to [jar] an empty `ClassFileImporter` class and [manifest] as it is, which need not be a valid manifest. */
+fun writeArchUnitLookalikeJar(
+    jar: File,
+    manifest: String,
+) {
+    JarOutputStream(Files.newOutputStream(jar.toPath())).use { output ->
+        output.putNextEntry(JarEntry(JarFile.MANIFEST_NAME))
+        output.write(manifest.toByteArray(Charsets.UTF_8))
+        output.closeEntry()
         val className = "com/tngtech/archunit/core/importer/ClassFileImporter"
         val writer = ClassWriter(0)
         writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, className, null, "java/lang/Object", null)
@@ -113,5 +126,4 @@ fun archUnitLookalikeJar(
         output.write(writer.toByteArray())
         output.closeEntry()
     }
-    return jar.toFile()
 }
