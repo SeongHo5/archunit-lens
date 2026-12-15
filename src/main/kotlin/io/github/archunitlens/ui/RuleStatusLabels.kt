@@ -51,7 +51,15 @@ internal fun SubjectKind.label(): String = when (this) {
 internal fun AnalyzeScope.label(): String = when (this) {
     AnalyzeScope.All -> ArchUnitLensBundle.message("overview.scope.all")
     AnalyzeScope.Unknown -> ArchUnitLensBundle.message("overview.scope.unknown")
-    is AnalyzeScope.Packages -> ArchUnitLensBundle.message("overview.scope.packages", packageNames.joinToString(separator = ","))
+    is AnalyzeScope.Packages -> if (importOptions.isEmpty()) {
+        ArchUnitLensBundle.message("overview.scope.packages", packageNames.joinToString(separator = ","))
+    } else {
+        ArchUnitLensBundle.message(
+            "overview.scope.packagesWithImportOptions",
+            packageNames.joinToString(separator = ","),
+            importOptions.sorted().joinToString(separator = ",") { it.simpleName },
+        )
+    }
 }
 
 /**

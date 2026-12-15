@@ -281,6 +281,38 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         }
     }
 
+    fun testAnalyzeClassesWithBuiltInImportOptionIsSupportedWithTheOptionInItsScope() {
+        myFixture.addArchUnitImportOptionDeclaration()
+        val discovery = discoverSingleRule(testData("archrules/analyzeScopeBuiltInImportOption.java"))
+
+        assertNotNull(discovery.liveRule)
+        assertEquals(SupportStatus.Supported, discovery.descriptor.supportStatus)
+        val expected = AnalyzeScope.Packages(listOf("com.allowed"), setOf(BuiltInImportOption.DO_NOT_INCLUDE_TESTS))
+        assertEquals(expected, discovery.descriptor.scope)
+        assertEquals(expected, discovery.liveRule?.analyzeScope)
+        assertTrue(discovery.descriptor.scope.includes("com.allowed.child"))
+        assertFalse(discovery.descriptor.scope.includes("com.outside"))
+    }
+
+    /** Every built-in option, written as a nested, imported, or fully qualified class literal, combines with empty packages. */
+    fun testAnalyzeClassesWithSeveralBuiltInImportOptionsKeepsEveryOption() {
+        myFixture.addArchUnitImportOptionDeclaration()
+        val discovery = discoverSingleRule(testData("archrules/analyzeScopeBuiltInImportOptions.java"))
+
+        assertNotNull(discovery.liveRule)
+        assertEquals(AnalyzeScope.Packages(listOf("com.rules"), BuiltInImportOption.entries.toSet()), discovery.descriptor.scope)
+    }
+
+    fun testAnalyzeClassesWithUserDefinedOrUnresolvedImportOptionRetainsOnlyMetadata() {
+        myFixture.addArchUnitImportOptionDeclaration()
+        listOf("analyzeScopeUserImportOption", "analyzeScopeUnresolvedImportOption").forEach { fixture ->
+            val discovery = discoverSingleRule(testData("archrules/$fixture.java"))
+            assertNull(fixture, discovery.liveRule)
+            assertEquals(fixture, AnalyzeScope.Unknown, discovery.descriptor.scope)
+            assertTrue(fixture, discovery.descriptor.supportStatus is SupportStatus.Unsupported)
+        }
+    }
+
     fun testAnalyzeClassesUnnamedPackageAndEmptyPackageImportRoot() {
         listOf("analyzeScopeDefaultPackage", "analyzeScopeEmptyPackage").forEach { fixture ->
             val discovery = discoverSingleRule(testData("archrules/$fixture.java"))

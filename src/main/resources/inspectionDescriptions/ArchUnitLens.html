@@ -95,8 +95,20 @@ target but whose <code>extends</code>/<code>implements</code> hierarchy has an u
 <p>
 Package scope combines literal/Java constant <code>@AnalyzeClasses(packages = ...)</code> and resolved
 <code>packagesOf</code> class literals. A bare annotation or empty arrays use the package of the test class that runs the rule.
-Unresolved scope entries, nonempty location providers/import options/individual classes, and whole-classpath imports
-keep the whole rule metadata-only; project providers and options are never executed.
+Unresolved scope entries, nonempty location providers/individual classes, a user-defined or unresolved import option,
+and whole-classpath imports keep the whole rule metadata-only; project providers and options are never executed.
+</p>
+<p>
+ArchUnit's built-in import options (<code>ImportOption.DoNotIncludeTests</code>, <code>OnlyIncludeTests</code>,
+<code>DoNotIncludeGradleTestFixtures</code>, <code>DoNotIncludeJars</code>, <code>DoNotIncludeArchives</code>, and
+<code>DoNotIncludePackageInfos</code>) are applied from the source root of the file instead: ArchUnit decides them from the
+location of the class file, so a file warns only where every build (Maven, Gradle, IntelliJ IDEA's own build) writes its
+classes to a location the options include, under the patterns of ArchUnit 1.4.1 and 1.5. A file in
+<code>src/test/java</code> gets no warning under <code>DoNotIncludeTests</code>, a file in <code>src/main/java</code> none under
+<code>OnlyIncludeTests</code>, and a file in another test source set, such as <code>src/integrationTest/java</code>, or in a
+source root outside the <code>src/&lt;source set&gt;/&lt;language&gt;</code> layout, none under either. Under
+<code>DoNotIncludeJars</code> or <code>DoNotIncludeArchives</code>, only files of the test class's own build project warn,
+because another one can be on the test classpath as a JAR. The Rule Overview shows the options with the scope.
 </p>
 <p>
 A rule applies in the union of the scopes of the test classes that run it, as ArchUnit's JUnit 5 engine runs them:

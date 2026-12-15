@@ -56,6 +56,35 @@ fun <T> CodeInsightTestFixture.withContentRoot(
 }
 
 /**
+ * Creates the directory [name] next to the light fixture's source root as a content root of [module] whose source
+ * folders are the directories that [sourceFolders] names by path relative to it, each marked with its kind, as Maven
+ * and Gradle lay out a build project (`src/main/java`, `src/test/java`). Runs [action] with the content root, then
+ * removes the content root and the directory again.
+ */
+fun <T> CodeInsightTestFixture.withSourceFolders(
+    module: Module,
+    name: String,
+    sourceFolders: Map<String, ContentRootKind>,
+    action: (VirtualFile) -> T,
+): T {
+    val fixtureRoot = requireNotNull(tempDirFixture.getFile("")) { "Expected fixture source root" }
+    val fileSystemRoot = requireNotNull(fixtureRoot.parent) { "Expected temp file system root" }
+    val root = VfsTestUtil.createDir(fileSystemRoot, name)
+    try {
+        val folders = sourceFolders.map { (path, kind) -> VfsTestUtil.createDir(root, path) to kind }
+        module.updateRoots { model ->
+            val entry = model.addContentEntry(root)
+            folders.forEach { (folder, kind) -> entry.addSourceFolderOf(folder, kind) }
+        }
+        IndexingTestUtil.waitUntilIndexesAreReady(module.project)
+        return action(root)
+    } finally {
+        module.updateRoots { model -> model.contentEntries.filter { it.file == root }.forEach(model::removeContentEntry) }
+        VfsTestUtil.deleteFile(root)
+    }
+}
+
+/**
  * Re-marks the content root [root] of this module as [kind] without touching any file in it, as the IDE's
  * "Mark Directory as" actions do.
  */

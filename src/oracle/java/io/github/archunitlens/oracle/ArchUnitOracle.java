@@ -6,6 +6,8 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.PackageMatcher;
 import com.tngtech.archunit.core.domain.properties.HasOwner;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.core.importer.Location;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.EvaluationResult;
 
@@ -18,6 +20,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -53,7 +56,9 @@ import java.util.stream.Stream;
  * of {@link PackageMatcher#of(String)}. The identifiers that {@link PackagePatternCases} generates get a
  * {@value #GENERATED_PACKAGE_PATTERN_MARKER} line with the same result and, when {@code PackageMatcher.of} accepts
  * them, one {@value #GENERATED_PACKAGE_MATCH_MARKER} line per generated package name with the result of
- * {@link PackageMatcher#matches(String)}.
+ * {@link PackageMatcher#matches(String)}. Every class file location of {@value #IMPORT_OPTION_LOCATIONS_FILE} gets
+ * one {@value #IMPORT_OPTION_MARKER} line per built-in {@link ImportOption} class with the result of
+ * {@link ImportOption#includes(Location)}.
  *
  * <p>A scenario whose {@value #RULES_FILE_NAME} starts a line with {@code // Requires javac <version>} uses
  * language features older compilers reject. A javac below that version skips it and writes one
@@ -72,6 +77,8 @@ public final class ArchUnitOracle {
     static final String GENERATED_PACKAGE_SEED_MARKER = "generated-package-seed";
     static final String GENERATED_PACKAGE_PATTERN_MARKER = "generated-package-pattern";
     static final String GENERATED_PACKAGE_MATCH_MARKER = "generated-package-match";
+    static final String IMPORT_OPTION_MARKER = "import-option";
+    static final String IMPORT_OPTION_LOCATIONS_FILE = "import-option-locations.txt";
     private static final String SCENARIOS_DIRECTORY = "scenarios";
     private static final String SUPPORT_DIRECTORY = "support";
     private static final String ARCH_TEST_ANNOTATION = "com.tngtech.archunit.junit.ArchTest";
@@ -109,7 +116,7 @@ public final class ArchUnitOracle {
                 + PACKAGE_IDENTIFIER_MARKER + "\t\"identifier\"\taccepted, or " + PACKAGE_IDENTIFIER_MARKER
                 + "\t\"identifier\"\trejected\tdetail, or " + GENERATED_PACKAGE_PATTERN_MARKER
                 + "\tindex\t\"identifier\"\taccepted or rejected\tdetail, or " + GENERATED_PACKAGE_MATCH_MARKER
-                + "\tindex\t\"package\"\tmatches");
+                + "\tindex\t\"package\"\tmatches, or " + IMPORT_OPTION_MARKER + "\t\"location\"\toption\tincludes");
         int ruleCount = 0;
         int verdictCount = 0;
         for (Path scenario : scenarios) {
@@ -133,6 +140,9 @@ public final class ArchUnitOracle {
         List<String> packageIdentifiers = packageIdentifiers(corpus.resolve(PACKAGE_IDENTIFIERS_FILE));
         packageIdentifiers.forEach(identifier -> lines.add(packageIdentifierVerdict(identifier)));
         lines.addAll(generatedPackagePatternVerdicts(PackagePatternCases.generate()));
+        for (String location : quotedLines(corpus.resolve(IMPORT_OPTION_LOCATIONS_FILE))) {
+            lines.addAll(importOptionVerdicts(location));
+        }
         Files.createDirectories(verdictFile.toAbsolutePath().getParent());
         Files.write(verdictFile, lines, StandardCharsets.UTF_8);
         System.out.printf(
@@ -145,17 +155,44 @@ public final class ArchUnitOracle {
 
     /** Reads the quoted identifiers of {@value #PACKAGE_IDENTIFIERS_FILE}, skipping comments and blank lines. */
     static List<String> packageIdentifiers(Path file) throws IOException {
-        List<String> identifiers = new ArrayList<>();
+        return quotedLines(file);
+    }
+
+    /** Reads the values between double quotes, one per line, skipping comments and blank lines. */
+    static List<String> quotedLines(Path file) throws IOException {
+        List<String> values = new ArrayList<>();
         for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
             if (line.isBlank() || line.startsWith("#")) {
                 continue;
             }
             if (line.length() < 2 || !line.startsWith("\"") || !line.endsWith("\"")) {
-                throw new IllegalStateException(file + ": expected an identifier between double quotes, got: " + line);
+                throw new IllegalStateException(file + ": expected a value between double quotes, got: " + line);
             }
-            identifiers.add(line.substring(1, line.length() - 1));
+            values.add(line.substring(1, line.length() - 1));
         }
-        return identifiers;
+        return values;
+    }
+
+    /**
+     * Records, for the class file location {@code location}, what each {@code ImportOption} class that ArchUnit Lens
+     * applies statically decides: {@code ImportOption.includes(Location.of(URI))}, as the importer calls it for every
+     * class file it finds.
+     */
+    static List<String> importOptionVerdicts(String location) {
+        Location parsed = Location.of(URI.create(location));
+        List<ImportOption> options = List.of(
+                new ImportOption.DoNotIncludeTests(),
+                new ImportOption.OnlyIncludeTests(),
+                new ImportOption.DoNotIncludeGradleTestFixtures(),
+                new ImportOption.DoNotIncludeJars(),
+                new ImportOption.DoNotIncludeArchives(),
+                new ImportOption.DoNotIncludePackageInfos());
+        List<String> lines = new ArrayList<>();
+        for (ImportOption option : options) {
+            lines.add(String.join("\t", IMPORT_OPTION_MARKER, quoted(location), option.getClass().getSimpleName(),
+                    Boolean.toString(option.includes(parsed))));
+        }
+        return lines;
     }
 
     /**

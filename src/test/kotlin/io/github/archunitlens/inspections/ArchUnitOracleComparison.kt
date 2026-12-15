@@ -30,7 +30,8 @@ internal data class OracleScenario(
  * [packageIdentifiers] maps every identifier of `package-identifiers.txt`, in file order, to null when
  * ArchUnit's `PackageMatcher.of` accepts it and to the exception detail when it throws.
  * [generatedPackagePatterns] are the identifiers that the oracle generates from [generatedPackageSeed], in index
- * order, with ArchUnit's results.
+ * order, with ArchUnit's results. [importOptions] maps every class file location of `import-option-locations.txt`, in
+ * file order, to what each built-in `ImportOption` class, by simple name, decides for it.
  */
 internal data class OracleVerdicts(
     val toolchain: String,
@@ -39,6 +40,7 @@ internal data class OracleVerdicts(
     val packageIdentifiers: Map<String, String?> = emptyMap(),
     val generatedPackageSeed: Long? = null,
     val generatedPackagePatterns: List<GeneratedPackagePattern> = emptyList(),
+    val importOptions: Map<String, Map<String, Boolean>> = emptyMap(),
 )
 
 /**
@@ -96,6 +98,7 @@ internal object ArchUnitOracleComparison {
     private const val GENERATED_PACKAGE_SEED_MARKER = "generated-package-seed"
     private const val GENERATED_PACKAGE_PATTERN_MARKER = "generated-package-pattern"
     private const val GENERATED_PACKAGE_MATCH_MARKER = "generated-package-match"
+    private const val IMPORT_OPTION_MARKER = "import-option"
 
     fun parseVerdicts(lines: List<String>): OracleVerdicts {
         val verdictsByScenario = linkedMapOf<String, MutableMap<RuleClass, Boolean>>()
@@ -105,9 +108,18 @@ internal object ArchUnitOracleComparison {
         var generatedSeed: Long? = null
         val generatedPatterns = mutableListOf<GeneratedPackagePattern>()
         val generatedMatches = mutableMapOf<Int, MutableMap<String, Boolean>>()
+        val importOptions = linkedMapOf<String, MutableMap<String, Boolean>>()
         lines.filterNot { it.isBlank() || it.startsWith(COMMENT_PREFIX) }.forEach { line ->
             val fields = line.split('\t')
             when (fields[0]) {
+                IMPORT_OPTION_MARKER -> {
+                    require(fields.size == 4 && fields[1].isQuoted() && fields[2].isNotEmpty() && fields[3] in setOf("true", "false")) {
+                        "Malformed oracle import option line: $line"
+                    }
+                    val previous = importOptions.getOrPut(fields[1].unquoted(), ::linkedMapOf).put(fields[2], fields[3].toBoolean())
+                    require(previous == null) { "Duplicate oracle import option line: $line" }
+                    return@forEach
+                }
                 GENERATED_PACKAGE_SEED_MARKER -> {
                     require(fields.size == 2 && generatedSeed == null) { "Malformed or repeated oracle seed line: $line" }
                     generatedSeed = requireNotNull(fields[1].toLongOrNull()) { "Malformed oracle seed line: $line" }
@@ -168,6 +180,7 @@ internal object ArchUnitOracleComparison {
             packageIdentifiers = packageIdentifiers,
             generatedPackageSeed = generatedSeed,
             generatedPackagePatterns = generatedPatterns,
+            importOptions = importOptions,
         )
     }
 

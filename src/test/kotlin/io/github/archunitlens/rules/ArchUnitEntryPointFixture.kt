@@ -20,6 +20,11 @@ fun CodeInsightTestFixture.addArchUnitJavaModifierDeclaration() {
     addArchUnitStub("core/domain/JavaModifier.java")
 }
 
+/** Installs the `ImportOption` stub with the built-in option classes of ArchUnit 1.4.1. */
+fun CodeInsightTestFixture.addArchUnitImportOptionDeclaration() {
+    addArchUnitStub("core/importer/ImportOption.java")
+}
+
 private fun CodeInsightTestFixture.addArchUnitStub(relativePath: String) {
     addFileToProject(
         "com/tngtech/archunit/$relativePath",

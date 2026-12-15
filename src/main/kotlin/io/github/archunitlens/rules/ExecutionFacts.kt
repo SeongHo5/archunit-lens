@@ -58,18 +58,20 @@ internal fun ClassRef.ruleKey(member: MemberFact): DeclaredRuleKey = DeclaredRul
 /**
  * The scope an `@AnalyzeClasses` annotation asks for. [TestClassPackage] stands for empty `packages` and
  * `packagesOf`, which ArchUnit resolves to the package of the test class that runs, not of the class that declares
- * the annotation.
+ * the annotation; it keeps the annotation's import options.
  */
 internal sealed interface ScopeTemplate {
     data class Fixed(
         val scope: AnalyzeScope,
     ) : ScopeTemplate
 
-    data object TestClassPackage : ScopeTemplate
+    data class TestClassPackage(
+        val importOptions: Set<BuiltInImportOption> = emptySet(),
+    ) : ScopeTemplate
 
     fun resolveFor(testClassPackage: String): AnalyzeScope = when (this) {
         is Fixed -> scope
-        TestClassPackage -> AnalyzeScope.Packages(listOf(testClassPackage))
+        is TestClassPackage -> AnalyzeScope.Packages(listOf(testClassPackage), importOptions)
     }
 }
 
@@ -333,9 +335,9 @@ internal fun PsiAnnotation.isAnalyzeClassesAnnotation(): Boolean {
 }
 
 /**
- * The scope of one `@AnalyzeClasses` annotation. Nonempty `locations`, `importOptions`, or `classes`,
- * `wholeClasspath = true`, an unknown or repeated attribute, and a value that does not resolve give
- * [AnalyzeScope.Unknown].
+ * The scope of one `@AnalyzeClasses` annotation. Nonempty `locations` or `classes`, an `importOptions` class that is
+ * not one of [BuiltInImportOption] or does not resolve, `wholeClasspath = true`, an unknown or repeated attribute, and a
+ * value that does not resolve give [AnalyzeScope.Unknown].
  */
 internal fun PsiAnnotation.analyzeScopeTemplate(): ScopeTemplate {
     val unknown = ScopeTemplate.Fixed(AnalyzeScope.Unknown)
@@ -343,18 +345,28 @@ internal fun PsiAnnotation.analyzeScopeTemplate(): ScopeTemplate {
     if (attributes.any { it.name !in ANALYZE_CLASSES_ATTRIBUTES || it.value == null } || attributes.map { it.name }.distinct().size != attributes.size) {
         return unknown
     }
-    if (listOf("locations", "importOptions", "classes").any { !hasEmptyAttribute(it) }) return unknown
+    if (listOf("locations", "classes").any { !hasEmptyAttribute(it) }) return unknown
     val wholeClasspath = findDeclaredAttributeValue("wholeClasspath")
     if (wholeClasspath != null && wholeClasspath.constantValue() != false) return unknown
+    val importOptions = classLiteralValues("importOptions") { BuiltInImportOption.ofQualifiedName(it.qualifiedName) }?.toSet() ?: return unknown
 
-    val packages = packageValues("packages") { it.constantValue() as? String } ?: return unknown
-    val packagesOf = packageValues("packagesOf") { value ->
-        val classLiteral = value as? PsiClassObjectAccessExpression ?: return@packageValues null
-        val packageClass = PsiUtil.resolveClassInClassTypeOnly(classLiteral.operand.type) ?: return@packageValues null
-        (packageClass.containingFile as? PsiJavaFile)?.packageName
-    } ?: return unknown
+    val packages = attributeValues("packages") { it.constantValue() as? String } ?: return unknown
+    val packagesOf = classLiteralValues("packagesOf") { (it.containingFile as? PsiJavaFile)?.packageName } ?: return unknown
     val configured = (packages + packagesOf).distinct()
-    return if (configured.isEmpty()) ScopeTemplate.TestClassPackage else ScopeTemplate.Fixed(AnalyzeScope.Packages(configured))
+    return if (configured.isEmpty()) {
+        ScopeTemplate.TestClassPackage(importOptions)
+    } else {
+        ScopeTemplate.Fixed(AnalyzeScope.Packages(configured, importOptions))
+    }
+}
+
+/** What [extract] gives for each class literal of attribute [name], or `null` when one is not a resolvable class literal or gives `null`. */
+private fun <T : Any> PsiAnnotation.classLiteralValues(
+    name: String,
+    extract: (PsiClass) -> T?,
+): List<T>? = attributeValues(name) { value ->
+    val classLiteral = value as? PsiClassObjectAccessExpression ?: return@attributeValues null
+    PsiUtil.resolveClassInClassTypeOnly(classLiteral.operand.type)?.let(extract)
 }
 
 private fun PsiAnnotation.hasEmptyAttribute(name: String): Boolean {
@@ -362,10 +374,10 @@ private fun PsiAnnotation.hasEmptyAttribute(name: String): Boolean {
     return value is PsiArrayInitializerMemberValue && value.initializers.isEmpty()
 }
 
-private fun PsiAnnotation.packageValues(
+private fun <T : Any> PsiAnnotation.attributeValues(
     name: String,
-    extract: (PsiAnnotationMemberValue) -> String?,
-): List<String>? {
+    extract: (PsiAnnotationMemberValue) -> T?,
+): List<T>? {
     val value = findDeclaredAttributeValue(name) ?: return emptyList()
     val values = if (value is PsiArrayInitializerMemberValue) value.initializers.toList() else listOf(value)
     return values.map { extract(it) ?: return null }
