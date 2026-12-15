@@ -154,6 +154,8 @@ When changing rule behavior or user-visible messages, update the same slice:
 
 When you fix or newly find a verdict difference from ArchUnit, update the "Known differences from ArchUnit" section of `docs/rule-support-matrix.md` and keep it consistent with `src/test/testData/archunitOracle/known-differences.txt`.
 
+Write every link in `CHANGELOG.md` as an absolute `https://` URL (`mailto:` is also accepted). The text of a changelog section is published as the `<change-notes>` of the plugin (the "What's New" text on JetBrains Marketplace and in the IDE) and as the notes of the GitHub Release, and a relative link such as `docs/compatibility-policy.md` resolves nowhere in either. Point a link to a repository file at the release tag, for example `https://github.com/SeongHo5/archunit-lens/blob/0.4.0/docs/compatibility-policy.md`. The `verifyChangelogLinks` task, part of `check`, fails with the line and the target when `[Unreleased]` has a Markdown link, reference definition, autolink, or HTML `href`/`src` that is not an absolute `http(s)` URL or `mailto:`. It reads the section of the project version too on a tag build of the workflows and with `-PcheckChangelogVersionSection=true`, which the release preparation runs; sections of earlier versions are published already and are not read.
+
 Release readiness requires a clean explanation of known limitations, the supported IntelliJ/JDK policy, Plugin Verifier status, and verification commands. [`docs/compatibility-policy.md`](docs/compatibility-policy.md) is that policy: it sets the supported IntelliJ IDEA versions, the IntelliJ Platform API the plugin may use, and when `since-build` may be raised.
 
 ## Pull request checklist
