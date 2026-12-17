@@ -5,6 +5,7 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.assertSamplesCoverSealedLeaves
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleScanMetrics
+import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
@@ -55,6 +56,8 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             UnsupportedReason.UnsupportedArgument("method", 0, "kind"),
             UnsupportedReason.UnresolvedSymbol("method", "symbol"),
             UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+            UnsupportedReason.PredefinedRule("com.example.Rules.RULE"),
+            UnsupportedReason.PredefinedRule("com.example.Rules.RULE", ArchUnitVersion(1, 2, 0)),
         ) + UnsupportedDeclarationShape.entries.map(UnsupportedReason::UnsupportedDeclaration)
         assertSamplesCoverSealedLeaves(UnsupportedReason::class.java, reasons)
 
