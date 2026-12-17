@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Offered a way to suppress the warning on the package name of `package-info.java` on every supported IDE version ([#327](https://github.com/SeongHo5/archunit-lens/issues/327)). A `//noinspection ArchUnitLens` (or `ArchUnitLensRuleLint`) comment before the `package` statement, ahead of its annotations, now hides the warning, and the new action **Suppress for package statement** writes it. The platform's own suppress actions stay unavailable inside the package statement, because they cannot suppress there and, on 2026.3, write a `///` doc comment that takes the package annotation into the comment. The suppression notice **Suppressed ArchUnit Lens warning** now marks the comment, and from IntelliJ IDEA 2026.2, where a `/** @noinspection ArchUnitLens */` doc comment before the package statement also hides the warning, it marks that doc tag too.
+
 ## [0.5.0] - 2026-12-16
 
 Minor release focused on warnings that follow the project: rules of test classes that use ArchUnit's built-in import options are now evaluated, verdicts that differ between ArchUnit and javac versions follow the versions of the project, and code that javac removes for a constant condition no longer gets warnings.
