@@ -758,6 +758,56 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertFalse(renderEmpty(ignored = 0).contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
     }
 
+    fun testEmptyStateCountsArchIgnoredAndUnresolvedAnnotationMembersOnlyWhenThereAreSome() {
+        fun renderEmpty(metrics: ArchRuleScanMetrics) = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = emptyList(),
+            metrics = metrics,
+            filter = RuleOverviewFilter(showDiagnostics = false),
+            emptyStateDiagnosis = RuleOverviewEmptyStateDiagnosis(archUnitOnClasspath = true),
+        )
+        val ignoredCause = ArchUnitLensBundle.message("overview.empty.cause.archIgnored", 3)
+        val unresolvedCause = ArchUnitLensBundle.message("overview.empty.cause.unresolvedAnnotation", 2)
+
+        val both = renderEmpty(ArchRuleScanMetrics(archIgnoredMembers = 3, unresolvedAnnotationMembers = 2))
+        assertTrue(both.contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
+        assertEquals(listOf(ignoredCause, unresolvedCause).joinToString("\n", postfix = "\n"), both.substring(both.indexOf(ignoredCause)))
+
+        val onlyIgnored = renderEmpty(ArchRuleScanMetrics(archIgnoredMembers = 3))
+        assertTrue(onlyIgnored.contains(ignoredCause))
+        assertFalse(onlyIgnored.contains(unresolvedCause))
+        val onlyUnresolved = renderEmpty(ArchRuleScanMetrics(unresolvedAnnotationMembers = 2))
+        assertTrue(onlyUnresolved.contains(unresolvedCause))
+        assertFalse(onlyUnresolved.contains(ignoredCause))
+        assertFalse(renderEmpty(ArchRuleScanMetrics()).contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
+    }
+
+    fun testScanDiagnosticsCountArchIgnoredAndUnresolvedAnnotationMembersBesideListedRules() {
+        myFixture.addFileToProject("src/test/java/com/example/KeptRules.java", controllerSuffixRule("KeptRules", "kept_rule"))
+        val service = project.service<ArchRuleProjectService>()
+        val items = service.discoveries().toOverviewItems("KeptRules.java")
+        val ignoredLine = ArchUnitLensBundle.message("overview.scan.archIgnored", 3)
+        val unresolvedLine = ArchUnitLensBundle.message("overview.scan.unresolvedAnnotation", 2)
+        fun render(
+            metrics: ArchRuleScanMetrics,
+            showDiagnostics: Boolean = true,
+        ): List<String> = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = items,
+            metrics = metrics,
+            filter = RuleOverviewFilter(showDiagnostics = showDiagnostics),
+        ).lines()
+        val metrics = service.scanMetrics().copy(archIgnoredMembers = 3, unresolvedAnnotationMembers = 2)
+
+        val output = render(metrics)
+        assertEquals(1, output.count { it == ignoredLine })
+        assertEquals(1, output.count { it == unresolvedLine })
+        assertTrue(output.any { it.contains("kept_rule") })
+        assertFalse(render(metrics, showDiagnostics = false).any { it == ignoredLine || it == unresolvedLine })
+        // Positive control: without left-out members neither line appears.
+        val withoutLeftOut = render(service.scanMetrics())
+        assertTrue(withoutLeftOut.any { it.startsWith(scanLabelPrefix()) })
+        assertFalse(withoutLeftOut.any { it == ignoredLine || it == unresolvedLine })
+    }
+
     fun testShowsTheVerdictBaselineOfALiveRuleOverAllTestClassesThatRunIt() {
         myFixture.addFileToProject("com/example/ArchitectureRules.java", controllerSuffixRule("ArchitectureRules", "controllers_end_with_controller"))
         val discovery = project.service<ArchRuleProjectService>().discoveries().single()
