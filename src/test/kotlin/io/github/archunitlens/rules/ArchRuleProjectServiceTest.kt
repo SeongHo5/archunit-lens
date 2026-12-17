@@ -23,6 +23,7 @@ import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
@@ -226,16 +227,30 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
     }
 
     fun testCancelledCollectionLeavesWaitingLookupToCollectItself() {
-        assertWaitingLookupCollectsAfterCollectingThreadFails(ProcessCanceledException::class.java) { indicator ->
+        assertWaitingLookupCollectsAfterCollectingThreadFails(ProcessCanceledException::class.java) { collectorIndicator ->
             // What the platform does to the read action of a highlighting pass when a write action is pending.
-            indicator.cancel()
+            collectorIndicator.cancel()
             ProgressManager.checkCanceled()
         }
     }
 
     fun testFailedCollectionLeavesWaitingLookupToCollectItself() {
-        assertWaitingLookupCollectsAfterCollectingThreadFails(IllegalStateException::class.java) {
-            throw IllegalStateException("collection failed")
+        assertWaitingLookupCollectsAfterCollectingThreadFails(InjectedCollectionFailure::class.java) {
+            throw InjectedCollectionFailure()
+        }
+    }
+
+    fun testWaitingLookupCancelledWhileTheCollectionFailsLeavesWithoutCollecting() {
+        runLookupWaitingForAFailingCollection(
+            fail = { _, waiterIndicator ->
+                // A pending write action cancels both read actions; the collecting one happens to fail first.
+                waiterIndicator.cancel()
+                throw InjectedCollectionFailure()
+            },
+        ) { collector, waiter, collections ->
+            assertInstanceOf(waiter.failure(), ProcessCanceledException::class.java)
+            assertInstanceOf(collector.failure(), InjectedCollectionFailure::class.java)
+            assertEquals("the cancelled lookup started no collection", 1, collections.get())
         }
     }
 
@@ -245,11 +260,30 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
      */
     private fun assertWaitingLookupCollectsAfterCollectingThreadFails(
         expectedFailure: Class<out Throwable>,
-        fail: (ProgressIndicator) -> Unit,
+        fail: (collectorIndicator: ProgressIndicator) -> Unit,
+    ) {
+        runLookupWaitingForAFailingCollection(fail = { collectorIndicator, _ -> fail(collectorIndicator) }) { collector, waiter, collections ->
+            assertEquals(listOf("controller_classes_should_end_with_controller"), waiter.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS).map { it.ruleName })
+            assertInstanceOf(collector.failure(), expectedFailure)
+            assertEquals(2, collections.get())
+            project.service<ArchRuleProjectService>().discoveries()
+            assertEquals("the waiting lookup published its collection", 2, collections.get())
+        }
+    }
+
+    /**
+     * Starts a collection on one thread and, once it runs, a lookup on another; each runs under its own progress
+     * indicator. The collection calls [fail] with both indicators once the lookup waits for it, then [assertOutcome]
+     * checks the two futures and the number of collections started, and the lookup must have waited.
+     */
+    private fun runLookupWaitingForAFailingCollection(
+        fail: (collectorIndicator: ProgressIndicator, waiterIndicator: ProgressIndicator) -> Unit,
+        assertOutcome: (collector: Future<List<DiscoveredArchRule>>, waiter: Future<List<DiscoveredArchRule>>, collections: AtomicInteger) -> Unit,
     ) {
         addArchitectureRules("ArchitectureRules.java", classSuffixRule("Controller"))
         val service = project.service<ArchRuleProjectService>()
         val collectorIndicator = EmptyProgressIndicator()
+        val waiterIndicator = EmptyProgressIndicator()
         val firstCollectionStarted = CountDownLatch(1)
         val lookupWaiting = CountDownLatch(1)
         val collections = AtomicInteger()
@@ -259,7 +293,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                     if (collections.incrementAndGet() == 1) {
                         firstCollectionStarted.countDown()
                         check(lookupWaiting.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "The other lookup did not wait for the collection" }
-                        fail(collectorIndicator)
+                        fail(collectorIndicator, waiterIndicator)
                     }
                 }
 
@@ -275,13 +309,12 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 ProgressManager.getInstance().runProcess<List<DiscoveredArchRule>>({ readAction { service.discoveries() } }, collectorIndicator)
             }
             assertTrue(firstCollectionStarted.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS))
-            val waiter = executor.submit<List<DiscoveredArchRule>> { readAction { service.discoveries() } }
+            val waiter = executor.submit<List<DiscoveredArchRule>> {
+                ProgressManager.getInstance().runProcess<List<DiscoveredArchRule>>({ readAction { service.discoveries() } }, waiterIndicator)
+            }
 
-            assertEquals(listOf("controller_classes_should_end_with_controller"), waiter.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS).map { it.ruleName })
-            assertInstanceOf(collector.failure(), expectedFailure)
-            assertEquals(2, collections.get())
-            service.discoveries()
-            assertEquals("the waiting lookup published its collection", 2, collections.get())
+            assertOutcome(collector, waiter, collections)
+            assertEquals("the lookup waited for the collection", 0L, lookupWaiting.count)
         } finally {
             executor.shutdownNowAndAwaitTermination()
         }
@@ -409,6 +442,15 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         val readers = 4
         val packagesPerReader = 25
         val startReaders = CountDownLatch(1)
+        val filterRuns = ConcurrentHashMap<String, AtomicInteger>()
+        service.observeCollectionsUntilDisposed(
+            object : CollectionObserver {
+                override fun packageFilterStarted(packageName: String) {
+                    filterRuns.computeIfAbsent(packageName) { AtomicInteger() }.incrementAndGet()
+                }
+            },
+            testRootDisposable,
+        )
         val executor = Executors.newFixedThreadPool(readers)
         try {
             val lookups = (0 until readers).map { reader ->
@@ -427,6 +469,9 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             startReaders.countDown()
             lookups.forEach { it.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
 
+            // A lookup that failed to publish its package would filter it again; each package is filtered exactly once.
+            val packages = (0 until readers).flatMap { reader -> (0 until packagesPerReader).map { "com.example.controller.r$reader.p$it" } }
+            assertEquals(packages.associateWith { 1 }, filterRuns.mapValues { it.value.get() })
             val metrics = service.scanMetrics()
             assertEquals(readers * packagesPerReader, metrics.packageLookupCacheEntries)
             assertEquals(readers * packagesPerReader, metrics.packageLookupCacheMisses)
@@ -434,6 +479,45 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             assertSame("unchanged figures keep the metrics instance", metrics, service.scanMetrics())
         } finally {
             startReaders.countDown()
+            executor.shutdownNowAndAwaitTermination()
+        }
+    }
+
+    fun testConcurrentFirstLookupsOfOnePackageEachFilterItAndReturnTheStoredList() {
+        addArchitectureRules("ArchitectureRules.java", classSuffixRule("Controller"))
+        val service = project.service<ArchRuleProjectService>()
+        service.discoveries()
+        val readers = 4
+        val sharedPackage = "com.example.controller.shared"
+        val allFiltering = CountDownLatch(readers)
+        service.observeCollectionsUntilDisposed(
+            object : CollectionObserver {
+                override fun packageFilterStarted(packageName: String) {
+                    if (packageName != sharedPackage) return
+                    allFiltering.countDown()
+                    // No reader goes on before every reader missed, so each first lookup races the others.
+                    check(allFiltering.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "Not every first lookup filtered the package" }
+                }
+            },
+            testRootDisposable,
+        )
+        val executor = Executors.newFixedThreadPool(readers)
+        try {
+            val results = (1..readers)
+                .map { executor.submit<List<DiscoveredArchRule>> { readAction { service.discoverySnapshot(sharedPackage).discoveries } } }
+                .map { it.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+
+            results.forEach { assertSame("every racer returns the list stored first", results.first(), it) }
+            assertEquals(listOf("controller_classes_should_end_with_controller"), results.first().map { it.ruleName })
+            val metrics = service.scanMetrics()
+            assertEquals(1, metrics.packageLookupCacheEntries)
+            assertEquals("each racer counts its filter run as a miss", readers, metrics.packageLookupCacheMisses)
+            assertEquals(0, metrics.packageLookupCacheHits)
+
+            assertSame(results.first(), service.discoverySnapshot(sharedPackage).discoveries)
+            assertEquals(1, service.scanMetrics().packageLookupCacheHits)
+        } finally {
+            repeat(readers) { allFiltering.countDown() }
             executor.shutdownNowAndAwaitTermination()
         }
     }
@@ -1208,3 +1292,6 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
 }
 
 private const val TEST_TIMEOUT_SECONDS = 10L
+
+/** The failure a test injects into a collection; nothing else in a collection throws it. */
+private class InjectedCollectionFailure : RuntimeException("injected collection failure")

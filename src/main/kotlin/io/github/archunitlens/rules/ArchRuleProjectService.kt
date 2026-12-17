@@ -5,6 +5,7 @@ import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.progress.util.ProgressIndicatorUtils
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
@@ -63,7 +64,10 @@ class ArchRuleProjectService(private val project: Project) {
     @Volatile
     private var observer: CollectionObserver? = null
 
-    /** Reports collections and the callers that wait for one to [observer] until [disposable] is disposed. */
+    /**
+     * Reports collections, the callers that wait for one, and package filter runs to [observer] until [disposable] is
+     * disposed.
+     */
     @TestOnly
     internal fun observeCollectionsUntilDisposed(
         observer: CollectionObserver,
@@ -106,7 +110,7 @@ class ArchRuleProjectService(private val project: Project) {
         return FileRules(
             project = project,
             file = context,
-            discoveries = snapshot.discoveriesFor(packageName).filter { discovery -> discovery.executionPaths.any { it.importsFile(context, classpaths) } },
+            discoveries = snapshot.discoveriesFor(packageName, observer).filter { discovery -> discovery.executionPaths.any { it.importsFile(context, classpaths) } },
             classpaths = classpaths,
             readScanMetrics = snapshot::scanMetrics,
         )
@@ -139,7 +143,7 @@ class ArchRuleProjectService(private val project: Project) {
     internal fun discoverySnapshot(packageName: String? = null): ArchRuleDiscoverySnapshot {
         ApplicationManager.getApplication().assertReadAccessAllowed()
         val snapshot = currentDiscoverySnapshot()
-        val discoveries = if (packageName == null) snapshot.discoveries else snapshot.discoveriesFor(packageName)
+        val discoveries = if (packageName == null) snapshot.discoveries else snapshot.discoveriesFor(packageName, observer)
         return ArchRuleDiscoverySnapshot(discoveries, snapshot.scanMetrics())
     }
 
@@ -164,9 +168,11 @@ class ArchRuleProjectService(private val project: Project) {
      *
      * One thread collects for a set of inputs. Another caller that sees the same inputs waits for that collection instead
      * of running its own, and checks for cancellation every few milliseconds while it waits
-     * ([ProgressIndicatorUtils.awaitWithCheckCanceled]): it holds no lock, and a read action that a pending write action
+     * ([ProgressIndicatorUtils.awaitWithCheckCanceled]). It waits inside its own read action, so it keeps holding that
+     * read lock as it would while collecting, and it takes no other lock; a read action that a pending write action
      * cancels leaves the wait with `ProcessCanceledException` as it would leave a collection. When the collecting thread
-     * is cancelled or fails, the exception reaches that thread only; the waiting callers look again, and one of them
+     * is cancelled or fails, the exception reaches that thread only; a waiting caller that is cancelled by then leaves
+     * with `ProcessCanceledException` instead of starting a collection; the others look again, and one of them
      * collects. A caller that sees other inputs, such as changed scan exclusions, does not wait for a collection of the
      * old ones. A snapshot keeps the inputs read before its collection started, so a change during the collection leaves
      * it stale. A lookup made by the collecting thread itself during its collection collects on its own instead of
@@ -181,7 +187,11 @@ class ArchRuleProjectService(private val project: Project) {
             if (running != null && running.inputs == inputs) {
                 if (running.owner === Thread.currentThread()) return collectAndPublish(cachedSnapshot, inputs)
                 observer?.waitingForCollection()
-                return running.await() ?: continue
+                running.await()?.let { return it }
+                // The collecting thread was cancelled or failed. A caller whose own read action was cancelled meanwhile
+                // must not start a full collection while the write action that cancelled it waits.
+                ProgressManager.checkCanceled()
+                continue
             }
             val own = SnapshotCollection(inputs, Thread.currentThread())
             if (!collection.compareAndSet(running, own)) continue
@@ -441,14 +451,19 @@ private class ArchRuleCacheSnapshot(
 
     /**
      * The discoveries that apply to some file of [packageName]. Each package is filtered once, unless several threads
-     * look it up for the first time together: they filter it each without waiting, and each counts a miss.
+     * look it up for the first time together: they filter it each without waiting, and each counts a miss. All of them
+     * return the list that was stored first. [observer] sees each filter run.
      */
-    fun discoveriesFor(packageName: String): List<DiscoveredArchRule> {
+    fun discoveriesFor(
+        packageName: String,
+        observer: CollectionObserver?,
+    ): List<DiscoveredArchRule> {
         packageDiscoveries[packageName]?.let { cached ->
             packageLookupHits.increment()
             return cached
         }
         packageLookupMisses.increment()
+        observer?.packageFilterStarted(packageName)
         val filtered = discoveries.filter { it.appliesToPackage(packageName) }
         return packageDiscoveries.putIfAbsent(packageName, filtered) ?: filtered
     }
@@ -520,13 +535,19 @@ internal class DeclaredRules(discoveries: List<DiscoveredArchRule>) {
 
 private val NO_DECLARED_RULES = DeclaredRules(emptyList())
 
-/** Sees, in tests, when [ArchRuleProjectService] starts a collection and when a caller waits for another caller's. */
+/**
+ * Sees, in tests, when [ArchRuleProjectService] starts a collection, when a caller waits for another caller's, and when
+ * a package lookup filters the discoveries of a package.
+ */
 internal interface CollectionObserver {
     /** Runs on the collecting thread, in its read action, before the collection reads PSI. */
     fun collectionStarted() {}
 
     /** Runs on a caller that is about to wait for the collection another thread is running for the same inputs. */
     fun waitingForCollection() {}
+
+    /** Runs on a caller that found no entry for [packageName] in the snapshot, before it filters the discoveries. */
+    fun packageFilterStarted(packageName: String) {}
 }
 
 private data class IndexedRuleCandidates(
