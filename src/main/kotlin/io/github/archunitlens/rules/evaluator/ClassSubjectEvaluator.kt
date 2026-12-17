@@ -163,7 +163,8 @@ object ClassSubjectEvaluator {
     /**
      * ArchUnit's `isAssignableFrom`: [aClass] is the class [qualifiedName] or one of its supertypes. ArchUnit finds the
      * class among the imported subclasses of [aClass], so a subclass that [imports] may not hold, or that is compiled
-     * library code, leaves the fact unknown.
+     * library code, leaves the fact unknown. A class that the module of [aClass] does not see is decided by
+     * [assignableFromOnPathClasspath].
      */
     private fun assignableFrom(
         aClass: PsiClass,
@@ -172,12 +173,32 @@ object ClassSubjectEvaluator {
         session: ClassHierarchySession,
     ): Boolean? {
         if (aClass.jvmBinaryName == qualifiedName) return true
-        val source = session.target(aClass, qualifiedName) ?: return null
+        val source = session.target(aClass, qualifiedName) ?: return assignableFromOnPathClasspath(aClass, qualifiedName, imports, session)
         if (source == aClass) return true
         if (source.inherits(aClass)) {
             return if (source !is PsiCompiledElement && imports.includes(source)) true else null
         }
         return if (session.hasUnprovableSupertype(source)) null else false
+    }
+
+    /**
+     * `isAssignableFrom` for a class [qualifiedName] that the module of [aClass] does not see, such as a subclass in a
+     * module that depends on that module. ArchUnit imports it from the classpath of the test class that runs the rule,
+     * so it is looked up among the classes of that name in the project, and the verdict is `true` when one of them
+     * inherits [aClass] and a path that imports [aClass] imports it with no other class of that name on its classpath.
+     * Otherwise it stays unknown: with no such class, with a class of that name in compiled code, whose place on a
+     * classpath is not known, and for a class that does not inherit [aClass], since another path may load another
+     * class of the name.
+     */
+    private fun assignableFromOnPathClasspath(
+        aClass: PsiClass,
+        qualifiedName: String,
+        imports: ImportedClasses,
+        session: ClassHierarchySession,
+    ): Boolean? {
+        val namesakes = session.projectClasses(aClass.project, qualifiedName)
+        if (namesakes.any { it is PsiCompiledElement }) return null
+        return if (namesakes.any { it.inherits(aClass) && imports.includesAlone(it, namesakes) }) true else null
     }
 
     /**

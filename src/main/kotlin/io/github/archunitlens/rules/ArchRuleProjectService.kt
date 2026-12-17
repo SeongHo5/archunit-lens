@@ -10,6 +10,7 @@ import com.intellij.openapi.roots.ProjectRootModificationTracker
 import com.intellij.openapi.util.SimpleModificationTracker
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiMember
@@ -486,16 +487,31 @@ internal class FileRules(
     fun importedClasses(rule: LiveArchRule): ImportedClasses {
         val paths = pathsImportingFile(rule)
         if (paths.isEmpty()) return ImportedClasses { false }
-        return ImportedClasses { aClass ->
-            val javaFile = aClass.containingFile as? PsiJavaFile
-            val virtualFile = javaFile?.virtualFile
-            if (virtualFile == null) {
-                false
-            } else {
-                val context = fileContextOf(project, virtualFile, javaFile.packageName)
-                paths.any { it.importsFile(context, classpaths) }
+        return object : ImportedClasses {
+            override fun includes(aClass: PsiClass): Boolean {
+                val context = contextOf(aClass) ?: return false
+                return paths.any { it.importsFile(context, classpaths) }
+            }
+
+            override fun includesAlone(
+                aClass: PsiClass,
+                namesakes: Collection<PsiClass>,
+            ): Boolean {
+                val context = contextOf(aClass) ?: return false
+                // A namesake without a file cannot be placed on or off a classpath.
+                val others = namesakes.filter { it != aClass }.map { contextOf(it) ?: return false }
+                return paths.any { path ->
+                    path.importsFile(context, classpaths) && others.none { path.holdsOnClasspath(it, classpaths) }
+                }
             }
         }
+    }
+
+    @RequiresReadLock
+    private fun contextOf(aClass: PsiClass): FileContext? {
+        val javaFile = aClass.containingFile as? PsiJavaFile ?: return null
+        val virtualFile = javaFile.virtualFile ?: return null
+        return fileContextOf(project, virtualFile, javaFile.packageName)
     }
 
     /**
@@ -702,9 +718,7 @@ private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyz
     when (this) {
         is PackageDependencyBanRule -> compiledSourcePackagePatterns.any { it.matches(packageName) }
         is ClassConventionRule -> predicate.mayMatchPackage(packageName)
-        is NoClassesCodeAccessRule,
-        is MemberConventionRule,
-        -> true
+        is MemberConventionRule -> true
     }
 
 /**
