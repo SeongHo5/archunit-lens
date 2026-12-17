@@ -8,9 +8,11 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import java.nio.file.Path
 
 /**
- * Issue #284: code-access rules do not warn on an access that javac removes because a constant condition makes it
- * unreachable, and still warn on the code that the same condition selects. The verdicts per class are compared with
- * real ArchUnit in the `constantConditionAccess/removedBranches` oracle scenario; these tests pin the locations.
+ * Issues #284 and #344: code-access rules do not warn on an access that javac removes because a constant condition
+ * makes it unreachable, or that its code generator skips after a constant operand of a condition, and still warn on
+ * the code that the same condition selects. The verdicts per class are compared with real ArchUnit in the
+ * `constantConditionAccess/removedBranches` and `dependencyBan/generatorFoldedCondition` oracle scenarios; these tests
+ * pin the locations.
  */
 class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
     override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
@@ -20,7 +22,7 @@ class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
         myFixture.addFileToProject("com/example/infrastructure/Infra.java", testData("Infra.java"))
-        listOf("ArchitectureRules", "Branches", "UnknownConditions", "RemovedConjunct").forEach { name ->
+        listOf("ArchitectureRules", "Branches", "UnknownConditions", "RemovedConjunct", "GeneratorSkipped").forEach { name ->
             myFixture.addFileToProject("com/example/$name.java", testData("$name.java"))
         }
     }
@@ -68,6 +70,35 @@ class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
     /** A removed access does not satisfy a conjunct of `andShould()`, so only the single rule of the kept call warns. */
     fun testRemovedAccessDoesNotCompleteAConjunctionOfAccessConditions() {
         assertEquals(listOf("Infra.enabled();" to "no_enabled"), warningsIn("RemovedConjunct"))
+    }
+
+    /**
+     * Code that javac's code generator does not generate after a constant operand of a condition that is no constant
+     * expression stays silent: the branch that an always false or always true condition does not take, the operands
+     * after the constant, and the body and the update of a `while` or `for` loop that is always false. The operands
+     * before the constant, the body of a `do` loop, the other operand of a non-short-circuit operator, and the code
+     * of a local or anonymous class declared in the skipped code warn.
+     */
+    fun testAccessesThatTheCodeGeneratorSkipsAfterAConstantOperandDoNotWarnUnlikeTheGeneratedOnes() {
+        assertEquals(
+            listOf(
+                "Infra.level = 2;",
+                "Infra.level = 3;",
+                "Infra.level = 5;",
+                ": (Infra.level = 8);",
+                "Infra.level = 9;",
+                "Infra.level = 10;",
+                "boolean beforeConstant = (Infra.level = 15) > 0 && DEBUG;",
+                "boolean otherOperator = flag && DEBUG || (Infra.level = 16) > 0;",
+                "boolean notShortCircuit = flag & DEBUG & (Infra.level = 17) > 0;",
+                "for (Infra.level = 21; flag && DEBUG; ) {",
+                "Infra.level = 22;",
+                "Infra.level = 23;",
+                "Infra.level = 25;",
+                "Infra.level = 26;",
+            ).map { it to "no_level" },
+            warningsIn("GeneratorSkipped").filter { (_, rule) -> rule == "no_level" },
+        )
     }
 
     private fun warningsIn(className: String): List<Pair<String, String>> {

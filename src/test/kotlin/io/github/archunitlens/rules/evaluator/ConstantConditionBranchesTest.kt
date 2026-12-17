@@ -71,4 +71,61 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
         calls.forEach(branches::isRemoved)
         assertEquals("a second walk evaluates nothing again", evaluations, evaluated.size)
     }
+
+    /**
+     * Issue #344: javac's code generator skips the code after a constant operand of a condition that is no constant
+     * expression, whatever the operands before it. Only the code is skipped: a local or anonymous class declared there
+     * is still written, so its code stays, unlike a class in a branch that `Lower` removes.
+     */
+    fun testCodeAfterAConstantOperandOfAChainIsRemovedLikeTheCodeGeneratorSkipsIt() {
+        myFixture.configureByText(
+            "Sample.java",
+            """
+            package com.example;
+
+            class Sample {
+                static final boolean DEBUG = false;
+                static final boolean ON = true;
+
+                void run(boolean param) {
+                    if (keptLeft() && DEBUG) removedThen(); else keptElse();
+                    if (param && DEBUG) removedUnderParameter();
+                    if (keptLeft() || !DEBUG) keptThenOfTrue(); else removedElseOfTrue();
+                    if (!(keptLeft() && DEBUG)) keptThenOfNegation(); else removedElseOfNegation();
+                    if (!(keptLeft() || ON)) removedThenOfNegation(); else keptElseOfFalse();
+                    if (keptLeft() && ON) keptThenOfOpen(); else keptElseOfOpen();
+                    if (keptLeft() && DEBUG || ON && keptLeft()) keptThenOfMixedChain(); else keptElseOfMixedChain();
+                    Object picked = keptLeft() && DEBUG ? removedTernaryThen() : keptTernaryElse();
+                    boolean a = keptFirst() && DEBUG && removedAfterAnd();
+                    boolean b = keptFirst() || !DEBUG || removedAfterOr();
+                    boolean c = (keptFirst() && DEBUG) && removedAfterNestedFalse();
+                    boolean d = (keptFirst() || ON) || removedAfterNestedTrue();
+                    boolean e = keptFirst() && DEBUG || keptAfterFalseInOr();
+                    boolean f = keptFirst() || ON && keptAfterTrueInAnd();
+                    boolean g = keptFirst() & DEBUG & keptAfterBitwiseAnd();
+                    while (keptLeft() && DEBUG) removedWhileBody();
+                    while (keptLeft() && ON) keptWhileBodyOfOpen();
+                    for (keptInit(); keptLeft() && DEBUG; removedForUpdate()) removedForBody();
+                    for (int i = 0; keptLeft() && ON; keptForUpdateOfOpen()) keptForBodyOfOpen();
+                    do keptDoBody(); while (keptLeft() && DEBUG);
+                    if (keptLeft() && DEBUG) {
+                        Runnable task = () -> removedInLambda();
+                        class Local { void go() { keptInLocalClass(); if (DEBUG) removedInLocalClassBranch(); } }
+                        new Object() { void go() { keptInAnonymousClass(); if (keptLeft() && DEBUG) removedInAnonymousClassBranch(); } };
+                    }
+                    if (DEBUG) {
+                        class Removed { void go() { removedInClassOfRemovedBranch(); } }
+                    }
+                }
+            }
+            """.trimIndent(),
+        )
+        val branches = ConstantConditionBranches()
+        val calls = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiMethodCallExpression::class.java)
+
+        val removed = calls.filter(branches::isRemoved).map { it.methodExpression.referenceName }
+
+        assertEquals(calls.map { it.methodExpression.referenceName }.filter { it.orEmpty().startsWith("removed") }, removed)
+        assertEquals(41, calls.count { it.methodExpression.referenceName.orEmpty().startsWith("kept") })
+    }
 }

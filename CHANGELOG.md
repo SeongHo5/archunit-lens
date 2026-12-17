@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Stopped package dependency bans and `callMethod`, `accessField`, and `callConstructor` rules from warning on code that javac's code generator skips after a constant operand of a condition that is not a constant expression, which ArchUnit never sees in the class file. An `&&` chain with a constant `false` operand is always false, an `||` chain with a constant `true` operand is always true, and the negation of either is the opposite, whatever the operands before the constant. The code after such an operand is not generated: the following operands, the `then` branch of an `if` or `?:` that is always false, the `else` branch of one that is always true, and the body and the update of a `while` or `for` loop that is always false, such as `if (call() && DEBUG)` or `call() && DEBUG && Infra.enabled()` with a constant `false` `DEBUG`. The operands before the constant, the body of a `do` loop, and a local or anonymous class declared in the skipped code, which javac still writes, keep the warning ([#344](https://github.com/SeongHo5/archunit-lens/issues/344)).
+
 ## [0.5.0] - 2026-12-16
 
 Minor release focused on warnings that follow the project: rules of test classes that use ArchUnit's built-in import options are now evaluated, verdicts that differ between ArchUnit and javac versions follow the versions of the project, and code that javac removes for a constant condition no longer gets warnings.
