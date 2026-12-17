@@ -49,6 +49,8 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
             assertTrue(withoutArchUnit.contains(noRulesLine))
             assertTrue(withoutArchUnit.contains(causeHeader))
             assertTrue(withoutArchUnit.contains(noArchUnitLine))
+            // The empty-state text above says why there is nothing to count, so the header stays hidden.
+            assertFalse(descendants(panel).filterIsInstance<JPanel>().single { it.name == RULE_OVERVIEW_SUMMARY_NAME }.isVisible)
 
             myFixture.addArchUnitEntryPointDeclarations()
             refresh(panel)
