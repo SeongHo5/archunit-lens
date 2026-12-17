@@ -67,6 +67,7 @@ import io.github.archunitlens.rules.evaluator.DeclarationAnnotationCache
 import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.DependencyEvidence
 import io.github.archunitlens.rules.evaluator.DependencyEvidenceCollector
+import io.github.archunitlens.rules.evaluator.DependencyTarget
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import io.github.archunitlens.rules.evaluator.ImplicitMembers
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
@@ -171,7 +172,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val memberConventionRules = rules.filterIsInstance<MemberConventionRule>()
         val classRulesByEvidence = rules.filterIsInstance<ClassConventionRule>().groupBy { it.conditionEvidence }
         val classConventionRules = classRulesByEvidence[ConditionEvidence.DECLARATION].orEmpty()
-        // The service keeps only the rules whose selector selects this package, which decides a dependency rule's selector.
+        // The service keeps only the rules whose selector may select this package; the selector of a dependency rule is
+        // evaluated on the class whose class file holds each dependency that its target counts.
         val dependencyRules = classRulesByEvidence[ConditionEvidence.DEPENDENCY].orEmpty()
         // A rule with an `andShould` leaf is violated only by accesses in several places of one class, so its warnings
         // are registered while the class is visited (#287); any other rule's warning depends only on its own access.
@@ -180,8 +182,18 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             .partition { it.condition.combinesCodeAccesses() }
         val accessLocalCodeAccess = CodeAccessMatcher(accessLocalCodeAccessRules, removedCode)
         val aggregateCodeAccess = CodeAccessMatcher(aggregateCodeAccessRules, removedCode)
-        val codeAccessSelection = CodeAccessSelection { rule, aClass ->
+        val classSelection = ClassSelection { rule, aClass ->
             ClassSubjectEvaluator.selection(rule, aClass, packageName, hierarchySession, importsOf(rule))
+        }
+
+        /**
+         * Whether the dependency [rule] selects [origin], the class whose class file holds a dependency, or for `null`
+         * the `package-info` class of the file; `null` when its selector cannot be decided.
+         */
+        fun dependencySelection(rule: ClassConventionRule, origin: PsiClass?): Boolean? = if (origin != null) {
+            classSelection.selection(rule) { origin }
+        } else {
+            javaFile.packageStatement?.let { PackageInfoFacts.selection(rule, it, packageName) } ?: false
         }
 
         /**
@@ -201,8 +213,10 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val reporter = ViolationReporter(holder)
         // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
         val catchCountingRules = dependencyRules.filterTo(HashSet()) { fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it) }
-        val dependencies = dependencyRules.takeIf { it.isNotEmpty() }
-            ?.let { rules -> DependencyEvidenceCollector(DependencyReporter(reporter, rules, removedCode, catchCountingRules)::report, removedCode::isRemoved) }
+        val dependencies = dependencyRules.takeIf { it.isNotEmpty() }?.let { rules ->
+            val dependencyReporter = DependencyReporter(reporter, rules, removedCode, catchCountingRules, hierarchySession, ::dependencySelection, withheld)
+            DependencyEvidenceCollector(dependencyReporter::report, removedCode::isRemoved)
+        }
         // Without a rule whose ArchUnit reads catch clauses, as with ArchUnit 1.4, no catch clause is read or resolved.
         val catchDependencies = dependencies?.takeIf { catchCountingRules.isNotEmpty() }
         val memberClassPredicateCache = ClassPredicateEvaluationCache { aClass, classPackageName, predicate ->
@@ -274,7 +288,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
             /** Whether [rule] selects the class whose code holds an access found while visiting [owner]. */
             private fun selects(rule: ClassConventionRule, owner: PsiElement, accessingClass: () -> PsiClass?): Boolean {
-                val selected = codeAccessSelection.selection(rule, accessingClass)
+                val selected = classSelection.selection(rule, accessingClass)
                 if (selected == null) withheld?.withhold(rule, owner)
                 return selected == true
             }
@@ -556,10 +570,16 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 }
 
 /**
- * Reports each dependency on every rule whose [ConditionExpr.Dependency] leaf its target matches, at most once per
- * element and rule, through [reporter], so rules that report the same dependency on one element share a warning. The
- * [rules] have [ConditionEvidence.DEPENDENCY], so the package of the file already selected them. All rules share one
- * collection, so each element is resolved once however many rules apply. A dependency that a rule matches is dropped
+ * Reports each dependency on every rule whose [ConditionExpr.Dependency] leaf counts its target and whose selector
+ * selects the class whose class file holds it ([selection]), at most once per element and rule, through [reporter], so
+ * rules that report the same dependency on one element share a warning. The [rules] have [ConditionEvidence.DEPENDENCY].
+ * All rules share one collection, so each element is resolved once however many rules apply.
+ *
+ * A target leaf that the package decides ([ClassSubjectEvaluator.packageValue]) reads only the package of the target.
+ * Any other is evaluated on the class that the dependency resolved, or else on the class of its name in the resolve
+ * scope of the element, looked up once per name through [session]; a target whose class is not found, such as an array
+ * type, leaves such a leaf undecided. Each target is decided once per rule. A selector or a target leaf that is not
+ * decided reports nothing and is collected in [withheld]. A dependency that a rule counts is dropped
  * when javac removes its element for a constant condition ([removedCode]). A `catch` clause type counts only for the
  * [catchCountingRules], whose ArchUnit reads it.
  */
@@ -568,25 +588,56 @@ private class DependencyReporter(
     rules: List<ClassConventionRule>,
     private val removedCode: ConstantConditionBranches,
     private val catchCountingRules: Set<ClassConventionRule>,
+    private val session: ClassHierarchySession,
+    private val selection: (ClassConventionRule, PsiClass?) -> Boolean?,
+    private val withheld: WithheldVerdictCollector?,
 ) {
     private val conditions = rules.mapNotNull { rule -> (rule.condition as? ConditionExpr.Dependency)?.let { rule to it } }
-    private val matchesByPackage = HashMap<String, List<Pair<ClassConventionRule, String>>>()
+
+    /** The rules that count each target, each with why it counts, or with `null` when the target leaf is undecided. */
+    private val matchesByTarget = HashMap<DependencyTarget, List<Pair<ClassConventionRule, DependencyTargetMatch?>>>()
     private val reported = HashSet<Pair<PsiElement, ClassConventionRule>>()
 
     fun report(evidence: DependencyEvidence) {
-        val matches = matchesByPackage.getOrPut(evidence.target.packageName) {
-            conditions.mapNotNull { (rule, condition) ->
-                ClassSubjectEvaluator.matchedDependencyTargetPattern(condition, evidence.target.packageName)?.let { rule to it }
-            }
-        }
+        val matches = matchesByTarget.getOrPut(evidence.target) { targetMatches(evidence.target, evidence.anchor) }
         if (matches.isEmpty() || removedCode.isRemoved(evidence.anchor)) return
-        matches.forEach { (rule, pattern) ->
+        matches.forEach { (rule, match) ->
             if (evidence.category == DependencyCategory.CATCH_CLAUSE && rule !in catchCountingRules) return@forEach
-            if (!reported.add(evidence.anchor to rule)) return@forEach
-            reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, evidence.target.name, pattern, evidence.category))
+            val selected = selection(rule, evidence.origin)
+            if (selected == false) return@forEach
+            val site = evidence.anchor to rule
+            if (selected == null || match == null) {
+                // An element that already warns for the rule, such as the element class of an array, has its verdict.
+                if (site !in reported) withheld?.withhold(rule, evidence.anchor)
+                return@forEach
+            }
+            if (!reported.add(site)) return@forEach
+            reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, evidence.target.name, match, evidence.category))
+        }
+    }
+
+    private fun targetMatches(
+        target: DependencyTarget,
+        context: PsiElement,
+    ): List<Pair<ClassConventionRule, DependencyTargetMatch?>> {
+        val targetClass by lazy(LazyThreadSafetyMode.NONE) {
+            target.declaration ?: target.name.takeUnless { it.endsWith("[]") }?.let { session.target(context, it) }
+        }
+        return conditions.mapNotNull { (rule, condition) ->
+            val counts = ClassSubjectEvaluator.packageValue(condition.target, target.packageName)
+                ?: targetClass?.let { ClassSubjectEvaluator.matchesPredicate(it, target.packageName, condition.target, session) }
+                ?: return@mapNotNull rule to null
+            if (counts) rule to condition.target.matchOf(target.packageName) else null
         }
     }
 }
+
+/** Why this target leaf counts a class in [packageName] that it selects: the pattern that the package matches, or itself. */
+private fun PredicateExpr.matchOf(packageName: String): DependencyTargetMatch = (this as? PredicateExpr.ResideInPackages)
+    ?.compiledPatterns
+    ?.firstOrNull { it.matches(packageName) }
+    ?.let { DependencyTargetMatch.Package(it.identifier) }
+    ?: DependencyTargetMatch.Classes(this)
 
 /**
  * The annotations written on [owner], with their qualified names, that are certain to make it annotated with
@@ -826,12 +877,12 @@ private data class CodeAccessMatch(
 )
 
 /**
- * Decides, once per class and rule, whether the selector of a code access rule selects the class whose code holds an
- * access that already matched a leaf of the rule. A selector that [evaluate] cannot decide selects nothing; the caller
- * collects it as withheld. Without a
- * selector, the class is not looked up. Keys are raw PSI, so an instance must not outlive its inspection visitor.
+ * Decides, once per class and rule, whether the selector of a code access or dependency rule selects the class whose
+ * code or class file holds an access or a dependency that already matched a leaf of the rule. A selector that
+ * [evaluate] cannot decide selects nothing; the caller collects it as withheld. Without a selector, the class is not
+ * looked up. Keys are raw PSI, so an instance must not outlive its inspection visitor.
  */
-private class CodeAccessSelection(
+private class ClassSelection(
     private val evaluate: (ClassConventionRule, PsiClass) -> Boolean?,
 ) {
     private val results = IdentityHashMap<PsiClass, IdentityHashMap<ClassConventionRule, Boolean?>>()

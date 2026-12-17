@@ -16,6 +16,9 @@
 dependencyBan/recordPatternSwitch | domain_must_not_depend_on_infrastructure | com.example.domain.NestedDifferentRecords | archunit-only | #251: javac merges the cases of the same record type but keeps the instanceof checks of their different nested record types
 dependencyBan/recordPatternSwitch | domain_must_not_depend_on_infrastructure | com.example.domain.UnconditionalFirstComponent | archunit-only | #251: javac stops merging the cases of the same record type at a first component that matches every value and keeps the instanceof checks of the second components
 
+# Dependency rules: what javac writes for a class without a source element of its own (#167)
+dependencyRule/implicitObject | app_must_not_depend_on_Object | com.example.app.Implicit | archunit-only | #167: javac writes java.lang.Object as the implicit superclass and calls its constructor from the implicit super(), with no source element to report them on
+
 # Exact access owners: the order of an intersection that javac infers is not proven (#324)
 codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.AssignedVarCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
 codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.InferredArrayCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown

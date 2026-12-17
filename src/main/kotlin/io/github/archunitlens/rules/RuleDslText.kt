@@ -81,7 +81,7 @@ internal fun ConditionExpr.dslText(): String = when (this) {
     is ConditionExpr.AccessField -> dslCall("accessField", dslTarget())
     is ConditionExpr.CallMethod -> dslCall("callMethod", dslTarget())
     is ConditionExpr.CallConstructor -> dslCall("callConstructor", dslTarget())
-    is ConditionExpr.Dependency -> dslCall(dslMethodName, dslCall("resideInPackages", targetPackagePatterns))
+    is ConditionExpr.Dependency -> dslCall(dslMethodName, target.dslText())
     is ConditionExpr.And -> joined(left.dslText(), DSL_AND, right.dslText())
     is ConditionExpr.Or -> joined(left.dslText(), DSL_OR, right.dslText())
 }
@@ -244,9 +244,11 @@ internal fun ConditionExpr.archUnitText(): String? = when (this) {
     is ConditionExpr.CallMethod -> archUnitCodeUnit(ownerQualifiedName, methodName, parameterTypeQualifiedNames)?.let { "call method $it" }
     is ConditionExpr.CallConstructor -> archUnitCodeUnit(ownerQualifiedName, CONSTRUCTOR_NAME, parameterTypeQualifiedNames)
         ?.let { "call constructor $it" }
-    is ConditionExpr.Dependency -> when (kind) {
-        DependencyKind.DEPEND_ON -> when (mode) {
-            DependencyMode.ANY -> "depend on classes that ${resideIn(targetPackagePatterns, targetPackageList)}"
+    is ConditionExpr.Dependency -> target.archUnitText()?.let { target ->
+        when (kind) {
+            DependencyKind.DEPEND_ON -> when (mode) {
+                DependencyMode.ANY -> "depend on classes that $target"
+            }
         }
     }
     is ConditionExpr.And -> archUnitJoined(left.archUnitText(), "and should", right.archUnitText())

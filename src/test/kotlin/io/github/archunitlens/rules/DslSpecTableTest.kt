@@ -49,7 +49,7 @@ class DslSpecTableTest {
         assertTrue(MEMBER_DECLARING_CLASS_PREDICATE_LEAVES.none { it.arguments.check == DslArgumentCheck.JAVA_MODIFIER })
     }
 
-    /** The member positions and the dependency ban have no rows yet; their names still need an argument expectation. */
+    /** The member positions have no rows yet; their names still need an argument expectation. */
     @Test
     fun everyLeafNameWithoutARowHasAnArgumentExpectation() {
         val missing = missingExpectations(HAND_KEPT_NAME_SETS, ArchRuleParser.ARGUMENT_EXPECTATION_NAMES)
@@ -96,8 +96,6 @@ class DslSpecTableTest {
 
     private companion object {
         val HAND_KEPT_NAME_SETS = mapOf(
-            "DEPENDENCY_CONDITION_LEAF_NAMES" to ArchRuleParser.DEPENDENCY_CONDITION_LEAF_NAMES,
-            "DEPENDENCY_TARGET_LEAF_NAMES" to ArchRuleParser.DEPENDENCY_TARGET_LEAF_NAMES,
             "MEMBER_PREDICATE_LEAF_NAMES" to ArchRuleParser.MEMBER_PREDICATE_LEAF_NAMES,
             "MEMBER_CONDITION_LEAF_NAMES" to ArchRuleParser.MEMBER_CONDITION_LEAF_NAMES,
         )

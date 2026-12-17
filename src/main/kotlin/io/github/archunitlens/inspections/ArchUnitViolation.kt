@@ -36,11 +36,14 @@ import io.github.archunitlens.rules.shownRuleNames
 internal sealed interface ArchUnitViolation {
     val rule: LiveArchRule
 
-    /** [targetName] is the JVM binary name, or the array type name, of the class the source depends on. */
+    /**
+     * [targetName] is the JVM binary name, or the array type name, of the class the source depends on, and [target]
+     * tells why the dependency condition of the rule counts that class.
+     */
     data class ForbiddenDependency(
         override val rule: LiveArchRule,
         val targetName: String,
-        val forbiddenPackagePattern: String,
+        val target: DependencyTargetMatch,
         val category: DependencyCategory,
     ) : ArchUnitViolation
 
@@ -93,6 +96,15 @@ internal sealed interface ArchUnitViolation {
         override val rule: LiveArchRule
             get() = violation.rule
     }
+}
+
+/** Why the dependency condition of a rule counts the class that a dependency points to. */
+internal sealed interface DependencyTargetMatch {
+    /** The target is a package leaf, and [pattern] is the first of its patterns that the package of the class matches. */
+    data class Package(val pattern: String) : DependencyTargetMatch
+
+    /** The target is any other class predicate, [predicate], and selects the class. */
+    data class Classes(val predicate: PredicateExpr) : DependencyTargetMatch
 }
 
 /**
@@ -363,12 +375,11 @@ private fun ArchUnitViolation.navigationFix(): LocalQuickFix = GoToArchRuleQuick
 
 /** The requirement that [this] violates, without the rule; violations of several rules with the same detail are reported together. */
 internal fun ArchUnitViolation.detailMessage(): String = when (this) {
-    is ArchUnitViolation.ForbiddenDependency -> ArchUnitLensBundle.message(
-        "inspection.problem.dependency",
-        category.label(),
-        targetName,
-        forbiddenPackagePattern,
-    )
+    is ArchUnitViolation.ForbiddenDependency -> when (target) {
+        is DependencyTargetMatch.Package -> ArchUnitLensBundle.message("inspection.problem.dependency", category.label(), targetName, target.pattern)
+        is DependencyTargetMatch.Classes ->
+            ArchUnitLensBundle.message("inspection.problem.dependencyOnClasses", category.label(), targetName, target.predicate.dslText())
+    }
     is ArchUnitViolation.ClassConvention -> detail.message()
     is ArchUnitViolation.ForbiddenFieldAccess -> ArchUnitLensBundle.message("inspection.problem.fieldAccess", condition.dslTarget())
     is ArchUnitViolation.ForbiddenMethodCall -> ArchUnitLensBundle.message("inspection.problem.methodCall", condition.dslTarget())

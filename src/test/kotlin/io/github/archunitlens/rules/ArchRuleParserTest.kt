@@ -115,7 +115,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals("domain_should_not_depend_on_infrastructure", ban.ruleName)
         assertEquals(PredicateExpr.ResideInPackages(listOf("..domain..")), ban.predicate)
         assertEquals(
-            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..infrastructure..")),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..infrastructure.."))),
             ban.condition,
         )
         assertEquals(RulePolarity.NEGATIVE, ban.polarity)
@@ -452,7 +452,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertNotNull(packageDependencyBan.liveRule.asDependencyRule)
         assertEquals(PredicateExpr.ResideInPackages(listOf("..domain..")), packageDependencyBan.descriptor.predicate)
         assertEquals(
-            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..infrastructure..")),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..infrastructure.."))),
             packageDependencyBan.descriptor.condition,
         )
         assertEquals(RulePolarity.NEGATIVE, packageDependencyBan.descriptor.polarity)
@@ -565,7 +565,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             discovered.descriptor.predicate,
         )
         assertEquals(
-            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..adapter..", "..infrastructure..")),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..adapter..", "..infrastructure.."))),
             discovered.descriptor.condition,
         )
     }
@@ -598,7 +598,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(AnalyzeScope.All, discovered.descriptor.scope)
         assertEquals(PredicateExpr.ResideInPackages(listOf("..domain..")), discovered.descriptor.predicate)
         assertEquals(
-            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..infrastructure..", "..adapter..")),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..infrastructure..", "..adapter.."))),
             discovered.descriptor.condition,
         )
         assertEquals(SupportStatus.Supported, discovered.descriptor.supportStatus)
@@ -1686,8 +1686,12 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertNull(codeAccess.copy(polarity = RulePolarity.POSITIVE).conditionEvidence)
         assertNull(codeAccess.copy(condition = ConditionExpr.Or(codeAccess.condition, declaration.condition)).conditionEvidence)
         assertNull(dependency.copy(polarity = RulePolarity.POSITIVE).conditionEvidence)
-        assertNull(dependency.copy(predicate = PredicateExpr.All).conditionEvidence)
-        assertNull(dependency.copy(predicate = PredicateExpr.And(dependency.predicate, PredicateExpr.AreEnums(false))).conditionEvidence)
+        // The inspection evaluates the selector of a dependency rule on each class, so any selector is evaluable.
+        assertEquals(ConditionEvidence.DEPENDENCY, dependency.copy(predicate = PredicateExpr.All).conditionEvidence)
+        assertEquals(
+            ConditionEvidence.DEPENDENCY,
+            dependency.copy(predicate = PredicateExpr.And(dependency.predicate, PredicateExpr.AreEnums(false))).conditionEvidence,
+        )
         assertNull(dependency.copy(condition = ConditionExpr.And(dependency.condition, declaration.condition)).conditionEvidence)
         assertNull(dependency.copy(condition = ConditionExpr.Or(dependency.condition, codeAccess.condition)).conditionEvidence)
         assertNull(dependency.copy(condition = ConditionExpr.Or(dependency.condition, dependency.condition)).conditionEvidence)
@@ -2097,10 +2101,10 @@ class ArchRuleParserTest : BasePlatformTestCase() {
     )
 
     /**
-     * The call names alone make a chain a package dependency ban; its arguments then give the reason of the first
-     * call that [ArchRuleParser] cannot read, before any package identifier is checked.
+     * A dependency condition makes a chain a dependency rule; its arguments then give the reason of the first call that
+     * [ArchRuleParser] cannot read, before any package identifier is checked.
      */
-    fun testPackageDependencyBanShapeReportsArgumentReasonsInChainOrder() {
+    fun testDependencyRuleReportsArgumentReasonsInChainOrder() {
         assertReasons(
             listOf(
                 ReasonCase(
@@ -2139,36 +2143,101 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
         assertNull(dynamicTargetAfterInvalidSource.liveRule)
+        // The target reads its arguments as a selector does, where a package list is literals or one constant array.
         assertEquals(
-            UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 1, "dynamic reference"),
+            UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 0, "package list must be the only argument"),
             dynamicTargetAfterInvalidSource.unsupportedReason(),
         )
     }
 
-    /** A chain whose call names differ from the ban shape in any position is parsed like any other class rule. */
-    fun testChainsOutsideThePackageDependencyBanShapeAreNotDependencyRules() {
-        val ban = discoverSingleRule(packageDependencyBanRule())
-        assertNotNull(ban.liveRule.asDependencyRule)
-
+    /**
+     * A dependency condition makes a class rule a dependency rule whatever its selector, and its target is one class
+     * predicate row, read like a selector leaf.
+     */
+    fun testDependencyRulesTakeAnyClassSelectorAndAnyClassPredicateTarget() {
         val codeAccess = discoverSingleRule(codeAccessRule())
         assertEquals(ConditionEvidence.CODE_ACCESS, (codeAccess.liveRule as? ClassConventionRule)?.conditionEvidence)
-
         val declaration = discoverSingleRule(exactRule("classes().should().beEnums()", "classes"))
         assertEquals(ConditionEvidence.DECLARATION, (declaration.liveRule as? ClassConventionRule)?.conditionEvidence)
 
+        val domain = PredicateExpr.ResideInPackages(listOf("..domain.."))
+        val adapter = PredicateExpr.ResideInPackages(listOf("..adapter.."))
         listOf(
-            "noClasses().should().dependOnClassesThat().resideInAPackage(\"..adapter..\")",
+            Triple("noClasses().should().dependOnClassesThat().resideInAPackage(\"..adapter..\")", PredicateExpr.All, adapter),
+            Triple(
+                "noClasses().that().haveSimpleNameEndingWith(\"Service\").should().dependOnClassesThat().resideInAPackage(\"..adapter..\")",
+                PredicateExpr.HaveSimpleNameEndingWith("Service"),
+                adapter,
+            ),
+            Triple(
+                "noClasses().that().resideInAPackage(\"..domain..\").or().areInterfaces().should().dependOnClassesThat()" +
+                    ".haveSimpleNameEndingWith(\"Adapter\")",
+                PredicateExpr.Or(domain, PredicateExpr.AreInterfaces(true)),
+                PredicateExpr.HaveSimpleNameEndingWith("Adapter"),
+            ),
+            Triple(
+                "noClasses().that().resideInAPackage(\"..domain..\").and().areNotInterfaces().should().dependOnClassesThat()" +
+                    ".areAnnotatedWith(\"com.example.Legacy\")",
+                PredicateExpr.And(domain, PredicateExpr.AreInterfaces(false)),
+                PredicateExpr.AreAnnotatedWith("com.example.Legacy"),
+            ),
+            Triple(
+                "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().resideOutsideOfPackages(\"..domain..\", \"java..\")",
+                domain,
+                PredicateExpr.ResideOutsideOfPackages(listOf("..domain..", "java..")),
+            ),
+        ).forEach { (initializer, selector, target) ->
+            val rule = discoverSingleRule(exactRule(initializer, "noClasses")).liveRule.asDependencyRule
+            assertNotNull(initializer, rule)
+            assertEquals(initializer, selector, rule!!.predicate)
+            assertEquals(initializer, ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, target), rule.condition)
+            assertEquals(initializer, RulePolarity.NEGATIVE, rule.polarity)
+        }
+    }
+
+    /**
+     * A target joined to another leaf, a dependency condition with another condition, a target that is no class
+     * predicate row, and a rule of a polarity that the row does not take stay metadata-only.
+     */
+    fun testDependencyRulesOutsideTheSupportedShapesStayMetadataOnly() {
+        mapOf(
             "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat()" +
-                ".resideInAPackage(\"..adapter..\").andShould().beInterfaces()",
-            "noClasses().that().haveSimpleNameEndingWith(\"Service\").should().dependOnClassesThat()" +
-                ".resideInAPackage(\"..adapter..\")",
-            "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat()" +
-                ".haveSimpleNameEndingWith(\"Adapter\")",
-        ).forEach { initializer ->
-            val discovered = discoverSingleRule(exactRule(initializer, "noClasses"))
+                ".resideInAPackage(\"..adapter..\").andShould().beInterfaces()" to "noClasses",
+            "noClasses().should().dependOnClassesThat().areInterfaces().orShould().dependOnClassesThat().areEnums()" to "noClasses",
+            "noClasses().should().dependOnClassesThat()" to "noClasses",
+            "noClasses().should().dependOnClassesThat().containAnyMembersThat()" to "noClasses",
+            "classes().should().dependOnClassesThat().resideInAPackage(\"..adapter..\")" to "classes",
+            "classes().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().areInterfaces()" to "classes",
+        ).forEach { (initializer, entryPoint) ->
+            val discovered = discoverSingleRule(exactRule(initializer, entryPoint))
             assertNull(initializer, discovered.liveRule)
             assertEquals(initializer, UnsupportedReason.UnsupportedOrAmbiguousRuleChain, discovered.unsupportedReason())
         }
+    }
+
+    /** The target reads a constant package array and a `JavaModifier` constant through the class rule's fact resolver. */
+    fun testDependencyTargetReadsConstantPackageListsAndModifiers() {
+        val discoveries = ArchRuleSourceFinder.findInFile(
+            configureJava(
+                """
+                    import com.tngtech.archunit.core.domain.JavaModifier;
+                    import com.tngtech.archunit.junit.ArchTest;
+                    import com.tngtech.archunit.lang.ArchRule;
+                    import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                    class ArchitectureRules {
+                        private static final String[] ADAPTERS = {"..adapter..", "..web.."};
+                        @ArchTest static final ArchRule packages = noClasses().should().dependOnClassesThat().resideInAnyPackage(ADAPTERS);
+                        @ArchTest static final ArchRule modifier = noClasses().should().dependOnClassesThat().haveModifier(JavaModifier.FINAL);
+                    }
+                """.trimIndent(),
+            ),
+        ).associate { it.ruleName to ArchRuleParser.discover(it)?.liveRule }
+
+        assertEquals(listOf("..adapter..", "..web.."), discoveries.getValue("packages").dependencyTargetPackagePatterns)
+        assertEquals(
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.HaveModifier(ClassModifier.FINAL, expected = true)),
+            (discoveries.getValue("modifier").asDependencyRule)?.condition,
+        )
     }
 
     fun testMixedLiteralAndDynamicExactArgumentsStayMetadataOnly() {
@@ -2187,7 +2256,8 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertNull(discovered.liveRule)
-        assertEquals(UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 1, "dynamic reference"), discovered.unsupportedReason())
+        // The selector of a dependency rule is read as that of any class rule, which takes literals or one constant array.
+        assertEquals(UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 0, "package list must be the only argument"), discovered.unsupportedReason())
     }
 
     fun testParsesPositiveMethodAndConstructorDeclarationConventions() {

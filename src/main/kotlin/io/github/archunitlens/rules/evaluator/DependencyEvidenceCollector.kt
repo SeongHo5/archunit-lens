@@ -773,7 +773,7 @@ private fun erasedTypeName(erased: PsiType): String? = when (erased) {
 private fun classTarget(psiClass: PsiClass?): DependencyTarget? {
     val name = psiClass?.jvmBinaryName ?: return null
     val packageName = (psiClass.containingFile as? PsiClassOwner)?.packageName ?: return null
-    return DependencyTarget(name, packageName)
+    return DependencyTarget(name, packageName, psiClass)
 }
 
 /**

@@ -6,8 +6,9 @@ import java.lang.reflect.Modifier
 /**
  * Samples of every form of every rule IR node that the parser builds, for the ArchUnit wording of `RuleDslText.kt`, and the key that tells the
  * forms apart: the node type with its flags (`expected`, `required`, `packageList`, `metaAnnotated`, ...), its class
- * position or visibility, and the modifier of a member modifier condition, but not its other arguments, which ArchUnit
- * writes as they are. A form whose sample has wording ([wordedKeys]) must be pinned by a rule of the ArchUnit oracle
+ * position or visibility, the kind and mode of a dependency condition, and the modifier of a member modifier condition,
+ * but not its other arguments, which ArchUnit writes as they are. The target of a dependency condition is a node of its
+ * own. A form whose sample has wording ([wordedKeys]) must be pinned by a rule of the ArchUnit oracle
  * ([keysOf]), which `ArchUnitOracleDifferentialTest` checks.
  */
 internal object ArchUnitWordingSamples {
@@ -67,7 +68,10 @@ internal object ArchUnitWordingSamples {
             add(ConditionExpr.BeAssignableTo(TYPE, flag))
             add(ConditionExpr.BeAssignableFrom(TYPE, flag))
             add(ConditionExpr.Implement(TYPE, flag))
-            add(ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..a.."), targetPackageList = flag))
+        }
+        // The target is a class predicate, whose forms are the predicate samples.
+        DependencyKind.entries.forEach { kind ->
+            DependencyMode.entries.forEach { mode -> add(ConditionExpr.Dependency(kind, mode, PredicateExpr.AreInterfaces(true))) }
         }
         add(ConditionExpr.AccessField("com.example.Util", "counter"))
         add(ConditionExpr.CallMethod("com.example.Util", "reset", listOf("java.lang.String", "int")))
@@ -156,6 +160,8 @@ internal object ArchUnitWordingSamples {
                 field.type == Boolean::class.javaPrimitiveType ||
                     field.type == ClassPosition::class.java ||
                     field.type == ClassVisibility::class.java ||
+                    field.type == DependencyKind::class.java ||
+                    field.type == DependencyMode::class.java ||
                     (node is MemberConditionExpr.HaveModifier && field.name == "modifier")
             }
             .sortedBy { it.name }
@@ -177,9 +183,10 @@ internal object ArchUnitWordingSamples {
         else -> emptyList()
     }
 
-    private fun nodes(condition: ConditionExpr): List<ConditionExpr> = listOf(condition) + when (condition) {
+    private fun nodes(condition: ConditionExpr): List<Any> = listOf(condition) + when (condition) {
         is ConditionExpr.And -> nodes(condition.left) + nodes(condition.right)
         is ConditionExpr.Or -> nodes(condition.left) + nodes(condition.right)
+        is ConditionExpr.Dependency -> nodes(condition.target)
         else -> emptyList()
     }
 

@@ -11,8 +11,6 @@ import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.DependencyKind
-import io.github.archunitlens.rules.DependencyMode
 import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.effectiveCondition
@@ -156,16 +154,37 @@ object ClassSubjectEvaluator {
     }
 
     /**
-     * The first target package pattern of [condition] that a dependency on a class in [targetPackageName] matches, or
-     * `null` when the dependency does not count for [condition].
+     * The value of [predicate] for every class in [packageName], when its package leaves decide it alone: a package
+     * leaf, a conjunction with a side that is `false`, and a disjunction with a side that is `true`; `null` when it
+     * also needs facts of the class. The target of a dependency is decided this way first, so a package target never
+     * needs the class it names.
      */
-    fun matchedDependencyTargetPattern(
-        condition: ConditionExpr.Dependency,
-        targetPackageName: String,
-    ): String? = when (condition.kind) {
-        DependencyKind.DEPEND_ON -> when (condition.mode) {
-            DependencyMode.ANY -> condition.compiledTargetPackagePatterns.firstOrNull { it.matches(targetPackageName) }?.identifier
+    internal fun packageValue(
+        predicate: PredicateExpr,
+        packageName: String,
+    ): Boolean? = when (predicate) {
+        PredicateExpr.All -> true
+        is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
+        is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
+        is PredicateExpr.And -> {
+            val left = packageValue(predicate.left, packageName)
+            val right = packageValue(predicate.right, packageName)
+            when {
+                left == false || right == false -> false
+                left == true && right == true -> true
+                else -> null
+            }
         }
+        is PredicateExpr.Or -> {
+            val left = packageValue(predicate.left, packageName)
+            val right = packageValue(predicate.right, packageName)
+            when {
+                left == true || right == true -> true
+                left == false && right == false -> false
+                else -> null
+            }
+        }
+        else -> null
     }
 
     /** Whether [aClass] implements the interface [qualifiedName]; `null` when that name is no resolvable interface. */

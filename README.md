@@ -50,7 +50,7 @@ Live rules require a uniquely resolved static entry-point declaration owned by `
 
 The initial live-warning subset includes:
 
-- package dependency bans for `resideInAPackage(...)` / `resideInAnyPackage(...)`, reported where ArchUnit reads a dependency from the class file: supertypes, field, method, and constructor signatures, retained annotations, accesses with the owner javac records, `instanceof` checks, and class literals, and, when the module's ArchUnit is 1.5.0 or later, the type of a `catch` clause
+- dependency rules: `noClasses()` with any supported class selector, or none, and `dependOnClassesThat()` followed by one supported class predicate, such as `resideInAPackage(...)`, `haveSimpleNameEndingWith(...)`, or `areAnnotatedWith(...)`. The selector is evaluated on the class that holds each dependency and the target on the class it points to. A dependency is reported where ArchUnit reads it from the class file: supertypes, field, method, and constructor signatures, retained annotations, accesses with the owner javac records, `instanceof` checks, and class literals, and, when the module's ArchUnit is 1.5.0 or later, the type of a `catch` clause
 - class suffix rules
 - forbidden annotations: `noClasses()` with any supported class selector, or none, and the single condition `beAnnotatedWith(...)`
 - annotation exclusivity

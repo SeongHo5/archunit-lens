@@ -11,13 +11,13 @@ internal val LiveArchRule?.requiredSuffix: String?
 internal val LiveArchRule?.asCodeAccessRule: ClassConventionRule?
     get() = (this as? ClassConventionRule)?.takeIf { it.conditionEvidence == ConditionEvidence.CODE_ACCESS }
 
-/** [this] as a `noClasses()` package dependency ban, whose condition the inspection matches dependency by dependency, or `null`. */
+/** [this] as a `noClasses()` dependency rule, whose condition the inspection matches dependency by dependency, or `null`. */
 internal val LiveArchRule?.asDependencyRule: ClassConventionRule?
     get() = (this as? ClassConventionRule)?.takeIf { it.conditionEvidence == ConditionEvidence.DEPENDENCY }
 
-/** The target package patterns of [this] package dependency ban, or `null` when it is none. */
+/** The target package patterns of [this] dependency rule whose target is a package leaf, or `null` when it is none. */
 internal val LiveArchRule?.dependencyTargetPackagePatterns: List<String>?
-    get() = (asDependencyRule?.condition as? ConditionExpr.Dependency)?.targetPackagePatterns
+    get() = ((asDependencyRule?.condition as? ConditionExpr.Dependency)?.target as? PredicateExpr.ResideInPackages)?.patterns
 
 /** The patterns of [this] class convention rule whose selector is a single package leaf, or `null`. */
 internal val LiveArchRule?.selectorPackagePatterns: List<String>?

@@ -7,6 +7,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.assertSamplesCoverSealedLeaves
 import io.github.archunitlens.inspections.ArchUnitViolation
+import io.github.archunitlens.inspections.DependencyTargetMatch
 import io.github.archunitlens.inspections.detailMessage
 import io.github.archunitlens.inspections.lensRequirementMessage
 import io.github.archunitlens.rules.AnalyzeScope
@@ -153,9 +154,12 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
         is ConditionExpr.AccessField -> ArchUnitViolation.ForbiddenFieldAccess(rule, leaf).detailMessage()
         is ConditionExpr.CallMethod -> ArchUnitViolation.ForbiddenMethodCall(rule, leaf).detailMessage()
         is ConditionExpr.CallConstructor -> ArchUnitViolation.ForbiddenConstructorCall(rule, leaf).detailMessage()
-        // The inspection names the target package pattern that the dependency matched.
-        is ConditionExpr.Dependency ->
-            ArchUnitViolation.ForbiddenDependency(rule, "com.other.Target", leaf.targetPackagePatterns.single(), DependencyCategory.METHOD_CALL).detailMessage()
+        // The inspection names the target package pattern that the dependency matched, or else the target leaf.
+        is ConditionExpr.Dependency -> {
+            val target = (leaf.target as? PredicateExpr.ResideInPackages)?.let { DependencyTargetMatch.Package(it.patterns.single()) }
+                ?: DependencyTargetMatch.Classes(leaf.target)
+            ArchUnitViolation.ForbiddenDependency(rule, "com.other.Target", target, DependencyCategory.METHOD_CALL).detailMessage()
+        }
         else -> FIXTURE_CLASSES.asSequence()
             .flatMap { ClassSubjectEvaluator.violations(rule, fixtureClass(it), "com.example") }
             .firstOrNull()
@@ -284,7 +288,8 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
             ConditionExpr.AccessField("com.example.Dto", "field"),
             ConditionExpr.CallMethod("com.example.Dto", "method", listOf("int", "java.lang.String")),
             ConditionExpr.CallConstructor("com.example.Dto", emptyList()),
-            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..infrastructure..")),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..infrastructure.."))),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.HaveSimpleNameEndingWith("Adapter")),
             ConditionExpr.And(ConditionExpr.BeInterfaces(true), ConditionExpr.HaveModifier(ClassModifier.FINAL, false)),
             ConditionExpr.Or(ConditionExpr.BeEnums(true), ConditionExpr.BeRecords(false)),
         )

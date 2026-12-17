@@ -5,7 +5,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 /**
  * Every row of a class position table is accepted at its position, and a name is accepted at no class position whose
  * table has no row of that name. The conversion functions look rows up by name, so no per-name branch can exist
- * without a row.
+ * without a row. The target of a dependency condition is a position of the class predicate table.
  */
 class DslSpecPositionTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -27,7 +27,8 @@ class DslSpecPositionTest : BasePlatformTestCase() {
         val mismatches = cases.zip(outcomes).filter { (case, live) -> live != case.accepted }
             .map { (case, live) -> "${case.position.chain(case.row)}: expected live=${case.accepted}, was live=$live" }
         assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
-        assertTrue(cases.count { it.accepted } == DSL_LEAF_TABLES.sumOf { it.size })
+        assertEquals(Position.entries.sumOf { it.table.size }, cases.count { it.accepted })
+        assertEquals("every table has a position", DSL_LEAF_TABLES.toSet(), Position.entries.map { it.table }.toSet())
         assertTrue(cases.any { !it.accepted })
     }
 
@@ -51,6 +52,8 @@ class DslSpecPositionTest : BasePlatformTestCase() {
 
         // After another code access condition, since a single condition of noClasses() may also be a class condition.
         CODE_ACCESS_CONDITION(CODE_ACCESS_CONDITION_LEAVES, "noClasses().should().accessField(Base.class, \"field\").andShould().%s"),
+        DEPENDENCY_CONDITION(DEPENDENCY_CONDITION_LEAVES, "noClasses().should().%s.resideInAPackage(\"..a..\")"),
+        DEPENDENCY_TARGET(CLASS_PREDICATE_LEAVES, "noClasses().should().dependOnClassesThat().%s"),
         MEMBER_DECLARING_CLASS_PREDICATE(MEMBER_DECLARING_CLASS_PREDICATE_LEAVES, "methods().that().areDeclaredInClassesThat().%s.should().beStatic()"),
         ;
 
