@@ -1389,7 +1389,8 @@ object ArchRuleParser {
         ruleModifiers = chain.modifiers,
     )
 
-    private fun LiveArchRule.toDescriptor(): RuleDescriptor = when (this) {
+    /** The descriptor of a live rule; a member rule keeps its predicate and condition as their [dslText]. */
+    internal fun LiveArchRule.toDescriptor(): RuleDescriptor = when (this) {
         is ClassConventionRule -> RuleDescriptor(
             subject = SubjectKind.Classes,
             sourcePointer = sourcePointer,
@@ -1408,8 +1409,8 @@ object ArchRuleParser {
             },
             sourcePointer = sourcePointer,
             scope = analyzeScope,
-            predicate = PredicateExpr.Leaf(predicate.display()),
-            condition = ConditionExpr.Leaf(condition.display()),
+            predicate = PredicateExpr.Leaf(predicate.dslText()),
+            condition = ConditionExpr.Leaf(condition.dslText()),
             reason = reason,
             supportStatus = SupportStatus.Supported,
             polarity = polarity,
@@ -1420,61 +1421,6 @@ object ArchRuleParser {
         RulePolarity.NEGATIVE
     } else {
         RulePolarity.POSITIVE
-    }
-
-    private fun MemberPredicateExpr.display(): String = when (this) {
-        MemberPredicateExpr.All -> "all"
-        is MemberPredicateExpr.IsAnnotatedWith -> {
-            val name = if (metaAnnotated) "areMetaAnnotatedWith" else "areAnnotatedWith"
-            "$name($qualifiedName)"
-        }
-        is MemberPredicateExpr.DeclaredInClasses -> "areDeclaredInClassesThat(${predicate.display()})"
-        is MemberPredicateExpr.And -> "(${left.display()} AND ${right.display()})"
-        is MemberPredicateExpr.Or -> "(${left.display()} OR ${right.display()})"
-    }
-
-    private fun MemberConditionExpr.display(): String = when (this) {
-        MemberConditionExpr.BePrivate -> "bePrivate"
-        MemberConditionExpr.BeStatic -> "beStatic"
-        is MemberConditionExpr.HaveRawReturnType -> "haveRawReturnType($qualifiedName)"
-        is MemberConditionExpr.BeAnnotatedWith -> "${if (required) "be" else "notBe"}${if (metaAnnotated) "Meta" else ""}AnnotatedWith($qualifiedName)"
-        is MemberConditionExpr.HaveModifier -> dslMethodName
-        is MemberConditionExpr.HaveName -> "${if (required) "haveName" else "notHaveName"}($name)"
-        is MemberConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
-        is MemberConditionExpr.And -> "(${left.display()} AND ${right.display()})"
-        is MemberConditionExpr.Or -> "(${left.display()} OR ${right.display()})"
-    }
-
-    private fun PredicateExpr.display(): String = when (this) {
-        PredicateExpr.All -> "all"
-        is PredicateExpr.Leaf -> predicate
-        is PredicateExpr.AreAnnotatedWith -> "areAnnotatedWith($qualifiedName)"
-        is PredicateExpr.AreNotAnnotatedWith -> "areNotAnnotatedWith($qualifiedName)"
-        is PredicateExpr.AreMetaAnnotatedWith -> "${if (expected) "are" else "areNot"}MetaAnnotatedWith($qualifiedName)"
-        is PredicateExpr.AreAssignableTo -> "${if (expected) "are" else "areNot"}AssignableTo($qualifiedName)"
-        is PredicateExpr.Implement -> "${if (expected) "implement" else "doNotImplement"}($qualifiedName)"
-        is PredicateExpr.ResideInPackages -> "resideInPackages(${patterns.joinToString()})"
-        is PredicateExpr.ResideOutsideOfPackages -> "resideOutsideOfPackages(${patterns.joinToString()})"
-        is PredicateExpr.HaveSimpleNameEndingWith -> "haveSimpleNameEndingWith($suffix)"
-        is PredicateExpr.HaveSimpleNameNotEndingWith -> "haveSimpleNameNotEndingWith($suffix)"
-        is PredicateExpr.HaveSimpleName -> "${if (expected) "haveSimpleName" else "doNotHaveSimpleName"}($name)"
-        is PredicateExpr.HaveSimpleNameStartingWith ->
-            "${if (expected) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
-        is PredicateExpr.HaveSimpleNameContaining ->
-            "${if (expected) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
-        is PredicateExpr.HaveFullyQualifiedName ->
-            "${if (expected) "haveFullyQualifiedName" else "doNotHaveFullyQualifiedName"}($name)"
-        is PredicateExpr.HaveNameMatching -> "${if (expected) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
-        is PredicateExpr.HavePosition -> positionPredicateName(position, expected)
-        is PredicateExpr.HaveVisibility -> visibilityPredicateName(visibility, expected)
-        is PredicateExpr.HaveModifier -> "${if (expected) "haveModifier" else "doNotHaveModifier"}(${modifier.name})"
-        is PredicateExpr.AreAnnotations -> if (expected) "areAnnotations" else "areNotAnnotations"
-        is PredicateExpr.AreAssignableFrom -> "${if (expected) "are" else "areNot"}AssignableFrom($qualifiedName)"
-        is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
-        is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
-        is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"
-        is PredicateExpr.And -> "(${left.display()} AND ${right.display()})"
-        is PredicateExpr.Or -> "(${left.display()} OR ${right.display()})"
     }
 
     private fun List<RawCall>.subjectKind(): SubjectKind = when (firstOrNull()?.name) {
@@ -1525,7 +1471,7 @@ object ArchRuleParser {
                     val next = predicateCalls.getOrNull(index + 1)
                     if (next?.name != "areInterfaces") return null
                     expression = expression.appendPredicate(
-                        PredicateExpr.Leaf("areDeclaredInClassesThat.areInterfaces"),
+                        PredicateExpr.Leaf(dslCall(call.name, listOf(dslCall("areInterfaces", emptyList())))),
                         pendingOperator,
                     )
                     pendingOperator = null
@@ -1551,12 +1497,12 @@ object ArchRuleParser {
         else -> PredicateExpr.And(this, next)
     }
 
+    /** The notation of a raw selector call of a rule that is not evaluated, as [dslCall] writes it. */
     private fun RawCall.predicateLeaf(context: PsiExpression): PredicateExpr? = when (name) {
-        "resideInAPackage" -> stringArgs.firstOrNull()?.let { PredicateExpr.Leaf("resideInAPackage($it)") }
-        "resideInAnyPackage" -> stringArgs.takeIf { it.isNotEmpty() }?.let { PredicateExpr.Leaf("resideInAnyPackage(${it.joinToString()})") }
-        "haveSimpleNameEndingWith" -> stringArgs.firstOrNull()?.let { PredicateExpr.Leaf("haveSimpleNameEndingWith($it)") }
-        "areInterfaces" -> PredicateExpr.Leaf("areInterfaces")
-        "areAnnotatedWith" -> annotationArg(context)?.let { PredicateExpr.Leaf("areAnnotatedWith($it)") }
+        "resideInAPackage", "haveSimpleNameEndingWith" -> stringArgs.firstOrNull()?.let { PredicateExpr.Leaf(dslCall(name, listOf(it))) }
+        "resideInAnyPackage" -> stringArgs.takeIf { it.isNotEmpty() }?.let { PredicateExpr.Leaf(dslCall(name, it)) }
+        "areInterfaces" -> PredicateExpr.Leaf(dslCall(name, emptyList()))
+        "areAnnotatedWith" -> annotationArg(context)?.let { PredicateExpr.Leaf(dslCall(name, listOf(it))) }
         else -> null
     }
 

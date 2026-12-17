@@ -12,6 +12,8 @@ import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.declaringModuleName
+import io.github.archunitlens.rules.dslTarget
+import io.github.archunitlens.rules.dslText
 import io.github.archunitlens.rules.effectiveCondition
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.DependencyCategory
@@ -290,22 +292,9 @@ internal fun ArchUnitViolation.detailMessage(): String = when (this) {
         forbiddenPackagePattern,
     )
     is ArchUnitViolation.ClassConvention -> detail.message()
-    is ArchUnitViolation.ForbiddenFieldAccess -> ArchUnitLensBundle.message(
-        "inspection.problem.fieldAccess",
-        condition.ownerQualifiedName,
-        condition.fieldName,
-    )
-    is ArchUnitViolation.ForbiddenMethodCall -> ArchUnitLensBundle.message(
-        "inspection.problem.methodCall",
-        condition.ownerQualifiedName,
-        condition.methodName,
-        condition.parameterTypeQualifiedNames.joinToString(),
-    )
-    is ArchUnitViolation.ForbiddenConstructorCall -> ArchUnitLensBundle.message(
-        "inspection.problem.constructorCall",
-        condition.ownerQualifiedName,
-        condition.parameterTypeQualifiedNames.joinToString(),
-    )
+    is ArchUnitViolation.ForbiddenFieldAccess -> ArchUnitLensBundle.message("inspection.problem.fieldAccess", condition.dslTarget())
+    is ArchUnitViolation.ForbiddenMethodCall -> ArchUnitLensBundle.message("inspection.problem.methodCall", condition.dslTarget())
+    is ArchUnitViolation.ForbiddenConstructorCall -> ArchUnitLensBundle.message("inspection.problem.constructorCall", condition.dslTarget())
     is ArchUnitViolation.MemberConvention -> detail.message()
     is ArchUnitViolation.UndeclaredTarget -> listOf(violation.detailMessage(), target.message()).joinToString(separator = "\n")
 }
@@ -333,7 +322,7 @@ private fun MemberConditionViolation.message(): String = when (this) {
     is MemberConditionViolation.ForbiddenName -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenName", name)
     is MemberConditionViolation.RequiredNamePattern -> ArchUnitLensBundle.message("inspection.problem.member.requiredNamePattern", pattern)
     is MemberConditionViolation.ForbiddenNamePattern -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenNamePattern", pattern)
-    is MemberConditionViolation.ForbiddenCondition -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", description)
+    is MemberConditionViolation.ForbiddenCondition -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", condition.dslText())
 }
 
 private fun ClassPosition.message(): String = ArchUnitLensBundle.message(

@@ -809,6 +809,23 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
     }
 
+    fun testUnevaluatedRuleShowsADeclaringClassSelectorInTheNotationOfALiveRule() {
+        val discovered = discoverSingleRule(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
+
+                class ArchitectureRules {
+                    @ArchTest
+                    static final ArchRule interface_methods = methods().that().areDeclaredInClassesThat().areInterfaces().should().haveNameStartingWith("get");
+                }
+            """.trimIndent(),
+        )
+        assertNull(discovered.liveRule)
+        assertEquals(PredicateExpr.Leaf("areDeclaredInClassesThat(areInterfaces)"), discovered.descriptor.predicate)
+    }
+
     fun testPositiveNotBeMetaAnnotatedWithIsLiveForMethodsOnly() {
         myFixture.addFileToProject("com/example/Proxy.java", "package com.example; public @interface Proxy {}")
         val selectors = listOf(
