@@ -9,8 +9,10 @@ import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkProjectDescriptor
+import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.rules.dslText
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 
@@ -191,6 +193,53 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
 
         assertEquals(listOf("PortImpl implementation" to classDependency("com.example.infra.PortImpl", ASSIGNABLE_FROM_PORT_IMPL)), warnings())
         assertEquals(setOf("Port"), withheldTexts(file))
+    }
+
+    /**
+     * A target in the JDK is a compiled class, whose modifiers are the flags of its class file: javac marks an enum
+     * abstract when its constant bodies implement its abstract method, and the compiled enum shows no constant body.
+     */
+    fun testCompiledTargetIsDecidedByTheFlagsOfItsClassFile() {
+        myFixture.addArchUnitJavaModifierDeclaration()
+        addRules("noClasses().should().dependOnClassesThat().haveModifier(com.tngtech.archunit.core.domain.JavaModifier.ABSTRACT)")
+        val file = myFixture.configureByText(
+            "Codes.java",
+            "package com.example.app; class Codes { java.util.Locale.IsoCountryCode code; javax.lang.model.element.Modifier modifier; String text; }",
+        )
+
+        assertEquals(
+            listOf("java.util.Locale.IsoCountryCode code" to classDependency("java.util.Locale\$IsoCountryCode", PredicateExpr.HaveModifier(ClassModifier.ABSTRACT, expected = true))),
+            warnings(),
+        )
+        assertEquals(emptySet<String>(), withheldTexts(file))
+    }
+
+    /**
+     * A class of the JDK does not see the classes of the project, so it is assignable to none of them. The class that the
+     * rule names is looked up where the dependency is, and the verdict is decided in both polarities.
+     */
+    fun testJdkTargetIsNotAssignableToAClassOfTheProject() {
+        addRules(
+            "noClasses().should().dependOnClassesThat().areAssignableTo(com.example.infra.Port.class)",
+            "noClasses().should().dependOnClassesThat().areNotAssignableTo(com.example.infra.Port.class)",
+            "noClasses().should().dependOnClassesThat().doNotImplement(com.example.infra.Port.class)",
+        )
+        val file = myFixture.configureByText("Texts.java", "package com.example.app; class Texts { String text; }")
+
+        assertEquals(
+            setOf(
+                "String text" to setOf(
+                    classDependency("java.lang.String", PredicateExpr.AreAssignableTo("com.example.infra.Port", expected = false)),
+                    classDependency("java.lang.String", PredicateExpr.Implement("com.example.infra.Port", expected = false)),
+                ),
+            ),
+            myFixture.doHighlighting().archUnitLensWarnings()
+                .groupBy { highlightedField(myFixture.file, it.startOffset) }
+                .mapValues { (_, infos) -> infos.mapTo(HashSet()) { violationLine(it.description).orEmpty() } }
+                .toList()
+                .toSet(),
+        )
+        assertEquals(emptySet<String>(), withheldTexts(file))
     }
 
     /**

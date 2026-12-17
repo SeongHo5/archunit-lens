@@ -627,7 +627,9 @@ private class DependencyReporter(
         }
         return conditions.mapNotNull { (rule, condition) ->
             val counts = ClassSubjectEvaluator.packageValue(condition.target, target.packageName)
-                ?: targetClass?.let { ClassSubjectEvaluator.matchesPredicate(it, target.packageName, condition.target, session, imports = imports(rule)) }
+                ?: targetClass?.let {
+                    ClassSubjectEvaluator.matchesPredicate(it, target.packageName, condition.target, session, imports = imports(rule), typeContext = context)
+                }
                 ?: return@mapNotNull rule to null
             if (counts) rule to condition.target.matchOf(target.packageName) else null
         }
