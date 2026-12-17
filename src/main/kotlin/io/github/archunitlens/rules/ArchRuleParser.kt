@@ -324,7 +324,7 @@ object ArchRuleParser {
         val entryPoint = calls.firstOrNull()?.name
         // A code access condition decides the shape of a class rule, whatever its other calls are.
         if ((entryPoint == "classes" || entryPoint == "noClasses") && calls.hasCodeAccessCondition()) {
-            return parseCodeAccessConvention(source, calls)
+            return parseCodeAccessConvention(source, calls, callsWithSource)
         }
         return when (entryPoint) {
             "classes" -> parseClassConvention(source, calls, callsWithSource, RulePolarity.POSITIVE)
@@ -343,19 +343,33 @@ object ArchRuleParser {
 
     /**
      * A class rule with a code access condition is live only as a `noClasses()` rule whose conditions are all
-     * [CODE_ACCESS_CONDITION_LEAF_NAMES] leaves; see [codeAccessCondition]. Any other such rule is unsupported with the
-     * first argument that its calls reject, or else with [unresolvedReason].
+     * [CODE_ACCESS_CONDITION_LEAF_NAMES] leaves (see [codeAccessCondition]) and whose `that()` section, if any, is a
+     * class selector of the convention path ([classPredicate]). Any other such rule is unsupported with the first
+     * argument that its calls reject; else, for a rejected condition, with [unresolvedReason], and for a rejected
+     * selector, with [classFallbackReason] or, when that names no cause, [unresolvedReason].
      */
     private fun parseCodeAccessConvention(
         source: ArchRuleSource,
         calls: List<RawCall>,
+        callsWithSource: List<Pair<RawCall, PsiMethodCallExpression>>,
     ): ExactHandlerDecision {
-        calls.validateStaticArguments()?.let { return ExactHandlerDecision.Unsupported(it) }
+        // A code access condition follows a should() call, so the selector is never the whole chain.
+        val selectorCalls = calls.take(calls.indexOfFirst { it.name == "should" }.coerceAtLeast(0))
+        val factResolver = StaticClassFactResolver(source, callsWithSource)
+        // The selector takes the arguments of the convention path, such as a constant array of package identifiers.
+        (selectorCalls.validateStaticClassArguments(factResolver) ?: calls.drop(selectorCalls.size).validateStaticArguments())
+            ?.let { return ExactHandlerDecision.Unsupported(it) }
         val condition = calls.codeAccessCondition() ?: return ExactHandlerDecision.Unsupported(calls.unresolvedReason())
+        val predicate = selectorCalls.withIndexes().classPredicate(source.initializer, factResolver)
+            ?: return ExactHandlerDecision.Unsupported(
+                calls.classFallbackReason(source.initializer)
+                    .takeUnless { it == UnsupportedReason.UnsupportedOrAmbiguousRuleChain }
+                    ?: calls.unresolvedReason(),
+            )
         return ExactHandlerDecision.Matched(
             ClassConventionRule(
                 id = source.id,
-                predicate = PredicateExpr.All,
+                predicate = predicate,
                 condition = condition,
                 sourcePointer = source.fieldPointer,
                 analyzeScope = source.analyzeScope,
@@ -462,15 +476,14 @@ object ArchRuleParser {
     }
 
     /**
-     * The condition of a `noClasses()` rule without a selector whose conditions are all code access leaves, joined
-     * left to right by `andShould()` and `orShould()`; `null` for any other chain. `orShould()` is accepted here only,
-     * since the inspection decides these leaves access by access. A selector in `that()` keeps the rule metadata-only
-     * until #160: lifting the `shouldIndex` guard there needs the selector as the rule's predicate.
+     * The condition of a `noClasses()` rule whose conditions are all code access leaves, joined left to right by
+     * `andShould()` and `orShould()`; `null` for any other chain. `orShould()` is accepted here only, since the
+     * inspection decides these leaves access by access. The selector before `should()` is left to [classPredicate].
      */
     private fun List<RawCall>.codeAccessCondition(): ConditionExpr? {
         if (firstOrNull()?.name != "noClasses") return null
         val shouldIndex = indexOfFirst { it.name == "should" }
-        if (shouldIndex != 1 || count { it.name == "should" } != 1) return null
+        if (shouldIndex < 1 || count { it.name == "should" } != 1) return null
 
         val conditionCalls = drop(shouldIndex + 1)
         if (conditionCalls.isEmpty()) return null

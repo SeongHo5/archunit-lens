@@ -530,6 +530,44 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertFalse(output, output.contains(ArchUnitLensBundle.message("overview.polarity", ArchUnitLensBundle.message("overview.polarity.positive"))))
     }
 
+    /** Issue #160: the selector of a supported code access rule is shown as its predicate. */
+    fun testFormatsCodeAccessRuleSelectorAsItsPredicate() {
+        myFixture.addFileToProject(
+            "src/test/java/com/example/Util.java",
+            "package com.example; public class Util { public static void reset() {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/com/example/Aggregate.java",
+            "package com.example; public @interface Aggregate {}",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/com/example/SelectorCodeAccessRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class SelectorCodeAccessRules {
+                    @ArchTest static final ArchRule no_reset_calls_in_domain_aggregates = noClasses().that().resideInAPackage("..domain..")
+                            .and().areAnnotatedWith(com.example.Aggregate.class)
+                            .should().callMethod(com.example.Util.class, "reset");
+                }
+            """.trimIndent(),
+        )
+
+        val service = project.service<ArchRuleProjectService>()
+        val output = ArchUnitLensRuleOverviewFormatter.render(
+            service.discoveries().toOverviewItems("SelectorCodeAccessRules.java"),
+            service.scanMetrics(),
+        )
+
+        assertTrue(output, output.contains(statusLine(ArchUnitLensBundle.message("overview.status.supported"))))
+        assertTrue(
+            output,
+            output.contains(ArchUnitLensBundle.message("overview.predicate", "(resideInPackages(..domain..) AND areAnnotatedWith(com.example.Aggregate))")),
+        )
+        assertTrue(output, output.contains(ArchUnitLensBundle.message("overview.condition", "callMethod(com.example.Util.reset())")))
+    }
+
     fun testFormatsMemberModifierConditionsWithTheirDslMethodNames() {
         myFixture.addFileToProject(
             "src/test/java/com/example/MemberModifierRules.java",
