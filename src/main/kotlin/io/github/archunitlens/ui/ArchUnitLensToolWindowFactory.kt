@@ -15,6 +15,7 @@ import com.intellij.openapi.project.ModuleListener
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ModuleRootEvent
 import com.intellij.openapi.roots.ModuleRootListener
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
@@ -24,6 +25,9 @@ import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiTreeAnyChangeAbstractAdapter
 import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.ui.ColoredListCellRenderer
+import com.intellij.ui.SimpleTextAttributes
+import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
@@ -31,6 +35,8 @@ import com.intellij.ui.components.JBTextField
 import com.intellij.util.Function
 import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.concurrency.annotations.RequiresReadLock
+import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleDiscoverySnapshot
 import io.github.archunitlens.rules.ArchRuleProjectService
@@ -47,14 +53,17 @@ import java.awt.FlowLayout
 import java.awt.datatransfer.StringSelection
 import java.awt.event.HierarchyEvent
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.swing.BoxLayout
 import javax.swing.DefaultListModel
 import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JLabel
+import javax.swing.JList
 import javax.swing.JPanel
 import javax.swing.JSplitPane
 import javax.swing.ListSelectionModel
 import javax.swing.Timer
+import javax.swing.ToolTipManager
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
@@ -114,6 +123,15 @@ internal class ArchUnitLensRuleOverviewPanel(
     private var pendingRuleSelection: PendingRuleSelection? = null
     private val ruleList = JBList(listModel).apply {
         selectionMode = ListSelectionModel.SINGLE_SELECTION
+        cellRenderer = RuleOverviewRowRenderer()
+        // The renderer's tooltip gives the whole status when the row clips its reason.
+        ToolTipManager.sharedInstance().registerComponent(this)
+    }
+    private val summaryPanel = JPanel().apply {
+        name = RULE_OVERVIEW_SUMMARY_NAME
+        layout = BoxLayout(this, BoxLayout.Y_AXIS)
+        border = JBUI.Borders.empty(0, SUMMARY_PADDING, SUMMARY_PADDING / 2, SUMMARY_PADDING)
+        isVisible = false
     }
     private val details = JBTextArea().apply {
         isEditable = false
@@ -143,7 +161,13 @@ internal class ArchUnitLensRuleOverviewPanel(
 
     init {
         resetFiltersFromSettings()
-        add(toolbar(), BorderLayout.NORTH)
+        add(
+            JPanel(BorderLayout()).apply {
+                add(toolbar(), BorderLayout.NORTH)
+                add(summaryPanel, BorderLayout.CENTER)
+            },
+            BorderLayout.NORTH,
+        )
         add(
             JSplitPane(JSplitPane.HORIZONTAL_SPLIT, JBScrollPane(ruleList), JBScrollPane(details)).apply {
                 resizeWeight = 0.35
@@ -344,7 +368,46 @@ internal class ArchUnitLensRuleOverviewPanel(
             filter = filter,
             emptyStateDiagnosis = snapshot.emptyStateDiagnosis,
         )
-        rebuildList(ArchUnitLensRuleOverviewFormatter.filteredDiscoveries(snapshot.discoveries, filter).map(::RuleOverviewRow))
+        val shown = ArchUnitLensRuleOverviewFormatter.filteredDiscoveries(snapshot.discoveries, filter)
+        updateSummary(snapshot.summary, shown.size)
+        rebuildList(shown.map(::RuleOverviewRow))
+    }
+
+    /** Counts every rule of the snapshot, so the header does not change with the search and the display filters. */
+    private fun updateSummary(
+        summary: RuleOverviewSummary,
+        shownRules: Int,
+    ) {
+        summaryPanel.removeAll()
+        summaryPanel.isVisible = summary.total > 0
+        if (summary.total > 0) {
+            val countsKey = if (shownRules == summary.total) "toolwindow.summary.counts" else "toolwindow.summary.counts.filtered"
+            summaryPanel.add(
+                JBLabel(
+                    ArchUnitLensBundle.message(countsKey, summary.total, summary.live, summary.metadataOnly, summary.unconfirmed, shownRules),
+                ).apply {
+                    name = RULE_OVERVIEW_SUMMARY_COUNTS_NAME
+                    toolTipText = summary.reasons.takeIf { it.size > MAX_SUMMARY_REASONS }?.let(::reasonsTooltip)
+                },
+            )
+            summary.reasons.take(MAX_SUMMARY_REASONS).forEach { summaryPanel.add(reasonLabel(reasonText(it))) }
+            val hidden = summary.reasons.size - MAX_SUMMARY_REASONS
+            if (hidden > 0) summaryPanel.add(reasonLabel(ArchUnitLensBundle.message("toolwindow.summary.reasons.more", hidden)))
+        }
+        summaryPanel.revalidate()
+        summaryPanel.repaint()
+    }
+
+    private fun reasonLabel(text: String): JBLabel = JBLabel(text).apply {
+        name = RULE_OVERVIEW_SUMMARY_REASON_NAME
+        foreground = UIUtil.getContextHelpForeground()
+        border = JBUI.Borders.emptyLeft(SUMMARY_PADDING)
+    }
+
+    private fun reasonText(reason: RuleOverviewReasonCount): String = ArchUnitLensBundle.message("toolwindow.summary.reason", reason.reason, reason.count)
+
+    private fun reasonsTooltip(reasons: List<RuleOverviewReasonCount>): String = reasons.joinToString(separator = "<br>", prefix = "<html>", postfix = "</html>") {
+        StringUtil.escapeXmlEntities(reasonText(it))
     }
 
     private fun rebuildList(rows: List<RuleOverviewRow>) {
@@ -503,6 +566,11 @@ private const val ARCH_RULE_FQN = "com.tngtech.archunit.lang.ArchRule"
 private const val SEARCH_FIELD_COLUMNS = 24
 private const val SEARCH_DEBOUNCE_MILLIS = 250
 private const val SOURCE_CHANGE_DEBOUNCE_MILLIS = 500
+private const val SUMMARY_PADDING = 8
+private const val MAX_SUMMARY_REASONS = 5
+internal const val RULE_OVERVIEW_SUMMARY_NAME = "ruleOverviewSummary"
+internal const val RULE_OVERVIEW_SUMMARY_COUNTS_NAME = "ruleOverviewSummaryCounts"
+internal const val RULE_OVERVIEW_SUMMARY_REASON_NAME = "ruleOverviewSummaryReason"
 
 private data class RuleOverviewRefreshRequest(
     val currentFileOnly: Boolean,
@@ -515,7 +583,9 @@ private class RuleOverviewSnapshot(
     val discoveries: List<RuleOverviewItem>,
     val metrics: ArchRuleScanMetrics,
     val emptyStateDiagnosis: RuleOverviewEmptyStateDiagnosis,
-)
+) {
+    val summary: RuleOverviewSummary = ArchUnitLensRuleOverviewFormatter.summarize(discoveries)
+}
 
 private class RuleOverviewRow(
     val item: RuleOverviewItem,
@@ -523,6 +593,26 @@ private class RuleOverviewRow(
     val selectionKey: RuleOverviewSelectionKey = item.selectionKey()
 
     override fun toString(): String = item.shownName
+}
+
+/**
+ * Draws a row as the state icon of the rule, its shown name, and the reason it is not evaluated in the gray of
+ * secondary text. The tooltip gives the whole status, which the row clips in a narrow tool window.
+ */
+private class RuleOverviewRowRenderer : ColoredListCellRenderer<RuleOverviewRow>() {
+    override fun customizeCellRenderer(
+        list: JList<out RuleOverviewRow>,
+        value: RuleOverviewRow?,
+        index: Int,
+        selected: Boolean,
+        hasFocus: Boolean,
+    ) {
+        val item = value?.item ?: return
+        icon = if (item.status() == RuleOverviewStatus.LIVE) LIVE_RULE_ICON else METADATA_ONLY_RULE_ICON
+        append(item.shownName)
+        item.statusReason()?.let { append("  $it", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
+        toolTipText = ArchUnitLensBundle.message("overview.status", item.discovery.statusLabel())
+    }
 }
 
 /**

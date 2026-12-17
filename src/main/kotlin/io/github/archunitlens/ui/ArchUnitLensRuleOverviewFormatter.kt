@@ -49,6 +49,52 @@ internal fun List<RuleOverviewItem>.withShownNames(): List<RuleOverviewItem> {
     return map { it.copy(shownName = names.getValue(it)) }
 }
 
+/** What an overview row says about a rule: evaluated, listed only, or listed because no test class that ArchUnit Lens sees runs it. */
+internal enum class RuleOverviewStatus {
+    /** Evaluated while editing. */
+    LIVE,
+
+    /** Listed with a reason, but no editor warning is registered. */
+    METADATA_ONLY,
+
+    /** No test class that ArchUnit Lens can see runs the rule, so it is not evaluated (execution path unconfirmed). */
+    UNCONFIRMED,
+}
+
+internal fun RuleOverviewItem.status(): RuleOverviewStatus = when {
+    discovery.liveRule != null -> RuleOverviewStatus.LIVE
+    discovery.executionPathUnconfirmed -> RuleOverviewStatus.UNCONFIRMED
+    else -> RuleOverviewStatus.METADATA_ONLY
+}
+
+/**
+ * The short text after the name of a row: why the rule is not evaluated, or `null` for a live rule and for a
+ * metadata-only rule that has no reason.
+ */
+internal fun RuleOverviewItem.statusReason(): String? = when (status()) {
+    RuleOverviewStatus.LIVE -> null
+    RuleOverviewStatus.UNCONFIRMED -> ArchUnitLensBundle.message("overview.status.unconfirmed")
+    RuleOverviewStatus.METADATA_ONLY -> (discovery.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason?.label()
+}
+
+/** [count] rules that are not evaluated for the same [reason]. */
+internal data class RuleOverviewReasonCount(
+    val reason: String,
+    val count: Int,
+)
+
+/**
+ * The rules of an overview by status: [total] is [live] + [metadataOnly] + [unconfirmed], and [reasons] counts the rules
+ * that are not evaluated by the text of their reason, the largest first.
+ */
+internal data class RuleOverviewSummary(
+    val total: Int,
+    val live: Int,
+    val metadataOnly: Int,
+    val unconfirmed: Int,
+    val reasons: List<RuleOverviewReasonCount>,
+)
+
 /**
  * Causes of an empty overview that cannot be derived from the scan metrics.
  *
@@ -132,6 +178,11 @@ internal object ArchUnitLensRuleOverviewFormatter {
         }
 
         visibleDiscoveries
+            .sortedWith(
+                compareBy<RuleOverviewItem> { it.discovery.statusOrder() }
+                    .thenBy { it.discovery.descriptor.subject.label() }
+                    .then(SHOWN_NAME_ORDER),
+            )
             .groupBy { it.discovery.groupLabel() }
             .forEach { (group, groupDiscoveries) ->
                 appendLine(group)
@@ -141,6 +192,26 @@ internal object ArchUnitLensRuleOverviewFormatter {
             }
     }
 
+    /** Counts [discoveries] by status and by the reason that keeps a rule from being evaluated. */
+    fun summarize(discoveries: List<RuleOverviewItem>): RuleOverviewSummary {
+        val statuses = discoveries.groupingBy { it.status() }.eachCount()
+        val reasons = discoveries
+            .filter { it.status() != RuleOverviewStatus.LIVE }
+            .mapNotNull { it.statusReason() }
+            .groupingBy { it }
+            .eachCount()
+            .map { (reason, count) -> RuleOverviewReasonCount(reason, count) }
+            .sortedWith(compareByDescending<RuleOverviewReasonCount> { it.count }.thenBy { it.reason })
+        return RuleOverviewSummary(
+            total = discoveries.size,
+            live = statuses[RuleOverviewStatus.LIVE] ?: 0,
+            metadataOnly = statuses[RuleOverviewStatus.METADATA_ONLY] ?: 0,
+            unconfirmed = statuses[RuleOverviewStatus.UNCONFIRMED] ?: 0,
+            reasons = reasons,
+        )
+    }
+
+    /** The rules that [filter] lists, in the alphabetical order of the names that the rows show. */
     fun filteredDiscoveries(
         discoveries: List<RuleOverviewItem>,
         filter: RuleOverviewFilter,
@@ -149,12 +220,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
         .filter { filter.showUnsupported || it.discovery.liveRule != null || it.discovery.executionPathUnconfirmed }
         .filter { filter.showUnconfirmed || !it.discovery.executionPathUnconfirmed }
         .filter { it.matchesSearch(filter.searchQuery) }
-        .sortedWith(
-            compareBy<RuleOverviewItem> { it.discovery.statusOrder() }
-                .thenBy { it.discovery.descriptor.subject.label() }
-                .thenBy { it.discovery.ruleName }
-                .thenBy { it.discovery.id.label },
-        )
+        .sortedWith(SHOWN_NAME_ORDER)
 
     fun renderDetails(
         item: RuleOverviewItem,
@@ -420,3 +486,9 @@ internal object ArchUnitLensRuleOverviewFormatter {
         vararg params: Any,
     ): String = "   " + ArchUnitLensBundle.message(key, *params)
 }
+
+/** The rows of the overview by the text they show; ties keep the source file and the declaration apart. */
+private val SHOWN_NAME_ORDER: Comparator<RuleOverviewItem> = compareBy<RuleOverviewItem, String>(String.CASE_INSENSITIVE_ORDER) { it.shownName }
+    .thenBy { it.shownName }
+    .thenBy { it.sourceFileUrl.orEmpty() }
+    .thenBy { it.discovery.id.label }

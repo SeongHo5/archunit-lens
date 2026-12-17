@@ -3,7 +3,6 @@ package io.github.archunitlens.ui
 import com.intellij.codeInsight.daemon.GutterIconNavigationHandler
 import com.intellij.codeInsight.daemon.LineMarkerInfo
 import com.intellij.codeInsight.daemon.LineMarkerProviderDescriptor
-import com.intellij.icons.AllIcons
 import com.intellij.openapi.editor.markup.GutterIconRenderer
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.util.text.HtmlBuilder
@@ -21,8 +20,8 @@ import javax.swing.Icon
 /**
  * Shows in the gutter of each discovered `@ArchTest` field or method whether the rule is live or metadata-only.
  *
- * Live rules get [AllIcons.General.InspectionsOK]; metadata-only rules and rules that no test class runs (execution path
- * unconfirmed) get [AllIcons.General.InspectionsPause]. The tooltip shows the status, subject, and scope of the rule (no
+ * Live rules get [LIVE_RULE_ICON]; metadata-only rules and rules that no test class runs (execution path
+ * unconfirmed) get [METADATA_ONLY_RULE_ICON]. The tooltip shows the status, subject, and scope of the rule (no
  * scope for an unconfirmed rule, which is not evaluated), and a click shows the rule in the Rule Overview. Status and
  * scope come from the project scan that the inspection and the Rule Overview use, including the scope of the test
  * classes that run the rule. Markers are collected in the slow pass, which shares that scan with the inspection and
@@ -117,6 +116,3 @@ private fun ruleStatusTooltip(
         .wrapWithHtmlBody()
         .toString()
 }
-
-private val LIVE_RULE_ICON: Icon = AllIcons.General.InspectionsOK
-private val METADATA_ONLY_RULE_ICON: Icon = AllIcons.General.InspectionsPause
