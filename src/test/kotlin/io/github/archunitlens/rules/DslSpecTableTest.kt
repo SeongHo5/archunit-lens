@@ -59,16 +59,6 @@ class DslSpecTableTest {
         assertEquals(typeNameRows, ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES)
     }
 
-    /** `memberFallbackReason` names an unresolved type of every member row that takes one. */
-    @Test
-    fun memberFallbackTypeNamesCoverTheTypeNameRowsOfTheMemberPositions() {
-        val typeNameRows = (MEMBER_TABLES + listOf(MEMBER_DECLARING_CLASS_PREDICATE_LEAVES)).flatten()
-            .filter { it.arguments.check == DslArgumentCheck.TYPE_NAME }
-            .map { it.name }
-            .toSet()
-        assertEquals(emptySet<String>(), typeNameRows - ArchRuleParser.MEMBER_FALLBACK_TYPE_NAMES)
-    }
-
     /** A subject form changes the polarities or the node of a subject that the row lists, never adds a subject. */
     @Test
     fun rejectsASubjectFormForASubjectThatTheRowDoesNotList() {
@@ -82,17 +72,6 @@ class DslSpecTableTest {
             ) { "flag" }
         }.exceptionOrNull()
         assertTrue("$error", error is IllegalArgumentException)
-    }
-
-    /** `classFallbackReason` takes one lookup per name from the class predicate and condition rows. */
-    @Test
-    fun classPredicateAndConditionRowsOfOneNameShareTheirTypeLookup() {
-        val lookups = (CLASS_PREDICATE_LEAVES + CLASS_CONDITION_LEAVES)
-            .mapNotNull { row -> (row.arguments as? DslArguments.TypeName)?.let { row.name to it.lookup } }
-            .groupBy({ it.first }, { it.second })
-            .mapValues { it.value.toSet() }
-            .filterValues { it.size > 1 }
-        assertTrue("Names with more than one type lookup: $lookups", lookups.isEmpty())
     }
 
     private fun conflictingChecks(rows: List<DslLeaf<*, *>>): Map<String, Set<DslArgumentCheck>> = rows

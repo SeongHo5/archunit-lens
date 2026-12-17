@@ -7,6 +7,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedCallKind
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import java.nio.file.Path
@@ -68,7 +69,7 @@ class TrailingRuleModifierInspectionTest : BasePlatformTestCase() {
             .single { it.ruleName == "modifier_followed_by_condition" }
         assertNull(metadataOnly.liveRule)
         assertEquals(
-            SupportStatus.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain),
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedCall("because", 5, UnsupportedCallKind.MISPLACED_RULE_MODIFIER)),
             metadataOnly.descriptor.supportStatus,
         )
     }

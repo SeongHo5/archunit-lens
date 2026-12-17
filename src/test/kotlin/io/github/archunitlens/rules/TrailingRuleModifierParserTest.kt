@@ -128,7 +128,7 @@ class TrailingRuleModifierParserTest : BasePlatformTestCase() {
 
         assertNull(discovered.liveRule)
         assertEquals(
-            SupportStatus.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain),
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedCall("classes", 0, UnsupportedCallKind.INCOMPLETE_CHAIN)),
             discovered.descriptor.supportStatus,
         )
         assertEquals(SubjectKind.Classes, discovered.descriptor.subject)
@@ -181,27 +181,29 @@ class TrailingRuleModifierParserTest : BasePlatformTestCase() {
     }
 
     fun testCallAfterAModifierKeepsTheWholeRuleMetadataOnly() {
+        // The reason names the first modifier that a call follows, at its index in the chain.
         listOf(
             "classes().that().resideInAPackage(\"..service..\").should().haveSimpleNameEndingWith(\"Service\")" +
-                ".because(\"x\").andShould().notBeInterfaces()",
-            "classes().that().resideInAPackage(\"..service..\").as(\"d\").should().haveSimpleNameEndingWith(\"Service\")",
+                ".because(\"x\").andShould().notBeInterfaces()" to ("because" to 5),
+            "classes().that().resideInAPackage(\"..service..\").as(\"d\").should().haveSimpleNameEndingWith(\"Service\")" to ("as" to 3),
             "classes().that().resideInAPackage(\"..service..\").should().allowEmptyShould(true)" +
-                ".haveSimpleNameEndingWith(\"Service\")",
+                ".haveSimpleNameEndingWith(\"Service\")" to ("allowEmptyShould" to 4),
             "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().as(\"d\")" +
-                ".resideInAPackage(\"..adapter..\")",
+                ".resideInAPackage(\"..adapter..\")" to ("as" to 5),
             "noClasses().should().callMethod(java.lang.Throwable.class, \"printStackTrace\").because(\"x\")" +
-                ".orShould().callMethod(java.lang.Throwable.class, \"printStackTrace\")",
+                ".orShould().callMethod(java.lang.Throwable.class, \"printStackTrace\")" to ("because" to 3),
             "methods().that().areDeclaredInClassesThat().resideInAPackage(\"..util..\").should().beStatic()" +
-                ".allowEmptyShould(true).andShould().beStatic()",
+                ".allowEmptyShould(true).andShould().beStatic()" to ("allowEmptyShould" to 6),
             "noFields().should().beAnnotatedWith(com.example.Value.class).as(\"d\")" +
-                ".orShould().beAnnotatedWith(com.example.Value.class)",
-            "classes().should(customCondition()).because(\"x\").andShould().notBeInterfaces()",
-        ).forEach { initializer ->
+                ".orShould().beAnnotatedWith(com.example.Value.class)" to ("as" to 3),
+            "classes().should(customCondition()).because(\"x\").andShould().notBeInterfaces()" to ("because" to 2),
+        ).forEach { (initializer, modifier) ->
             val discovered = discover(initializer)
+            val (name, index) = modifier
             assertNull(initializer, discovered.liveRule)
             assertEquals(
                 initializer,
-                SupportStatus.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain),
+                SupportStatus.Unsupported(UnsupportedReason.UnsupportedCall(name, index, UnsupportedCallKind.MISPLACED_RULE_MODIFIER)),
                 discovered.descriptor.supportStatus,
             )
         }

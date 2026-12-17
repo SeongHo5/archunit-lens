@@ -59,29 +59,29 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
                 "method_meta_unresolved_string" to UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
                 "code_access_with_package_selector" to LIVE,
                 "code_access_with_any_package_selector" to LIVE,
-                "code_access_with_unsupported_selector" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "code_access_with_unsupported_selector" to blockedBy("belongToAnyOf", 4, UnsupportedCallKind.UNKNOWN_METHOD),
                 "code_access_with_invalid_selector_identifier" to invalidPackageIdentifier("..domain..."),
-                "code_access_positive" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
-                "code_access_mixed_condition" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "code_access_positive" to blockedBy("callMethod", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
+                "code_access_mixed_condition" to blockedBy("beAnnotatedWith", 4, UnsupportedCallKind.UNSUPPORTED_COMBINATION),
                 "code_access_array_owner" to UnsupportedReason.UnsupportedArgument("accessField", 0, "non-class owner"),
-                "no_classes_assignable" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
-                "no_classes_reside_in_package" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
-                "no_classes_reside_in_any_package" to UnsupportedReason.UnsupportedMultiPackageRuleShape,
+                "no_classes_assignable" to blockedBy("beAssignableTo", 4, UnsupportedCallKind.UNSUPPORTED_POLARITY),
+                "no_classes_reside_in_package" to blockedBy("resideInAPackage", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
+                "no_classes_reside_in_any_package" to blockedBy("resideInAnyPackage", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
                 "convention_undotted_string" to UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "Transient"),
                 "convention_meta_unresolved_string" to UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
                 "convention_meta_helper_target" to UnsupportedReason.UnsupportedArgument("notBeMetaAnnotatedWith", 0, "helper call"),
                 "missing_meta_class_condition_required" to missingMetaTarget("beMetaAnnotatedWith"),
-                // Of the noClasses() conditions only beAnnotatedWith(...) is supported, so the shape decides first.
-                "missing_meta_class_condition_forbidden" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
-                "missing_meta_class_condition_combined" to missingMetaTarget("notBeMetaAnnotatedWith"),
+                // A rule whose rows do not take a call is blocked by that call, before any argument of it is read.
+                "missing_meta_class_condition_forbidden" to blockedBy("beMetaAnnotatedWith", 4, UnsupportedCallKind.UNSUPPORTED_POLARITY),
+                "missing_meta_class_condition_combined" to blockedBy("orShould", 5, UnsupportedCallKind.UNSUPPORTED_COMBINATION),
                 "missing_meta_class_predicate" to missingMetaTarget("areMetaAnnotatedWith"),
                 "missing_meta_class_predicate_negated" to missingMetaTarget("areNotMetaAnnotatedWith"),
-                "missing_meta_method_condition_required" to missingMetaTarget("beMetaAnnotatedWith"),
+                "missing_meta_method_condition_required" to blockedBy("beMetaAnnotatedWith", 5, UnsupportedCallKind.UNSUPPORTED_POLARITY),
                 "missing_meta_method_condition_forbidden" to missingMetaTarget("beMetaAnnotatedWith"),
                 "missing_meta_method_predicate" to missingMetaTarget("areMetaAnnotatedWith"),
                 "missing_meta_declaring_class_predicate" to missingMetaTarget("areMetaAnnotatedWith"),
                 "missing_meta_field_condition" to missingMetaTarget("beMetaAnnotatedWith"),
-                "missing_meta_constructor_condition" to missingMetaTarget("notBeMetaAnnotatedWith"),
+                "missing_meta_constructor_condition" to blockedBy("notBeMetaAnnotatedWith", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
             ),
         )
     }
@@ -91,6 +91,12 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
      * String target that names no class keeps every rule metadata-only, wherever the target is written (BUG-43).
      */
     private fun missingMetaTarget(methodName: String): UnsupportedReason = UnsupportedReason.UnresolvedSymbol(methodName, "com.example.missing.Proxy")
+
+    private fun blockedBy(
+        methodName: String,
+        callIndex: Int,
+        kind: UnsupportedCallKind,
+    ): UnsupportedReason = UnsupportedReason.UnsupportedCall(methodName, callIndex, kind)
 
     /** A resolved class literal names its class by the binary name, which for the default package has no dot. */
     fun testAnnotationTargetsInTheDefaultPackage() {

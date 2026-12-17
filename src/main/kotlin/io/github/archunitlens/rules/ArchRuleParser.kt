@@ -5,6 +5,7 @@ import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiLiteralExpression
+import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import java.util.regex.PatternSyntaxException
 
@@ -27,12 +28,18 @@ internal val ARCHUNIT_SUBJECT_ENTRY_POINTS = setOf(
  */
 private val CODE_ACCESS_CONDITION_NAMES = CODE_ACCESS_CONDITION_LEAVES.map { it.name }.toSet() + setOf("callMethodWhere", "callConstructorWhere")
 
+/** Connectives that would join the target of a dependency condition or the condition itself with another part. */
+private val DEPENDENCY_CONDITION_CONNECTIVES = setOf("and", "or", "andShould", "orShould")
+
 /** `ArchRule` calls that change only rule text or empty-selection handling, never the violations. */
 private val RULE_MODIFIER_NAMES = setOf(
     "because",
     "as",
     "allowEmptyShould",
 )
+
+/** The package of every ArchUnit class, which tells an unsupported ArchUnit method from an unknown one. */
+private const val ARCHUNIT_PACKAGE_PREFIX = "com.tngtech.archunit."
 
 private val PRIMITIVE_TYPE_NAMES = setOf(
     "boolean",
@@ -47,13 +54,18 @@ private val PRIMITIVE_TYPE_NAMES = setOf(
 )
 
 /**
- * What the parser decided for a rule call chain: a live rule, an unsupported shape with its reason, or a chain that no
- * shape takes, whose reason [ArchRuleParser] guesses from its calls.
+ * What the parser decided for a rule call chain: a live rule, or an unsupported shape with the reason that names the
+ * call where parsing stopped.
  */
 private sealed interface RuleParseDecision {
     data class Matched(val rule: LiveArchRule) : RuleParseDecision
     data class Unsupported(val reason: UnsupportedReason) : RuleParseDecision
-    data object NotApplicable : RuleParseDecision
+}
+
+/** The value of a read, or the result of [rejected] for its reason, such as a non-local return of it. */
+private inline fun <V> DslRead<V>.valueOr(rejected: (DslRead.Rejected) -> Nothing): V = when (this) {
+    is DslRead.Value -> value
+    is DslRead.Rejected -> rejected(this)
 }
 
 /**
@@ -165,7 +177,7 @@ object ArchRuleParser {
                 )
             }
 
-            return when (val decision = parseConvention(source, calls, callsWithSource)) {
+            return when (val decision = parseConvention(source, ChainCalls(callsWithSource))) {
                 is RuleParseDecision.Matched -> {
                     val rule = decision.rule.withModifiers(chain.reason, chain.describedAs)
                     DiscoveredArchRule(
@@ -177,11 +189,6 @@ object ArchRuleParser {
                 is RuleParseDecision.Unsupported -> DiscoveredArchRule(
                     id = source.id,
                     descriptor = unsupportedDescriptor(source, chain, decision.reason),
-                    liveRule = null,
-                )
-                RuleParseDecision.NotApplicable -> DiscoveredArchRule(
-                    id = source.id,
-                    descriptor = unsupportedDescriptor(source, chain),
                     liveRule = null,
                 )
             }
@@ -219,7 +226,8 @@ object ArchRuleParser {
      * Strips the maximal trailing run of [RULE_MODIFIER_NAMES] calls, never the root call. Whether
      * the remaining calls form a completed rule is left to the shape handlers, so a run attached to
      * an incomplete chain cannot make a rule live. A modifier name left in the remaining calls means
-     * another call follows it, which keeps the rule metadata-only.
+     * another call follows it, which keeps the rule metadata-only with the first such call as
+     * [UnsupportedCallKind.MISPLACED_RULE_MODIFIER].
      */
     private fun List<Pair<RawCall, PsiMethodCallExpression>>.splitTrailingRuleModifiers(): RuleChain {
         var modifierStart = size
@@ -231,8 +239,9 @@ object ArchRuleParser {
         val arityFailure = modifierCalls.firstNotNullOfOrNull { (call, _) ->
             UnsupportedReason.InvalidArity(call.name, "1", call.arguments.size).takeIf { call.arguments.size != 1 }
         }
-        val embeddedModifierFailure = UnsupportedReason.UnsupportedOrAmbiguousRuleChain
-            .takeIf { verdictCalls.any { (call, _) -> call.name in RULE_MODIFIER_NAMES } }
+        val embeddedModifierFailure = verdictCalls.indexOfFirst { (call, _) -> call.name in RULE_MODIFIER_NAMES }
+            .takeIf { it >= 0 }
+            ?.let { index -> UnsupportedReason.UnsupportedCall(verdictCalls[index].first.name, index, UnsupportedCallKind.MISPLACED_RULE_MODIFIER) }
         return RuleChain(
             callsWithSource = verdictCalls,
             modifiers = modifierCalls.map { (call, sourceCall) -> ruleModifier(call, sourceCall) },
@@ -279,16 +288,6 @@ object ArchRuleParser {
 
     private fun RawArgument.NestedCall.conditionMarker(): String = "${methodName ?: "helper"}()"
 
-    private fun List<RawCall>.invalidPackageIdentifierReason(): UnsupportedReason? {
-        for (call in this) {
-            if (call.name !in PACKAGE_IDENTIFIER_METHOD_NAMES) continue
-            for (argument in call.arguments.filterIsInstance<RawArgument.StringLiteral>()) {
-                invalidPackageIdentifierReason(call.name, argument.position, argument.value)?.let { return it }
-            }
-        }
-        return null
-    }
-
     private fun invalidPackageIdentifierReason(
         methodName: String,
         position: Int,
@@ -298,67 +297,63 @@ object ArchRuleParser {
     }
 
     /**
-     * [calls] must already exclude the trailing rule modifier run; a matched rule carries no reason until [discover]
+     * [chain] must already exclude the trailing rule modifier run; a matched rule carries no reason until [discover]
      * attaches it.
      */
     private fun parseConvention(
         source: ArchRuleSource,
-        calls: List<RawCall>,
-        callsWithSource: List<Pair<RawCall, com.intellij.psi.PsiMethodCallExpression>>,
+        chain: ChainCalls,
     ): RuleParseDecision {
-        val entryPoint = calls.firstOrNull()?.name
-        // A dependency or code access condition decides the shape of a class rule, whatever its other calls are.
+        val calls = chain.calls
+        val entryPoint = calls.first().name
+        // A condition that starts with a dependency condition, or that has a code access condition, decides the shape of
+        // a class rule, whatever its other calls are.
         if ((entryPoint == "classes" || entryPoint == "noClasses") && calls.hasDependencyCondition()) {
-            return parseDependencyConvention(source, calls, callsWithSource)
+            return parseDependencyConvention(source, chain)
         }
         if ((entryPoint == "classes" || entryPoint == "noClasses") && calls.hasCodeAccessCondition()) {
-            return parseCodeAccessConvention(source, calls, callsWithSource)
+            return parseCodeAccessConvention(source, chain)
         }
         return when (entryPoint) {
-            "classes" -> parseClassConvention(source, calls, callsWithSource, RulePolarity.POSITIVE)
+            "classes" -> parseClassConvention(source, chain, RulePolarity.POSITIVE)
             // Of the other noClasses() conditions, only a single class condition row that takes a negative rule is
-            // evaluated as a class convention.
-            "noClasses" -> if (calls.dropAfterShould().singleOrNull()?.name in NEGATIVE_CLASS_CONDITION_LEAF_NAMES) {
-                parseClassConvention(source, calls, callsWithSource, RulePolarity.NEGATIVE)
-            } else {
-                RuleParseDecision.NotApplicable
-            }
-            "noFields", "methods", "noMethods", "constructors" -> parseMemberConvention(source, calls)
-            else -> RuleParseDecision.NotApplicable
+            // evaluated as a class convention; classCondition rejects any other.
+            "noClasses" -> parseClassConvention(source, chain, RulePolarity.NEGATIVE)
+            "noFields", "methods", "noMethods", "constructors" -> parseMemberConvention(source, chain)
+            // fields(), members(), codeUnits(), theClass(...), or a first call that is no ArchUnit entry point.
+            else -> RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedEntryPoint(entryPoint))
         }
     }
 
-    private fun List<RawCall>.hasDependencyCondition(): Boolean = dropAfterShould().any { it.name in DEPENDENCY_CONDITION_LEAF_NAMES }
+    /**
+     * Whether the condition after the first `should()` starts with a [DEPENDENCY_CONDITION_LEAVES] row. A dependency
+     * condition after another condition is left to the path of that condition, which names it as the call that blocks.
+     */
+    private fun List<RawCall>.hasDependencyCondition(): Boolean = dropAfterShould().firstOrNull()?.name in DEPENDENCY_CONDITION_LEAF_NAMES
 
     /**
      * A class rule with a dependency condition is live only as a rule of a polarity that its [DEPENDENCY_CONDITION_LEAVES]
-     * row takes, whose condition is that row followed by exactly one [CLASS_PREDICATE_LEAVES] row, the target, and whose
-     * `that()` section, if any, is a class selector of the convention path ([classPredicate]). Selector and target read
-     * their arguments alike, so a target also takes a constant array of package identifiers or a `JavaModifier`
-     * constant. Any other such rule is unsupported with the first argument that its calls reject; else with
-     * [classFallbackReason] or, when that names no cause, [unresolvedReason].
+     * row takes, whose condition is that row followed by exactly one [CLASS_PREDICATE_LEAVES] row, the target (see
+     * [dependencyCondition]), and whose `that()` section, if any, is a class selector of the convention path
+     * ([classPredicate]). Selector and target read their arguments alike, so a target also takes a constant array of
+     * package identifiers or a `JavaModifier` constant. Any other such rule is unsupported with the first argument that
+     * its calls reject, else with the first call of the selector, then of the condition, that blocks it.
      */
     private fun parseDependencyConvention(
         source: ArchRuleSource,
-        calls: List<RawCall>,
-        callsWithSource: List<Pair<RawCall, PsiMethodCallExpression>>,
+        chain: ChainCalls,
     ): RuleParseDecision {
-        val factResolver = StaticClassFactResolver(source, callsWithSource)
+        val calls = chain.calls
+        val factResolver = StaticClassFactResolver(source, chain.callsWithSource)
         calls.validateStaticClassArguments(factResolver)?.let { return RuleParseDecision.Unsupported(it) }
         // A dependency condition follows a should() call, so the selector is never the whole chain.
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
         val polarity = if (calls.first().name == "noClasses") RulePolarity.NEGATIVE else RulePolarity.POSITIVE
-        val condition = calls.drop(shouldIndex + 1)
-            .withIndexes(shouldIndex + 1)
-            .dependencyCondition(source.initializer, factResolver, polarity)
-        val predicate = calls.take(shouldIndex).withIndexes().classPredicate(source.initializer, factResolver, polarity)
-        if (condition == null || predicate == null) {
-            return RuleParseDecision.Unsupported(
-                calls.classFallbackReason(source.initializer)
-                    .takeUnless { it == UnsupportedReason.UnsupportedOrAmbiguousRuleChain }
-                    ?: calls.unresolvedReason(),
-            )
-        }
+        val predicate = calls.take(shouldIndex)
+            .withIndexes()
+            .classPredicate(chain, source.initializer, factResolver, polarity)
+            .valueOr { return it.decision() }
+        val condition = chain.dependencyCondition(shouldIndex, source.initializer, factResolver, polarity).valueOr { return it.decision() }
         return RuleParseDecision.Matched(
             ClassConventionRule(
                 id = source.id,
@@ -372,21 +367,33 @@ object ArchRuleParser {
     }
 
     /**
-     * The condition of the calls after `should()` that are a [DEPENDENCY_CONDITION_LEAVES] row that takes [polarity]
-     * and its target, one [CLASS_PREDICATE_LEAVES] row; `null` for any other calls. ArchUnit's `ClassesThat` of a
-     * dependency condition returns the conjunction of the rule, so the target takes neither `and()` nor `or()`.
+     * The condition of a rule of [polarity] after the `should()` at [shouldIndex], which [hasDependencyCondition] starts
+     * with a [DEPENDENCY_CONDITION_LEAVES] row: that row if it takes the polarity, then its target, one
+     * [CLASS_PREDICATE_LEAVES] row; or the call that blocks it. ArchUnit's `ClassesThat` of a dependency condition returns
+     * the conjunction of the rule, so the target takes neither `and()` nor `or()`, and a dependency condition is never
+     * joined with another condition.
      */
-    private fun List<IndexedRawCall>.dependencyCondition(
+    private fun ChainCalls.dependencyCondition(
+        shouldIndex: Int,
         context: PsiExpression,
         factResolver: StaticClassFactResolver,
         polarity: RulePolarity,
-    ): ConditionExpr? {
-        val (relationCall, targetCall) = takeIf { it.size == 2 } ?: return null
-        val relation = DEPENDENCY_CONDITIONS_BY_NAME.convert(relationCall.call, polarity, relationCall.classArgumentReader(context, factResolver))
-            ?: return null
-        val target = CLASS_PREDICATES_BY_NAME.convert(targetCall.call, polarity, targetCall.classArgumentReader(context, factResolver))
-            ?: return null
-        return relation.condition(target)
+    ): DslRead<ConditionExpr> {
+        val conditionCalls = calls.withIndexes().drop(shouldIndex + 1)
+        val relationCall = conditionCalls.firstOrNull() ?: return blocked(shouldIndex, UnsupportedCallKind.INCOMPLETE_CHAIN)
+        val relation = DEPENDENCY_CONDITIONS_BY_NAME.convertAt(this, relationCall.index, polarity, relationCall.classArgumentReader(context, factResolver))
+            .valueOr { return it }
+        val targetCall = conditionCalls.getOrNull(1) ?: return blocked(relationCall.index, UnsupportedCallKind.INCOMPLETE_CHAIN)
+        val target = CLASS_PREDICATES_BY_NAME.convertAt(this, targetCall.index, polarity, targetCall.classArgumentReader(context, factResolver))
+            .valueOr { return it }
+        conditionCalls.getOrNull(2)?.let { next ->
+            return if (next.call.name in DEPENDENCY_CONDITION_CONNECTIVES) {
+                blocked(next.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+            } else {
+                adjacent(next.index, CLASS_PREDICATE_LEAF_NAMES)
+            }
+        }
+        return DslRead.Value(relation.condition(target))
     }
 
     private fun List<RawCall>.hasCodeAccessCondition(): Boolean = dropAfterShould().any { it.name in CODE_ACCESS_CONDITION_NAMES }
@@ -395,28 +402,24 @@ object ArchRuleParser {
      * A class rule with a code access condition is live only as a `noClasses()` rule whose conditions are all
      * [CODE_ACCESS_CONDITION_LEAF_NAMES] leaves (see [codeAccessCondition]) and whose `that()` section, if any, is a
      * class selector of the convention path ([classPredicate]). Any other such rule is unsupported with the first
-     * argument that its calls reject; else, for a rejected condition, with [unresolvedReason], and for a rejected
-     * selector, with [classFallbackReason] or, when that names no cause, [unresolvedReason].
+     * argument that its calls reject, else with the first call of the selector, then of the condition, that blocks it.
      */
     private fun parseCodeAccessConvention(
         source: ArchRuleSource,
-        calls: List<RawCall>,
-        callsWithSource: List<Pair<RawCall, PsiMethodCallExpression>>,
+        chain: ChainCalls,
     ): RuleParseDecision {
+        val calls = chain.calls
         // A code access condition follows a should() call, so the selector is never the whole chain.
-        val selectorCalls = calls.take(calls.indexOfFirst { it.name == "should" }.coerceAtLeast(0))
-        val factResolver = StaticClassFactResolver(source, callsWithSource)
+        val shouldIndex = calls.indexOfFirst { it.name == "should" }.coerceAtLeast(0)
+        val selectorCalls = calls.take(shouldIndex)
+        val factResolver = StaticClassFactResolver(source, chain.callsWithSource)
         // The selector takes the arguments of the convention path, such as a constant array of package identifiers.
         (selectorCalls.validateStaticClassArguments(factResolver) ?: calls.drop(selectorCalls.size).validateStaticArguments())
             ?.let { return RuleParseDecision.Unsupported(it) }
         val polarity = if (calls.first().name == "noClasses") RulePolarity.NEGATIVE else RulePolarity.POSITIVE
-        val condition = calls.codeAccessCondition(source.initializer, polarity) ?: return RuleParseDecision.Unsupported(calls.unresolvedReason())
-        val predicate = selectorCalls.withIndexes().classPredicate(source.initializer, factResolver, polarity)
-            ?: return RuleParseDecision.Unsupported(
-                calls.classFallbackReason(source.initializer)
-                    .takeUnless { it == UnsupportedReason.UnsupportedOrAmbiguousRuleChain }
-                    ?: calls.unresolvedReason(),
-            )
+        val predicate = selectorCalls.withIndexes().classPredicate(chain, source.initializer, factResolver, polarity)
+            .valueOr { return it.decision() }
+        val condition = chain.codeAccessCondition(shouldIndex, source.initializer, polarity).valueOr { return it.decision() }
         return RuleParseDecision.Matched(
             ClassConventionRule(
                 id = source.id,
@@ -429,22 +432,29 @@ object ArchRuleParser {
         )
     }
 
+    /**
+     * A `classes()` or `noClasses()` rule: the selector before the first `should()` by [classPredicate], then the
+     * condition after it by [classCondition]. Unsupported with the first argument that its calls reject, else with the
+     * first call that blocks the selector or the condition, or the last call of a chain without `should()`.
+     */
     private fun parseClassConvention(
         source: ArchRuleSource,
-        calls: List<RawCall>,
-        callsWithSource: List<Pair<RawCall, com.intellij.psi.PsiMethodCallExpression>>,
+        chain: ChainCalls,
         polarity: RulePolarity,
     ): RuleParseDecision {
-        val factResolver = StaticClassFactResolver(source, callsWithSource)
+        val calls = chain.calls
+        val factResolver = StaticClassFactResolver(source, chain.callsWithSource)
         calls.validateStaticClassArguments(factResolver)?.let { return RuleParseDecision.Unsupported(it) }
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 1) return RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain)
-        val predicate = calls.take(shouldIndex).withIndexes().classPredicate(source.initializer, factResolver, polarity)
-            ?: return RuleParseDecision.Unsupported(calls.classFallbackReason(source.initializer))
+        val predicate = calls.take(if (shouldIndex < 0) calls.size else shouldIndex)
+            .withIndexes()
+            .classPredicate(chain, source.initializer, factResolver, polarity)
+            .valueOr { return it.decision() }
+        if (shouldIndex < 0) return chain.blocked(calls.lastIndex, UnsupportedCallKind.INCOMPLETE_CHAIN).decision()
         val condition = calls.drop(shouldIndex + 1)
             .withIndexes(shouldIndex + 1)
-            .classCondition(source.initializer, factResolver, polarity)
-            ?: return RuleParseDecision.Unsupported(calls.classFallbackReason(source.initializer))
+            .classCondition(chain, shouldIndex, source.initializer, factResolver, polarity)
+            .valueOr { return it.decision() }
 
         return RuleParseDecision.Matched(
             ClassConventionRule(
@@ -458,33 +468,38 @@ object ArchRuleParser {
         )
     }
 
+    /**
+     * A `noFields()`, `methods()`, `noMethods()`, or `constructors()` rule: the selector before the first `should()` by
+     * [memberPredicate], then the condition after it by [memberCondition], with the first call that blocks either as
+     * the reason, as in [parseClassConvention].
+     */
     private fun parseMemberConvention(
         source: ArchRuleSource,
-        calls: List<RawCall>,
+        chain: ChainCalls,
     ): RuleParseDecision {
+        val calls = chain.calls
         calls.validateStaticArguments()?.let { return RuleParseDecision.Unsupported(it) }
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 1 || calls.count { it.name == "should" } != 1) {
-            return RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain)
-        }
-        val subject = when (calls.first().name) {
+        val entryPoint = calls.first().name
+        val subject = when (entryPoint) {
             "noFields" -> MemberSubjectKind.Fields
             "methods", "noMethods" -> MemberSubjectKind.Methods
             "constructors" -> MemberSubjectKind.Constructors
-            else -> return RuleParseDecision.NotApplicable
+            else -> return RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedEntryPoint(entryPoint))
         }
-        val polarity = when (calls.first().name) {
+        val polarity = when (entryPoint) {
             "noFields", "noMethods" -> RulePolarity.NEGATIVE
             else -> RulePolarity.POSITIVE
         }
-        val predicate = calls.take(shouldIndex).memberPredicate(source.initializer, subject, polarity)
-            ?: return RuleParseDecision.Unsupported(calls.memberFallbackReason(source.initializer))
-        val condition = calls.drop(shouldIndex + 1).memberCondition(
-            source.initializer,
-            subject,
-            polarity,
-        )
-            ?: return RuleParseDecision.Unsupported(calls.memberFallbackReason(source.initializer))
+        val shouldIndex = calls.indexOfFirst { it.name == "should" }
+        val predicate = calls.take(if (shouldIndex < 0) calls.size else shouldIndex)
+            .withIndexes()
+            .memberPredicate(chain, source.initializer, subject, polarity)
+            .valueOr { return it.decision() }
+        if (shouldIndex < 0) return chain.blocked(calls.lastIndex, UnsupportedCallKind.INCOMPLETE_CHAIN).decision()
+        val condition = calls.drop(shouldIndex + 1)
+            .withIndexes(shouldIndex + 1)
+            .memberCondition(chain, shouldIndex, source.initializer, subject, polarity)
+            .valueOr { return it.decision() }
         return RuleParseDecision.Matched(
             MemberConventionRule(
                 id = source.id,
@@ -498,60 +513,123 @@ object ArchRuleParser {
         )
     }
 
+    private fun DslRead.Rejected.decision(): RuleParseDecision = RuleParseDecision.Unsupported(reason)
+
     /**
-     * The condition of a rule of [polarity] whose conditions are all [CODE_ACCESS_CONDITION_LEAVES] rows that take that
-     * polarity, joined left to right by `andShould()` and `orShould()`; `null` for any other chain. `orShould()` is
-     * accepted here only, since the inspection decides these leaves access by access. The selector before `should()`
-     * is left to [classPredicate].
+     * The calls of a rule chain without its trailing rule modifier run, with their PSI, to name the call that blocks
+     * evaluation. The PSI half is parser-only and must not be retained; it is read only when a call has no row anywhere,
+     * to tell an ArchUnit method from an unknown one.
      */
-    private fun List<RawCall>.codeAccessCondition(
+    private class ChainCalls(
+        val callsWithSource: List<Pair<RawCall, PsiMethodCallExpression>>,
+    ) {
+        val calls: List<RawCall> = callsWithSource.map { it.first }
+
+        /** The call at [index] keeps the rule metadata-only for [kind]. */
+        fun blocked(
+            index: Int,
+            kind: UnsupportedCallKind,
+        ): DslRead.Rejected = DslRead.Rejected(UnsupportedReason.UnsupportedCall(calls[index].name, index, kind))
+
+        /**
+         * The call at [index], where no row or grammar call of its name is taken: the parser takes the name at another
+         * position, or the call is an ArchUnit method that the parser takes nowhere, or no ArchUnit method at all.
+         */
+        fun unplaced(index: Int): DslRead.Rejected = blocked(
+            index,
+            when {
+                calls[index].name in EVALUATED_METHOD_NAMES -> UnsupportedCallKind.UNSUPPORTED_AT_POSITION
+                callsWithSource[index].second.resolvesToArchUnitMethod() -> UnsupportedCallKind.UNSUPPORTED_METHOD
+                else -> UnsupportedCallKind.UNKNOWN_METHOD
+            },
+        )
+
+        /**
+         * The call at [index] that follows a leaf without a connective: a missing connective when [leafNames], the names
+         * of that position, take it, otherwise a call that this position does not take.
+         */
+        fun adjacent(
+            index: Int,
+            leafNames: Set<String>,
+        ): DslRead.Rejected = if (calls[index].name in leafNames) blocked(index, UnsupportedCallKind.UNSUPPORTED_COMBINATION) else unplaced(index)
+    }
+
+    private fun PsiMethodCallExpression.resolvesToArchUnitMethod(): Boolean = methodExpression.multiResolve(false).any { result ->
+        (result.element as? PsiMethod)?.containingClass?.qualifiedName?.startsWith(ARCHUNIT_PACKAGE_PREFIX) == true
+    }
+
+    /**
+     * The condition of a rule of [polarity] whose conditions after the `should()` at [shouldIndex] are all
+     * [CODE_ACCESS_CONDITION_LEAVES] rows that take that polarity, joined left to right by `andShould()` and
+     * `orShould()`, or the call that blocks it; a class condition there is an [UnsupportedCallKind.UNSUPPORTED_COMBINATION].
+     * `orShould()` is accepted here only, since the inspection decides these leaves access by access. The selector
+     * before `should()` is left to [classPredicate].
+     */
+    private fun ChainCalls.codeAccessCondition(
+        shouldIndex: Int,
         context: PsiExpression,
         polarity: RulePolarity,
-    ): ConditionExpr? {
-        val shouldIndex = indexOfFirst { it.name == "should" }
-        if (shouldIndex < 1 || count { it.name == "should" } != 1) return null
-
-        val conditionCalls = drop(shouldIndex + 1)
-        if (conditionCalls.isEmpty()) return null
+    ): DslRead<ConditionExpr> {
+        val conditionCalls = calls.withIndexes().drop(shouldIndex + 1)
+        if (conditionCalls.isEmpty()) return blocked(shouldIndex, UnsupportedCallKind.INCOMPLETE_CHAIN)
         var condition: ConditionExpr? = null
-        var pendingOperator: String? = null
-        conditionCalls.forEach { call ->
+        var pendingOperator: IndexedRawCall? = null
+        conditionCalls.forEach { indexed ->
+            val call = indexed.call
             if (call.name == "andShould" || call.name == "orShould") {
-                if (condition == null || pendingOperator != null) return null
-                pendingOperator = call.name
+                if (condition == null || pendingOperator != null) return blocked(indexed.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+                pendingOperator = indexed
             } else {
-                if (condition != null && pendingOperator == null) return null
-                val leaf = CODE_ACCESS_CONDITIONS_BY_NAME.convert(call, polarity, argumentReader(call, context, classFacts = null))
-                    ?: return null
-                condition = when (pendingOperator) {
+                if (condition != null && pendingOperator == null) return adjacent(indexed.index, CODE_ACCESS_CONDITION_NAMES)
+                // A code access condition is never joined with a class condition.
+                if (call.name in CLASS_CONDITIONS_BY_NAME) return blocked(indexed.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+                val leaf = CODE_ACCESS_CONDITIONS_BY_NAME.convertAt(this, indexed.index, polarity, argumentReader(call, context, classFacts = null))
+                    .valueOr { return it }
+                condition = when (pendingOperator?.call?.name) {
                     null -> leaf
-                    "andShould" -> ConditionExpr.And(condition ?: return null, leaf)
-                    "orShould" -> ConditionExpr.Or(condition ?: return null, leaf)
-                    else -> return null
+                    "orShould" -> ConditionExpr.Or(checkNotNull(condition), leaf)
+                    else -> ConditionExpr.And(checkNotNull(condition), leaf)
                 }
                 pendingOperator = null
             }
         }
-        return condition.takeIf { pendingOperator == null }
+        pendingOperator?.let { return blocked(it.index, UnsupportedCallKind.INCOMPLETE_CHAIN) }
+        return DslRead.Value(checkNotNull(condition))
     }
 
-    /** The IR node of [call] by the row of its name that takes [polarity], or `null` when there is none or [reader] cannot read its arguments. */
-    private fun <T> Map<String, DslLeaf<*, T>>.convert(
-        call: RawCall,
+    /**
+     * The IR node of the call at [index] by the row of its name in this table of a class position, or why the call
+     * blocks the rule: no row of its name here, a row that a rule of [polarity] does not take, or an argument that
+     * [reader] rejects.
+     */
+    private fun <T> Map<String, DslLeaf<*, T>>.convertAt(
+        chain: ChainCalls,
+        index: Int,
         polarity: RulePolarity,
         reader: DslArgumentReader,
-    ): T? = get(call.name)?.takeIf { polarity in it.polarities }?.convert(reader)
+    ): DslRead<T> {
+        val row = get(chain.calls[index].name) ?: return chain.unplaced(index)
+        if (polarity !in row.polarities) return chain.blocked(index, UnsupportedCallKind.UNSUPPORTED_POLARITY)
+        return row.convert(reader)
+    }
 
     /**
-     * The IR node of [call] by the row of its name that a member rule of [subject] and [polarity] takes, or `null` when
-     * there is none or [reader] cannot read its arguments.
+     * The IR node of the call at [index] by the row of its name in this table of a member position, or why the call
+     * blocks a rule of [subject] and [polarity]: no row of its name here, a row that does not list [subject], a row that
+     * such a rule of [polarity] does not take, or an argument that [reader] rejects.
      */
-    private fun <T> Map<String, DslLeaf<*, T>>.convert(
-        call: RawCall,
+    private fun <T> Map<String, DslLeaf<*, T>>.convertAt(
+        chain: ChainCalls,
+        index: Int,
         subject: MemberSubjectKind,
         polarity: RulePolarity,
         reader: DslArgumentReader,
-    ): T? = get(call.name)?.convert(subject, polarity, reader)
+    ): DslRead<T> {
+        val row = get(chain.calls[index].name) ?: return chain.unplaced(index)
+        if (subject !in row.subjects) return chain.blocked(index, UnsupportedCallKind.UNSUPPORTED_FOR_SUBJECT)
+        if (polarity !in row.polaritiesOf(subject)) return chain.blocked(index, UnsupportedCallKind.UNSUPPORTED_POLARITY)
+        return row.convert(subject, reader)
+    }
 
     /** The static fact resolver of a class rule and the index of the call in its chain. */
     private class ClassFacts(
@@ -560,51 +638,83 @@ object ArchRuleParser {
     )
 
     /**
-     * Reads the arguments of [call] without running code. Without [classFacts], as in a member rule, a constant
-     * `String[]` of package identifiers and a `JavaModifier` constant are never read.
+     * Reads the arguments of [call] without running code, and names the argument it rejects. Without [classFacts], as
+     * in a member rule, a constant `String[]` of package identifiers and a `JavaModifier` constant are never read.
      */
     private fun argumentReader(
         call: RawCall,
         context: PsiExpression,
         classFacts: ClassFacts?,
     ): DslArgumentReader = object : DslArgumentReader {
-        override fun text(): String? = call.stringArgs.singleOrNull()
+        override fun text(): DslRead<String> = call.stringArgs.singleOrNull()?.let { DslRead.Value(it) } ?: rejected()
 
-        override fun regex(): String? = call.stringArgs.singleOrNull()?.takeIf(::isValidRegex)
-
-        override fun typeName(lookup: TypeLookup): String? = when (lookup) {
-            TypeLookup.QUALIFIED_NAME -> call.staticQualifiedType()
-            TypeLookup.RESOLVED_CLASS -> call.staticallyResolvableType(context)
-            TypeLookup.RESOLVED_INTERFACE -> call.implementTarget(context)
+        override fun regex(): DslRead<String> = when (val text = text()) {
+            is DslRead.Rejected -> text
+            is DslRead.Value -> if (isValidRegex(text.value)) text else rejected(call.invalidClassNameRegexReason())
         }
 
-        override fun packageIdentifiers(single: Boolean): List<String>? = if (single || classFacts == null || call.arguments.all { it is RawArgument.StringLiteral }) {
-            call.supportedPackagePatterns()
-        } else {
-            classFacts.resolver.packagePatterns(classFacts.callIndex).resolvedOrNull()
-                ?.takeIf { patterns -> patterns.all { PackagePattern.isSupported(it) } }
+        override fun typeName(lookup: TypeLookup): DslRead<String> {
+            val type = when (lookup) {
+                TypeLookup.QUALIFIED_NAME -> call.staticQualifiedType()
+                TypeLookup.RESOLVED_CLASS, TypeLookup.RESOLVED_INTERFACE -> call.staticallyResolvableType(context)
+            } ?: return DslRead.Rejected(UnsupportedReason.UnresolvedSymbol(call.name, call.typeArgumentSymbol()))
+            if (lookup == TypeLookup.RESOLVED_INTERFACE) call.nonInterfaceTypeReason(type, context)?.let { return DslRead.Rejected(it) }
+            return DslRead.Value(type)
         }
 
-        override fun javaModifier(): ClassModifier? = classFacts?.resolver?.modifier(classFacts.callIndex)?.resolvedOrNull()
-
-        override fun ownerAndName(): CodeAccessTarget? {
-            val owner = codeAccessOwner() ?: return null
-            val name = (call.arguments.getOrNull(1) as? RawArgument.StringLiteral)?.value ?: return null
-            return CodeAccessTarget(owner, name, emptyList())
+        override fun packageIdentifiers(single: Boolean): DslRead<List<String>> {
+            if (single || classFacts == null || call.arguments.all { it is RawArgument.StringLiteral }) {
+                call.arguments.filterIsInstance<RawArgument.StringLiteral>()
+                    .firstNotNullOfOrNull { invalidPackageIdentifierReason(call.name, it.position, it.value) }
+                    ?.let { return DslRead.Rejected(it) }
+                return call.stringArgs.takeIf { it.isNotEmpty() }?.let { DslRead.Value(it) } ?: rejected()
+            }
+            return when (val resolved = classFacts.resolver.packagePatterns(classFacts.callIndex)) {
+                is StaticArgumentResult.Resolved -> resolved.value.firstNotNullOfOrNull { invalidPackageIdentifierReason(call.name, 0, it) }
+                    ?.let { DslRead.Rejected(it) }
+                    ?: DslRead.Value(resolved.value)
+                is StaticArgumentResult.Unresolved -> DslRead.Rejected(UnsupportedReason.UnresolvedSymbol(call.name, resolved.symbol))
+                is StaticArgumentResult.Unsupported -> DslRead.Rejected(UnsupportedReason.UnsupportedArgument(call.name, 0, resolved.detail))
+            }
         }
 
-        override fun methodTarget(): CodeAccessTarget? {
-            val owner = codeAccessOwner() ?: return null
-            val name = (call.arguments.getOrNull(1) as? RawArgument.StringLiteral)?.value ?: return null
-            return CodeAccessTarget(owner, name, call.arguments.drop(2).resolvedParameterTypeQualifiedNames() ?: return null)
+        override fun javaModifier(): DslRead<ClassModifier> {
+            val facts = classFacts ?: return rejected()
+            return when (val resolved = facts.resolver.modifier(facts.callIndex)) {
+                is StaticArgumentResult.Resolved -> DslRead.Value(resolved.value)
+                is StaticArgumentResult.Unresolved -> DslRead.Rejected(UnsupportedReason.UnresolvedSymbol(call.name, resolved.symbol))
+                is StaticArgumentResult.Unsupported -> DslRead.Rejected(UnsupportedReason.UnsupportedArgument(call.name, 0, resolved.detail))
+            }
         }
 
-        override fun constructorTarget(): CodeAccessTarget? {
-            val owner = codeAccessOwner() ?: return null
-            return CodeAccessTarget(owner, "<init>", call.arguments.drop(1).resolvedParameterTypeQualifiedNames() ?: return null)
+        override fun ownerAndName(): DslRead<CodeAccessTarget> {
+            val owner = codeAccessOwner() ?: return rejected()
+            val name = (call.arguments.getOrNull(1) as? RawArgument.StringLiteral)?.value ?: return rejected()
+            return DslRead.Value(CodeAccessTarget(owner, name, emptyList()))
+        }
+
+        override fun methodTarget(): DslRead<CodeAccessTarget> {
+            val owner = codeAccessOwner() ?: return rejected()
+            val name = (call.arguments.getOrNull(1) as? RawArgument.StringLiteral)?.value ?: return rejected()
+            val parameterTypes = call.arguments.drop(2).resolvedParameterTypeQualifiedNames() ?: return rejected()
+            return DslRead.Value(CodeAccessTarget(owner, name, parameterTypes))
+        }
+
+        override fun constructorTarget(): DslRead<CodeAccessTarget> {
+            val owner = codeAccessOwner() ?: return rejected()
+            val parameterTypes = call.arguments.drop(1).resolvedParameterTypeQualifiedNames() ?: return rejected()
+            return DslRead.Value(CodeAccessTarget(owner, "<init>", parameterTypes))
         }
 
         private fun codeAccessOwner(): String? = (call.arguments.firstOrNull() as? RawArgument.ClassLiteral)?.resolvedOwnerQualifiedName()
+
+        /**
+         * [reason], or the reason of the argument expectation of [call], which already rejects every argument that no
+         * reader function names itself.
+         */
+        private fun rejected(reason: UnsupportedReason? = null): DslRead.Rejected = DslRead.Rejected(
+            reason ?: ARGUMENT_EXPECTATIONS[call.name]?.validate(call) ?: UnsupportedReason.UnsupportedArgument(call.name, 0, "value not statically known"),
+        )
     }
 
     private fun List<RawArgument>.resolvedParameterTypeQualifiedNames(): List<String>? = map { argument ->
@@ -675,36 +785,6 @@ object ArchRuleParser {
 
     /** Class name methods whose pattern ArchUnit compiles when the rule is created. */
     private val CLASS_NAME_PATTERN_METHOD_NAMES = namesChecking(DslArgumentCheck.REGEX)
-
-    /** Methods whose class literal argument must name an interface at some position. */
-    private val IMPLEMENT_LEAF_NAMES: Set<String> = DSL_LEAF_TABLES.flatten()
-        .filter { it.arguments == DslArguments.TypeName(TypeLookup.RESOLVED_INTERFACE) }
-        .mapTo(LinkedHashSet()) { it.name }
-
-    /**
-     * The type lookup of each class predicate and condition that takes a type argument, for [classFallbackReason]: it
-     * names the first such call whose type is not found. A [TypeLookup.QUALIFIED_NAME] row's type is not found when its
-     * argument names no qualified type; any other row's, when the class is not on the class path.
-     */
-    internal val CLASS_FALLBACK_TYPE_LOOKUPS: Map<String, TypeLookup> = (CLASS_PREDICATE_LEAVES + CLASS_CONDITION_LEAVES)
-        .mapNotNull { row -> (row.arguments as? DslArguments.TypeName)?.let { row.name to it.lookup } }
-        .toMap()
-
-    /**
-     * Methods that take a type in a member rule, for [memberFallbackReason]: it names the first such call whose type is
-     * not on the class path. These are the type-name rows of the member predicate, member condition, and declaring-class
-     * predicate positions, and the declaring-class predicates `areNotMetaAnnotatedWith`, `areNotAssignableTo`, and
-     * `doNotImplement`, which have no row there but still name an unresolved type as the reason.
-     */
-    internal val MEMBER_FALLBACK_TYPE_NAMES: Set<String> =
-        (MEMBER_PREDICATE_LEAVES + MEMBER_CONDITION_LEAVES + MEMBER_DECLARING_CLASS_PREDICATE_LEAVES)
-            .filter { it.arguments.check == DslArgumentCheck.TYPE_NAME }
-            .mapTo(LinkedHashSet()) { it.name } + setOf("areNotMetaAnnotatedWith", "areNotAssignableTo", "doNotImplement")
-
-    /** Class conditions that may be the whole condition of a `noClasses()` class convention. */
-    private val NEGATIVE_CLASS_CONDITION_LEAF_NAMES: Set<String> = CLASS_CONDITION_LEAVES
-        .filter { RulePolarity.NEGATIVE in it.polarities }
-        .mapTo(LinkedHashSet()) { it.name }
 
     internal fun visibilityPredicateName(
         visibility: ClassVisibility,
@@ -778,6 +858,12 @@ object ArchRuleParser {
     }
 
     internal val ARGUMENT_EXPECTATION_NAMES: Set<String> get() = ARGUMENT_EXPECTATIONS.keys
+
+    /**
+     * Every method name that the parser takes at some position: the entry points, the grammar calls, the rows of every
+     * table, and the rule modifiers. A call of another name blocks a rule wherever it is.
+     */
+    private val EVALUATED_METHOD_NAMES: Set<String> = ARCHUNIT_SUBJECT_ENTRY_POINTS + ARGUMENT_EXPECTATIONS.keys + RULE_MODIFIER_NAMES
 
     /** DSL methods whose argument names a type, which the parser may look up as a qualified class name. */
     internal val TYPE_NAME_ARGUMENT_NAMES: Set<String> = ARGUMENT_EXPECTATIONS.filterValues { it == ArgumentExpectation.Annotation }.keys
@@ -948,17 +1034,6 @@ object ArchRuleParser {
         is RawArgument.CustomExpression -> "custom expression"
     }
 
-    private fun List<RawCall>.unresolvedReason(): UnsupportedReason {
-        forEach { call ->
-            call.arguments.filterIsInstance<RawArgument.ClassLiteral>()
-                .firstOrNull { it.resolvedQualifiedName == null }
-                ?.let { return UnsupportedReason.UnresolvedSymbol(call.name, it.canonicalName) }
-        }
-        firstOrNull { it.name == "beAssignableTo" && it.stringArgs.isNotEmpty() }
-            ?.let { return UnsupportedReason.UnresolvedSymbol(it.name, it.stringArgs.first()) }
-        return UnsupportedReason.UnsupportedOrAmbiguousRuleChain
-    }
-
     private data class IndexedRawCall(
         val index: Int,
         val call: RawCall,
@@ -970,31 +1045,39 @@ object ArchRuleParser {
 
     private fun <T> StaticArgumentResult<T>.resolvedOrNull(): T? = (this as? StaticArgumentResult.Resolved)?.value
 
+    /**
+     * The selector of a class rule: `classes()` alone, or `that()` and [CLASS_PREDICATE_LEAVES] rows that take
+     * [polarity], joined left to right by `and()` and `or()`; otherwise the call that blocks it.
+     */
     private fun List<IndexedRawCall>.classPredicate(
+        chain: ChainCalls,
         context: PsiExpression,
         factResolver: StaticClassFactResolver,
         polarity: RulePolarity,
-    ): PredicateExpr? {
-        if (firstOrNull()?.call?.name !in setOf("classes", "noClasses")) return null
+    ): DslRead<PredicateExpr> {
+        // parseConvention takes only a classes() or noClasses() chain here.
         val remaining = drop(1)
-        if (remaining.isEmpty()) return PredicateExpr.All
-        if (remaining.first().call.name != "that") return null
-        val predicateCalls = remaining.drop(1).takeIf { it.isNotEmpty() } ?: return null
+        if (remaining.isEmpty()) return DslRead.Value(PredicateExpr.All)
+        val that = remaining.first()
+        if (that.call.name != "that") return chain.unplaced(that.index)
+        val predicateCalls = remaining.drop(1).takeIf { it.isNotEmpty() } ?: return chain.blocked(that.index, UnsupportedCallKind.INCOMPLETE_CHAIN)
 
         var expression: PredicateExpr? = null
-        var pendingOperator: String? = null
+        var pendingOperator: IndexedRawCall? = null
         predicateCalls.forEach { call ->
             if (call.call.name == "and" || call.call.name == "or") {
-                if (expression == null || pendingOperator != null) return null
-                pendingOperator = call.call.name
+                if (expression == null || pendingOperator != null) return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+                pendingOperator = call
             } else {
-                if (expression != null && pendingOperator == null) return null
-                val leaf = CLASS_PREDICATES_BY_NAME.convert(call.call, polarity, call.classArgumentReader(context, factResolver)) ?: return null
-                expression = expression.appendPredicate(leaf, pendingOperator)
+                if (expression != null && pendingOperator == null) return chain.adjacent(call.index, CLASS_PREDICATE_LEAF_NAMES)
+                val leaf = CLASS_PREDICATES_BY_NAME.convertAt(chain, call.index, polarity, call.classArgumentReader(context, factResolver))
+                    .valueOr { return it }
+                expression = expression.appendPredicate(leaf, pendingOperator?.call?.name)
                 pendingOperator = null
             }
         }
-        return expression.takeIf { pendingOperator == null }
+        pendingOperator?.let { return chain.blocked(it.index, UnsupportedCallKind.INCOMPLETE_CHAIN) }
+        return DslRead.Value(checkNotNull(expression))
     }
 
     private fun IndexedRawCall.classArgumentReader(
@@ -1002,74 +1085,99 @@ object ArchRuleParser {
         factResolver: StaticClassFactResolver,
     ): DslArgumentReader = argumentReader(call, context, ClassFacts(factResolver, index))
 
+    /**
+     * The condition of a class rule after the `should()` at [shouldIndex]: [CLASS_CONDITION_LEAVES] rows that take
+     * [polarity], joined by `andShould()`, or the call that blocks it. A `noClasses()` rule takes a single condition.
+     */
     private fun List<IndexedRawCall>.classCondition(
+        chain: ChainCalls,
+        shouldIndex: Int,
         context: PsiExpression,
         factResolver: StaticClassFactResolver,
         polarity: RulePolarity,
-    ): ConditionExpr? {
-        if (isEmpty()) return null
+    ): DslRead<ConditionExpr> {
+        if (isEmpty()) return chain.blocked(shouldIndex, UnsupportedCallKind.INCOMPLETE_CHAIN)
         var expression: ConditionExpr? = null
-        var expectsCondition = true
+        var pendingOperator: IndexedRawCall? = null
         forEach { call ->
-            if (call.call.name == "andShould") {
-                if (expectsCondition || expression == null) return null
-                expectsCondition = true
-            } else {
-                if (!expectsCondition) return null
-                val leaf = CLASS_CONDITIONS_BY_NAME.convert(call.call, polarity, call.classArgumentReader(context, factResolver)) ?: return null
-                expression = expression?.let { ConditionExpr.And(it, leaf) } ?: leaf
-                expectsCondition = false
+            when {
+                call.call.name == "andShould" -> {
+                    if (expression == null || pendingOperator != null || polarity == RulePolarity.NEGATIVE) {
+                        return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+                    }
+                    pendingOperator = call
+                }
+                call.call.name == "orShould" -> return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+                expression != null && pendingOperator == null -> return chain.adjacent(call.index, CLASS_CONDITION_LEAF_NAMES)
+                else -> {
+                    val leaf = CLASS_CONDITIONS_BY_NAME.convertAt(chain, call.index, polarity, call.classArgumentReader(context, factResolver))
+                        .valueOr { return it }
+                    expression = expression?.let { ConditionExpr.And(it, leaf) } ?: leaf
+                    pendingOperator = null
+                }
             }
         }
-        return expression.takeIf { !expectsCondition }
+        pendingOperator?.let { return chain.blocked(it.index, UnsupportedCallKind.INCOMPLETE_CHAIN) }
+        return DslRead.Value(checkNotNull(expression))
     }
 
-    private fun List<RawCall>.memberPredicate(
+    /**
+     * The selector of a member rule of [subject]: the entry point alone, or `that()` and [MEMBER_PREDICATE_LEAVES] rows
+     * that such a rule of [polarity] takes, joined left to right by `and()` and `or()`, with at most one
+     * `areDeclaredInClassesThat()` and its [MEMBER_DECLARING_CLASS_PREDICATE_LEAVES] row, after which no member
+     * predicate follows; otherwise the call that blocks it.
+     */
+    private fun List<IndexedRawCall>.memberPredicate(
+        chain: ChainCalls,
         context: PsiExpression,
         subject: MemberSubjectKind,
         polarity: RulePolarity,
-    ): MemberPredicateExpr? {
-        if (firstOrNull()?.name !in setOf("noFields", "methods", "noMethods", "constructors")) return null
-        if (size == 1) return MemberPredicateExpr.All
-        if (getOrNull(1)?.name != "that") return null
+    ): DslRead<MemberPredicateExpr> {
+        // parseConvention takes only a noFields(), methods(), noMethods(), or constructors() chain here.
+        if (size == 1) return DslRead.Value(MemberPredicateExpr.All)
+        val that = this[1]
+        if (that.call.name != "that") return chain.unplaced(that.index)
         val predicateCalls = drop(2)
-        if (predicateCalls.isEmpty()) return null
+        if (predicateCalls.isEmpty()) return chain.blocked(that.index, UnsupportedCallKind.INCOMPLETE_CHAIN)
 
         var expression: MemberPredicateExpr? = null
-        var pendingOperator: String? = null
+        var pendingOperator: IndexedRawCall? = null
         var encounteredDeclaringClass = false
-        var index = 0
-        while (index < predicateCalls.size) {
-            val call = predicateCalls[index]
-            if (call.name == "and" || call.name == "or") {
-                if (expression == null || pendingOperator != null) return null
-                pendingOperator = call.name
-                index += 1
+        var position = 0
+        while (position < predicateCalls.size) {
+            val call = predicateCalls[position]
+            if (call.call.name == "and" || call.call.name == "or") {
+                if (expression == null || pendingOperator != null) return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+                pendingOperator = call
+                position += 1
                 continue
             }
-            if (expression != null && pendingOperator == null) return null
+            if (expression != null && pendingOperator == null) return chain.adjacent(call.index, MEMBER_PREDICATE_LEAF_NAMES + "areDeclaredInClassesThat")
             val leaf: MemberPredicateExpr
-            if (call.name == "areDeclaredInClassesThat") {
-                if (encounteredDeclaringClass) return null
-                val classFact = predicateCalls.getOrNull(index + 1)?.memberDeclaringClassPredicateLeaf(context, polarity) ?: return null
+            if (call.call.name == "areDeclaredInClassesThat") {
+                if (encounteredDeclaringClass) return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+                val classCall = predicateCalls.getOrNull(position + 1) ?: return chain.blocked(call.index, UnsupportedCallKind.INCOMPLETE_CHAIN)
+                val classFact = MEMBER_DECLARING_CLASS_PREDICATES_BY_NAME
+                    .convertAt(chain, classCall.index, polarity, argumentReader(classCall.call, context, classFacts = null))
+                    .valueOr { return it }
                 leaf = MemberPredicateExpr.DeclaredInClasses(classFact)
                 encounteredDeclaringClass = true
-                index += 1
+                position += 1
             } else {
-                if (encounteredDeclaringClass) return null
-                leaf = MEMBER_PREDICATES_BY_NAME.convert(call, subject, polarity, argumentReader(call, context, classFacts = null)) ?: return null
+                // A member predicate after the declaring-class predicate is not evaluated.
+                if (encounteredDeclaringClass && call.call.name in MEMBER_PREDICATES_BY_NAME) {
+                    return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+                }
+                leaf = MEMBER_PREDICATES_BY_NAME.convertAt(chain, call.index, subject, polarity, argumentReader(call.call, context, classFacts = null))
+                    .valueOr { return it }
             }
-            expression = expression.appendMemberPredicate(leaf, pendingOperator)
+            expression = expression.appendMemberPredicate(leaf, pendingOperator?.call?.name)
             pendingOperator = null
-            index += 1
+            position += 1
         }
-        return expression?.takeIf { pendingOperator == null }
+        pendingOperator?.let { return chain.blocked(it.index, UnsupportedCallKind.INCOMPLETE_CHAIN) }
+        return DslRead.Value(checkNotNull(expression))
     }
-
-    private fun RawCall.memberDeclaringClassPredicateLeaf(
-        context: PsiExpression,
-        polarity: RulePolarity,
-    ): PredicateExpr? = MEMBER_DECLARING_CLASS_PREDICATES_BY_NAME.convert(this, polarity, argumentReader(this, context, classFacts = null))
 
     private fun MemberPredicateExpr?.appendMemberPredicate(
         next: MemberPredicateExpr,
@@ -1080,32 +1188,40 @@ object ArchRuleParser {
         else -> MemberPredicateExpr.And(this, next)
     }
 
-    private fun List<RawCall>.memberCondition(
+    /**
+     * The condition of a member rule of [subject] after the `should()` at [shouldIndex]: [MEMBER_CONDITION_LEAVES] rows
+     * that such a rule of [polarity] takes, joined by `andShould()`, and in a negative rule also by `orShould()`; or
+     * the call that blocks it.
+     */
+    private fun List<IndexedRawCall>.memberCondition(
+        chain: ChainCalls,
+        shouldIndex: Int,
         context: PsiExpression,
         subject: MemberSubjectKind,
         polarity: RulePolarity,
-    ): MemberConditionExpr? {
-        if (isEmpty()) return null
+    ): DslRead<MemberConditionExpr> {
+        if (isEmpty()) return chain.blocked(shouldIndex, UnsupportedCallKind.INCOMPLETE_CHAIN)
         var expression: MemberConditionExpr? = null
-        var expectsCondition = true
-        var pendingOperator: String? = null
+        var pendingOperator: IndexedRawCall? = null
         forEach { call ->
-            if (call.name == "andShould" || call.name == "orShould") {
-                if (call.name == "orShould" && polarity != RulePolarity.NEGATIVE) return null
-                if (expectsCondition || expression == null) return null
-                pendingOperator = call.name
-                expectsCondition = true
+            if (call.call.name == "andShould" || call.call.name == "orShould") {
+                val unsupportedOr = call.call.name == "orShould" && polarity != RulePolarity.NEGATIVE
+                if (unsupportedOr || expression == null || pendingOperator != null) {
+                    return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+                }
+                pendingOperator = call
             } else {
-                if (!expectsCondition) return null
-                val leaf = MEMBER_CONDITIONS_BY_NAME.convert(call, subject, polarity, argumentReader(call, context, classFacts = null)) ?: return null
+                if (expression != null && pendingOperator == null) return chain.adjacent(call.index, MEMBER_CONDITION_LEAF_NAMES)
+                val leaf = MEMBER_CONDITIONS_BY_NAME.convertAt(chain, call.index, subject, polarity, argumentReader(call.call, context, classFacts = null))
+                    .valueOr { return it }
                 expression = expression?.let {
-                    if (pendingOperator == "orShould") MemberConditionExpr.Or(it, leaf) else MemberConditionExpr.And(it, leaf)
+                    if (pendingOperator?.call?.name == "orShould") MemberConditionExpr.Or(it, leaf) else MemberConditionExpr.And(it, leaf)
                 } ?: leaf
                 pendingOperator = null
-                expectsCondition = false
             }
         }
-        return expression.takeIf { !expectsCondition }
+        pendingOperator?.let { return chain.blocked(it.index, UnsupportedCallKind.INCOMPLETE_CHAIN) }
+        return DslRead.Value(checkNotNull(expression))
     }
 
     private fun isValidRegex(pattern: String): Boolean = runCatching { Regex(pattern) }.isSuccess
@@ -1121,20 +1237,15 @@ object ArchRuleParser {
     private fun RawCall.staticQualifiedType(): String? = stringArgs.singleOrNull()?.takeIf { it.contains('.') }
         ?: (arguments.singleOrNull() as? RawArgument.ClassLiteral)?.resolvedQualifiedName
 
-    private fun RawCall.supportedPackagePatterns(): List<String>? = stringArgs.takeIf { patterns ->
-        patterns.isNotEmpty() && patterns.all { PackagePattern.isSupported(it) }
-    }
-
-    /** The type argument of a class `implement` leaf, or `null` when it does not resolve or ArchUnit rejects it. */
-    private fun RawCall.implementTarget(context: PsiExpression): String? = staticallyResolvableType(context)?.takeIf { nonInterfaceImplementTargetReason(context) == null }
-
     /**
      * ArchUnit's `implement(Class)` throws when the rule is created if the class is not an interface. A String names a
-     * type that is never implemented instead, so only a class literal is rejected.
+     * type that is never implemented instead, so only a class literal of [binaryName] is rejected.
      */
-    private fun RawCall.nonInterfaceImplementTargetReason(context: PsiExpression): UnsupportedReason? {
-        if (name !in IMPLEMENT_LEAF_NAMES || arguments.singleOrNull() !is RawArgument.ClassLiteral) return null
-        val binaryName = staticallyResolvableType(context) ?: return null
+    private fun RawCall.nonInterfaceTypeReason(
+        binaryName: String,
+        context: PsiExpression,
+    ): UnsupportedReason? {
+        if (arguments.singleOrNull() !is RawArgument.ClassLiteral) return null
         val target = findClassByBinaryName(context.project, binaryName, context.resolveScope) ?: return null
         return if (target.isInterface) null else UnsupportedReason.UnsupportedArgument(name, 0, "$binaryName is not an interface")
     }
@@ -1144,50 +1255,15 @@ object ArchRuleParser {
         return findClassByBinaryName(context.project, binaryName, context.resolveScope)?.jvmBinaryName
     }
 
-    private fun List<RawCall>.classFallbackReason(context: PsiExpression): UnsupportedReason {
-        invalidPackageIdentifierReason()?.let { return it }
-        firstNotNullOfOrNull { call -> call.invalidClassNameRegexReason() }?.let { return it }
-        firstNotNullOfOrNull { call -> call.nonInterfaceImplementTargetReason(context) }?.let { return it }
-        val typeCall = firstOrNull {
-            when (CLASS_FALLBACK_TYPE_LOOKUPS[it.name]) {
-                null -> false
-                TypeLookup.QUALIFIED_NAME -> it.staticQualifiedType() == null
-                TypeLookup.RESOLVED_CLASS, TypeLookup.RESOLVED_INTERFACE -> it.staticallyResolvableType(context) == null
-            }
-        }
-        if (typeCall != null) {
-            val symbol = typeCall.arguments.singleOrNull()?.let { argument ->
-                when (argument) {
-                    is RawArgument.StringLiteral -> argument.value
-                    is RawArgument.ClassLiteral -> argument.canonicalName
-                    is RawArgument.Reference -> argument.text
-                    is RawArgument.NestedCall -> argument.methodName ?: "helper"
-                    is RawArgument.Lambda -> "lambda"
-                    is RawArgument.CustomExpression -> argument.text
-                }
-            }.orEmpty()
-            return UnsupportedReason.UnresolvedSymbol(typeCall.name, symbol)
-        }
-        return UnsupportedReason.UnsupportedOrAmbiguousRuleChain
-    }
-
-    private fun List<RawCall>.memberFallbackReason(context: PsiExpression): UnsupportedReason {
-        invalidPackageIdentifierReason()?.let { return it }
-        val typeCall = firstOrNull { it.name in MEMBER_FALLBACK_TYPE_NAMES && it.staticallyResolvableType(context) == null }
-        if (typeCall != null) {
-            val symbol = typeCall.arguments.singleOrNull()?.let { argument ->
-                when (argument) {
-                    is RawArgument.StringLiteral -> argument.value
-                    is RawArgument.ClassLiteral -> argument.canonicalName
-                    is RawArgument.Reference -> argument.text
-                    is RawArgument.NestedCall -> argument.methodName ?: "helper"
-                    is RawArgument.Lambda -> "lambda"
-                    is RawArgument.CustomExpression -> argument.text
-                }
-            }.orEmpty()
-            return UnsupportedReason.UnresolvedSymbol(typeCall.name, symbol)
-        }
-        return UnsupportedReason.UnsupportedOrAmbiguousRuleChain
+    /** The type argument of [this] as written, for an [UnsupportedReason.UnresolvedSymbol]. */
+    private fun RawCall.typeArgumentSymbol(): String = when (val argument = arguments.singleOrNull()) {
+        null -> ""
+        is RawArgument.StringLiteral -> argument.value
+        is RawArgument.ClassLiteral -> argument.canonicalName
+        is RawArgument.Reference -> argument.text
+        is RawArgument.NestedCall -> argument.methodName ?: "helper"
+        is RawArgument.Lambda -> "lambda"
+        is RawArgument.CustomExpression -> argument.text
     }
 
     /**
@@ -1221,7 +1297,7 @@ object ArchRuleParser {
     private fun unsupportedDescriptor(
         source: ArchRuleSource,
         chain: RuleChain,
-        reason: UnsupportedReason = chain.calls.unsupportedReason(),
+        reason: UnsupportedReason,
         condition: ConditionExpr = ConditionExpr.Leaf(
             chain.calls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
         ),
@@ -1301,14 +1377,6 @@ object ArchRuleParser {
     private fun List<RawCall>.dropAfterShould(): List<RawCall> {
         val shouldIndex = indexOfFirst { it.name == "should" }
         return if (shouldIndex < 0) emptyList() else drop(shouldIndex + 1)
-    }
-
-    private fun List<RawCall>.unsupportedReason(): UnsupportedReason = when {
-        any { it.name == "notBeMetaAnnotatedWith" } -> UnsupportedReason.CustomOrMetaAnnotationPredicates
-        firstOrNull()?.name !in ARCHUNIT_SUBJECT_ENTRY_POINTS ->
-            UnsupportedReason.UnsupportedEntryPoint(firstOrNull()?.name ?: "unknown")
-        any { it.name == "resideInAnyPackage" } -> UnsupportedReason.UnsupportedMultiPackageRuleShape
-        else -> UnsupportedReason.UnsupportedOrAmbiguousRuleChain
     }
 
     private fun List<RawCall>.predicateExpr(context: PsiExpression): PredicateExpr? {
