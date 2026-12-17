@@ -1,5 +1,7 @@
 package io.github.archunitlens.ui
 
+import com.intellij.codeInsight.daemon.HighlightDisplayKey
+import com.intellij.codeInsight.daemon.impl.analysis.HighlightingLevelManager
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemDescriptor
 import com.intellij.codeInspection.ProblemDescriptorUtil
@@ -7,12 +9,14 @@ import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.components.service
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.profile.codeInspection.InspectionProjectProfileManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiJavaFile
@@ -20,10 +24,13 @@ import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiRecursiveElementWalkingVisitor
 import com.intellij.psi.search.FileTypeIndex
 import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.util.concurrency.ThreadingAssertions
 import com.intellij.util.concurrency.annotations.RequiresBackgroundThread
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.ArchUnitLensInspection
+import io.github.archunitlens.rules.AnalyzeScope
+import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.isInJavaSourceRoot
@@ -82,9 +89,28 @@ internal fun ruleViolationCandidateFiles(project: Project): List<VirtualFile> {
 }
 
 /**
+ * The packages whose files the rule of [key] can apply to, or `null` when that is not known to narrow the files: the rule
+ * applies to a file only when the scope of one of its execution paths includes the file's package (see
+ * `ExecutionPath.importsFile`), so a file of another package needs no PSI tree and no rule lookup. A rule that a test
+ * class without a package scope runs, or one that is gone, gives `null`, and the inspection decides for every file.
+ */
+@RequiresReadLock
+internal fun rulePackageFilter(
+    project: Project,
+    key: RuleOverviewSelectionKey,
+): ((String) -> Boolean)? {
+    val discovery = project.service<ArchRuleProjectService>().discoveries().firstOrNull { it.liveRule?.isIdentifiedBy(key) == true } ?: return null
+    val scopes = discovery.executionPaths.map { it.scope }
+    if (scopes.isEmpty() || scopes.any { it !is AnalyzeScope.Packages }) return null
+    return { packageName -> scopes.any { it.includes(packageName) } }
+}
+
+/**
  * The warnings that the editor shows in [file] for the rule of [key], or `null` when the editor does not evaluate the
- * rule on [file]: the file is not a Java file, its package is outside the rule's scope, no test class that runs the
- * rule has it on its module classpath, or the settings turn the rule's family off.
+ * rule on [file]: the file is not a Java file, the inspection profile turns the `ArchUnitLens` inspection off for it or
+ * the highlighting level of the file skips inspections, its package is outside the rule's scope (which
+ * [packageFilter] answers from the declared package before the inspection runs), no test class that runs the rule has
+ * it on its module classpath, or the settings turn the rule's family off.
  *
  * It runs the `ArchUnitLens` inspection itself, restricted to the rule, so the files and the warnings are those of the
  * editor, suppressions included; it does not reimplement the rule's evaluation.
@@ -94,10 +120,14 @@ internal fun ruleViolationsIn(
     project: Project,
     file: VirtualFile,
     key: RuleOverviewSelectionKey,
+    packageFilter: ((String) -> Boolean)? = null,
 ): RuleViolationFile? {
     if (!file.isValid) return null
     val javaFile = PsiManager.getInstance(project).findFile(file) as? PsiJavaFile ?: return null
+    // The declared package, as the inspection reads it; a stub answers it without building the tree.
+    if (packageFilter != null && !packageFilter(javaFile.packageName)) return null
     val inspection = ArchUnitLensInspection()
+    if (!isInspectedByEditor(project, javaFile, inspection.shortName)) return null
     val holder = ProblemsHolder(InspectionManager.getInstance(project), javaFile, false)
     val visitor = inspection.buildVisitor(holder, ClassHierarchySession(), ruleFilter = { it.isIdentifiedBy(key) })
     if (visitor === PsiElementVisitor.EMPTY_VISITOR) return null
@@ -121,12 +151,27 @@ internal fun ruleViolationsIn(
     return RuleViolationFile(file.url, file.name, javaFile.packageName, violations)
 }
 
+/**
+ * Whether the editor runs the inspection of [shortName] on [file]: the current inspection profile turns it on for the
+ * file, whose scope it may restrict, and the highlighting level of the file includes inspections.
+ */
+private fun isInspectedByEditor(
+    project: Project,
+    file: PsiJavaFile,
+    shortName: String,
+): Boolean {
+    val key = HighlightDisplayKey.find(shortName) ?: return false
+    if (!InspectionProjectProfileManager.getInstance(project).currentProfile.isToolEnabled(key, file)) return false
+    return HighlightingLevelManager.getInstance(project).shouldInspect(file)
+}
+
 private fun ProblemDescriptor.startOffset(): Int = psiElement.textRange.startOffset + (textRangeInElement?.startOffset ?: 0)
 
 /**
- * Runs [ruleViolationsIn] for the rule of [key] on every file of [ruleViolationCandidateFiles], each file in a read
- * action of its own that a write action interrupts and restarts, in smart mode, and ends with a
- * `ProcessCanceledException` when [indicator] is canceled or [expiry] is disposed. [indicator] shows the progress.
+ * Runs [ruleViolationsIn] for the rule of [key], with its [rulePackageFilter], on every file of
+ * [ruleViolationCandidateFiles], each file in a read action of its own that a write action interrupts and restarts, in
+ * smart mode, and ends with a `ProcessCanceledException` when [indicator] is canceled or [expiry] is disposed.
+ * [indicator] shows the progress. It must not run on the EDT, and asserts so.
  */
 @RequiresBackgroundThread
 internal fun searchRuleViolations(
@@ -135,8 +180,9 @@ internal fun searchRuleViolations(
     indicator: ProgressIndicator,
     expiry: Disposable,
 ): RuleViolationSearchResult {
+    ThreadingAssertions.assertBackgroundThread()
     indicator.isIndeterminate = true
-    val candidates = readInSmartMode(project, expiry) { ruleViolationCandidateFiles(project) }
+    val (candidates, packageFilter) = readInSmartMode(project, expiry) { ruleViolationCandidateFiles(project) to rulePackageFilter(project, key) }
     indicator.isIndeterminate = false
     var checkedFiles = 0
     val files = ArrayList<RuleViolationFile>()
@@ -144,7 +190,7 @@ internal fun searchRuleViolations(
         indicator.checkCanceled()
         indicator.fraction = index.toDouble() / candidates.size
         indicator.text2 = ArchUnitLensBundle.message("toolwindow.violations.progress.file", file.name)
-        val found = readInSmartMode(project, expiry) { ruleViolationsIn(project, file, key) } ?: return@forEachIndexed
+        val found = readInSmartMode(project, expiry) { ruleViolationsIn(project, file, key, packageFilter) } ?: return@forEachIndexed
         checkedFiles++
         if (found.violations.isNotEmpty()) files += found
     }

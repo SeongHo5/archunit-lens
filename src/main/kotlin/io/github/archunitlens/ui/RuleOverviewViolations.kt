@@ -7,6 +7,7 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonShortcuts
 import com.intellij.openapi.project.DumbAwareAction
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.ColoredTreeCellRenderer
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.SimpleTextAttributes
@@ -239,10 +240,15 @@ private class RuleViolationTreeRenderer : ColoredTreeCellRenderer() {
                 icon = AllIcons.General.Warning
                 append(ArchUnitLensBundle.message("toolwindow.violations.line", userObject.violation.line + 1), SimpleTextAttributes.GRAYED_ATTRIBUTES)
                 append("  " + userObject.violation.detail)
-                toolTipText = userObject.violation.message
+                toolTipText = violationTooltip(userObject.violation.message)
             }
         }
     }
+}
+
+/** The whole [message] of a warning as an HTML tooltip, one line of the message per line of the tooltip. */
+internal fun violationTooltip(message: String): String = message.lines().joinToString(separator = "<br>", prefix = "<html>", postfix = "</html>") {
+    StringUtil.escapeXmlEntities(it)
 }
 
 private const val PADDING = 8

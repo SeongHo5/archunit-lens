@@ -17,6 +17,7 @@ import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
@@ -42,6 +43,7 @@ class ArchUnitLensRuleOverviewViolationsTest : BasePlatformTestCase() {
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("realLibrary/junit/ArchTest.java"))
         myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", testData("executionScope/stubs/AnalyzeClasses.java"))
+        myFixture.enableInspections(ArchUnitLensInspection())
         myFixture.addFileToProject(
             "com/example/rules/ServiceRules.java",
             """
@@ -83,13 +85,41 @@ class ArchUnitLensRuleOverviewViolationsTest : BasePlatformTestCase() {
         }
     }
 
+    /** A warning's tooltip shows each line of its message, escaped; a line number has no grouping separator. */
+    fun testTooltipAndLineNumberOfAViolation() {
+        assertEquals("<html>Rule &lt;a&gt; &amp; b<br>should be X</html>", violationTooltip("Rule <a> & b\nshould be X"))
+        assertEquals("line 1234", ArchUnitLensBundle.message("toolwindow.violations.line", 1234))
+        assertEquals("line 12345: detail", ArchUnitLensBundle.message("toolwindow.violations.row", 12345, "detail"))
+    }
+
     fun testActionIsEnabledOnlyForALiveRule() {
+        // No test class runs a rule of a class without @AnalyzeClasses that nothing includes.
+        myFixture.addFileToProject(
+            "com/example/rules/Orphans.java",
+            """
+            package com.example.rules;
+
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.lang.ArchRule;
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+            public class Orphans {
+                @ArchTest
+                static final ArchRule orphan = classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
+            }
+            """.trimIndent(),
+        )
         withPanel { panel ->
-            overviewTree(panel).selectionPath = TreePath(overviewFileNodes(panel).single().path)
+            overviewTree(panel).selectionPath = TreePath(overviewFileNodes(panel).first().path)
             assertFalse("a rule file", isFindEnabled(panel))
 
             selectRule(panel, "ServiceRules.helper_one")
             assertFalse("a metadata-only rule", isFindEnabled(panel))
+
+            selectRule(panel, "Orphans.orphan")
+            val selected = (overviewTree(panel).selectionPath?.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? RuleOverviewRow
+            assertEquals(RuleOverviewStatus.UNCONFIRMED, selected?.item?.status())
+            assertFalse("a rule whose execution path is unconfirmed", isFindEnabled(panel))
 
             selectRule(panel, "ServiceRules.services_end_with_service")
             assertTrue("a live rule", isFindEnabled(panel))

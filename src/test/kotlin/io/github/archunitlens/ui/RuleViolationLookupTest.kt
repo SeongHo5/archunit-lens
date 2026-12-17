@@ -1,20 +1,23 @@
 package io.github.archunitlens.ui
 
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.runReadAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.progress.EmptyProgressIndicator
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.archUnitLensWarnings
 import io.github.archunitlens.inspections.goToRuleTargets
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.DiscoveredArchRule
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.nio.file.Path
 
@@ -23,10 +26,13 @@ import java.nio.file.Path
  * the same project: the files the rule applies to, the elements it warns on, and the requirement each warning names.
  */
 class RuleViolationLookupTest : BasePlatformTestCase() {
+    // `java.lang.SuppressWarnings` must resolve for the annotation form of suppression, as in ArchUnitLensSuppressionInspectionTest.
+    override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkAndArchUnitProjectDescriptor
+
     override fun setUp() {
         super.setUp()
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
         useDefaultSettingsUntilDisposed(testRootDisposable)
-        myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("realLibrary/junit/ArchTest.java"))
         myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", testData("executionScope/stubs/AnalyzeClasses.java"))
         myFixture.enableInspections(ArchUnitLensInspection())
@@ -39,6 +45,7 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
             import com.tngtech.archunit.junit.ArchTest;
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
             @AnalyzeClasses(packages = "com.example.app")
@@ -60,6 +67,10 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
                         classes().that().resideInAPackage("..api..").should().beInterfaces();
 
                 @ArchTest
+                static final ArchRule api_methods_are_static =
+                        methods().that().areDeclaredInClassesThat().resideInAPackage("..api..").should().beStatic();
+
+                @ArchTest
                 static final ArchRule helper_is_not_evaluated =
                         classes().should().notBeMetaAnnotatedWith(proxyAnnotations());
             }
@@ -71,7 +82,7 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
     fun testLookupOfEachRuleMatchesTheEditorWarningsOfThatRule() {
         val liveRules = liveDiscoveries()
         assertEquals(
-            listOf("api_types_are_interfaces", "domain_does_not_use_infra", "services_are_named_service", "services_end_with_service"),
+            listOf("api_methods_are_static", "api_types_are_interfaces", "domain_does_not_use_infra", "services_are_named_service", "services_end_with_service"),
             liveRules.map { it.ruleName }.sorted(),
         )
         val editorWarnings = editorWarningsByRule(liveRules)
@@ -91,7 +102,13 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
         assertEquals("the two naming rules share their warnings", namingWarnings, editorWarnings.getValue("services_are_named_service"))
         assertEquals(setOf("OrderManager.java", "Helpers.java"), namingWarnings.mapTo(HashSet()) { it.path.substringAfterLast('/') })
         assertEquals("two classes of Helpers.java", 2, namingWarnings.count { it.path.endsWith("Helpers.java") })
-        assertEquals("a field, a parameter, and a return type", 3, editorWarnings.getValue("domain_does_not_use_infra").size)
+        assertEquals(
+            "a field, a parameter, and a return type of Order, and the class literal of Invoice that no comment suppresses",
+            4,
+            editorWarnings.getValue("domain_does_not_use_infra").size,
+        )
+        assertEquals("the unsuppressed statement of Invoice", 1, editorWarnings.getValue("domain_does_not_use_infra").count { it.path.endsWith("Invoice.java") })
+        assertEquals("the instance method of Endpoint", 1, editorWarnings.getValue("api_methods_are_static").size)
     }
 
     /**
@@ -102,15 +119,16 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
         val naming = liveDiscoveries().single { it.ruleName == "services_end_with_service" }
         val found = search(naming)
 
-        assertEmpty(editorWarningsIn("com/example/app/service/LegacyManager.java"))
+        val suppressed = listOf("LegacyManager.java", "AnnotatedManager.java")
+        suppressed.forEach { name -> assertEmpty(name, editorWarningsIn("com/example/app/service/$name")) }
         assertEmpty(editorWarningsIn("com/example/other/service/StrayManager.java"))
         val files = found.files.map { it.fileName }
-        assertFalse(files.toString(), "LegacyManager.java" in files)
+        suppressed.forEach { name -> assertFalse(files.toString(), name in files) }
         assertFalse(files.toString(), "StrayManager.java" in files)
-        // Positive control: OrderManager.java breaks the rule the same way as the two files above.
+        // Positive control: OrderManager.java breaks the rule the same way as the files above.
         assertTrue(files.toString(), "OrderManager.java" in files)
-        // The rule applies to the files of com.example.app.service, the suppressed one included, and to no other file.
-        assertEquals(4, found.checkedFiles)
+        // The rule applies to the files of com.example.app.service, the suppressed ones included, and to no other file.
+        assertEquals(5, found.checkedFiles)
     }
 
     /**
@@ -124,8 +142,48 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
 
         assertEmpty(editorWarningsIn("com/example/app/web/OrderController.java"))
         // Positive control: Order.java depends on Db the same way as OrderController.java and is listed.
-        assertEquals(listOf("Order.java"), found.files.map { it.fileName })
-        assertEquals("only the file of the domain package", 1, found.checkedFiles)
+        assertEquals(listOf("Invoice.java", "Order.java"), found.files.map { it.fileName }.sorted())
+        assertEquals("only the files of the domain package", 2, found.checkedFiles)
+    }
+
+    /** With the `ArchUnitLens` inspection off in the inspection profile, the editor shows no warning, and the lookup checks no file. */
+    fun testLookupWithTheInspectionOffInTheProfileChecksNoFile() {
+        val naming = liveDiscoveries().single { it.ruleName == "services_end_with_service" }
+        // Positive control: with the inspection on, the rule warns.
+        assertTrue(search(naming).violationCount > 0)
+
+        myFixture.disableInspections(ArchUnitLensInspection())
+        val found = search(naming)
+
+        assertEquals(0, found.checkedFiles)
+        assertEmpty(found.files)
+        assertEmpty(editorWarningsIn("com/example/app/service/OrderManager.java"))
+    }
+
+    /**
+     * The package filter of a rule run with a package scope keeps the packages of that scope and drops the others, so the
+     * lookup reads no tree of a file outside it; the equivalence test above shows that it drops no warning.
+     */
+    fun testPackageFilterKeepsOnlyThePackagesOfTheScope() {
+        val ban = liveDiscoveries().single { it.ruleName == "domain_does_not_use_infra" }
+        val filter = runReadAction { rulePackageFilter(project, key(ban)) }
+
+        assertNotNull(filter)
+        filter!!
+        assertTrue(filter("com.example.app"))
+        assertTrue(filter("com.example.app.web"))
+        assertFalse(filter("com.example.other.service"))
+        assertFalse(filter("com.example.application"))
+        assertNull("a rule that is gone", runReadAction { rulePackageFilter(project, RuleOverviewSelectionKey("temp:///Missing.java", ban.id)) })
+    }
+
+    /** The search reads PSI, so it refuses to run on the EDT, where a test method runs. */
+    fun testSearchRefusesToRunOnTheEdt() {
+        val naming = liveDiscoveries().single { it.ruleName == "services_end_with_service" }
+        val expiry = Disposer.newDisposable(testRootDisposable)
+        val error = runCatching { searchRuleViolations(project, key(naming), EmptyProgressIndicator(), expiry) }.exceptionOrNull()
+
+        assertNotNull("searchRuleViolations ran on the EDT", error)
     }
 
     /** With the family of a rule turned off, the editor shows none of its warnings, and the lookup checks no file. */
@@ -153,7 +211,9 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
 
     private fun liveDiscoveries(): List<DiscoveredArchRule> = project.service<ArchRuleProjectService>().discoveries().filter { it.liveRule != null }
 
-    private fun search(rule: DiscoveredArchRule): RuleViolationSearchResult = runSearch(RuleOverviewSelectionKey(rule.descriptor.sourcePointer.virtualFile?.url, rule.id))
+    private fun search(rule: DiscoveredArchRule): RuleViolationSearchResult = runSearch(key(rule))
+
+    private fun key(rule: DiscoveredArchRule) = RuleOverviewSelectionKey(rule.descriptor.sourcePointer.virtualFile?.url, rule.id)
 
     /** Runs the search off the EDT, as the overview does, while the EDT keeps dispatching events. */
     private fun runSearch(key: RuleOverviewSelectionKey): RuleViolationSearchResult {
@@ -238,6 +298,13 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
                 /** @noinspection ArchUnitLens */
                 public class LegacyManager {}
             """,
+
+            "com/example/app/service/AnnotatedManager.java" to """
+                package com.example.app.service;
+
+                @SuppressWarnings("ArchUnitLens")
+                public class AnnotatedManager {}
+            """,
             "com/example/app/infra/Db.java" to """
                 package com.example.app.infra;
 
@@ -265,10 +332,30 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
                     private Db db;
                 }
             """,
+            "com/example/app/domain/Invoice.java" to """
+                package com.example.app.domain;
+
+                import com.example.app.infra.Db;
+
+                public class Invoice {
+                    void print() {
+                        //noinspection ArchUnitLens
+                        System.out.println(Db.class);
+                    }
+
+                    void log() {
+                        System.out.println(Db.class);
+                    }
+                }
+            """,
             "com/example/app/api/Endpoint.java" to """
                 package com.example.app.api;
 
-                public class Endpoint {}
+                public class Endpoint {
+                    void handle() {}
+
+                    static void create() {}
+                }
 
                 interface Port {}
             """,
