@@ -118,17 +118,6 @@ class DslSpecPositionTest : BasePlatformTestCase() {
             DslArgumentCheck.CONSTRUCTOR_TARGET to "Base.class",
         )
 
-        /**
-         * The member entry points that the parser takes, with their subject, their polarity, and a condition that a rule
-         * of them takes, which completes a chain whose selector is tested.
-         */
-        val MEMBER_ENTRY_POINTS = listOf(
-            MemberEntryPoint("noFields", MemberSubjectKind.Fields, RulePolarity.NEGATIVE, "bePublic()"),
-            MemberEntryPoint("methods", MemberSubjectKind.Methods, RulePolarity.POSITIVE, "beStatic()"),
-            MemberEntryPoint("noMethods", MemberSubjectKind.Methods, RulePolarity.NEGATIVE, "bePublic()"),
-            MemberEntryPoint("constructors", MemberSubjectKind.Constructors, RulePolarity.POSITIVE, "bePrivate()"),
-        )
-
         val POSITIONS: List<Position> = listOf(
             Position(CLASS_PREDICATE_LEAVES, "classes().that().%s.should().beInterfaces()", RulePolarity.POSITIVE),
             Position(CLASS_CONDITION_LEAVES, "classes().should().%s", RulePolarity.POSITIVE),
@@ -142,11 +131,27 @@ class DslSpecPositionTest : BasePlatformTestCase() {
             )
         }
     }
+}
 
-    private class MemberEntryPoint(
-        val name: String,
-        val subject: MemberSubjectKind,
-        val polarity: RulePolarity,
-        val condition: String,
-    )
+/**
+ * The member entry points that the parser takes, with their subject, their polarity, and a condition that a rule of them
+ * takes, which completes a chain whose selector is tested. [DslSpecPositionTest] proves that each member row is accepted
+ * at exactly the entry points whose polarity its subject and polarity columns list, and the DSL appendix of the support
+ * matrix lists those entry points as the subjects of the row. Add an entry point here when the parser takes a new one.
+ */
+internal val MEMBER_ENTRY_POINTS: List<MemberEntryPoint> = listOf(
+    MemberEntryPoint("noFields", MemberSubjectKind.Fields, RulePolarity.NEGATIVE, "bePublic()"),
+    MemberEntryPoint("methods", MemberSubjectKind.Methods, RulePolarity.POSITIVE, "beStatic()"),
+    MemberEntryPoint("noMethods", MemberSubjectKind.Methods, RulePolarity.NEGATIVE, "bePublic()"),
+    MemberEntryPoint("constructors", MemberSubjectKind.Constructors, RulePolarity.POSITIVE, "bePrivate()"),
+)
+
+internal class MemberEntryPoint(
+    val name: String,
+    val subject: MemberSubjectKind,
+    val polarity: RulePolarity,
+    val condition: String,
+) {
+    /** Whether a rule of this entry point takes [row], by the subject and polarity columns of the row. */
+    fun takes(row: DslLeaf<*, *>): Boolean = polarity in row.polaritiesOf(subject)
 }

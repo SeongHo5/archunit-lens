@@ -6,8 +6,14 @@ import io.github.archunitlens.rules.CODE_ACCESS_CONDITION_LEAVES
 import io.github.archunitlens.rules.DSL_LEAF_TABLES
 import io.github.archunitlens.rules.DslArguments
 import io.github.archunitlens.rules.DslLeaf
+import io.github.archunitlens.rules.MEMBER_CONDITION_LEAVES
 import io.github.archunitlens.rules.MEMBER_DECLARING_CLASS_PREDICATE_LEAVES
+import io.github.archunitlens.rules.MEMBER_ENTRY_POINTS
+import io.github.archunitlens.rules.MEMBER_PREDICATE_LEAVES
+import io.github.archunitlens.rules.MEMBER_SUBJECTS
+import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.SubjectForm
 import io.github.archunitlens.rules.TypeLookup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +33,10 @@ import java.nio.file.Path
  * per method, sorted by name so that a new row has one place to go, whatever the order of the specification table. A new
  * table of the specification (a member position or an entry point) only needs an [AppendixPosition] in [POSITIONS]: a
  * table without one, and a position without a table, fail [testEveryTableHasOneTitleAndEveryTitleOneTable].
+ *
+ * A table of a member position, whose rows have a subject column, has one more column, Subjects: the entry points of
+ * [MEMBER_ENTRY_POINTS] that take the row, by its subject and polarity columns. Its Polarity column then lists the
+ * polarities of those entry points, so a polarity that a row states for a subject without an entry point is not shown.
  */
 class DslSupportAppendixTest {
     @Test
@@ -116,6 +126,40 @@ class DslSupportAppendixTest {
         )
     }
 
+    /** At a member position, the Subjects column lists the entry points that take the row, and only their polarities. */
+    @Test
+    fun testRendersTheSubjectsOfAMemberTable() {
+        val anyPolarity = setOf(RulePolarity.POSITIVE, RulePolarity.NEGATIVE)
+        val table: List<DslLeaf<*, *>> = listOf(
+            DslLeaf("bePublic", DslArguments.None, setOf(RulePolarity.NEGATIVE), MEMBER_SUBJECTS.toSet()) { "public" },
+            DslLeaf(
+                "beStatic",
+                DslArguments.None,
+                setOf(RulePolarity.NEGATIVE),
+                setOf(MemberSubjectKind.Fields, MemberSubjectKind.Methods),
+                mapOf(MemberSubjectKind.Methods to SubjectForm(anyPolarity)),
+            ) { "static" },
+            DslLeaf("haveName", DslArguments.Text, anyPolarity, setOf(MemberSubjectKind.Constructors)) { it },
+        )
+        val rendered = renderAppendix(listOf(table), listOf(AppendixPosition(table, "Member conditions", "Constructed.")))
+        assertEquals(
+            listOf(
+                START,
+                "### Member conditions",
+                "",
+                "Constructed.",
+                "",
+                "| Method | Subjects | Arguments | Must the target resolve | Polarity |",
+                "| --- | --- | --- | --- | --- |",
+                "| `bePublic` | `noFields()`, `noMethods()` | none | n/a | negative |",
+                "| `beStatic` | `noFields()`, `methods()`, `noMethods()` | none | n/a | positive, negative |",
+                "| `haveName` | `constructors()` | text | n/a | positive |",
+                END,
+            ),
+            rendered.lines(),
+        )
+    }
+
     companion object {
         private const val MATRIX = "docs/rule-support-matrix.md"
         const val START = "<!-- dsl-appendix:start -->"
@@ -152,9 +196,25 @@ class DslSupportAppendixTest {
                 "Predicates on the declaring class in a member rule such as `methods().that().areDeclaredInClassesThat()`. " +
                     "A positive rule starts with a subject such as `methods()` or `fields()`, a negative rule with `noMethods()` or `noFields()`.",
             ),
+            AppendixPosition(
+                MEMBER_PREDICATE_LEAVES,
+                "Member predicates after `that()`",
+                "Predicates on the member itself after `that()` of a member rule, such as `methods().that()`. The Subjects " +
+                    "column lists the subjects of the rules that take the method; a member rule with another subject stays metadata only.",
+            ),
+            AppendixPosition(
+                MEMBER_CONDITION_LEAVES,
+                "Member conditions after `should()`",
+                "Conditions after `should()` of a member rule, such as `noFields().should()`. The Subjects column lists the " +
+                    "subjects of the rules that take the method; a member rule with another subject stays metadata only.",
+            ),
         )
 
         private val HEADER = listOf("| Method | Arguments | Must the target resolve | Polarity |", "| --- | --- | --- | --- |")
+        private val MEMBER_HEADER = listOf(
+            "| Method | Subjects | Arguments | Must the target resolve | Polarity |",
+            "| --- | --- | --- | --- | --- |",
+        )
 
         /** The marked block, markers included: the tables of [tables] under the titles of [positions], one row per method. */
         internal fun renderAppendix(
@@ -164,13 +224,27 @@ class DslSupportAppendixTest {
             val sections = tables.map { table ->
                 val position = positions.firstOrNull { it.table === table }
                     ?: error("A table of DSL_LEAF_TABLES (first row ${table.firstOrNull()?.name}) has no AppendixPosition: add a title for it")
+                val bySubject = table.any { it.subjects.isNotEmpty() }
                 val rows = table.sortedBy { it.name }.map { leaf ->
-                    "| `${leaf.name}` | ${arguments(leaf.arguments)} | ${mustResolve(leaf.arguments)} | ${polarities(leaf.polarities)} |"
+                    val argumentCells = "${arguments(leaf.arguments)} | ${mustResolve(leaf.arguments)}"
+                    if (bySubject) {
+                        val entryPoints = entryPointsOf(leaf)
+                        val subjects = entryPoints.joinToString(", ") { "`${it.name}()`" }
+                        "| `${leaf.name}` | $subjects | $argumentCells | ${polarities(entryPoints.map { it.polarity }.toSet())} |"
+                    } else {
+                        "| `${leaf.name}` | $argumentCells | ${polarities(leaf.polarities)} |"
+                    }
                 }
-                (listOf("### ${position.title}", "", position.description, "") + HEADER + rows).joinToString("\n")
+                val header = if (bySubject) MEMBER_HEADER else HEADER
+                (listOf("### ${position.title}", "", position.description, "") + header + rows).joinToString("\n")
             }
             return (listOf(START) + sections.joinToString("\n\n") + END).joinToString("\n")
         }
+
+        /** The member entry points that take [leaf], by subject in the order of [MEMBER_SUBJECTS], positive first. */
+        private fun entryPointsOf(leaf: DslLeaf<*, *>) = MEMBER_ENTRY_POINTS
+            .filter { it.takes(leaf) }
+            .sortedWith(compareBy({ MEMBER_SUBJECTS.indexOf(it.subject) }, { it.polarity.ordinal }))
 
         /** The argument kind in words. The `when` is exhaustive, so a new kind of [DslArguments] fails to compile here. */
         private fun arguments(arguments: DslArguments<*>): String = when (arguments) {
