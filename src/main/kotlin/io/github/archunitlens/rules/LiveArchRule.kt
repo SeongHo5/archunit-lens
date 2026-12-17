@@ -16,6 +16,12 @@ sealed interface LiveArchRule {
     val sourcePointer: SmartPsiElementPointer<out PsiElement>
     val analyzeScope: AnalyzeScope
     val reason: String?
+
+    /**
+     * The last `as(...)` of the rule, whose text replaces ArchUnit's rule description, or `null` when the rule has none.
+     * Its [RuleModifier.As.description] is `null` when the text is not a literal.
+     */
+    val describedAs: RuleModifier.As?
 }
 
 /**
@@ -33,6 +39,7 @@ data class ClassConventionRule(
     override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
     override val reason: String? = null,
     val polarity: RulePolarity = RulePolarity.POSITIVE,
+    override val describedAs: RuleModifier.As? = null,
 ) : LiveArchRule
 
 /**
@@ -96,4 +103,5 @@ data class MemberConventionRule(
     override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
     override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
     override val reason: String? = null,
+    override val describedAs: RuleModifier.As? = null,
 ) : LiveArchRule

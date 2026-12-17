@@ -40,21 +40,26 @@ class ArchUnitLensBundleTest {
     }
 
     /**
-     * The first two lines of a warning in both languages, formatted as the bundle formats them: the rule with its
-     * requirement in single quotes, then the violation.
+     * The lines of a warning in both languages, formatted as the bundle formats them: the rule with ArchUnit's rule
+     * description, in Korean the requirement of ArchUnit Lens on a line of its own, then the violation. A rule without
+     * ArchUnit wording states the requirement of ArchUnit Lens on its rule line, in single quotes.
      */
     @Test
     fun formatsTheRuleRequirementAndViolationLinesInBothLanguages() {
         val noFallback = ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_DEFAULT)
+        val archUnitDescription = "classes that reside in a package '..service..' should have simple name ending with 'Service'"
         val expected = mapOf(
             Locale.ENGLISH to listOf(
-                "ArchUnit rule 'Rules.services': classes that 'resideInPackages(..service..)' should 'haveSimpleNameEndingWith(Service)'",
+                "ArchUnit rule 'Rules.services': $archUnitDescription",
                 "Class name does not end with 'Service'",
+                "ArchUnit rule 'Rules.services': classes that 'resideInPackages(..service..)' should 'haveSimpleNameEndingWith(Service)'",
             ),
             Locale.KOREAN to listOf(
+                "ArchUnit rule 'Rules.services': $archUnitDescription",
+                "'resideInPackages(..service..)'에 해당하는 클래스는 'haveSimpleNameEndingWith(Service)'을(를) 만족해야 합니다",
+                "클래스 이름이 'Service'로 끝나지 않습니다",
                 "ArchUnit rule 'Rules.services': 'resideInPackages(..service..)'에 해당하는 클래스는 " +
                     "'haveSimpleNameEndingWith(Service)'을(를) 만족해야 합니다",
-                "클래스 이름이 'Service'로 끝나지 않습니다",
             ),
         )
         expected.forEach { (locale, lines) ->
@@ -66,9 +71,15 @@ class ArchUnitLensBundleTest {
                 "resideInPackages(..service..)",
                 "haveSimpleNameEndingWith(Service)",
             )
+            val localizedLine = bundle.getString("inspection.problem.requirement.localizedLine").toBooleanStrict()
             assertEquals(
                 lines,
-                listOf(format("inspection.problem.rule", "Rules.services", requirement), format("inspection.problem.class.missingSuffix", "Service")),
+                listOfNotNull(
+                    format("inspection.problem.rule", "Rules.services", archUnitDescription),
+                    requirement.takeIf { localizedLine },
+                    format("inspection.problem.class.missingSuffix", "Service"),
+                    format("inspection.problem.rule", "Rules.services", requirement),
+                ),
             )
         }
     }

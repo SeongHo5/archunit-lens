@@ -32,13 +32,26 @@ sealed interface PredicateExpr {
     data class AreAssignableTo(val qualifiedName: String, val expected: Boolean) : PredicateExpr
     data class Implement(val qualifiedName: String, val expected: Boolean) : PredicateExpr
 
-    /** [patterns] must be package identifiers that [PackagePattern.of] accepts; they are compiled once here. */
-    data class ResideInPackages(val patterns: List<String>) : PredicateExpr {
+    /**
+     * `resideInAPackage(pattern)`, or `resideInAnyPackage(patterns)` when [packageList] is set. [patterns] must be package
+     * identifiers that [PackagePattern.of] accepts; they are compiled once here. The two methods select the same classes
+     * and differ in ArchUnit's rule description only.
+     */
+    data class ResideInPackages(
+        val patterns: List<String>,
+        val packageList: Boolean = patterns.size != 1,
+    ) : PredicateExpr {
         internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
     }
 
-    /** `resideOutsideOfPackage(s)`: the package matches none of [patterns], which [PackagePattern.of] accepts. */
-    data class ResideOutsideOfPackages(val patterns: List<String>) : PredicateExpr {
+    /**
+     * `resideOutsideOfPackage(pattern)`, or `resideOutsideOfPackages(patterns)` when [packageList] is set: the package
+     * matches none of [patterns], which [PackagePattern.of] accepts.
+     */
+    data class ResideOutsideOfPackages(
+        val patterns: List<String>,
+        val packageList: Boolean = patterns.size != 1,
+    ) : PredicateExpr {
         internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
     }
     data class HaveSimpleNameEndingWith(val suffix: String) : PredicateExpr
@@ -89,13 +102,25 @@ sealed interface ConditionExpr {
     data class Leaf(val condition: String) : ConditionExpr
     data class BeAnnotatedWith(val qualifiedName: String, val required: Boolean) : ConditionExpr
 
-    /** [patterns] must be package identifiers that [PackagePattern.of] accepts; they are compiled once here. */
-    data class ResideInPackages(val patterns: List<String>) : ConditionExpr {
+    /**
+     * `resideInAPackage(pattern)`, or `resideInAnyPackage(patterns)` when [packageList] is set. [patterns] must be package
+     * identifiers that [PackagePattern.of] accepts; they are compiled once here.
+     */
+    data class ResideInPackages(
+        val patterns: List<String>,
+        val packageList: Boolean = patterns.size != 1,
+    ) : ConditionExpr {
         internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
     }
 
-    /** `resideOutsideOfPackage(s)`: the package must match none of [patterns], which [PackagePattern.of] accepts. */
-    data class ResideOutsideOfPackages(val patterns: List<String>) : ConditionExpr {
+    /**
+     * `resideOutsideOfPackage(pattern)`, or `resideOutsideOfPackages(patterns)` when [packageList] is set: the package
+     * must match none of [patterns], which [PackagePattern.of] accepts.
+     */
+    data class ResideOutsideOfPackages(
+        val patterns: List<String>,
+        val packageList: Boolean = patterns.size != 1,
+    ) : ConditionExpr {
         internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
     }
     data class HaveSimpleNameEndingWith(val suffix: String, val required: Boolean) : ConditionExpr
@@ -150,13 +175,15 @@ sealed interface ConditionExpr {
     /**
      * A dependency condition, such as `dependOnClassesThat().resideInAnyPackage(...)`: the dependencies of [kind] of a
      * class, counted by [mode], whose target class resides in a package that matches one of [targetPackagePatterns].
-     * The patterns must be package identifiers that [PackagePattern.of] accepts; they are compiled once here. The
+     * The patterns must be package identifiers that [PackagePattern.of] accepts; they are compiled once here. The target
+     * is written `resideInAnyPackage(...)` when [targetPackageList] is set, otherwise `resideInAPackage(...)`. The
      * inspection decides this leaf dependency by dependency, so it has no negation as a class fact.
      */
     data class Dependency(
         val kind: DependencyKind,
         val mode: DependencyMode,
         val targetPackagePatterns: List<String>,
+        val targetPackageList: Boolean = targetPackagePatterns.size != 1,
     ) : ConditionExpr {
         internal val compiledTargetPackagePatterns = targetPackagePatterns.map { PackagePattern.of(it) }
 
@@ -201,8 +228,8 @@ internal fun ConditionExpr.negated(): ConditionExpr? = when (this) {
     is ConditionExpr.Dependency,
     -> null
     is ConditionExpr.BeAnnotatedWith -> copy(required = !required)
-    is ConditionExpr.ResideInPackages -> ConditionExpr.ResideOutsideOfPackages(patterns)
-    is ConditionExpr.ResideOutsideOfPackages -> ConditionExpr.ResideInPackages(patterns)
+    is ConditionExpr.ResideInPackages -> ConditionExpr.ResideOutsideOfPackages(patterns, packageList)
+    is ConditionExpr.ResideOutsideOfPackages -> ConditionExpr.ResideInPackages(patterns, packageList)
     is ConditionExpr.HaveSimpleNameEndingWith -> copy(required = !required)
     is ConditionExpr.HaveSimpleName -> copy(required = !required)
     is ConditionExpr.HaveSimpleNameStartingWith -> copy(required = !required)

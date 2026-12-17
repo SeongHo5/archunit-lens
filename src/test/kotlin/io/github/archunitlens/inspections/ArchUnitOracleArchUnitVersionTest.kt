@@ -52,6 +52,38 @@ class ArchUnitOracleArchUnitVersionTest {
         assertEquals("The compared ArchUnit $compared reads catch clauses", true, behavior.isPresentIn(compared))
     }
 
+    /**
+     * The oracle records ArchUnit's wording of every rule, which ArchUnit Lens reproduces for the requirement line of a
+     * warning (#180): each rule has a description, each class that violates a rule has its violation messages, and no
+     * class that does not, in both releases.
+     */
+    @Test
+    fun everyRuleHasADescriptionAndEveryViolatingClassItsMessages() {
+        verdictsByRelease.forEach { (release, verdicts) ->
+            verdicts.scenarios.forEach { scenario ->
+                assertEquals("$release ${scenario.id}: rules without a description", emptySet<String>(), scenario.rules - scenario.descriptions.keys)
+                assertEquals(
+                    "$release ${scenario.id}: classes with violation messages",
+                    scenario.verdicts.filterValues { it }.keys,
+                    scenario.violationMessages.keys,
+                )
+                scenario.violationMessages.forEach { (ruleClass, messages) ->
+                    assertTrue("$release ${scenario.id} $ruleClass: messages $messages", messages.isNotEmpty() && messages.none(String::isBlank))
+                }
+            }
+        }
+    }
+
+    /** The rule descriptions do not depend on the ArchUnit release, so one wording serves every supported release. */
+    @Test
+    fun ruleDescriptionsAreTheSameInTheReferenceAndTheComparedRelease() {
+        val descriptions = verdictsByRelease.mapValues { (_, verdicts) -> verdicts.scenarios.associate { it.id to it.descriptions } }
+        val reference = descriptions.getValue(ArchUnitRelease.REFERENCE)
+
+        assertTrue("The reference oracle records no rule description", reference.values.any { it.isNotEmpty() })
+        assertEquals(reference, descriptions.getValue(ArchUnitRelease.COMPARED))
+    }
+
     private fun verdicts(property: String): OracleVerdicts {
         val path = checkNotNull(System.getProperty(property)) { "System property $property is not set. Run this test through Gradle: ./gradlew test" }
         return ArchUnitOracleComparison.parseVerdicts(File(path).readLines())

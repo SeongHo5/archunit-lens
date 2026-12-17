@@ -203,10 +203,10 @@ internal val CLASS_PREDICATE_LEAVES: List<DslLeaf<*, PredicateExpr>> = dslTable(
     leaf("areNotAnnotatedWith", QUALIFIED_NAME) { PredicateExpr.AreNotAnnotatedWith(it) }
     leaf("areMetaAnnotatedWith", RESOLVED_CLASS) { PredicateExpr.AreMetaAnnotatedWith(it, expected = true) }
     leaf("areNotMetaAnnotatedWith", RESOLVED_CLASS) { PredicateExpr.AreMetaAnnotatedWith(it, expected = false) }
-    leaf("resideInAPackage", PACKAGE) { PredicateExpr.ResideInPackages(it) }
-    leaf("resideInAnyPackage", PACKAGES) { PredicateExpr.ResideInPackages(it) }
-    leaf("resideOutsideOfPackage", PACKAGE) { PredicateExpr.ResideOutsideOfPackages(it) }
-    leaf("resideOutsideOfPackages", PACKAGES) { PredicateExpr.ResideOutsideOfPackages(it) }
+    leaf("resideInAPackage", PACKAGE) { PredicateExpr.ResideInPackages(it, packageList = false) }
+    leaf("resideInAnyPackage", PACKAGES) { PredicateExpr.ResideInPackages(it, packageList = true) }
+    leaf("resideOutsideOfPackage", PACKAGE) { PredicateExpr.ResideOutsideOfPackages(it, packageList = false) }
+    leaf("resideOutsideOfPackages", PACKAGES) { PredicateExpr.ResideOutsideOfPackages(it, packageList = true) }
     leaf("haveSimpleNameEndingWith", DslArguments.Text) { PredicateExpr.HaveSimpleNameEndingWith(it) }
     leaf("haveSimpleNameNotEndingWith", DslArguments.Text) { PredicateExpr.HaveSimpleNameNotEndingWith(it) }
     leaf("haveSimpleName", DslArguments.Text) { PredicateExpr.HaveSimpleName(it, expected = true) }
@@ -254,10 +254,10 @@ internal val CLASS_CONDITION_LEAVES: List<DslLeaf<*, ConditionExpr>> = dslTable(
     leaf("notBeAnnotatedWith", QUALIFIED_NAME) { ConditionExpr.BeAnnotatedWith(it, required = false) }
     leaf("beMetaAnnotatedWith", RESOLVED_CLASS) { ConditionExpr.BeMetaAnnotatedWith(it, required = true) }
     leaf("notBeMetaAnnotatedWith", RESOLVED_CLASS) { ConditionExpr.BeMetaAnnotatedWith(it, required = false) }
-    leaf("resideInAPackage", PACKAGE) { ConditionExpr.ResideInPackages(it) }
-    leaf("resideInAnyPackage", PACKAGES) { ConditionExpr.ResideInPackages(it) }
-    leaf("resideOutsideOfPackage", PACKAGE) { ConditionExpr.ResideOutsideOfPackages(it) }
-    leaf("resideOutsideOfPackages", PACKAGES) { ConditionExpr.ResideOutsideOfPackages(it) }
+    leaf("resideInAPackage", PACKAGE) { ConditionExpr.ResideInPackages(it, packageList = false) }
+    leaf("resideInAnyPackage", PACKAGES) { ConditionExpr.ResideInPackages(it, packageList = true) }
+    leaf("resideOutsideOfPackage", PACKAGE) { ConditionExpr.ResideOutsideOfPackages(it, packageList = false) }
+    leaf("resideOutsideOfPackages", PACKAGES) { ConditionExpr.ResideOutsideOfPackages(it, packageList = true) }
     leaf("haveSimpleNameEndingWith", DslArguments.Text) { ConditionExpr.HaveSimpleNameEndingWith(it, required = true) }
     leaf("haveSimpleNameNotEndingWith", DslArguments.Text) { ConditionExpr.HaveSimpleNameEndingWith(it, required = false) }
     leaf("haveSimpleName", DslArguments.Text) { ConditionExpr.HaveSimpleName(it, required = true) }
@@ -314,8 +314,8 @@ internal val MEMBER_DECLARING_CLASS_PREDICATE_LEAVES: List<DslLeaf<*, PredicateE
     leaf("areMetaAnnotatedWith", RESOLVED_CLASS) { PredicateExpr.AreMetaAnnotatedWith(it, expected = true) }
     leaf("areAssignableTo", RESOLVED_CLASS) { PredicateExpr.AreAssignableTo(it, expected = true) }
     leaf("implement", RESOLVED_CLASS) { PredicateExpr.Implement(it, expected = true) }
-    leaf("resideInAPackage", PACKAGE) { PredicateExpr.ResideInPackages(it) }
-    leaf("resideInAnyPackage", PACKAGES) { PredicateExpr.ResideInPackages(it) }
+    leaf("resideInAPackage", PACKAGE) { PredicateExpr.ResideInPackages(it, packageList = false) }
+    leaf("resideInAnyPackage", PACKAGES) { PredicateExpr.ResideInPackages(it, packageList = true) }
     leaf("haveSimpleNameEndingWith", DslArguments.Text) { PredicateExpr.HaveSimpleNameEndingWith(it) }
     leaf("haveSimpleNameNotEndingWith", DslArguments.Text) { PredicateExpr.HaveSimpleNameNotEndingWith(it) }
     flag("areInterfaces", PredicateExpr.AreInterfaces(expected = true))
