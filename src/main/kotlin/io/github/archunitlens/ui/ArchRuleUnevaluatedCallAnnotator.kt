@@ -1,9 +1,11 @@
 package io.github.archunitlens.ui
 
 import com.intellij.lang.annotation.AnnotationHolder
+import com.intellij.lang.annotation.AnnotationSession
 import com.intellij.lang.annotation.Annotator
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.editor.colors.CodeInsightColors
+import com.intellij.openapi.util.Key
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiField
 import io.github.archunitlens.ArchUnitLensBundle
@@ -21,7 +23,7 @@ class ArchRuleUnevaluatedCallAnnotator : Annotator {
         holder: AnnotationHolder,
     ) {
         val field = element as? PsiField ?: return
-        val discovery = RuleFileStatus.discoveryFor(field) ?: return
+        val discovery = holder.currentAnnotationSession.ruleFileStatus().discoveryFor(field) ?: return
         val reason = (discovery.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason ?: return
         val call = RuleFileStatus.unevaluatedCall(field, reason) ?: return
         holder.newAnnotation(HighlightSeverity.INFORMATION, ArchUnitLensBundle.message("ruleFile.call.unevaluated", reason.label()))
@@ -30,3 +32,9 @@ class ArchRuleUnevaluatedCallAnnotator : Annotator {
             .create()
     }
 }
+
+/** The rule-file status lookups of this session, which highlights one file, so the file is checked once per session. */
+private fun AnnotationSession.ruleFileStatus(): RuleFileStatus.Lookups = getUserData(RULE_FILE_STATUS_LOOKUPS)
+    ?: RuleFileStatus.Lookups().also { putUserData(RULE_FILE_STATUS_LOOKUPS, it) }
+
+private val RULE_FILE_STATUS_LOOKUPS = Key.create<RuleFileStatus.Lookups>("archUnitLens.ruleFileStatusLookups")
