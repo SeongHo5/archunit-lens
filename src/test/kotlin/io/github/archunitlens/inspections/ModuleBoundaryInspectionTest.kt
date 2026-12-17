@@ -1,5 +1,7 @@
 package io.github.archunitlens.inspections
 
+import com.intellij.codeInspection.InspectionManager
+import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.components.service
@@ -10,7 +12,11 @@ import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.roots.ProjectRootModificationTracker
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiManager
+import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.LightProjectDescriptor
@@ -22,6 +28,8 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ArchUnitLensModuleListener
 import io.github.archunitlens.rules.ExecutionPath
+import io.github.archunitlens.rules.evaluator.ClassHierarchySession
+import io.github.archunitlens.rules.findClassesByBinaryName
 import io.github.archunitlens.testing.FixtureModule
 import io.github.archunitlens.testing.MultiModuleProjectDescriptor
 import io.github.archunitlens.testing.addArchUnitStubs
@@ -305,42 +313,124 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
     }
 
     /**
-     * One test class scans both packages, but `Sub` lies in module b, which a does not depend on, so ArchUnit does not
-     * import it and does not select `Base`. Today the path check is not what decides this: `Sub` does not resolve from
-     * the module of `Base` at all, so the verdict is unknown before any path is asked
-     * ([#333](https://github.com/SeongHo5/archunit-lens/issues/333)). The positive case of two paths is
-     * [testAssignableFromNeedsOnePathThatImportsBothClasses].
+     * The reproduction of [#333](https://github.com/SeongHo5/archunit-lens/issues/333): `Base` lies in a module that
+     * does not see module b, and `Sub extends Base` lies in b. The test class of a scans both packages, so with a
+     * depending on b ArchUnit imports `Sub` and selects `Base`; without that dependency `Sub` is on no classpath of the
+     * rule, and the rule, which names it, does not resolve in a either.
      */
-    fun testAssignableFromWithTheSubclassOffTheClasspathOfThePathGivesNoWarning() {
+    fun testAssignableFromFindsTheSubclassOnTheClasspathOfThePath() {
         val base = addAssignableFromFixture()
+        assertEquals(emptyList<String>(), warnedRules(base))
 
+        project.withModuleDependency(FixtureModule.A, FixtureModule.B) {
+            assertEquals(listOf(SHARED_RULE), warnedRules(base))
+        }
         assertEquals(emptyList<String>(), warnedRules(base))
     }
 
     /**
-     * Known gap, pinned so that it flips when [#333](https://github.com/SeongHo5/archunit-lens/issues/333) is fixed: with
-     * a depending on b, ArchUnit imports `Sub` and reports `Base`, but the plugin looks `Sub` up from the module of
-     * `Base`, where it does not resolve, and stays silent (false negative).
+     * `Sub` resolves where the rule is declared, but the Gradle test task of a does not load a `compileOnly` dependency,
+     * so the path does not import `Sub` and ArchUnit does not select `Base`. A compile dependency in the same fixture
+     * puts `Sub` on the classpath.
      */
-    fun testKnownGapAssignableFromMissesASubclassThatResolvesOnlyOnThePathClasspath() {
+    fun testAssignableFromWithTheSubclassOffTheClasspathOfThePathGivesNoWarning() {
         val base = addAssignableFromFixture()
 
-        project.withModuleDependency(FixtureModule.A, FixtureModule.B) {
-            assertEquals(emptyList<String>(), warnedRules(base))
+        project.withExternalSystem(FixtureModule.A, GRADLE) {
+            project.withModuleDependency(FixtureModule.A, FixtureModule.B, DependencyScope.PROVIDED) {
+                assertTrue("the rule resolves Sub and is live", liveRuleNames().contains(SHARED_RULE))
+                assertEquals(emptyList<String>(), warnedRules(base))
+            }
+            project.withModuleDependency(FixtureModule.A, FixtureModule.B) {
+                assertEquals(listOf(SHARED_RULE), warnedRules(base))
+            }
         }
     }
 
-    private fun addAssignableFromFixture(): VirtualFile {
-        project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/rules/SharedRules.java", SHARED_RULES)
-        val base = project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/base/Base.java", "package com.example.base; public class Base {}")
+    /**
+     * Two test classes of a run the shared rule, one with the package of `Base` and one with the package of `Sub`, which
+     * lies in module b. No run imports both, so `Base` is not selected, until one test class scans both packages.
+     */
+    fun testAssignableFromAcrossModulesNeedsOnePathThatImportsBothClasses() {
+        val base = addBaseAndSub()
+        project.addModuleFile(FixtureModule.A, "com/example/rules/SharedRules.java", SHARED_RULES, test = true)
+        project.addModuleFile(FixtureModule.A, "com/example/arch/SubTest.java", sharedRulesRunner("SubTest", "\"com.example.sub\""), test = true)
+        val baseRunner = project.addModuleFile(FixtureModule.A, "com/example/arch/BaseTest.java", sharedRulesRunner("BaseTest", "\"com.example.base\""), test = true)
+
+        project.withModuleDependency(FixtureModule.A, FixtureModule.B) {
+            assertEquals(emptyList<String>(), warnedRules(base))
+
+            WriteAction.run<RuntimeException> {
+                VfsUtil.saveText(baseRunner, sharedRulesRunner("BaseTest", "{\"com.example.base\", \"com.example.sub\"}"))
+            }
+            PsiDocumentManager.getInstance(project).commitAllDocuments()
+            assertEquals(listOf(SHARED_RULE), warnedRules(base))
+        }
+    }
+
+    /**
+     * Module c, which a depends on, declares a second `com.example.sub.Sub` that does not extend `Base`. Which of the two
+     * the test JVM loads depends on the classpath order, so `Base` gets no warning until the second class is gone.
+     */
+    fun testAssignableFromWithTwoClassesOfTheNameOnTheClasspathOfThePathGivesNoWarning() {
+        val base = addAssignableFromFixture()
+
+        project.withModuleDependency(FixtureModule.A, FixtureModule.B) {
+            assertEquals(listOf(SHARED_RULE), warnedRules(base))
+
+            val namesake = project.addModuleFile(FixtureModule.C, "com/example/sub/Sub.java", "package com.example.sub; public class Sub {}")
+            assertEquals(emptyList<String>(), warnedRules(base))
+
+            WriteAction.run<RuntimeException> { namesake.delete(this) }
+            assertEquals(listOf(SHARED_RULE), warnedRules(base))
+        }
+    }
+
+    /**
+     * Every class of the file asks for `Sub`, which the module of the file does not see; one inspection pass looks the
+     * classes of that name up in the project once.
+     */
+    fun testOneInspectionPassLooksUpTheSubclassOfAnotherModuleOnce() {
+        val base = addAssignableFromFixture(baseText = "package com.example.base; public class Base {}\nclass Other1 {}\nclass Other2 {}")
+
+        project.withModuleDependency(FixtureModule.A, FixtureModule.B) {
+            assertTrue(liveRuleNames().contains(SHARED_RULE))
+            val file = PsiManager.getInstance(project).findFile(base) as PsiJavaFile
+            var lookups = 0
+            val session = ClassHierarchySession(
+                projectClassesLookup = { project, binaryName ->
+                    lookups++
+                    findClassesByBinaryName(project, binaryName, GlobalSearchScope.allScope(project))
+                },
+            )
+            val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
+            val visitor = ArchUnitLensInspection().buildVisitor(holder, session) as JavaElementVisitor
+            file.classes.forEach(visitor::visitClass)
+
+            assertEquals("only Base is assignable from Sub", 1, holder.resultCount)
+            assertEquals("one lookup per named type", 1, lookups)
+        }
+    }
+
+    /** `Base` in the module that holds the ArchUnit stubs, which depends on no other, and `Sub extends Base` in module b. */
+    private fun addBaseAndSub(baseText: String = "package com.example.base; public class Base {}"): VirtualFile {
+        val base = project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/base/Base.java", baseText)
         project.addModuleFile(FixtureModule.B, "com/example/sub/Sub.java", "package com.example.sub; public class Sub extends com.example.base.Base {}")
-        project.addModuleFile(
-            FixtureModule.A,
-            "com/example/arch/BothTest.java",
-            sharedRulesRunner("BothTest", "{\"com.example.base\", \"com.example.sub\"}"),
-            test = true,
-        )
         return base
+    }
+
+    /** [addBaseAndSub], and a test class of module a that declares the rule and scans both packages. */
+    private fun addAssignableFromFixture(baseText: String = "package com.example.base; public class Base {}"): VirtualFile {
+        val base = addBaseAndSub(baseText)
+        project.addModuleFile(FixtureModule.A, "com/example/arch/BothTest.java", ASSIGNABLE_FROM_TEST, test = true)
+        return base
+    }
+
+    private fun liveRuleNames(): List<String> {
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        return ReadAction.compute<List<String>, RuntimeException> {
+            project.service<ArchRuleProjectService>().discoveries().filter { it.liveRule != null }.map { it.ruleName }
+        }
     }
 
     /** A renamed module keeps its paths: the warning of an open file stays without an edit of any file. */
@@ -561,6 +651,22 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
             public class SharedRules {
+                @ArchTest
+                static final ArchRule $SHARED_RULE = classes().that().areAssignableFrom("com.example.sub.Sub").should().beInterfaces();
+            }
+        """.trimIndent()
+
+        val ASSIGNABLE_FROM_TEST = """
+            package com.example.arch;
+
+            import com.tngtech.archunit.junit.AnalyzeClasses;
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.lang.ArchRule;
+
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+            @AnalyzeClasses(packages = {"com.example.base", "com.example.sub"})
+            public class BothTest {
                 @ArchTest
                 static final ArchRule $SHARED_RULE = classes().that().areAssignableFrom("com.example.sub.Sub").should().beInterfaces();
             }
