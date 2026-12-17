@@ -88,8 +88,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
     override fun getGroupDisplayName() = ArchUnitLensBundle.message("inspection.group.name")
 
     /**
-     * Returns the platform actions, each unavailable on the package statement (see [PackageStatementSuppressGuard]). The array must
-     * not depend on [element]: the Inspect Code results view reuses the array of one element for every element of the tool.
+     * Returns the platform actions, each unavailable on the package statement (see [PackageStatementSuppressGuard]), and the action
+     * of [PackageStatementSuppressor], which is available there only. The array must not depend on [element]: the Inspect Code
+     * results view reuses the array of one element for every element of the tool.
      */
     override fun getBatchSuppressActions(element: PsiElement?): Array<SuppressQuickFix> = super.getBatchSuppressActions(element).map(PackageStatementSuppressGuard::guard).toTypedArray()
 
