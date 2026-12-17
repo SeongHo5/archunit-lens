@@ -1,25 +1,17 @@
 package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.CommonClassNames
-import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiCompiledElement
 import com.intellij.psi.PsiEnumConstantInitializer
-import com.intellij.psi.PsiJavaFile
-import io.github.archunitlens.rules.AnalyzeScope
-import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ClassModifier
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.ForbiddenAnnotationRule
-import io.github.archunitlens.rules.InterfaceNamingRule
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
+import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.effectiveCondition
@@ -94,52 +86,40 @@ internal fun disjunction(
  * facts that are already available to the IntelliJ inspection.
  */
 object ClassSubjectEvaluator {
-    /** [session] memoizes hierarchy facts across the rules and classes of one inspection pass. */
+    /**
+     * [session] memoizes hierarchy facts across the rules and classes of one inspection pass. [imports] are the classes
+     * the rule imports together with [aClass]; by default every class of a package in its scope.
+     */
     internal fun matches(
         rule: ClassConventionRule,
         aClass: PsiClass,
         packageName: String,
         session: ClassHierarchySession = ClassHierarchySession(),
+        imports: ImportedClasses = ImportedClasses.byPackage(rule.analyzeScope),
     ): Boolean = rule.analyzeScope.includes(packageName) &&
-        evaluatePredicate(aClass, packageName, rule.predicate, rule.analyzeScope, session) == true
+        evaluatePredicate(aClass, packageName, rule.predicate, imports, session) == true
 
     internal fun matchesPredicate(
         aClass: PsiClass,
         packageName: String,
         predicate: PredicateExpr,
         session: ClassHierarchySession = ClassHierarchySession(),
-    ): Boolean? = evaluatePredicate(aClass, packageName, predicate, AnalyzeScope.Unknown, session)
+    ): Boolean? = evaluatePredicate(aClass, packageName, predicate, NO_IMPORTS, session)
 
     internal fun violations(
         rule: ClassConventionRule,
         aClass: PsiClass,
         packageName: String,
         session: ClassHierarchySession = ClassHierarchySession(),
+        imports: ImportedClasses = ImportedClasses.byPackage(rule.analyzeScope),
     ): List<ClassConditionViolation> = rule.effectiveCondition
-        ?.let { evaluateCondition(aClass, packageName, it, rule.analyzeScope, session) }
+        ?.let { evaluateCondition(aClass, packageName, it, imports, session) }
         .orEmpty()
 
     fun matchedForbiddenDependencyPattern(
         rule: PackageDependencyBanRule,
         targetPackageName: String,
     ): String? = rule.compiledForbiddenPackagePatterns.firstOrNull { it.matches(targetPackageName) }?.identifier
-
-    fun isMissingRequiredSuffix(
-        aClass: PsiClass,
-        rule: ClassNameSuffixRule,
-    ): Boolean = aClass.archUnitSimpleName?.endsWith(rule.requiredSuffix) == false
-
-    fun isMissingInterface(aClass: PsiClass): Boolean = !aClass.isInterface
-
-    internal fun isMissingAssignableType(
-        aClass: PsiClass,
-        rule: InterfaceNamingRule,
-        session: ClassHierarchySession = ClassHierarchySession(),
-    ): Boolean {
-        if (aClass.jvmBinaryName == rule.assignableToQualifiedName) return false
-        val targetClass = session.target(aClass, rule.assignableToQualifiedName) ?: return false
-        return isAssignableTo(aClass, targetClass, session) == false
-    }
 
     /** Whether [aClass] implements the interface [qualifiedName]; `null` when that name is no resolvable interface. */
     private fun implementsInterface(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
@@ -182,21 +162,20 @@ object ClassSubjectEvaluator {
 
     /**
      * ArchUnit's `isAssignableFrom`: [aClass] is the class [qualifiedName] or one of its supertypes. ArchUnit finds the
-     * class among the imported subclasses of [aClass], so a subclass that the rule's [scope] may not import, or that is
-     * compiled library code, leaves the fact unknown.
+     * class among the imported subclasses of [aClass], so a subclass that [imports] may not hold, or that is compiled
+     * library code, leaves the fact unknown.
      */
     private fun assignableFrom(
         aClass: PsiClass,
         qualifiedName: String,
-        scope: AnalyzeScope,
+        imports: ImportedClasses,
         session: ClassHierarchySession,
     ): Boolean? {
         if (aClass.jvmBinaryName == qualifiedName) return true
         val source = session.target(aClass, qualifiedName) ?: return null
         if (source == aClass) return true
         if (source.inherits(aClass)) {
-            val packageName = (source.containingFile as? PsiJavaFile)?.packageName
-            return if (source !is PsiCompiledElement && packageName != null && scope.includes(packageName)) true else null
+            return if (source !is PsiCompiledElement && imports.includes(source)) true else null
         }
         return if (session.hasUnprovableSupertype(source)) null else false
     }
@@ -221,42 +200,14 @@ object ClassSubjectEvaluator {
     private val PsiClass.isJavaLangObject: Boolean
         get() = qualifiedName == CommonClassNames.JAVA_LANG_OBJECT
 
-    fun hasQualifiedAnnotation(
-        aClass: PsiClass,
-        rule: AnnotationExclusivityRule,
-    ): Boolean = aClass.annotationMatch(rule.requiredAnnotationQualifiedName) == true
-
-    fun isForbiddenAnnotation(
-        annotation: PsiAnnotation,
-        rule: ForbiddenAnnotationRule,
-    ): Boolean = annotation.isDeclaredAs(rule.forbiddenAnnotationQualifiedName)
-
-    fun isForbiddenAnnotation(
-        annotation: PsiAnnotation,
-        rule: AnnotationExclusivityRule,
-        annotatedClass: PsiClass,
-    ): Boolean = annotation.isDeclaredAs(rule.forbiddenAnnotationQualifiedName) && hasQualifiedAnnotation(annotatedClass, rule)
-
-    private fun PsiAnnotation.isDeclaredAs(qualifiedName: String): Boolean = DeclarationAnnotationFacts.of(this)?.matches(qualifiedName) == true
-
-    fun isForbiddenMetaAnnotation(
-        annotation: PsiAnnotation,
-        rule: ClassMetaAnnotationRule,
-    ): Boolean = MetaAnnotationFacts.matches(annotation, rule.forbiddenMetaAnnotationQualifiedName) == true
-
     private fun PsiClass.metaAnnotationState(qualifiedName: String): Boolean? = MetaAnnotationFacts.matches(this, qualifiedName)
 
-    fun isForbiddenMetaAnnotation(
-        annotation: PsiAnnotation,
-        rule: MethodMetaAnnotationRule,
-    ): Boolean = MetaAnnotationFacts.matches(annotation, rule.forbiddenMetaAnnotationQualifiedName) == true
-
-    /** [scope] is the import scope of the rule; it decides whether ArchUnit sees a subclass for `areAssignableFrom`. */
+    /** [imports] are the classes the rule imports together with [aClass]; they decide what `areAssignableFrom` sees. */
     private fun evaluatePredicate(
         aClass: PsiClass,
         packageName: String,
         predicate: PredicateExpr,
-        scope: AnalyzeScope,
+        imports: ImportedClasses,
         session: ClassHierarchySession,
     ): Boolean? = when (predicate) {
         PredicateExpr.All -> true
@@ -270,7 +221,7 @@ object ClassSubjectEvaluator {
             assignableTo(aClass, predicate.qualifiedName, session)?.not()
         }
         is PredicateExpr.Implement -> if (predicate.expected) implementsInterface(aClass, predicate.qualifiedName, session) else implement(aClass, predicate.qualifiedName, session)?.not()
-        is PredicateExpr.AreAssignableFrom -> assignableFrom(aClass, predicate.qualifiedName, scope, session)?.let { it == predicate.expected }
+        is PredicateExpr.AreAssignableFrom -> assignableFrom(aClass, predicate.qualifiedName, imports, session)?.let { it == predicate.expected }
         is PredicateExpr.AreAnnotations -> aClass.isAnnotationType == predicate.expected
         is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
         is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
@@ -298,13 +249,13 @@ object ClassSubjectEvaluator {
         is PredicateExpr.AreMetaAnnotatedWith -> aClass.metaAnnotationState(predicate.qualifiedName)
             ?.let { isMetaAnnotated -> isMetaAnnotated == predicate.expected }
         is PredicateExpr.And -> {
-            val left = evaluatePredicate(aClass, packageName, predicate.left, scope, session) ?: return null
-            val right = evaluatePredicate(aClass, packageName, predicate.right, scope, session) ?: return null
+            val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session) ?: return null
+            val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session) ?: return null
             left && right
         }
         is PredicateExpr.Or -> {
-            val left = evaluatePredicate(aClass, packageName, predicate.left, scope, session) ?: return null
-            val right = evaluatePredicate(aClass, packageName, predicate.right, scope, session) ?: return null
+            val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session) ?: return null
+            val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session) ?: return null
             left || right
         }
     }
@@ -315,7 +266,7 @@ object ClassSubjectEvaluator {
         aClass: PsiClass,
         packageName: String,
         condition: ConditionExpr,
-        scope: AnalyzeScope,
+        imports: ImportedClasses,
         session: ClassHierarchySession,
     ): List<ClassConditionViolation>? = when (condition) {
         is ConditionExpr.Leaf -> null
@@ -435,7 +386,7 @@ object ClassSubjectEvaluator {
             ClassConditionViolation.ForbiddenAssignableType(condition.qualifiedName),
         )
         is ConditionExpr.BeAssignableFrom -> requirement(
-            assignableFrom(aClass, condition.qualifiedName, scope, session),
+            assignableFrom(aClass, condition.qualifiedName, imports, session),
             condition.required,
             ClassConditionViolation.MissingAssignableFrom(condition.qualifiedName),
             ClassConditionViolation.ForbiddenAssignableFrom(condition.qualifiedName),
@@ -447,12 +398,12 @@ object ClassSubjectEvaluator {
             ClassConditionViolation.ForbiddenImplementation(condition.qualifiedName),
         )
         is ConditionExpr.And -> conjunction(
-            evaluateCondition(aClass, packageName, condition.left, scope, session),
-            evaluateCondition(aClass, packageName, condition.right, scope, session),
+            evaluateCondition(aClass, packageName, condition.left, imports, session),
+            evaluateCondition(aClass, packageName, condition.right, imports, session),
         )
         is ConditionExpr.Or -> disjunction(
-            evaluateCondition(aClass, packageName, condition.left, scope, session),
-            evaluateCondition(aClass, packageName, condition.right, scope, session),
+            evaluateCondition(aClass, packageName, condition.left, imports, session),
+            evaluateCondition(aClass, packageName, condition.right, imports, session),
         )
         is ConditionExpr.AccessField,
         is ConditionExpr.CallMethod,
@@ -487,3 +438,6 @@ object ClassSubjectEvaluator {
     private val PsiAnonymousClass.isEnumConstantBody: Boolean
         get() = this is PsiEnumConstantInitializer
 }
+
+/** For a predicate outside a rule's own selection, where no imported class set is known. */
+private val NO_IMPORTS = ImportedClasses { false }

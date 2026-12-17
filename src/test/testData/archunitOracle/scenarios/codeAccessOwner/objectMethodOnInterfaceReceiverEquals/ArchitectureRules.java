@@ -3,7 +3,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest
     static final ArchRule no_Object_equals = noClasses().should().callMethod(Object.class, "equals", Object.class);
     @ArchTest

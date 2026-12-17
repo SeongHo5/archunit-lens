@@ -9,6 +9,7 @@ import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.VersionBehaviorTable
 import io.github.archunitlens.rules.shownRuleNames
 
 /**
@@ -17,6 +18,7 @@ import io.github.archunitlens.rules.shownRuleNames
 internal data class RuleOverviewFilter(
     val showSupported: Boolean = true,
     val showUnsupported: Boolean = true,
+    val showUnconfirmed: Boolean = true,
     val searchQuery: String = "",
     val currentPackage: String? = null,
     val currentPackageOnly: Boolean = false,
@@ -25,13 +27,17 @@ internal data class RuleOverviewFilter(
 
 /**
  * UI-ready rule overview row data resolved under the caller's read-action boundary. [shownName] is the name of the rule
- * among the rules the overview holds, see [withShownNames].
+ * among the rules the overview holds, see [withShownNames]. [declaringModule] is the module of the rule's file.
+ * [showPathModules] is set in a project of several modules, where each "Run by" line names the module whose classpath
+ * it imports.
  */
 internal data class RuleOverviewItem(
     val discovery: DiscoveredArchRule,
     val sourceFileName: String?,
     val sourceFileUrl: String? = null,
     val shownName: String = discovery.id.label,
+    val showPathModules: Boolean = false,
+    val declaringModule: String? = null,
 )
 
 /**
@@ -39,8 +45,8 @@ internal data class RuleOverviewItem(
  * search and the status filters, so a row keeps its text while the filters change.
  */
 internal fun List<RuleOverviewItem>.withShownNames(): List<RuleOverviewItem> {
-    val names = shownRuleNames(map { it.discovery.id })
-    return map { it.copy(shownName = names.getValue(it.discovery.id)) }
+    val names = shownRuleNames(this, { it.discovery.id }, RuleOverviewItem::declaringModule)
+    return map { it.copy(shownName = names.getValue(it)) }
 }
 
 /**
@@ -80,6 +86,15 @@ internal object ArchUnitLensRuleOverviewFormatter {
                     metrics.packageLookupCacheMisses,
                 ),
             )
+            if (metrics.unconfirmedRules > 0) {
+                appendLine(ArchUnitLensBundle.message("overview.scan.unconfirmed", metrics.unconfirmedRules))
+            }
+            if (metrics.archIgnoredMembers > 0) {
+                appendLine(ArchUnitLensBundle.message("overview.scan.archIgnored", metrics.archIgnoredMembers))
+            }
+            if (metrics.unresolvedAnnotationMembers > 0) {
+                appendLine(ArchUnitLensBundle.message("overview.scan.unresolvedAnnotation", metrics.unresolvedAnnotationMembers))
+            }
             if (metrics.excludedCandidateFiles > 0) {
                 appendLine(
                     ArchUnitLensBundle.message(
@@ -99,8 +114,8 @@ internal object ArchUnitLensRuleOverviewFormatter {
         appendLine()
 
         if (discoveries.isEmpty()) {
-            // The metrics are project-wide, so they still count the rules that the current-package lookup filtered out.
-            val projectRuleCount = metrics.supportedRules + metrics.unsupportedRules
+            // The metrics are project-wide, so they still count the rules that the current-file lookup filtered out.
+            val projectRuleCount = metrics.supportedRules + metrics.unsupportedRules + metrics.unconfirmedRules
             if (filter.currentPackageOnly && projectRuleCount > 0) {
                 appendLine(ArchUnitLensBundle.message("overview.empty.packageFiltered", projectRuleCount))
                 appendLine(ArchUnitLensBundle.message("overview.empty.packageFiltered.hint"))
@@ -131,10 +146,11 @@ internal object ArchUnitLensRuleOverviewFormatter {
         filter: RuleOverviewFilter,
     ): List<RuleOverviewItem> = discoveries
         .filter { filter.showSupported || it.discovery.liveRule == null }
-        .filter { filter.showUnsupported || it.discovery.liveRule != null }
+        .filter { filter.showUnsupported || it.discovery.liveRule != null || it.discovery.executionPathUnconfirmed }
+        .filter { filter.showUnconfirmed || !it.discovery.executionPathUnconfirmed }
         .filter { it.matchesSearch(filter.searchQuery) }
         .sortedWith(
-            compareBy<RuleOverviewItem> { it.discovery.liveRule == null }
+            compareBy<RuleOverviewItem> { it.discovery.statusOrder() }
                 .thenBy { it.discovery.descriptor.subject.label() }
                 .thenBy { it.discovery.ruleName }
                 .thenBy { it.discovery.id.label },
@@ -177,6 +193,12 @@ internal object ArchUnitLensRuleOverviewFormatter {
             if (metrics.indexedJavaCandidateFiles > 0 && metrics.archRuleSources == 0) {
                 add(ArchUnitLensBundle.message("overview.empty.cause.formMismatch", metrics.indexedJavaCandidateFiles))
             }
+            if (metrics.archIgnoredMembers > 0) {
+                add(ArchUnitLensBundle.message("overview.empty.cause.archIgnored", metrics.archIgnoredMembers))
+            }
+            if (metrics.unresolvedAnnotationMembers > 0) {
+                add(ArchUnitLensBundle.message("overview.empty.cause.unresolvedAnnotation", metrics.unresolvedAnnotationMembers))
+            }
         }
         if (causes.isEmpty()) return
         appendLine()
@@ -191,6 +213,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
                 filter.searchQuery.ifBlank { ArchUnitLensBundle.message("overview.filter.search.empty") },
                 filter.showSupported.label(),
                 filter.showUnsupported.label(),
+                filter.showUnconfirmed.label(),
                 filter.currentPackageOnly.label(),
             ),
         )
@@ -208,14 +231,15 @@ internal object ArchUnitLensRuleOverviewFormatter {
         val discovery = item.discovery
         val descriptor = discovery.descriptor
         appendLine(ArchUnitLensBundle.message("overview.rule.index", index, item.shownName))
-        appendLine(indented("overview.status", descriptor.supportStatus.label()))
-        discovery.hint()?.let { appendLine(indented("overview.hint", it)) }
+        appendLine(indented("overview.status", discovery.statusLabel()))
+        discovery.statusHint()?.let { appendLine(indented("overview.hint", it)) }
         appendLine(indented("overview.subject", descriptor.subject.label()))
         if (discovery.hasRuleCallChain()) {
             appendLine(indented("overview.polarity", descriptor.polarity.label()))
         }
-        appendLine(indented("overview.scope", descriptor.scope.label()))
-        discovery.executionPathLines().forEach { appendLine("   $it") }
+        if (!discovery.executionPathUnconfirmed) appendLine(indented("overview.scope", descriptor.scope.label()))
+        discovery.executionPathLines(item.showPathModules).forEach { appendLine("   $it") }
+        discovery.verdictBaselineLine()?.let(::appendLine)
         if (discovery.hasRuleCallChain()) {
             appendLine(indented("overview.predicate", descriptor.predicate.display()))
             appendLine(indented("overview.condition", descriptor.condition.display()))
@@ -228,16 +252,23 @@ internal object ArchUnitLensRuleOverviewFormatter {
         appendLine()
     }
 
-    private fun DiscoveredArchRule.groupLabel(): String = if (liveRule != null) {
-        ArchUnitLensBundle.message("overview.group.supported", descriptor.subject.label())
-    } else {
-        ArchUnitLensBundle.message("overview.group.unsupported", unsupportedReasonLabel().orEmpty())
+    /** Live rules first, then metadata-only rules, then rules that no test class runs. */
+    private fun DiscoveredArchRule.statusOrder(): Int = when {
+        liveRule != null -> 0
+        executionPathUnconfirmed -> 2
+        else -> 1
     }
 
-    private fun DiscoveredArchRule.diagnostic(): String = if (liveRule != null) {
-        ArchUnitLensBundle.message("overview.diagnostic.supported")
-    } else {
-        ArchUnitLensBundle.message("overview.diagnostic.unsupported", unsupportedReasonLabel().orEmpty())
+    private fun DiscoveredArchRule.groupLabel(): String = when {
+        liveRule != null -> ArchUnitLensBundle.message("overview.group.supported", descriptor.subject.label())
+        executionPathUnconfirmed -> ArchUnitLensBundle.message("overview.group.unconfirmed")
+        else -> ArchUnitLensBundle.message("overview.group.unsupported", unsupportedReasonLabel().orEmpty())
+    }
+
+    private fun DiscoveredArchRule.diagnostic(): String = when {
+        liveRule != null -> ArchUnitLensBundle.message("overview.diagnostic.supported")
+        executionPathUnconfirmed -> ArchUnitLensBundle.message("overview.diagnostic.unconfirmed")
+        else -> ArchUnitLensBundle.message("overview.diagnostic.unsupported", unsupportedReasonLabel().orEmpty())
     }
 
     private fun RuleOverviewItem.matchesSearch(searchQuery: String): Boolean {
@@ -252,23 +283,42 @@ internal object ArchUnitLensRuleOverviewFormatter {
         val haystack = listOfNotNull(
             shownName,
             descriptor.subject.label(),
-            descriptor.scope.label(),
+            // An unconfirmed rule shows no scope, so its scope is not searched either.
+            descriptor.scope.label().takeUnless { discovery.executionPathUnconfirmed },
             descriptor.reason,
-            descriptor.supportStatus.label(),
+            discovery.statusLabel(),
             discovery.unsupportedReasonLabel(),
-            discovery.hint(),
+            discovery.statusHint(),
             sourceFileName,
-        ) + callChainLines + discovery.executionPaths.map { it.label() }
+        ) + callChainLines + discovery.executionPaths.map { it.label(showPathModules) }
         return haystack.any { it.contains(query, ignoreCase = true) }
     }
 
-    private fun DiscoveredArchRule.executionPathLines(): List<String> = executionPaths.map { it.label() }
+    private fun DiscoveredArchRule.executionPathLines(showModules: Boolean): List<String> = executionPaths.map { it.label(showModules) }
         .ifEmpty { listOf(ArchUnitLensBundle.message("overview.executionPath.none")) }
+
+    /**
+     * The ArchUnit and javac versions that the version-dependent verdicts of a live rule follow, over all test classes
+     * that run it; a version outside [VersionBehaviorTable] is marked as not verified.
+     */
+    private fun DiscoveredArchRule.verdictBaselineLine(): String? {
+        if (liveRule == null || executionPaths.isEmpty()) return null
+        val archUnit = executionPaths.map { it.baseline.archUnit }.distinct().sortedWith(nullsLast(naturalOrder()))
+            .map { version -> version?.let { baselineLabel(it.toString(), VersionBehaviorTable.isKnownArchUnit(it)) } ?: unknownBaseline() }
+        val javac = executionPaths.flatMap { it.baseline.javac.ifEmpty { listOf(null) } }.distinct().sortedWith(nullsLast(naturalOrder()))
+            .map { feature -> feature?.let { baselineLabel(it.toString(), VersionBehaviorTable.isKnownJavac(it)) } ?: unknownBaseline() }
+        return indented("overview.baseline", archUnit.distinct().joinToString(", "), javac.distinct().joinToString(", "))
+    }
+
+    private fun baselineLabel(
+        version: String,
+        known: Boolean,
+    ): String = if (known) version else ArchUnitLensBundle.message("overview.baseline.unverified", version)
+
+    private fun unknownBaseline(): String = ArchUnitLensBundle.message("overview.baseline.unknown")
 
     /** Without a rule call chain the polarity, predicate, and condition are placeholders, so they are neither shown nor searched. */
     private fun DiscoveredArchRule.hasRuleCallChain(): Boolean = descriptor.subject != SubjectKind.NotDetermined
-
-    private fun DiscoveredArchRule.hint(): String? = (descriptor.supportStatus as? SupportStatus.Unsupported)?.reason?.hint()
 
     private fun DiscoveredArchRule.unsupportedReasonLabel(): String? = when (val status = descriptor.supportStatus) {
         SupportStatus.Supported -> null

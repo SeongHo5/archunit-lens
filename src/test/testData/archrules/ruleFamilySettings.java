@@ -14,7 +14,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest static final ArchRule exact_suffix = classes().that().resideInAPackage("..settings.suffix..")
             .should().haveSimpleNameEndingWith("Service");
     @ArchTest static final ArchRule exact_forbidden_annotation = noClasses().that().resideInAPackage("..settings.forbidden..")
@@ -38,4 +38,8 @@ class ArchitectureRules {
             .should().beAssignableTo(BasePort.class).andShould().beInterfaces();
     @ArchTest static final ArchRule twin_method_meta_annotation = noMethods().that().areDeclaredInClassesThat().areInterfaces()
             .should().beMetaAnnotatedWith(Legacy.class);
+
+    // Conditions of two rule families; a class rule with orShould() is metadata-only, so only andShould() is live here.
+    @ArchTest static final ArchRule two_families_and = classes().that().resideInAPackage("..settings.both..")
+            .should().notBeAnnotatedWith(Entity.class).andShould().haveSimpleNameEndingWith("Record");
 }

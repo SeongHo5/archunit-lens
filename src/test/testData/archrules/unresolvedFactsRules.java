@@ -3,7 +3,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest static final ArchRule require_marker = classes().that().resideInAPackage("..svcx..")
             .should().beAnnotatedWith(com.example.shared.Marker.class);
     @ArchTest static final ArchRule forbid_marker = classes().that().resideInAPackage("..svcy..")

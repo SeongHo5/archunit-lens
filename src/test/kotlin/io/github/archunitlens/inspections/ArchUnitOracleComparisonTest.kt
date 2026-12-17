@@ -68,6 +68,29 @@ class ArchUnitOracleComparisonTest {
     }
 
     @Test
+    fun parsesImportOptionResults() {
+        val verdicts = ArchUnitOracleComparison.parseVerdicts(
+            listOf(
+                "import-option\t\"file:/p/target/test-classes/A.class\"\tDoNotIncludeTests\tfalse",
+                "import-option\t\"file:/p/target/test-classes/A.class\"\tOnlyIncludeTests\ttrue",
+            ),
+        )
+
+        assertEquals(
+            mapOf("file:/p/target/test-classes/A.class" to mapOf("DoNotIncludeTests" to false, "OnlyIncludeTests" to true)),
+            verdicts.importOptions,
+        )
+        listOf(
+            listOf("import-option\tfile:/p/A.class\tDoNotIncludeTests\tfalse"),
+            listOf("import-option\t\"file:/p/A.class\"\t\tfalse"),
+            listOf("import-option\t\"file:/p/A.class\"\tDoNotIncludeTests\tmaybe"),
+            listOf("import-option\t\"file:/p/A.class\"\tDoNotIncludeTests\ttrue", "import-option\t\"file:/p/A.class\"\tDoNotIncludeTests\ttrue"),
+        ).forEach { lines ->
+            assertThrows(lines.toString(), IllegalArgumentException::class.java) { ArchUnitOracleComparison.parseVerdicts(lines) }
+        }
+    }
+
+    @Test
     fun parsesGeneratedPackageIdentifierResults() {
         val verdicts = ArchUnitOracleComparison.parseVerdicts(
             listOf(

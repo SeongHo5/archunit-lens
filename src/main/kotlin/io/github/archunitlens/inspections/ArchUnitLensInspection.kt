@@ -2,52 +2,63 @@ package io.github.archunitlens.inspections
 
 import com.intellij.codeInspection.LocalInspectionTool
 import com.intellij.codeInspection.ProblemsHolder
+import com.intellij.codeInspection.SuppressQuickFix
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.psi.JavaElementVisitor
+import com.intellij.psi.JavaRecursiveElementWalkingVisitor
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnonymousClass
+import com.intellij.psi.PsiCatchSection
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
-import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiField
+import com.intellij.psi.PsiForeachStatement
 import com.intellij.psi.PsiImportStatement
-import com.intellij.psi.PsiJavaCodeReferenceElement
+import com.intellij.psi.PsiInstanceOfExpression
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.PsiMethodReferenceExpression
 import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.PsiNameHelper
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiPackageStatement
+import com.intellij.psi.PsiPattern
+import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiResourceList
+import com.intellij.psi.PsiSwitchExpression
+import com.intellij.psi.PsiSwitchStatement
 import com.intellij.psi.PsiTypeParameter
+import com.intellij.psi.PsiTypeTestPattern
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.PsiUtil
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.rules.AnnotationExclusivityRule
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
-import io.github.archunitlens.rules.ClassNameSuffixRule
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.ForbiddenAnnotationRule
-import io.github.archunitlens.rules.InterfaceNamingRule
+import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberSubjectKind
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.VersionBehaviorTable
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.ConstantConditionBranches
 import io.github.archunitlens.rules.evaluator.DeclarationAnnotationFacts
+import io.github.archunitlens.rules.evaluator.DependencyCategory
+import io.github.archunitlens.rules.evaluator.DependencyEvidence
+import io.github.archunitlens.rules.evaluator.DependencyEvidenceCollector
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import io.github.archunitlens.rules.evaluator.ImplicitMembers
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
@@ -57,8 +68,9 @@ import io.github.archunitlens.rules.evaluator.PackageInfoFacts
 import io.github.archunitlens.rules.evaluator.matches
 import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.rules.jvmBinaryName
-import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.settings.archUnitLensSettingsFor
+import java.util.IdentityHashMap
 
 /**
  * Reports supported ArchUnit rule violations directly in Java source files.
@@ -73,69 +85,57 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
     override fun getGroupDisplayName() = ArchUnitLensBundle.message("inspection.group.name")
 
+    /**
+     * Returns the platform actions, each unavailable on the package statement (see [PackageStatementSuppressGuard]), and the action
+     * of [PackageStatementSuppressor], which is available there only. The array must not depend on [element]: the Inspect Code
+     * results view reuses the array of one element for every element of the tool.
+     */
+    override fun getBatchSuppressActions(element: PsiElement?): Array<SuppressQuickFix> = super.getBatchSuppressActions(element).map(PackageStatementSuppressGuard::guard).toTypedArray()
+
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor = buildVisitor(holder, ClassHierarchySession())
 
-    /** [hierarchySession] memoizes class hierarchy facts for this visitor only; it holds PSI and must not outlive it. */
-    internal fun buildVisitor(holder: ProblemsHolder, hierarchySession: ClassHierarchySession): PsiElementVisitor {
+    /**
+     * [hierarchySession] memoizes class hierarchy facts and [removedCode] the constant conditions for this visitor only;
+     * both hold PSI and must not outlive it.
+     */
+    internal fun buildVisitor(
+        holder: ProblemsHolder,
+        hierarchySession: ClassHierarchySession,
+        removedCode: ConstantConditionBranches = ConstantConditionBranches(),
+    ): PsiElementVisitor {
         // The offline inspection results viewer re-runs local inspections without waiting for smart mode.
         if (DumbService.isDumb(holder.project)) return PsiElementVisitor.EMPTY_VISITOR
         val javaFile = holder.file as? PsiJavaFile ?: return PsiElementVisitor.EMPTY_VISITOR
         val virtualFile = javaFile.virtualFile ?: return PsiElementVisitor.EMPTY_VISITOR
         if (!ProjectFileIndex.getInstance(holder.project).isInJavaSourceRoot(virtualFile)) return PsiElementVisitor.EMPTY_VISITOR
         val packageName = javaFile.packageName
-        val settings = service<ArchUnitLensSettings>().state
-        val rules = holder.project
+        val settings = archUnitLensSettingsFor(holder.project)
+        val fileRules = holder.project
             .service<ArchRuleProjectService>()
-            .rulesForPackage(packageName)
+            .fileRules(virtualFile, packageName)
+        val rules = fileRules.discoveries
+            .mapNotNull { it.liveRule }
             .filter { it.isEnabledBy(settings) }
+        val importsByRule = IdentityHashMap<LiveArchRule, ImportedClasses>()
+        fun importsOf(rule: LiveArchRule): ImportedClasses = importsByRule.getOrPut(rule) { fileRules.importedClasses(rule) }
 
         val dependencyRules = rules.filterIsInstance<PackageDependencyBanRule>()
-        val dependencyChecksAllowedAtBuild = dependencyRules.isNotEmpty()
-        val forbiddenImportMatches: Map<String, ForbiddenDependencyMatch> = if (!dependencyChecksAllowedAtBuild) {
-            emptyMap()
-        } else {
-            javaFile.importList
-                ?.allImportStatements
-                ?.asSequence()
-                ?.filterIsInstance<PsiImportStatement>()
-                ?.filterNot { it.isOnDemand }
-                ?.mapNotNull { statement ->
-                    val importName = statement.qualifiedName ?: return@mapNotNull null
-                    val importedClass = statement.resolve() as? PsiClass ?: return@mapNotNull null
-                    val importedName = importedClass.qualifiedName ?: return@mapNotNull null
-                    val targetPackageName = importedClass.dependencyPackageName() ?: return@mapNotNull null
-                    dependencyRules.firstNotNullOfOrNull { rule ->
-                        ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, targetPackageName)?.let { pattern ->
-                            importName to ForbiddenDependencyMatch(rule, importedName, pattern, "import")
-                        }
-                    }
-                }
-                ?.toMap()
-                .orEmpty()
-        }
-        val forbiddenExplicitImports = forbiddenImportMatches.values.mapTo(mutableSetOf()) { it.targetQualifiedName }
-        val suffixRules = rules.filterIsInstance<ClassNameSuffixRule>()
-        val annotationRules = rules.filterIsInstance<ForbiddenAnnotationRule>()
-        val annotationExclusivityRules = rules.filterIsInstance<AnnotationExclusivityRule>()
-        val interfaceNamingRules = rules.filterIsInstance<InterfaceNamingRule>()
-        val classMetaAnnotationRules = rules.filterIsInstance<ClassMetaAnnotationRule>()
-        val methodMetaAnnotationRules = rules.filterIsInstance<MethodMetaAnnotationRule>()
         val memberConventionRules = rules.filterIsInstance<MemberConventionRule>()
         val classConventionRules = rules.filterIsInstance<ClassConventionRule>()
-        val codeAccessRules = rules.filterIsInstance<NoClassesCodeAccessRule>()
-        val fieldAccessRulesByName = codeAccessRules
-            .flatMap { rule -> rule.condition.codeAccessLeaves().filterIsInstance<ConditionExpr.AccessField>().map { rule to it } }
-            .groupBy { it.second.fieldName }
-        val methodCallRulesByName = codeAccessRules
-            .flatMap { rule -> rule.condition.codeAccessLeaves().filterIsInstance<ConditionExpr.CallMethod>().map { rule to it } }
-            .groupBy { it.second.methodName }
-        val constructorCallRules = codeAccessRules
-            .flatMap { rule -> rule.condition.codeAccessLeaves().filterIsInstance<ConditionExpr.CallConstructor>().map { rule to it } }
-        val constructorCallRulesByClassName = constructorCallRules.groupBy { (_, condition) ->
-            condition.ownerQualifiedName.substringAfterLast('.').substringAfterLast('$')
-        }
+        // A rule with an `andShould` leaf is violated only by accesses in several places of one class, so its warnings
+        // are registered while the class is visited (#287); any other rule's warning depends only on its own access.
+        val (aggregateCodeAccessRules, accessLocalCodeAccessRules) = rules
+            .filterIsInstance<NoClassesCodeAccessRule>()
+            .partition { it.condition.combinesCodeAccesses() }
+        val accessLocalCodeAccess = CodeAccessMatcher(accessLocalCodeAccessRules, removedCode)
+        val aggregateCodeAccess = CodeAccessMatcher(aggregateCodeAccessRules, removedCode)
         val reporter = ViolationReporter(holder)
-        val codeAccessReporter = CodeAccessReporter(reporter)
+        // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
+        val catchCountingRules = dependencyRules.filterTo(HashSet()) { fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it) }
+        val dependencies = dependencyRules.takeIf { it.isNotEmpty() }
+            ?.let { rules -> DependencyEvidenceCollector(DependencyReporter(reporter, rules, removedCode, catchCountingRules)::report) }
+        // Without a rule whose ArchUnit reads catch clauses, as with ArchUnit 1.4, no catch clause is read or resolved.
+        val catchDependencies = dependencies?.takeIf { catchCountingRules.isNotEmpty() }
         val memberClassPredicateCache = ClassPredicateEvaluationCache { aClass, classPackageName, predicate ->
             ClassSubjectEvaluator.matchesPredicate(aClass, classPackageName, predicate, hierarchySession)
         }
@@ -154,115 +154,86 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             private fun reportFieldAccess(expression: PsiReferenceExpression) {
-                if (expression.parent is PsiMethodCallExpression) return
-                if (PsiTreeUtil.getParentOfType(expression, PsiImportStatement::class.java) != null) return
-                val candidates = fieldAccessRulesByName[expression.referenceName] ?: return
-                val access = ExactCodeAccessEvaluator.resolveFieldAccess(expression) ?: return
-                candidates
-                    .filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, access) }
-                    .forEach { (rule, condition) ->
-                        codeAccessReporter.record(
-                            rule,
-                            condition,
-                            expression.referenceNameElement ?: expression,
-                            ArchUnitViolation.ForbiddenFieldAccess(rule, condition),
-                        )
-                    }
+                if (expression !is PsiMethodReferenceExpression) dependencies?.visitReferenceExpression(expression)
+                accessLocalCodeAccess.fieldAccess(expression).forEach(::reportCodeAccess)
             }
 
             private fun reportMethodCall(expression: PsiMethodCallExpression) {
-                val referenceName = expression.methodExpression.referenceName
-                if (referenceName == "this" || referenceName == "super") {
-                    if (constructorCallRules.isEmpty()) return
-                    val call = ExactCodeAccessEvaluator.resolveExplicitConstructorCall(expression) ?: return
-                    constructorCallRules
-                        .filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
-                        .forEach { (rule, condition) ->
-                            codeAccessReporter.record(
-                                rule,
-                                condition,
-                                expression.methodExpression.referenceNameElement ?: expression.methodExpression,
-                                ArchUnitViolation.ForbiddenConstructorCall(rule, condition),
-                            )
-                        }
-                    return
-                }
-                val candidates = methodCallRulesByName[referenceName] ?: return
-                val call = ExactCodeAccessEvaluator.resolveMethodCall(expression) ?: return
-                candidates
-                    .filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
-                    .forEach { (rule, condition) ->
-                        codeAccessReporter.record(
-                            rule,
-                            condition,
-                            expression.methodExpression.referenceNameElement ?: expression.methodExpression,
-                            ArchUnitViolation.ForbiddenMethodCall(rule, condition),
-                        )
-                    }
+                dependencies?.visitMethodCallExpression(expression)
+                accessLocalCodeAccess.methodCall(expression).forEach(::reportCodeAccess)
             }
 
             private fun reportNewExpression(expression: PsiNewExpression) {
-                if (expression.anonymousClass != null) return
-                val classReference = expression.classReference ?: return
-                val candidates = constructorCallRulesByClassName[classReference.referenceName] ?: return
-                val call = ExactCodeAccessEvaluator.resolveNewExpression(expression) ?: return
-                candidates
-                    .filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
-                    .forEach { (rule, condition) ->
-                        codeAccessReporter.record(
-                            rule,
-                            condition,
-                            classReference.referenceNameElement ?: classReference,
-                            ArchUnitViolation.ForbiddenConstructorCall(rule, condition),
-                        )
-                    }
+                dependencies?.visitNewExpression(expression)
+                accessLocalCodeAccess.newExpression(expression).forEach(::reportCodeAccess)
             }
 
-            override fun visitImportStatement(statement: PsiImportStatement) {
-                if (!dependencyChecksAllowedAtBuild || statement.isOnDemand) return
-                forbiddenImportMatches[statement.qualifiedName]
-                    ?.let { match ->
-                        val violation = ArchUnitViolation.ForbiddenDependency(
-                            rule = match.rule,
-                            targetQualifiedName = match.targetQualifiedName,
-                            forbiddenPackagePattern = match.forbiddenPackagePattern,
-                            referenceKind = match.referenceKind,
-                        )
-                        holder.registerProblem(
-                            statement,
-                            violation.problemMessage(),
-                            *violation.quickFixes(),
-                        )
-                    }
+            private fun reportCodeAccess(match: CodeAccessMatch) {
+                reporter.report(match.anchor, match.violation)
             }
 
-            override fun visitReferenceElement(reference: PsiJavaCodeReferenceElement) {
-                if (!dependencyChecksAllowedAtBuild) return
-                if (PsiTreeUtil.getParentOfType(reference, PsiImportStatement::class.java) != null) return
-                val targetClass = reference.resolve() as? PsiClass ?: return
-                val targetQualifiedName = targetClass.qualifiedName ?: return
-                val targetPackageName = targetClass.dependencyPackageName() ?: return
-                if (targetQualifiedName in forbiddenExplicitImports) return
+            /**
+             * Registers the warnings of the aggregate code access rules that the own code of [aClass] violates, on the
+             * accesses that contribute to the violation. A pass re-inspects every class around the code it re-inspects,
+             * so these warnings never depend on which other elements of [aClass] the pass visits (#287).
+             */
+            private fun reportAggregateCodeAccess(aClass: PsiClass) {
+                if (aggregateCodeAccess.isEmpty) return
+                val matches = aggregateCodeAccess.ownCodeMatches(aClass)
+                if (matches.isEmpty()) return
+                val contributingByRule = matches.groupBy(CodeAccessMatch::rule).mapValues { (rule, ruleMatches) ->
+                    rule.condition.contributingCodeAccessConditions(ruleMatches.mapTo(HashSet(), CodeAccessMatch::condition)).orEmpty()
+                }
+                matches
+                    .filter { it.condition in contributingByRule.getValue(it.rule) }
+                    .forEach(::reportCodeAccess)
+            }
 
-                dependencyRules
-                    .firstNotNullOfOrNull { rule ->
-                        ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, targetPackageName)?.let { pattern ->
-                            ForbiddenDependencyMatch(rule, targetQualifiedName, pattern, "reference")
-                        }
-                    }
-                    ?.let { match ->
-                        val violation = ArchUnitViolation.ForbiddenDependency(
-                            rule = match.rule,
-                            targetQualifiedName = match.targetQualifiedName,
-                            forbiddenPackagePattern = match.forbiddenPackagePattern,
-                            referenceKind = match.referenceKind,
-                        )
-                        holder.registerProblem(
-                            reference,
-                            violation.problemMessage(),
-                            *violation.quickFixes(),
-                        )
-                    }
+            override fun visitMethodReferenceExpression(expression: PsiMethodReferenceExpression) {
+                reporter.collect {
+                    dependencies?.visitMethodReferenceExpression(expression)
+                    reportFieldAccess(expression)
+                }
+            }
+
+            override fun visitInstanceOfExpression(expression: PsiInstanceOfExpression) {
+                reporter.collect { dependencies?.visitInstanceOfExpression(expression) }
+            }
+
+            override fun visitClassObjectAccessExpression(expression: PsiClassObjectAccessExpression) {
+                reporter.collect { dependencies?.visitClassObjectAccessExpression(expression) }
+            }
+
+            override fun visitResourceList(resourceList: PsiResourceList) {
+                reporter.collect { dependencies?.visitResourceList(resourceList) }
+            }
+
+            override fun visitCatchSection(section: PsiCatchSection) {
+                reporter.collect { catchDependencies?.visitCatchSection(section) }
+            }
+
+            override fun visitForeachStatement(statement: PsiForeachStatement) {
+                reporter.collect { dependencies?.visitForeachStatement(statement) }
+            }
+
+            override fun visitSwitchStatement(statement: PsiSwitchStatement) {
+                reporter.collect { dependencies?.visitSwitchStatement(statement) }
+            }
+
+            override fun visitSwitchExpression(expression: PsiSwitchExpression) {
+                reporter.collect { dependencies?.visitSwitchExpression(expression) }
+            }
+
+            override fun visitPattern(pattern: PsiPattern) {
+                reporter.collect { dependencies?.visitPattern(pattern) }
+            }
+
+            override fun visitTypeTestPattern(pattern: PsiTypeTestPattern) {
+                reporter.collect { dependencies?.visitTypeTestPattern(pattern) }
+            }
+
+            override fun visitRecordComponent(recordComponent: PsiRecordComponent) {
+                reporter.collect { dependencies?.visitRecordComponent(recordComponent) }
             }
 
             override fun visitClass(aClass: PsiClass) {
@@ -283,97 +254,73 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
             private fun reportClass(aClass: PsiClass) {
                 if (aClass is PsiTypeParameter) return
+                dependencies?.visitClass(aClass)
+                reportAggregateCodeAccess(aClass)
                 if (aClass is PsiAnonymousClass) {
                     reportAnonymousClass(aClass)
+                    reportImplicitMembers(aClass)
                     return
                 }
-                aClass.modifierList?.annotations?.forEach { annotation -> reportClassAnnotation(aClass, annotation) }
                 val nameIdentifier = aClass.nameIdentifier ?: return
-                val className = aClass.name ?: return
                 classConventionRules
-                    .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession) }
+                    .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession, importsOf(it)) }
                     .forEach { rule ->
-                        ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession).forEach { detail ->
+                        ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession, importsOf(rule)).forEach { detail ->
                             reportClassConvention(aClass, nameIdentifier, rule, detail)
                         }
                     }
-                suffixRules
-                    .firstOrNull { ClassSubjectEvaluator.isMissingRequiredSuffix(aClass, it) }
-                    ?.let { rule ->
-                        reporter.report(
-                            nameIdentifier,
-                            ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix, aClass.acceptsAppendedSuffix(rule.requiredSuffix)),
-                        )
-                    }
-                interfaceNamingRules
-                    .filter { className.endsWith(it.requiredSuffix) }
-                    .firstOrNull { ClassSubjectEvaluator.isMissingInterface(aClass) }
-                    ?.let { rule -> reporter.report(nameIdentifier, ArchUnitViolation.MissingInterface(rule)) }
                 reportImplicitMembers(aClass)
-                interfaceNamingRules
-                    .filter {
-                        aClass.isInterface &&
-                            className.endsWith(it.requiredSuffix)
-                    }
-                    .firstOrNull { rule -> ClassSubjectEvaluator.isMissingAssignableType(aClass, rule, hierarchySession) }
-                    ?.let { rule ->
-                        reporter.report(nameIdentifier, ArchUnitViolation.MissingAssignableType(rule, rule.assignableToQualifiedName))
-                    }
             }
 
             private fun reportPackageInfo(statement: PsiPackageStatement) {
-                if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
+                dependencies?.visitPackageStatement(statement)
+                if (classConventionRules.isEmpty()) return
                 if (!PackageInfoFacts.isCompiledToClass(statement)) return
                 val anchor = statement.packageReference ?: return
                 val target = ViolationTarget.PackageInfo(packageName)
                 classConventionRules
-                    .filter { PackageInfoFacts.matches(it, packageName) }
+                    .filter { PackageInfoFacts.matches(it, statement, packageName) }
                     .forEach { rule ->
-                        PackageInfoFacts.violations(rule, packageName).forEach { detail ->
+                        PackageInfoFacts.violations(rule, statement, packageName).forEach { detail ->
                             reportUndeclared(anchor, ArchUnitViolation.ClassConvention(rule, detail), target)
                         }
-                    }
-                suffixRules
-                    .firstOrNull(PackageInfoFacts::isMissingRequiredSuffix)
-                    ?.let { rule ->
-                        reportUndeclared(anchor, ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix), target)
                     }
             }
 
             /** ArchUnit checks an anonymous class like a named one; its simple name is empty. */
             private fun reportAnonymousClass(aClass: PsiAnonymousClass) {
-                if (classConventionRules.isEmpty() && suffixRules.isEmpty()) return
+                if (classConventionRules.isEmpty()) return
                 val violations = buildList<ArchUnitViolation> {
                     classConventionRules
-                        .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession) }
+                        .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession, importsOf(it)) }
                         .forEach { rule ->
-                            ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession)
+                            ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession, importsOf(rule))
                                 .mapTo(this) { detail -> ArchUnitViolation.ClassConvention(rule, detail) }
                         }
-                    suffixRules
-                        .firstOrNull { ClassSubjectEvaluator.isMissingRequiredSuffix(aClass, it) }
-                        ?.let { rule -> add(ArchUnitViolation.MissingClassNameSuffix(rule, rule.requiredSuffix)) }
                 }
                 if (violations.isEmpty()) return
-                val anchor = if (aClass is PsiEnumConstantInitializer) {
-                    aClass.lBrace
-                } else {
-                    aClass.baseClassReference.takeIf { it.isPhysical } ?: aClass.lBrace
-                } ?: return
+                val anchor = ImplicitMembers.anonymousClassAnchor(aClass) ?: return
+                val target = ViolationTarget.AnonymousClass(aClass.baseClassType.presentableText, anonymousClassEnclosingName(aClass))
+                violations.forEach { reportUndeclared(anchor, it, target) }
+            }
+
+            private fun anonymousClassEnclosingName(aClass: PsiAnonymousClass): String {
                 val enclosingClass = generateSequence(PsiTreeUtil.getParentOfType(aClass, PsiClass::class.java)) {
                     PsiTreeUtil.getParentOfType(it, PsiClass::class.java)
                 }.firstOrNull { it !is PsiAnonymousClass }
-                val target = ViolationTarget.AnonymousClass(
-                    typeName = aClass.baseClassType.presentableText,
-                    enclosingName = enclosingClass?.jvmBinaryName ?: enclosingClass?.name ?: packageName,
-                )
-                violations.forEach { reportUndeclared(anchor, it, target) }
+                return enclosingClass?.jvmBinaryName ?: enclosingClass?.name ?: packageName
             }
 
             /** Evaluates member rules on the members the language mandates without a declaration in [aClass]. */
             private fun reportImplicitMembers(aClass: PsiClass) {
                 if (memberConventionRules.isEmpty()) return
-                ImplicitMembers.of(aClass).forEach { implicit ->
+                if (aClass is PsiAnonymousClass && memberConventionRules.none { it.subject == MemberSubjectKind.Constructors }) return
+                val implicitMembers = ImplicitMembers.of(aClass)
+                if (implicitMembers.isEmpty()) return
+                val anonymousTarget = (aClass as? PsiAnonymousClass)?.let {
+                    ViolationTarget.AnonymousClassConstructor(it.baseClassType.presentableText, anonymousClassEnclosingName(it))
+                }
+                implicitMembers.forEach { implicit ->
                     memberConventionRules
                         .filter { MemberSubjectEvaluator.matches(it, implicit.member, packageName, memberClassPredicateCache::evaluate) }
                         .forEach { rule ->
@@ -381,7 +328,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                                 reportUndeclared(
                                     implicit.anchor,
                                     ArchUnitViolation.MemberConvention(rule, detail),
-                                    ViolationTarget.ImplicitMember(implicit.signature),
+                                    anonymousTarget ?: ViolationTarget.ImplicitMember(implicit.signature),
                                 )
                             }
                         }
@@ -419,9 +366,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             /**
-             * A `noFields()`/`noMethods()` rule whose only condition is an annotation is reported on each annotation of
-             * [member] that is certain to carry it, so the removal quick fix can delete it; any other violation, on
-             * [nameAnchor] with navigation only.
+             * A `noFields()`/`noMethods()` rule whose only condition is an annotation, and a forbidden meta-annotation of a
+             * `methods()` rule, are reported on each annotation of [member] that is certain to carry it, so the removal
+             * quick fix can delete it; any other violation, on [nameAnchor] with navigation only.
              */
             private fun reportMemberConvention(
                 member: PsiModifierListOwner,
@@ -430,22 +377,28 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 detail: MemberConditionViolation,
             ) {
                 val condition = rule.condition
-                val offending = if (
+                val offending = when {
                     rule.polarity == RulePolarity.NEGATIVE &&
-                    condition is MemberConditionExpr.BeAnnotatedWith &&
-                    condition.required &&
-                    detail is MemberConditionViolation.ForbiddenCondition
-                ) {
-                    offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated)
-                } else {
-                    emptyList()
+                        condition is MemberConditionExpr.BeAnnotatedWith &&
+                        condition.required &&
+                        detail is MemberConditionViolation.ForbiddenCondition ->
+                        offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated)
+                    detail is MemberConditionViolation.ForbiddenMetaAnnotation ->
+                        offendingAnnotations(member, detail.qualifiedName, metaAnnotated = true)
+                    else -> emptyList()
                 }
                 if (offending.isEmpty()) {
                     reporter.report(nameAnchor, ArchUnitViolation.MemberConvention(rule, detail))
                     return
                 }
+                // With more conditions, removing one of several such annotations leaves the reported violation in place.
+                val removalResolves = offending.size == 1 ||
+                    (condition !is MemberConditionExpr.And && condition !is MemberConditionExpr.Or)
                 offending.forEach { (annotation, annotationName) ->
-                    reporter.report(annotation, ArchUnitViolation.MemberConvention(rule, detail, annotationName))
+                    reporter.report(
+                        annotation,
+                        ArchUnitViolation.MemberConvention(rule, detail, annotationName.takeIf { removalResolves }),
+                    )
                 }
             }
 
@@ -453,52 +406,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 reporter.report(anchor, ArchUnitViolation.UndeclaredTarget(violation, target))
             }
 
-            /** The exact annotation shapes report on the annotation of [annotatedClass] that they forbid. */
-            private fun reportClassAnnotation(annotatedClass: PsiClass, annotation: PsiAnnotation) {
-                val annotationName = annotation.qualifiedName ?: return
-                annotationRules
-                    .firstOrNull { ClassSubjectEvaluator.isForbiddenAnnotation(annotation, it) }
-                    ?.let { rule ->
-                        reporter.report(
-                            annotation,
-                            ArchUnitViolation.ForbiddenAnnotation(
-                                rule,
-                                annotationName,
-                                ForbiddenAnnotationKind.CLASS_ANNOTATION,
-                                rule.forbiddenAnnotationQualifiedName,
-                            ),
-                        )
-                    }
-                annotationExclusivityRules
-                    .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenAnnotation(annotation, rule, annotatedClass) }
-                    ?.let { rule ->
-                        reporter.report(
-                            annotation,
-                            ArchUnitViolation.ForbiddenAnnotation(
-                                rule,
-                                annotationName,
-                                ForbiddenAnnotationKind.CLASS_ANNOTATION,
-                                rule.forbiddenAnnotationQualifiedName,
-                            ),
-                        )
-                    }
-                classMetaAnnotationRules
-                    .filter { annotatedClass.isInterface }
-                    .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule) }
-                    ?.let { rule ->
-                        reporter.report(
-                            annotation,
-                            ArchUnitViolation.ForbiddenAnnotation(
-                                rule,
-                                annotationName,
-                                ForbiddenAnnotationKind.CLASS_META_ANNOTATION,
-                                rule.forbiddenMetaAnnotationQualifiedName,
-                            ),
-                        )
-                    }
-            }
-
             private fun reportMethod(method: PsiMethod) {
+                dependencies?.visitMethod(method)
                 if (!method.isConstructor) {
                     memberConventionRules
                         .filter { it.subject == MemberSubjectKind.Methods }
@@ -532,26 +441,10 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             }
                         }
                 }
-                if (method.containingClass?.isInterface != true) return
-                method.modifierList.annotations.forEach { annotation ->
-                    val annotationName = annotation.qualifiedName ?: return@forEach
-                    methodMetaAnnotationRules
-                        .firstOrNull { rule -> ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule) }
-                        ?.let { rule ->
-                            reporter.report(
-                                annotation,
-                                ArchUnitViolation.ForbiddenAnnotation(
-                                    rule,
-                                    annotationName,
-                                    ForbiddenAnnotationKind.METHOD_META_ANNOTATION,
-                                    rule.forbiddenMetaAnnotationQualifiedName,
-                                ),
-                            )
-                        }
-                }
             }
 
             private fun reportField(field: PsiField) {
+                dependencies?.visitField(field)
                 memberConventionRules
                     .filter { it.subject == MemberSubjectKind.Fields }
                     .filter {
@@ -572,7 +465,36 @@ class ArchUnitLensInspection : LocalInspectionTool() {
     }
 }
 
-private fun PsiClass.dependencyPackageName(): String? = (containingFile as? PsiJavaFile)?.packageName
+/**
+ * Reports each dependency on every rule whose target packages it matches, at most once per element and rule, through
+ * [reporter], so rules that report the same dependency on one element share a warning. All rules share one
+ * collection, so each element is resolved once however many rules apply. A dependency that a rule matches is dropped
+ * when javac removes its element for a constant condition ([removedCode]). A `catch` clause type counts only for the
+ * [catchCountingRules], whose ArchUnit reads it.
+ */
+private class DependencyReporter(
+    private val reporter: ViolationReporter,
+    private val rules: List<PackageDependencyBanRule>,
+    private val removedCode: ConstantConditionBranches,
+    private val catchCountingRules: Set<PackageDependencyBanRule>,
+) {
+    private val matchesByPackage = HashMap<String, List<Pair<PackageDependencyBanRule, String>>>()
+    private val reported = HashSet<Pair<PsiElement, PackageDependencyBanRule>>()
+
+    fun report(evidence: DependencyEvidence) {
+        val matches = matchesByPackage.getOrPut(evidence.target.packageName) {
+            rules.mapNotNull { rule ->
+                ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, evidence.target.packageName)?.let { rule to it }
+            }
+        }
+        if (matches.isEmpty() || removedCode.isRemoved(evidence.anchor)) return
+        matches.forEach { (rule, pattern) ->
+            if (evidence.category == DependencyCategory.CATCH_CLAUSE && rule !in catchCountingRules) return@forEach
+            if (!reported.add(evidence.anchor to rule)) return@forEach
+            reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, evidence.target.name, pattern, evidence.category))
+        }
+    }
+}
 
 /**
  * The annotations written on [owner], with their qualified names, that are certain to make it annotated with
@@ -599,64 +521,122 @@ private fun PsiClass.acceptsAppendedSuffix(suffix: String): Boolean {
     return PsiNameHelper.getInstance(project).isIdentifier(currentName + suffix, PsiUtil.getLanguageLevel(this))
 }
 
-private data class ForbiddenDependencyMatch(
-    val rule: PackageDependencyBanRule,
-    val targetQualifiedName: String,
-    val forbiddenPackagePattern: String,
-    val referenceKind: String,
-)
-
-private class CodeAccessReporter(
-    private val reporter: ViolationReporter,
+/**
+ * Matches accesses against the code access leaves of [rules]. Only an access whose name a leaf names is resolved, and
+ * an access that javac removes for a constant condition ([removedCode]) matches nothing.
+ */
+private class CodeAccessMatcher(
+    rules: List<NoClassesCodeAccessRule>,
+    private val removedCode: ConstantConditionBranches,
 ) {
-    private val observationsByClass = mutableMapOf<PsiClass, MutableMap<NoClassesCodeAccessRule, MutableList<CodeAccessObservation>>>()
+    private val leaves = rules.flatMap { rule -> rule.condition.codeAccessLeaves().distinct().map { rule to it } }
+    private val fieldAccessesByName = leaves
+        .mapNotNull { (rule, leaf) -> (leaf as? ConditionExpr.AccessField)?.let { rule to it } }
+        .groupBy { it.second.fieldName }
+    private val methodCallsByName = leaves
+        .mapNotNull { (rule, leaf) -> (leaf as? ConditionExpr.CallMethod)?.let { rule to it } }
+        .groupBy { it.second.methodName }
+    private val constructorCalls = leaves.mapNotNull { (rule, leaf) -> (leaf as? ConditionExpr.CallConstructor)?.let { rule to it } }
+    private val constructorCallsByClassName = constructorCalls.groupBy { (_, condition) ->
+        condition.ownerQualifiedName.substringAfterLast('.').substringAfterLast('$')
+    }
 
-    fun record(
-        rule: NoClassesCodeAccessRule,
-        condition: ConditionExpr,
-        element: PsiElement,
-        violation: ArchUnitViolation,
-    ) {
-        val sourceClass = PsiTreeUtil.getParentOfType(element, PsiClass::class.java) ?: return
-        val observations = observationsByClass
-            .getOrPut(sourceClass, ::mutableMapOf)
-            .getOrPut(rule, ::mutableListOf)
-        if (observations.none { it.condition == condition && it.element === element }) {
-            observations += CodeAccessObservation(condition, element, violation)
+    val isEmpty: Boolean get() = leaves.isEmpty()
+
+    fun fieldAccess(expression: PsiReferenceExpression): List<CodeAccessMatch> {
+        if (expression.parent is PsiMethodCallExpression) return emptyList()
+        val candidates = fieldAccessesByName[expression.referenceName] ?: return emptyList()
+        if (PsiTreeUtil.getParentOfType(expression, PsiImportStatement::class.java) != null) return emptyList()
+        val access = ExactCodeAccessEvaluator.resolveFieldAccess(expression) ?: return emptyList()
+        val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, access) }
+        if (matched.isEmpty() || removedCode.isRemoved(expression)) return emptyList()
+        val anchor = expression.referenceNameElement ?: expression
+        return matched.map { (rule, condition) ->
+            CodeAccessMatch(rule, condition, anchor, ArchUnitViolation.ForbiddenFieldAccess(rule, condition))
         }
+    }
 
-        val matchedConditions = observations.mapTo(mutableSetOf()) { it.condition }
-        val contributingConditions = rule.condition.contributingCodeAccessConditions(matchedConditions) ?: return
-        observations
-            .filter { !it.reported && it.condition in contributingConditions }
-            .forEach { observation ->
-                observation.reported = true
-                reporter.report(observation.element, observation.violation)
+    fun methodCall(expression: PsiMethodCallExpression): List<CodeAccessMatch> {
+        val anchor = expression.methodExpression.referenceNameElement ?: expression.methodExpression
+        val referenceName = expression.methodExpression.referenceName
+        if (referenceName == "this" || referenceName == "super") {
+            if (constructorCalls.isEmpty()) return emptyList()
+            val call = ExactCodeAccessEvaluator.resolveExplicitConstructorCall(expression) ?: return emptyList()
+            val matched = constructorCalls.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
+            if (matched.isEmpty() || removedCode.isRemoved(expression)) return emptyList()
+            return matched.map { (rule, condition) ->
+                CodeAccessMatch(rule, condition, anchor, ArchUnitViolation.ForbiddenConstructorCall(rule, condition))
             }
+        }
+        val candidates = methodCallsByName[referenceName] ?: return emptyList()
+        val call = ExactCodeAccessEvaluator.resolveMethodCall(expression) ?: return emptyList()
+        val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
+        if (matched.isEmpty() || removedCode.isRemoved(expression)) return emptyList()
+        return matched.map { (rule, condition) ->
+            CodeAccessMatch(rule, condition, anchor, ArchUnitViolation.ForbiddenMethodCall(rule, condition))
+        }
+    }
+
+    fun newExpression(expression: PsiNewExpression): List<CodeAccessMatch> {
+        if (expression.anonymousClass != null) return emptyList()
+        val classReference = expression.classReference ?: return emptyList()
+        val candidates = constructorCallsByClassName[classReference.referenceName] ?: return emptyList()
+        val call = ExactCodeAccessEvaluator.resolveNewExpression(expression) ?: return emptyList()
+        val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
+        if (matched.isEmpty() || removedCode.isRemoved(expression)) return emptyList()
+        val anchor = classReference.referenceNameElement ?: classReference
+        return matched.map { (rule, condition) ->
+            CodeAccessMatch(rule, condition, anchor, ArchUnitViolation.ForbiddenConstructorCall(rule, condition))
+        }
+    }
+
+    /**
+     * The matches of the accesses in the own code of [aClass], in source order: its members, initializers, and
+     * lambdas, but not nested, local, or anonymous classes, each of which is a class of its own, as in ArchUnit.
+     */
+    fun ownCodeMatches(aClass: PsiClass): List<CodeAccessMatch> {
+        val matches = mutableListOf<CodeAccessMatch>()
+        aClass.accept(
+            object : JavaRecursiveElementWalkingVisitor() {
+                override fun visitClass(visited: PsiClass) {
+                    if (visited === aClass) super.visitClass(visited)
+                }
+
+                override fun visitReferenceExpression(expression: PsiReferenceExpression) {
+                    matches += fieldAccess(expression)
+                    super.visitReferenceExpression(expression)
+                }
+
+                override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
+                    matches += methodCall(expression)
+                    super.visitMethodCallExpression(expression)
+                }
+
+                override fun visitNewExpression(expression: PsiNewExpression) {
+                    matches += newExpression(expression)
+                    super.visitNewExpression(expression)
+                }
+            },
+        )
+        return matches
     }
 }
 
-private data class CodeAccessObservation(
+/** An access that matches the code access leaf [condition] of [rule], with the warning to register on [anchor]. */
+private data class CodeAccessMatch(
+    val rule: NoClassesCodeAccessRule,
     val condition: ConditionExpr,
-    val element: PsiElement,
+    val anchor: PsiElement,
     val violation: ArchUnitViolation,
-    var reported: Boolean = false,
 )
 
 private fun LiveArchRule.isEnabledBy(
     settings: ArchUnitLensSettingsState,
 ): Boolean = when (this) {
-    is ClassNameSuffixRule -> settings.classNamingRulesEnabled
     // The selector only narrows which classes are checked; the conditions decide which family a rule belongs to.
     is ClassConventionRule -> condition.isEnabledBy(settings)
     is PackageDependencyBanRule -> settings.dependencyRulesEnabled
-    is ForbiddenAnnotationRule,
-    is AnnotationExclusivityRule,
-    is ClassMetaAnnotationRule,
-    is MethodMetaAnnotationRule,
-    -> settings.annotationRulesEnabled
     is MemberConventionRule -> settings.memberDeclarationRulesEnabled
-    is InterfaceNamingRule -> settings.interfaceRulesEnabled
     is NoClassesCodeAccessRule -> settings.dependencyRulesEnabled
 }
 
@@ -664,6 +644,13 @@ private fun ConditionExpr.codeAccessLeaves(): List<ConditionExpr> = when (this) 
     is ConditionExpr.And -> left.codeAccessLeaves() + right.codeAccessLeaves()
     is ConditionExpr.Or -> left.codeAccessLeaves() + right.codeAccessLeaves()
     else -> listOf(this)
+}
+
+/** True when [this] is violated only by several accesses together, which an `andShould` leaf anywhere in it requires. */
+private fun ConditionExpr.combinesCodeAccesses(): Boolean = when (this) {
+    is ConditionExpr.And -> true
+    is ConditionExpr.Or -> left.combinesCodeAccesses() || right.combinesCodeAccesses()
+    else -> false
 }
 
 private fun ConditionExpr.contributingCodeAccessConditions(matched: Set<ConditionExpr>): Set<ConditionExpr>? = when (this) {
@@ -683,7 +670,7 @@ private fun ConditionExpr.contributingCodeAccessConditions(matched: Set<Conditio
     else -> null
 }
 
-private fun ConditionExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Boolean = when (this) {
+internal fun ConditionExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Boolean = when (this) {
     is ConditionExpr.Leaf -> false
     is ConditionExpr.BeAnnotatedWith -> settings.annotationRulesEnabled
     is ConditionExpr.ResideInPackages,

@@ -8,16 +8,21 @@ import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.settings.ArchUnitLensProjectSettings
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.io.File
 import java.nio.file.Path
 
 /**
- * Pins which rule family setting of Settings | Tools | ArchUnit Lens turns each rule off: the eight shapes that the
- * exact handlers make live, and three convention rules with the meaning of an exact shape. Each rule has one file
- * that violates it and no other rule, and each setting is turned off on its own.
+ * The table of which rules each combination of the rule family settings of Settings | Tools | ArchUnit Lens leaves
+ * warning: the eight shapes that the exact handlers make live, three convention rules with the meaning of an exact
+ * shape, and a convention rule whose conditions belong to two families. Each rule has one file that violates it and no
+ * other rule. The conditions of a rule decide its family, its `that()` selector never does, and a rule whose conditions
+ * belong to several families needs each of them on. A class rule with `orShould()` is metadata-only, so the verdict for
+ * `orShould()` is pinned by [ConditionFamilySettingsTest].
  */
 class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
     private lateinit var violatingFiles: Map<String, VirtualFile>
@@ -25,6 +30,7 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         useDefaultSettingsUntilDisposed(testRootDisposable)
+        useDefaultProjectSettingsUntilDisposed(project, testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
         val files = javaSources.associate { source -> source.nameWithoutExtension to addToFixture(source) }
@@ -32,30 +38,50 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
         myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("archrules/ruleFamilySettings.java"))
     }
 
-    fun testEachRuleIsTurnedOffOnlyByItsRuleFamilySettings() {
+    fun testRulesThatWarnForEachCombinationOfRuleFamilySettings() {
         val liveRules = project.service<ArchRuleProjectService>().discoveries().filter { it.liveRule != null }.map { it.ruleName }
-        assertEquals(EXPECTED_DISABLING_SETTINGS.keys, liveRules.toSet())
-
-        assertEquals(
-            "With every setting enabled, each file must warn for its own rule only",
-            violatingFiles.mapValues { (rule, _) -> setOf(rule) },
-            violatingFiles.mapValues { (_, file) -> warnedRules(file) },
-        )
+        assertEquals(REQUIRED_FAMILIES.keys, liveRules.toSet())
+        // The cases the settings page and the documents describe.
+        assertEquals(setOf(RuleFamilySetting.ANNOTATION), REQUIRED_FAMILIES.getValue("twin_forbidden_annotation"))
+        assertEquals(setOf(RuleFamilySetting.ANNOTATION, RuleFamilySetting.CLASS_NAMING), REQUIRED_FAMILIES.getValue("two_families_and"))
 
         val settings = service<ArchUnitLensSettings>()
-        val disablingSettings = violatingFiles.keys.associateWith { mutableSetOf<RuleFamilySetting>() }
-        RuleFamilySetting.entries.forEach { setting ->
-            settings.loadState(ArchUnitLensSettingsState().also(setting.disable))
-            violatingFiles.forEach { (rule, file) ->
-                val warned = warnedRules(file)
-                assertTrue("$setting off: ${file.name} warns for other rules: $warned", (warned - rule).isEmpty())
-                if (rule !in warned) disablingSettings.getValue(rule) += setting
-            }
+        val families = RuleFamilySetting.entries
+        val rows = listOf(emptySet<RuleFamilySetting>()) +
+            families.map { setOf(it) } +
+            families.flatMapIndexed { index, first -> families.drop(index + 1).map { second -> setOf(first, second) } } +
+            listOf(families.toSet())
+        rows.forEach { off ->
+            settings.loadState(applicationState(off))
+            // The row without a family switched off is the control of every cell without a warning.
+            assertEquals("Switched off: $off", expectedWarnings(off), observedWarnings())
         }
-        settings.loadState(ArchUnitLensSettingsState())
-
-        assertEquals(EXPECTED_DISABLING_SETTINGS, disablingSettings)
     }
+
+    fun testProjectValuesDecideWhichRulesWarnOnlyWhileTheProjectUsesThem() {
+        val projectSettings = project.service<ArchUnitLensProjectSettings>()
+        val classNamingOff = setOf(RuleFamilySetting.CLASS_NAMING)
+
+        projectSettings.update { it.classNamingRulesEnabled = false }
+        assertEquals("Project values not used", expectedWarnings(emptySet()), observedWarnings())
+
+        projectSettings.update { it.useProjectSettings = true }
+        assertEquals("Project values used", expectedWarnings(classNamingOff), observedWarnings())
+
+        service<ArchUnitLensSettings>().loadState(applicationState(setOf(RuleFamilySetting.ANNOTATION)))
+        assertEquals("Application values replaced by the project values", expectedWarnings(classNamingOff), observedWarnings())
+
+        projectSettings.update { it.useProjectSettings = false }
+        assertEquals("Project values no longer used", expectedWarnings(setOf(RuleFamilySetting.ANNOTATION)), observedWarnings())
+    }
+
+    private fun applicationState(off: Set<RuleFamilySetting>): ArchUnitLensSettingsState = ArchUnitLensSettingsState().also { state -> off.forEach { it.disable(state) } }
+
+    private fun expectedWarnings(off: Set<RuleFamilySetting>): Map<String, Set<String>> = violatingFiles.mapValues { (rule, _) ->
+        if ((REQUIRED_FAMILIES.getValue(rule) intersect off).isEmpty()) setOf(rule) else emptySet()
+    }
+
+    private fun observedWarnings(): Map<String, Set<String>> = violatingFiles.mapValues { (_, file) -> warnedRules(file) }
 
     private fun warnedRules(file: VirtualFile): Set<String> {
         myFixture.configureFromExistingVirtualFile(file)
@@ -98,21 +124,23 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
             "twin_forbidden_annotation" to "Account",
             "twin_interface_naming" to "PaymentPort",
             "twin_method_meta_annotation" to "LegacyApi",
+            "two_families_and" to "Ledger",
         )
 
         /** An exact shape follows its rule type, a convention class rule needs the family of every condition leaf. */
-        val EXPECTED_DISABLING_SETTINGS = mapOf(
+        val REQUIRED_FAMILIES = mapOf(
             "exact_suffix" to setOf(RuleFamilySetting.CLASS_NAMING),
             "exact_forbidden_annotation" to setOf(RuleFamilySetting.ANNOTATION),
             "exact_annotation_exclusivity" to setOf(RuleFamilySetting.ANNOTATION),
             "exact_interface_naming" to setOf(RuleFamilySetting.INTERFACE),
             "exact_class_meta_annotation" to setOf(RuleFamilySetting.ANNOTATION),
-            "exact_method_meta_annotation" to setOf(RuleFamilySetting.ANNOTATION),
+            "exact_method_meta_annotation" to setOf(RuleFamilySetting.MEMBER_DECLARATION),
             "exact_dependency_ban" to setOf(RuleFamilySetting.DEPENDENCY),
             "exact_code_access" to setOf(RuleFamilySetting.DEPENDENCY),
             "twin_forbidden_annotation" to setOf(RuleFamilySetting.ANNOTATION),
             "twin_interface_naming" to setOf(RuleFamilySetting.INTERFACE),
             "twin_method_meta_annotation" to setOf(RuleFamilySetting.MEMBER_DECLARATION),
+            "two_families_and" to setOf(RuleFamilySetting.ANNOTATION, RuleFamilySetting.CLASS_NAMING),
         )
     }
 }

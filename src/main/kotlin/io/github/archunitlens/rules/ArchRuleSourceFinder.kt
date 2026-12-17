@@ -40,16 +40,25 @@ object ArchRuleSourceFinder {
      * Only a `static final` field declared as `ArchRule` whose initializer is a method call chain becomes an
      * [ArchRuleSource]; every other shape becomes an [UnsupportedArchTestSource]. Those are reported only when the
      * annotation resolves to ArchUnit's `@ArchTest`, so an unresolved or unrelated annotation adds nothing beyond the
-     * evaluable fields it was always read from.
+     * evaluable fields it was always read from. [scanFile] also counts the members that this leaves out.
      */
-    fun findInFile(file: PsiFile): List<ArchTestSource> = PsiTreeUtil.findChildrenOfAnyType(file, PsiField::class.java, PsiMethod::class.java)
-        .mapNotNull(::sourceOf)
+    fun findInFile(file: PsiFile): List<ArchTestSource> = scanFile(file).sources
 
-    private fun sourceOf(member: PsiMember): ArchTestSource? {
+    /** [findInFile] together with the count of each kind of `@ArchTest` member it leaves out. */
+    internal fun scanFile(file: PsiFile): ArchTestScan {
+        val results = PsiTreeUtil.findChildrenOfAnyType(file, PsiField::class.java, PsiMethod::class.java).mapNotNull(::scanMember)
+        return ArchTestScan(
+            sources = results.mapNotNull { (it as? MemberScan.Found)?.source },
+            archIgnoredMembers = results.count { it == MemberScan.ArchIgnored },
+            unresolvedAnnotationMembers = results.count { it == MemberScan.UnresolvedAnnotation },
+        )
+    }
+
+    private fun scanMember(member: PsiMember): MemberScan? {
         if (member is PsiMethod && member.isConstructor) return null
         val annotation = member.modifierList?.annotations?.firstOrNull { it.isArchTestAnnotation() } ?: return null
         val ignoreReader = ExecutionFactsReader()
-        if (ignoreReader.isArchIgnored(member)) return null
+        if (ignoreReader.isArchIgnored(member)) return MemberScan.ArchIgnored
         val name = member.name ?: return null
         val field = member as? PsiField
         val shape = field?.unsupportedShape() ?: UnsupportedDeclarationShape.ARCH_TEST_METHOD.takeIf { member is PsiMethod }
@@ -58,23 +67,38 @@ object ArchRuleSourceFinder {
         val id = RuleId(declaringClass?.jvmBinaryName, if (member is PsiMethod) RuleMemberKind.METHOD else RuleMemberKind.FIELD, name)
         val declaringClassIgnored = declaringClass?.let(ignoreReader::isArchIgnored) == true
         if (field != null && shape == null) {
-            return ArchRuleSource(
-                id = id,
-                fieldPointer = SmartPointerManager.createPointer(field),
-                initializer = field.initializer ?: return null,
-                analyzeScope = analyzeScope,
-                declaringClassIgnored = declaringClassIgnored,
+            return MemberScan.Found(
+                ArchRuleSource(
+                    id = id,
+                    fieldPointer = SmartPointerManager.createPointer(field),
+                    initializer = field.initializer ?: return null,
+                    analyzeScope = analyzeScope,
+                    declaringClassIgnored = declaringClassIgnored,
+                ),
             )
         }
-        if (shape == null || !annotation.resolvesTo(ARCH_TEST_FQN)) return null
-        return UnsupportedArchTestSource(
-            id = id,
-            memberPointer = SmartPointerManager.createPointer(member),
-            shape = shape,
-            initializer = field?.initializer,
-            analyzeScope = analyzeScope,
-            declaringClassIgnored = declaringClassIgnored,
+        if (shape == null) return null
+        if (!annotation.resolvesTo(ARCH_TEST_FQN)) return MemberScan.UnresolvedAnnotation
+        return MemberScan.Found(
+            UnsupportedArchTestSource(
+                id = id,
+                memberPointer = SmartPointerManager.createPointer(member),
+                shape = shape,
+                initializer = field?.initializer,
+                analyzeScope = analyzeScope,
+                declaringClassIgnored = declaringClassIgnored,
+            ),
         )
+    }
+
+    private sealed interface MemberScan {
+        data class Found(val source: ArchTestSource) : MemberScan
+
+        /** The member carries `@ArchIgnore` itself, so ArchUnit does not run it. */
+        data object ArchIgnored : MemberScan
+
+        /** A form that is not evaluated, under an annotation that does not resolve to ArchUnit's `@ArchTest`; it cannot be listed. */
+        data object UnresolvedAnnotation : MemberScan
     }
 
     /** The first shape in [UnsupportedDeclarationShape] order that keeps this field from being evaluated, or `null`. */
@@ -151,3 +175,14 @@ object ArchRuleSourceFinder {
 
     private const val ARCH_RULE_FQN = "com.tngtech.archunit.lang.ArchRule"
 }
+
+/**
+ * What [ArchRuleSourceFinder.scanFile] found in one file: the [sources], and how many `@ArchTest` members it left out
+ * because they carry `@ArchIgnore` themselves ([archIgnoredMembers]) or are in a form that is not evaluated under an
+ * annotation that does not resolve to ArchUnit's `@ArchTest` ([unresolvedAnnotationMembers]).
+ */
+internal data class ArchTestScan(
+    val sources: List<ArchTestSource>,
+    val archIgnoredMembers: Int,
+    val unresolvedAnnotationMembers: Int,
+)

@@ -52,6 +52,9 @@
                 enabledByDefault="true"
                 level="WEAK WARNING"
                 implementationClass="io.github.archunitlens.inspections.ArchUnitLensSuppressionInspection"/>
+        <lang.inspectionSuppressor
+                language="JAVA"
+                implementationClass="io.github.archunitlens.inspections.PackageStatementSuppressor"/>
         <toolWindow
                 id="ArchUnit Lens"
                 anchor="right"
@@ -62,10 +65,16 @@
         <annotator
                 language="JAVA"
                 implementationClass="io.github.archunitlens.ui.ArchRuleUnevaluatedCallAnnotator"/>
-        <applicationConfigurable
+        <projectConfigurable
                 id="io.github.archunitlens.settings"
                 parentId="tools"
                 key="settings.display.name"
                 instance="io.github.archunitlens.settings.ArchUnitLensConfigurable"/>
     </extensions>
+
+    <projectListeners>
+        <listener
+                class="io.github.archunitlens.rules.ArchUnitLensModuleListener"
+                topic="com.intellij.openapi.project.ModuleListener"/>
+    </projectListeners>
 </idea-plugin>

@@ -7,7 +7,6 @@ import com.intellij.psi.PsiArrayInitializerMemberValue
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiClassType
-import com.intellij.psi.PsiCompiledElement
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiEnumConstant
 import com.intellij.psi.PsiExpression
@@ -34,20 +33,45 @@ enum class RuleMemberKind {
 }
 
 /**
+ * A class by its JVM binary name and the URL of the file that declares it. Two modules can each declare a class with
+ * the same binary name; each test run loads one of them, so the graph keeps them apart.
+ */
+internal data class ClassRef(
+    val binaryName: String,
+    val fileUrl: String,
+) : Comparable<ClassRef> {
+    override fun compareTo(other: ClassRef): Int = compareValuesBy(this, other, ClassRef::binaryName, ClassRef::fileUrl)
+
+    companion object {
+        /** The reference of [psiClass], or `null` for a class without a binary name or a file. */
+        fun of(psiClass: PsiClass): ClassRef? {
+            val binaryName = psiClass.jvmBinaryName ?: return null
+            val file = psiClass.containingFile?.originalFile?.virtualFile ?: return null
+            return ClassRef(binaryName, file.url)
+        }
+    }
+}
+
+/** The key of [member], declared in this class. */
+internal fun ClassRef.ruleKey(member: MemberFact): DeclaredRuleKey = DeclaredRuleKey(fileUrl, RuleId(binaryName, member.kind, member.name))
+
+/**
  * The scope an `@AnalyzeClasses` annotation asks for. [TestClassPackage] stands for empty `packages` and
  * `packagesOf`, which ArchUnit resolves to the package of the test class that runs, not of the class that declares
- * the annotation.
+ * the annotation; it keeps the annotation's import options.
  */
 internal sealed interface ScopeTemplate {
     data class Fixed(
         val scope: AnalyzeScope,
     ) : ScopeTemplate
 
-    data object TestClassPackage : ScopeTemplate
+    data class TestClassPackage(
+        val importOptions: Set<BuiltInImportOption> = emptySet(),
+    ) : ScopeTemplate
 
     fun resolveFor(testClassPackage: String): AnalyzeScope = when (this) {
         is Fixed -> scope
-        TestClassPackage -> AnalyzeScope.Packages(listOf(testClassPackage))
+        is TestClassPackage -> AnalyzeScope.Packages(listOf(testClassPackage), importOptions)
     }
 }
 
@@ -76,7 +100,7 @@ internal data class AnnotationFact(
 /** The class an `@ArchTest ArchTests` field includes through `ArchTests.in(...)`. */
 internal sealed interface InclusionTarget {
     data class Resolved(
-        val binaryName: String,
+        val target: ClassRef,
     ) : InclusionTarget
 
     /** The argument is not a class literal of a resolvable class. */
@@ -92,19 +116,20 @@ internal data class MemberFact(
 )
 
 /**
- * What the execution graph needs of one class. [superclass] and [interfaces] hold binary names in declaration
- * order, `null` for a supertype that does not resolve or, for [superclass], is not declared. [members] is empty for
- * library classes, whose rules are not discovered.
+ * What the execution graph needs of one class. [superclass] and [interfaces] hold the classes in declaration order,
+ * `null` for a supertype that does not resolve or, for [superclass], is not declared. [members] of a compiled class are
+ * read from its stub, so they hide same-name members of later supertypes; the class literal of an `ArchTests.in(...)`
+ * initializer is not in a class file, so its inclusions are [InclusionTarget.Unresolved].
  *
  * [archIgnored] tells whether the class's own annotations carry `@ArchIgnore`, directly or as a meta-annotation;
  * [passesOnArchIgnore] whether one of them is an `@Inherited` annotation that carries it, which subclasses see too.
  */
 internal data class ClassFacts(
-    val binaryName: String,
+    val ref: ClassRef,
     val packageName: String,
     val isInterface: Boolean,
-    val superclass: String?,
-    val interfaces: List<String?>,
+    val superclass: ClassRef?,
+    val interfaces: List<ClassRef?>,
     val annotations: List<AnnotationFact>,
     val members: List<MemberFact>,
     val archIgnored: Boolean,
@@ -125,20 +150,19 @@ internal class ExecutionFactsReader(
     private val consulted: MutableCollection<PsiElement> = ArrayList(),
 ) {
     fun read(psiClass: PsiClass): ClassFacts? {
-        val binaryName = psiClass.jvmBinaryName ?: return null
+        val ref = ClassRef.of(psiClass) ?: return null
         consulted += psiClass
-        val compiled = psiClass is PsiCompiledElement
         val superclassReference = if (psiClass.isInterface) null else psiClass.extendsList?.referenceElements?.firstOrNull()
         val interfaceReferences = (if (psiClass.isInterface) psiClass.extendsList else psiClass.implementsList)
             ?.referenceElements.orEmpty()
         return ClassFacts(
-            binaryName = binaryName,
+            ref = ref,
             packageName = PsiUtil.getPackageName(psiClass).orEmpty(),
             isInterface = psiClass.isInterface,
             superclass = superclassReference?.let(::resolveClassName),
             interfaces = interfaceReferences.map(::resolveClassName),
             annotations = psiClass.modifierList?.annotations.orEmpty().map(::annotationFact),
-            members = if (compiled) emptyList() else members(psiClass),
+            members = members(psiClass),
             archIgnored = isArchIgnored(psiClass),
             passesOnArchIgnore = !psiClass.isInterface && passesOnArchIgnore(psiClass),
             runsWithArchUnitRunner = psiClass.modifierList?.annotations.orEmpty().any(::isRunWithArchUnitRunner),
@@ -172,9 +196,9 @@ internal class ExecutionFactsReader(
         return archTestsInclusionTarget(initializer)
     }
 
-    private fun resolveClassName(reference: PsiJavaCodeReferenceElement): String? {
+    private fun resolveClassName(reference: PsiJavaCodeReferenceElement): ClassRef? {
         consulted += reference
-        return (reference.resolve() as? PsiClass)?.jvmBinaryName
+        return (reference.resolve() as? PsiClass)?.let(ClassRef::of)
     }
 
     private fun annotationFact(annotation: PsiAnnotation): AnnotationFact {
@@ -294,7 +318,7 @@ internal fun archTestsInclusionTarget(initializer: PsiExpression): InclusionTarg
     val argument = call.argumentList.expressions.singleOrNull()
         ?.let(PsiUtil::skipParenthesizedExprDown) as? PsiClassObjectAccessExpression
         ?: return InclusionTarget.Unresolved
-    val target = PsiUtil.resolveClassInClassTypeOnly(argument.operand.type)?.jvmBinaryName ?: return InclusionTarget.Unresolved
+    val target = PsiUtil.resolveClassInClassTypeOnly(argument.operand.type)?.let(ClassRef::of) ?: return InclusionTarget.Unresolved
     return InclusionTarget.Resolved(target)
 }
 
@@ -311,9 +335,9 @@ internal fun PsiAnnotation.isAnalyzeClassesAnnotation(): Boolean {
 }
 
 /**
- * The scope of one `@AnalyzeClasses` annotation. Nonempty `locations`, `importOptions`, or `classes`,
- * `wholeClasspath = true`, an unknown or repeated attribute, and a value that does not resolve give
- * [AnalyzeScope.Unknown].
+ * The scope of one `@AnalyzeClasses` annotation. Nonempty `locations` or `classes`, an `importOptions` class that is
+ * not one of [BuiltInImportOption] or does not resolve, `wholeClasspath = true`, an unknown or repeated attribute, and a
+ * value that does not resolve give [AnalyzeScope.Unknown].
  */
 internal fun PsiAnnotation.analyzeScopeTemplate(): ScopeTemplate {
     val unknown = ScopeTemplate.Fixed(AnalyzeScope.Unknown)
@@ -321,18 +345,28 @@ internal fun PsiAnnotation.analyzeScopeTemplate(): ScopeTemplate {
     if (attributes.any { it.name !in ANALYZE_CLASSES_ATTRIBUTES || it.value == null } || attributes.map { it.name }.distinct().size != attributes.size) {
         return unknown
     }
-    if (listOf("locations", "importOptions", "classes").any { !hasEmptyAttribute(it) }) return unknown
+    if (listOf("locations", "classes").any { !hasEmptyAttribute(it) }) return unknown
     val wholeClasspath = findDeclaredAttributeValue("wholeClasspath")
     if (wholeClasspath != null && wholeClasspath.constantValue() != false) return unknown
+    val importOptions = classLiteralValues("importOptions") { BuiltInImportOption.ofQualifiedName(it.qualifiedName) }?.toSet() ?: return unknown
 
-    val packages = packageValues("packages") { it.constantValue() as? String } ?: return unknown
-    val packagesOf = packageValues("packagesOf") { value ->
-        val classLiteral = value as? PsiClassObjectAccessExpression ?: return@packageValues null
-        val packageClass = PsiUtil.resolveClassInClassTypeOnly(classLiteral.operand.type) ?: return@packageValues null
-        (packageClass.containingFile as? PsiJavaFile)?.packageName
-    } ?: return unknown
+    val packages = attributeValues("packages") { it.constantValue() as? String } ?: return unknown
+    val packagesOf = classLiteralValues("packagesOf") { (it.containingFile as? PsiJavaFile)?.packageName } ?: return unknown
     val configured = (packages + packagesOf).distinct()
-    return if (configured.isEmpty()) ScopeTemplate.TestClassPackage else ScopeTemplate.Fixed(AnalyzeScope.Packages(configured))
+    return if (configured.isEmpty()) {
+        ScopeTemplate.TestClassPackage(importOptions)
+    } else {
+        ScopeTemplate.Fixed(AnalyzeScope.Packages(configured, importOptions))
+    }
+}
+
+/** What [extract] gives for each class literal of attribute [name], or `null` when one is not a resolvable class literal or gives `null`. */
+private fun <T : Any> PsiAnnotation.classLiteralValues(
+    name: String,
+    extract: (PsiClass) -> T?,
+): List<T>? = attributeValues(name) { value ->
+    val classLiteral = value as? PsiClassObjectAccessExpression ?: return@attributeValues null
+    PsiUtil.resolveClassInClassTypeOnly(classLiteral.operand.type)?.let(extract)
 }
 
 private fun PsiAnnotation.hasEmptyAttribute(name: String): Boolean {
@@ -340,10 +374,10 @@ private fun PsiAnnotation.hasEmptyAttribute(name: String): Boolean {
     return value is PsiArrayInitializerMemberValue && value.initializers.isEmpty()
 }
 
-private fun PsiAnnotation.packageValues(
+private fun <T : Any> PsiAnnotation.attributeValues(
     name: String,
-    extract: (PsiAnnotationMemberValue) -> String?,
-): List<String>? {
+    extract: (PsiAnnotationMemberValue) -> T?,
+): List<T>? {
     val value = findDeclaredAttributeValue(name) ?: return emptyList()
     val values = if (value is PsiArrayInitializerMemberValue) value.initializers.toList() else listOf(value)
     return values.map { extract(it) ?: return null }

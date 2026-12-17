@@ -38,11 +38,13 @@ The release lines are those of IntelliJ IDEA. Other IntelliJ-based IDEs that bun
 | Reflection | Not allowed as a way to reach API that differs between release lines. Plugin Verifier cannot see such calls. |
 | Compatibility layer | Raising `since-build` is considered first. A layer that is still needed records the release line that removes it. |
 
+The table applies to the API that the packaged plugin calls. The IDE scenario classes of the `performanceSmoke` source set, which are never packaged, may use the internal or experimental classes that `src/test/ide-scenarios/README.md` lists, and run only on the IDE release of the `intellijIdea(...)` target.
+
 ## Verification
 
 `./gradlew verifyPlugin` runs Plugin Verifier on the IDE builds that the `recommended()` set of the IntelliJ Platform Gradle Plugin selects: one recent build of every release line from `since-build`, pre-release builds included. The release workflow runs it before publishing, the Plugin Verification workflow runs it for every push to `main`, and the Scheduled Checks workflow runs it every week, so new IDE builds are verified without a change in the repository.
 
-The build fails on compatibility problems and on usages of internal, override-only, non-extendable, scheduled-for-removal, or experimental API. Deprecated API usages are reported without failing the build; each one must meet the deprecated API rule above.
+The build fails on compatibility problems, on usages of internal, override-only, non-extendable, scheduled-for-removal, or experimental API, and when Plugin Verifier says that the plugin probably cannot be enabled or disabled without an IDE restart. Deprecated API usages are reported without failing the build; each one must meet the deprecated API rule above.
 
 Tests run on the compile target for every pull request and push to `main`, and on the latest patch of every other supported release line in the weekly Scheduled Checks workflow. Those releases are the `platform-version` list in `.github/workflows/scheduled-checks.yml`, one release per line: a release line is added when it ships, its version is raised when a patch of the line ships, and the lines up to a raised `since-build` are removed. Pre-release builds are covered by the static checks of Plugin Verifier only.
 

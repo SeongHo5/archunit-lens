@@ -8,8 +8,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /** Chains with the call names of an exact handler shape that the shape rejects, and chains next to those shapes. */
-class ExactHandlerShapeReasons {
-    static final String SUFFIX = "Service";
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ExactHandlerShapeReasons {
+    static String suffix = "Service";
     static final String[] INFRA_PACKAGES = {"..infra.."};
 
     static Class<Entity> forbiddenAnnotation() {
@@ -23,8 +23,8 @@ class ExactHandlerShapeReasons {
             .should().dependOnClassesThat().resideInAnyPackage(INFRA_PACKAGES);
 
     // Class name suffix
-    @ArchTest static final ArchRule suffix_constant_reference = classes().that().resideInAPackage("..svc..")
-            .should().haveSimpleNameEndingWith(SUFFIX);
+    @ArchTest static final ArchRule suffix_field_reference = classes().that().resideInAPackage("..svc..")
+            .should().haveSimpleNameEndingWith(suffix);
     @ArchTest static final ArchRule suffix_invalid_identifier = classes().that().resideInAPackage("..svc...")
             .should().haveSimpleNameEndingWith("Service");
 

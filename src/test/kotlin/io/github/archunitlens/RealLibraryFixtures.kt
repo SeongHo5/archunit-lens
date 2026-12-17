@@ -23,6 +23,19 @@ object RealJdkProjectDescriptor : LightProjectDescriptor() {
 const val ARCHUNIT_JAR_PROPERTY = "archunitlens.oracle.archunitJar"
 
 /**
+ * System property that Gradle fills with the JAR of the ArchUnit release that the oracle compares with the reference
+ * version (#142). Like the reference JAR, it is only ever attached as a PSI library root.
+ */
+const val COMPARED_ARCHUNIT_JAR_PROPERTY = "archunitlens.oracle.comparedArchUnitJar"
+
+/** The JAR that the system property [name] names, failing with a hint when the test does not run through Gradle. */
+fun oracleArchUnitJar(name: String): File {
+    val jar = File(checkNotNull(System.getProperty(name)) { "System property $name is not set. Run this test through Gradle: ./gradlew test" })
+    check(jar.isFile) { "The ArchUnit JAR $jar does not exist" }
+    return jar
+}
+
+/**
  * Attaches the JDK and the real ArchUnit JAR as a PSI library root.
  *
  * The JAR is the artifact that the oracle configuration already resolves. It is never on the test classpath

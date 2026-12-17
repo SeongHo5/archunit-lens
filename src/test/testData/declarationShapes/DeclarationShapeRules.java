@@ -13,7 +13,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
 // Every metadata-only member below selects the same classes as live_rule, so a member that became live would add a
 // warning on a service class whose name does not end with "Service".
-class DeclarationShapeRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class DeclarationShapeRules {
     private static final boolean STRICT = true;
 
     @ArchTest

@@ -10,8 +10,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-class ArchitectureRules {
-    static final String SUFFIX = "Service";
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
+    static String suffix = "Service";
 
     @ArchTest static final ArchRule exact_suffix = classes().that().resideInAPackage("..svc..")
             .should().haveSimpleNameEndingWith("Service");
@@ -44,5 +44,5 @@ class ArchitectureRules {
     @ArchTest static final ArchRule convention_outside_package_selector = classes().that().resideOutsideOfPackage("..svc..")
             .should().haveSimpleNameEndingWith("Service");
     @ArchTest static final ArchRule unsupported_package_selector = classes().that().resideInAPackage("..svc..")
-            .should().haveSimpleNameEndingWith(SUFFIX);
+            .should().haveSimpleNameEndingWith(suffix);
 }

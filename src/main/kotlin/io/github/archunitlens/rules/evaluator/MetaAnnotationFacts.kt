@@ -3,6 +3,7 @@ package io.github.archunitlens.rules.evaluator
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiModifierListOwner
+import com.intellij.psi.PsiPackageStatement
 import io.github.archunitlens.rules.jvmBinaryName
 
 /** Matches only annotation paths that the compiler retains in class files as declaration annotations, including direct matches. */
@@ -12,7 +13,11 @@ internal object MetaAnnotationFacts {
         return matches(declared, qualifiedName, mutableSetOf())
     }
 
-    fun matches(owner: PsiModifierListOwner, qualifiedName: String): Boolean? = DeclarationAnnotationFacts.of(owner)
+    fun matches(owner: PsiModifierListOwner, qualifiedName: String): Boolean? = matchesAny(DeclarationAnnotationFacts.of(owner), qualifiedName)
+
+    fun matches(packageStatement: PsiPackageStatement, qualifiedName: String): Boolean? = matchesAny(DeclarationAnnotationFacts.of(packageStatement), qualifiedName)
+
+    private fun matchesAny(declared: List<DeclarationAnnotation>, qualifiedName: String): Boolean? = declared
         .map { matches(it, qualifiedName, mutableSetOf()) }
         .anyMatch()
 

@@ -22,24 +22,44 @@ roots remain metadata-only; helper bodies are never interpreted.
 </p>
 <p>
 The canonical support contract lives in <code>docs/rule-support-matrix.md</code>. Current live-warning
-families include package dependency bans for explicit imports and resolved Java references, class suffix rules, forbidden annotations,
+families include package dependency bans, class suffix rules, forbidden annotations,
 annotation exclusivity, typed class conventions over annotation/meta-annotation/package/suffix/interface/enum/record/final-modifier facts, QueryMapper-style interface rules,
 literal class/method meta-annotation rules, and positive method/constructor declaration conventions for private constructors,
-static methods, and resolved exact raw return types, plus statically decidable negative
+static methods, resolved exact raw return types, and forbidden meta-annotations of methods, plus statically decidable negative
 <code>noFields()</code>/<code>noMethods()</code> annotation, name, modifier, and declaring-class rules. Negative polarity is applied once
 to the complete supported condition tree. Exact <code>noClasses()</code> field accesses, signature-aware method calls, and constructor
 accesses are also supported. Inlined primitive/String constant reads are excluded; enum constant reads, other nonconstant reads and explicit writes remain detectable.
 Declaration initializer writes are not synthesized from PSI. Source non-static member constructors include the immediately enclosing class type as the first JVM parameter.
 Compiled inner constructor signatures that cannot be proven produce no warning. As in ArchUnit, class and member rules also evaluate what javac generates
-from mandated forms: implicit default constructors, enum <code>values()</code>/<code>valueOf(String)</code>, record canonical constructors, accessors,
-component fields, and <code>equals</code>/<code>hashCode</code>/<code>toString</code>, anonymous classes, and the <code>package-info</code> class of an annotated package.
+from mandated forms: implicit default constructors (also of local classes), enum <code>values()</code>/<code>valueOf(String)</code>, record canonical constructors, accessors,
+component fields, and <code>equals</code>/<code>hashCode</code>/<code>toString</code>, anonymous classes and their constructors, and the <code>package-info</code> class of an annotated package with its annotations.
 Compiler-synthesized members such as <code>$values()</code>, <code>$VALUES</code>, and lambda methods are not evaluated. Class predicate <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, and left-associative
 code-access <code>andShould()</code>/<code>orShould()</code> are live only when every leaf is exact, statically supported, and resolved.
 </p>
 <p>
+Package dependency bans warn where ArchUnit 1.4.1 reads a dependency from the class file: supertypes; field, return,
+parameter, and <code>throws</code> types with the classes in their type arguments; type parameter bounds; retained
+annotations and their member values; field accesses, calls, and method references with the owner javac records;
+<code>instanceof</code> checks and class literals; and the calls javac generates for try-with-resources, enhanced
+<code>for</code>, enum <code>switch</code>, and record patterns. With ArchUnit 1.5.0 or later on the classpath of the module
+whose test class runs the rule, the type of a <code>catch</code> clause counts as well, for a <code>try</code> statement that
+starts its line and whose body starts with code that javac gives a line number. Accesses are highlighted on the accessed name, other
+dependencies on the type that causes them. Imports, Javadoc, local variable types, casts, type arguments in code, inlined
+constants, array creation, a class's references to itself, and calls and field accesses whose arguments fit no
+declaration, whose target is not accessible, or that use an instance member from a static context produce no warning,
+because ArchUnit does not see them. Neither does code that javac removes for a constant condition, for package dependency
+bans and exact access rules alike: the <code>if</code> branch and the <code>?:</code> operand that a constant condition
+does not select, and the right operand of <code>&amp;&amp;</code> after a constant <code>false</code> and of
+<code>||</code> after a constant <code>true</code>. The same holds where javac's code generator skips code after a constant
+operand of a condition that is not a constant expression, such as the body of <code>if (call() &amp;&amp; DEBUG)</code>, the
+operand after <code>call() &amp;&amp; false</code>, and the body and update of a <code>while</code> or <code>for</code> loop with such
+a condition; the operands before the constant still warn. Any other condition that is not a constant expression keeps the
+warning.
+</p>
+<p>
 Class selectors and conditions on the simple name (<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>,
 <code>haveSimpleNameContaining</code>) and on the fully qualified name (<code>haveFullyQualifiedName</code>, <code>haveNameMatching</code>),
-and their negations, take one string literal and use the names that ArchUnit reads from the class file: the simple name of an
+and their negations, take one string literal or String constant and use the names that ArchUnit reads from the class file: the simple name of an
 anonymous class is empty, and the fully qualified name is the binary name, such as <code>com.example.Outer$Nested</code>.
 A top-level class whose name contains <code>$</code> gets no simple-name warning, and local and anonymous classes and the classes
 inside them get no full-name warning, because the source does not determine those names. A pattern that is not a valid Java
@@ -79,15 +99,32 @@ target but whose <code>extends</code>/<code>implements</code> hierarchy has an u
 <p>
 Package scope combines literal/Java constant <code>@AnalyzeClasses(packages = ...)</code> and resolved
 <code>packagesOf</code> class literals. A bare annotation or empty arrays use the package of the test class that runs the rule.
-Unresolved scope entries, nonempty location providers/import options/individual classes, and whole-classpath imports
-keep the whole rule metadata-only; project providers and options are never executed.
+Unresolved scope entries, nonempty location providers/individual classes, a user-defined or unresolved import option,
+and whole-classpath imports keep the whole rule metadata-only; project providers and options are never executed.
+</p>
+<p>
+ArchUnit's built-in import options (<code>ImportOption.DoNotIncludeTests</code>, <code>OnlyIncludeTests</code>,
+<code>DoNotIncludeGradleTestFixtures</code>, <code>DoNotIncludeJars</code>, <code>DoNotIncludeArchives</code>, and
+<code>DoNotIncludePackageInfos</code>) are applied from the source root of the file instead: ArchUnit decides them from the
+location of the class file, so a file warns only where every build (Maven, Gradle, IntelliJ IDEA's own build) and the
+module's output directory in the project model put its classes at a location the options include, under the patterns of ArchUnit 1.4.1 and 1.5. A file in
+<code>src/test/java</code> gets no warning under <code>DoNotIncludeTests</code>, a file in <code>src/main/java</code> none under
+<code>OnlyIncludeTests</code>, and a file in another test source set, such as <code>src/integrationTest/java</code>, or in a
+source root outside the <code>src/&lt;source set&gt;/&lt;language&gt;</code> layout, none under either. Under
+<code>DoNotIncludeJars</code> or <code>DoNotIncludeArchives</code>, only files of the test class's own build project warn,
+because another one can be on the test classpath as a JAR. The Rule Overview shows the options with the scope.
 </p>
 <p>
 A rule applies in the union of the scopes of the test classes that run it, as ArchUnit's JUnit 5 engine runs them:
 classes with <code>@AnalyzeClasses</code> placed directly or as a runtime-retained meta-annotation run their own rules,
 the rules they inherit from superclasses and interfaces, and the rules of classes they include through
-<code>@ArchTest ArchTests</code> fields. A test class whose scope cannot be proven adds nothing; a rule that no test class runs keeps
-the scope of the <code>@AnalyzeClasses</code> on its own class, or all packages. The Rule Overview lists each test class that runs a rule.
+<code>@ArchTest ArchTests</code> fields. A test class imports only the classes on the test runtime classpath of its module, so its rules
+warn only in files of that module and of the modules it depends on. A test class whose scope or module cannot be proven adds nothing; a rule for which ArchUnit Lens finds no
+test class that runs it is not evaluated, because ArchUnit runs an <code>@ArchTest</code> member only from a class with
+<code>@AnalyzeClasses</code>, and the Rule Overview lists it as execution path unconfirmed. Test classes are read from the project's Java
+sources only, not from Kotlin or compiled classes, and a class that could reach <code>@AnalyzeClasses</code> only through an annotation that does not resolve runs nothing. To have such a rule evaluated, extend its class or include it through an
+<code>@ArchTest ArchTests.in(...)</code> field from a Java test class with <code>@AnalyzeClasses</code>, or annotate its class with
+<code>@AnalyzeClasses</code>, which makes it a test class of its own that ArchUnit also runs with that scope. The Rule Overview lists each test class that runs a rule.
 </p>
 <p>
 Trailing <code>because(...)</code>, <code>as(...)</code>, and <code>allowEmptyShould(...)</code> calls, in any order and count,
@@ -97,13 +134,22 @@ rule text, <code>as(...)</code> replaces the description, so only <code>because<
 provide the reason. A modifier followed by any other call keeps the whole rule metadata-only.
 </p>
 <p>
+Wherever a supported DSL method takes a String, such as a package identifier, a name, a suffix, a regular expression, or a
+type name, a compile-time constant expression is read like the same string literal: a <code>static final String</code>
+constant of the rule class, of another class, or of a library, and a concatenation of constants. A method call, a
+non-<code>final</code> field, or a <code>final</code> field whose initializer is not constant keeps the rule metadata-only
+with a reason that names the argument. Editing a constant, also in another file, re-evaluates the rule, and while the project
+is being indexed these rules report nothing. The description of <code>as(...)</code> is read only from a literal.
+</p>
+<p>
 When several rules report the same requirement on the same element, they share one warning that names every rule, shows
 the requirement once and the reason of each rule after its name, and offers navigation to each rule.
 </p>
 <p>
-A forbidden annotation or meta-annotation of a <code>classes()</code> rule, or of a <code>noFields()</code>/<code>noMethods()</code>
-rule whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
-quick fix can remove it. Other warnings, such as those of a member rule with more than one condition, stay on the name. A rename
+A forbidden annotation or meta-annotation of a <code>classes()</code> rule, the annotation of a <code>noClasses()</code> rule whose only condition is
+<code>beAnnotatedWith(...)</code>, a forbidden meta-annotation of a <code>methods()</code> rule, or that of a <code>noFields()</code>/<code>noMethods()</code> rule
+whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
+quick fix can remove it. Other warnings, such as those of a <code>noFields()</code>/<code>noMethods()</code> rule with more than one condition, stay on the name. A rename
 or removal is offered only when applying it cannot make another condition of the same rule fail, and a warning that several
 rules share offers only the fixes that every rule offers.
 </p>

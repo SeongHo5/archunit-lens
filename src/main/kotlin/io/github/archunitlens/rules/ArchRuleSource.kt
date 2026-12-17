@@ -74,6 +74,7 @@ data class UnsupportedArchTestSource(
  * one execution path the plugin can prove imports that class.
  */
 sealed interface AnalyzeScope {
+    /** Whether a class of [packageName] can be imported; the import options of [Packages] decide per file. */
     fun includes(packageName: String): Boolean
 
     companion object {
@@ -81,13 +82,17 @@ sealed interface AnalyzeScope {
          * Combines the scopes of a rule's execution paths: [All] absorbs every other scope, [Packages] scopes join
          * their package lists, and [Unknown] proves nothing, so it adds no package (`Unknown ∪ P = P`). Only when every
          * path is [Unknown] is the result [Unknown], which keeps the rule metadata-only. [scopes] must not be empty.
+         *
+         * The import options stay only when every [Packages] scope has the same ones. Whether a file is imported is
+         * decided per execution path with that path's own scope, so a union never widens or narrows what a path imports.
          */
         fun union(scopes: Collection<AnalyzeScope>): AnalyzeScope {
             require(scopes.isNotEmpty()) { "union of no scopes" }
             if (All in scopes) return All
             val packages = scopes.filterIsInstance<Packages>()
             if (packages.isEmpty()) return Unknown
-            return Packages(packages.flatMap(Packages::packageNames).distinct())
+            val importOptions = packages.map(Packages::importOptions).distinct().singleOrNull().orEmpty()
+            return Packages(packages.flatMap(Packages::packageNames).distinct(), importOptions)
         }
     }
 
@@ -100,7 +105,14 @@ sealed interface AnalyzeScope {
         override fun includes(packageName: String): Boolean = false
     }
 
-    data class Packages(val packageNames: List<String>) : AnalyzeScope {
+    /**
+     * The classes of [packageNames] that every one of [importOptions] includes. The options filter by the location of a
+     * class file, so [includes] answers for the package only, and `FileContext.isIncludedBy` decides for a file.
+     */
+    data class Packages(
+        val packageNames: List<String>,
+        val importOptions: Set<BuiltInImportOption> = emptySet(),
+    ) : AnalyzeScope {
         override fun includes(packageName: String): Boolean = packageNames.any { configured ->
             configured.isEmpty() || packageName == configured || packageName.startsWith("$configured.")
         }

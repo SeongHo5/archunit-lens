@@ -1,0 +1,6 @@
+AnonymousBoth.java:9 | counter | ArchUnit rule violation: ArchitectureRules.no_Util_counter_and_reset\nForbidden field access: com.example.util.Util.counter | Go to ArchUnit rule 'ArchitectureRules.no_Util_counter_and_reset'
+AnonymousBoth.java:13 | reset | ArchUnit rule violation: ArchitectureRules.no_Util_counter_and_reset\nForbidden method call: com.example.util.Util.reset() | Go to ArchUnit rule 'ArchitectureRules.no_Util_counter_and_reset'
+EnumBodyBoth.java:9 | counter | ArchUnit rule violation: ArchitectureRules.no_Util_counter_and_reset\nForbidden field access: com.example.util.Util.counter | Go to ArchUnit rule 'ArchitectureRules.no_Util_counter_and_reset'
+EnumBodyBoth.java:10 | reset | ArchUnit rule violation: ArchitectureRules.no_Util_counter_and_reset\nForbidden method call: com.example.util.Util.reset() | Go to ArchUnit rule 'ArchitectureRules.no_Util_counter_and_reset'
+LambdaBoth.java:7 | reset | ArchUnit rule violation: ArchitectureRules.no_Util_counter_and_reset\nForbidden method call: com.example.util.Util.reset() | Go to ArchUnit rule 'ArchitectureRules.no_Util_counter_and_reset'
+LambdaBoth.java:8 | counter | ArchUnit rule violation: ArchitectureRules.no_Util_counter_and_reset\nForbidden field access: com.example.util.Util.counter | Go to ArchUnit rule 'ArchitectureRules.no_Util_counter_and_reset'

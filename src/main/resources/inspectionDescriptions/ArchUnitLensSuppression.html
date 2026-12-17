@@ -15,12 +15,16 @@ suppress <code>ArchUnitLensSuppression</code> or turn this inspection off to hid
 <p>
 It reports only the forms that suppress in Java: the id in the first attribute of <code>@SuppressWarnings</code> (a string literal,
 a string constant, an element of an array, or a comma-separated list) on a class, method, field, local variable, parameter, or record
-component; the id in a <code>//noinspection</code> line comment directly before a statement; and the id in the first
+component; the id in a <code>//noinspection</code> line comment directly before a statement or before the <code>package</code>
+statement of <code>package-info.java</code>; and the id in the first
 <code>@noinspection</code> tag of the doc comment of a class (also a local class), method, or field. An annotation on a parameter covers
 the parameter declaration only, not the method body. A <code>@SuppressWarnings</code> in <code>package-info.java</code> or on a type
 parameter and a <code>//noinspection</code> comment before a class or member suppress nothing and are not reported, nor are a block
-comment, another id, and <code>ALL</code>; <code>ALL</code> also hides this notice. No form reaches a warning on an <code>import</code>
-statement or on the <code>package</code> statement, because they lie outside every declaration. <code>@Generated</code> on an enclosing
+comment, another id, and <code>ALL</code>; <code>ALL</code> also hides this notice. A warning on the <code>package</code>
+statement cannot be hidden with <code>@SuppressWarnings</code>; the action <b>Suppress for package statement</b> writes the
+<code>//noinspection ArchUnitLens</code> comment before it, which hides the warning on every supported version and is reported.
+From IntelliJ IDEA 2026.2 a <code>/** @noinspection ArchUnitLens */</code> doc comment before the package statement hides it too,
+and is reported there (#327). An <code>import</code> statement gets no warning. <code>@Generated</code> on an enclosing
 declaration or on the package suppresses every inspection, ArchUnit Lens included, and gets no notice. Only Java files under production
 or test source roots are inspected, the same files as the <b>ArchUnit Lens</b> inspection.
 </p>

@@ -16,9 +16,15 @@ import com.intellij.psi.util.ClassUtil
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ARCHUNIT_JAR_PROPERTY
+import io.github.archunitlens.COMPARED_ARCHUNIT_JAR_PROPERTY
 import io.github.archunitlens.RealJdkProjectDescriptor
+import io.github.archunitlens.oracleArchUnitJar
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.registerTestJdk
+import io.github.archunitlens.testing.withJarLibrary
+import io.github.archunitlens.testing.withSdk
 import java.io.File
 import java.nio.file.Path
 
@@ -81,24 +87,59 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     }
 
     /**
-     * Pins which javac version ArchUnit Lens agrees with for every row of the version table. Lens gives one verdict
-     * per rule and class, so the verdict is compared with the oracle verdict of each javac version.
+     * Pins which javac version ArchUnit Lens agrees with for every row of the version table. Lens reads the javac version
+     * from the module SDK (#142), so each row is evaluated once per javac version, with a module SDK that reports that
+     * version, and compared with the oracle verdict of that version.
      */
     fun testLensMatchesTheJavacVersionsListedInTheVersionTable() {
         val table = JavacMatrix.parseTable(versionTableFile.readLines())
         val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
-        val lensViolations = table.map { it.scenario }.distinct().associateWith { id ->
-            val (violations, harnessProblems) = lensVerdicts(checkNotNull(scenarios[id]) { "$id is not an oracle scenario" })
-            assertTrue("$id: $harnessProblems", harnessProblems.isEmpty())
-            violations
+        val lensViolationsByJavac = JavacMatrix.VERSIONS.associateWith { version ->
+            val jdk = registerTestJdk(testRootDisposable, "JDK $version (test)", "java version \"$version.0.1\"")
+            module.withSdk(jdk) { lensViolationsOf(table.map { it.scenario }.distinct(), scenarios) }
         }
 
-        val failures = JavacMatrix.lensMatchFailures(table, lensViolations)
+        val failures = JavacMatrix.lensMatchFailures(table, lensViolationsByJavac)
 
         println("ArchUnit Lens against the javac versions of $JAVAC_MATRIX_TABLE:\n${JavacMatrix.summary(table)}")
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
         val partiallyMatched = table.any { it.lensMatchesJavac.isNotEmpty() && it.lensMatchesJavac.size < JavacMatrix.VERSIONS.size }
         assertTrue("$JAVAC_MATRIX_TABLE must hold a row that Lens matches for some javac versions only", partiallyMatched)
+        val followed = table.any { it.isVersionDependent && it.lensMatchesJavac == JavacMatrix.VERSIONS.toSet() }
+        assertTrue("$JAVAC_MATRIX_TABLE must hold a version-dependent row that Lens matches for every javac version", followed)
+    }
+
+    /**
+     * Pins which ArchUnit release ArchUnit Lens agrees with for every row of the ArchUnit version table (#142): each row
+     * is evaluated with the JAR of the reference and of the compared release as the module's ArchUnit library.
+     */
+    fun testLensMatchesTheArchUnitVersionsListedInTheVersionTable() {
+        val table = ArchUnitVersionMatrix.parseTable(archUnitVersionTableFile.readLines())
+        val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
+        val jars = mapOf(
+            ArchUnitRelease.REFERENCE to oracleArchUnitJar(ARCHUNIT_JAR_PROPERTY),
+            ArchUnitRelease.COMPARED to oracleArchUnitJar(COMPARED_ARCHUNIT_JAR_PROPERTY),
+        )
+        val lensViolationsByRelease = ArchUnitRelease.entries.associateWith { release ->
+            module.withJarLibrary(testRootDisposable, "ArchUnit", jars.getValue(release)) {
+                lensViolationsOf(table.map { it.scenario }.distinct(), scenarios)
+            }
+        }
+
+        val failures = ArchUnitVersionMatrix.lensMatchFailures(table, lensViolationsByRelease)
+
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        val followed = table.any { it.isVersionDependent && it.lensMatches == ArchUnitRelease.entries.toSet() }
+        assertTrue("${ArchUnitVersionMatrix.VERSION_TABLE_FILE} must hold a version-dependent row that Lens matches for both releases", followed)
+    }
+
+    private fun lensViolationsOf(
+        ids: List<String>,
+        scenarios: Map<String, OracleScenario>,
+    ): Map<String, Set<RuleClass>> = ids.associateWith { id ->
+        val (violations, harnessProblems) = lensVerdicts(checkNotNull(scenarios[id]) { "$id is not an oracle scenario" })
+        assertTrue("$id: $harnessProblems", harnessProblems.isEmpty())
+        violations
     }
 
     private fun scenarioFailures(
