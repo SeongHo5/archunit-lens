@@ -11,10 +11,8 @@
 # The class is a JVM binary name. A type parameter, which only ArchUnit Lens treats as a class, is
 # written as Owner<T>.
 
-# Package dependency bans: dependencies that only compiler-generated code holds (#251)
-dependencyBan/capturedVariableType | domain_must_not_depend_on_infrastructure | com.example.domain.CapturedVariableType$1 | archunit-only | #251: the anonymous class stores the captured variable in a synthetic field of its type
-dependencyBan/anonymousSuperConstructorParameter | domain_must_not_depend_on_infrastructure | com.example.domain.AnonymousSuperConstructorParameter$1 | archunit-only | #251: the anonymous class constructor takes the parameters of the superclass constructor
-dependencyBan/bridgeMethod | domain_must_not_depend_on_infrastructure | com.example.domain.InheritedBridge | archunit-only | #251: javac writes the bridge method accept(InfraThing) for an implementation that the class inherits and does not declare, which is not modeled
+# Package dependency bans: instanceof checks that javac keeps when it merges record pattern cases, which depend on
+# the javac version (#251, #142)
 dependencyBan/recordPatternSwitch | domain_must_not_depend_on_infrastructure | com.example.domain.NestedDifferentRecords | archunit-only | #251: javac merges the cases of the same record type but keeps the instanceof checks of their different nested record types
 dependencyBan/recordPatternSwitch | domain_must_not_depend_on_infrastructure | com.example.domain.UnconditionalFirstComponent | archunit-only | #251: javac stops merging the cases of the same record type at a first component that matches every value and keeps the instanceof checks of the second components
 
