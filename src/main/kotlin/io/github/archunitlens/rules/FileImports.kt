@@ -1,10 +1,14 @@
 package io.github.archunitlens.rules
 
+import com.intellij.openapi.externalSystem.ExternalSystemModulePropertyManager
 import com.intellij.openapi.module.Module
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.CompilerModuleExtension
+import com.intellij.openapi.roots.DependencyScope
+import com.intellij.openapi.roots.ExportableOrderEntry
 import com.intellij.openapi.roots.ModuleRootManager
+import com.intellij.openapi.roots.OrderEntry
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
@@ -205,6 +209,12 @@ private const val TEST_FIXTURES_SOURCE_SET = "testFixtures"
  * read from the order entries rather than from that scope, because IntelliJ IDEA 2026.3 keeps a module's cached scope
  * after the module is renamed: the scope then misses the module's own files and takes in the files of a module that is
  * later given the old name ([#336](https://github.com/SeongHo5/archunit-lens/issues/336)).
+ *
+ * The one entry left out is a [DependencyScope.PROVIDED] dependency of a module that the Gradle import created: the
+ * import gives that scope to a dependency that is on a source set's compile classpath and not on its runtime classpath,
+ * as `compileOnly` and `testCompileOnly` make it, and the Gradle test task does not load it. Maven's `provided` and the
+ * IDE's own `Provided` scope are on the test classpath of their builds, so they stay
+ * ([#332](https://github.com/SeongHo5/archunit-lens/issues/332)).
  */
 internal class ModuleClasspaths(private val project: Project) {
     private val sourceRootUrls = ConcurrentHashMap<String, Set<String>>()
@@ -228,11 +238,19 @@ internal class ModuleClasspaths(private val project: Project) {
             .recursively()
             .withoutSdk()
             .withoutLibraries()
+            .satisfying { !it.isCompileOnlyOfGradleModule() }
             .sources()
             .roots
             .mapTo(HashSet()) { it.url }
     }
 }
+
+private const val GRADLE_SYSTEM_ID = "GRADLE"
+
+/** Whether this dependency is `PROVIDED` in a module that the Gradle import created, which no Gradle test classpath holds. */
+private fun OrderEntry.isCompileOnlyOfGradleModule(): Boolean = this is ExportableOrderEntry &&
+    scope == DependencyScope.PROVIDED &&
+    ExternalSystemModulePropertyManager.getInstance(ownerModule).getExternalSystemId() == GRADLE_SYSTEM_ID
 
 /**
  * Whether this path imports the file of [file]: its package scope includes the package, the file is on the

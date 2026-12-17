@@ -22,6 +22,7 @@ import io.github.archunitlens.testing.addModuleFile
 import io.github.archunitlens.testing.cleanMultiModuleFiles
 import io.github.archunitlens.testing.renameModules
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import io.github.archunitlens.testing.withExternalSystem
 import io.github.archunitlens.testing.withModuleDependency
 import io.github.archunitlens.ui.hasSeveralModules
 import io.github.archunitlens.ui.label
@@ -240,16 +241,58 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
     }
 
     /**
-     * Pins a documented limit, not a verdict of ArchUnit: Gradle imports `compileOnly project(...)` and
-     * `testCompileOnly project(...)` as `PROVIDED`, which the platform's runtime classpath includes although the test JVM
-     * does not load it, so the plugin warns where ArchUnit does not ([#332](https://github.com/SeongHo5/archunit-lens/issues/332)).
+     * The Gradle import gives `compileOnly project(...)` and `testCompileOnly project(...)` the `PROVIDED` scope, and the
+     * test task does not load that dependency, so ArchUnit does not import its classes
+     * ([#332](https://github.com/SeongHo5/archunit-lens/issues/332)). The dependency on c and the runtime dependency on
+     * b, in the same Gradle module, are on the classpath.
      */
-    fun testProvidedScopeDependencyWarnsAsTheDocumentedLimit() {
+    fun testGradleCompileOnlyDependencyGetsNoWarning() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", target("InB"))
+        val inC = project.addModuleFile(FixtureModule.C, "com/example/target/InC.java", target("InC"))
+
+        project.withExternalSystem(FixtureModule.A, GRADLE) {
+            assertEquals(emptyList<String>(), warnedRules(inB))
+            project.withModuleDependency(FixtureModule.A, FixtureModule.B, DependencyScope.PROVIDED) {
+                assertEquals(emptyList<String>(), warnedRules(inB))
+                assertEquals(listOf(RULE), warnedRules(inC))
+            }
+            project.withModuleDependency(FixtureModule.A, FixtureModule.B, DependencyScope.RUNTIME) {
+                assertEquals(listOf(RULE), warnedRules(inB))
+            }
+        }
+    }
+
+    /**
+     * A dependency that is not Gradle's keeps the platform's scope: the IDE's own test runner puts a `PROVIDED`
+     * dependency on the test classpath, and so does Maven's `provided` scope.
+     */
+    fun testProvidedScopeDependencyOfAModuleThatIsNotFromGradleWarns() {
         project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
         val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", target("InB"))
         assertEquals(emptyList<String>(), warnedRules(inB))
 
         project.withModuleDependency(FixtureModule.A, FixtureModule.B, DependencyScope.PROVIDED) {
+            assertEquals(listOf(RULE), warnedRules(inB))
+            project.withExternalSystem(FixtureModule.A, MAVEN) {
+                assertEquals(listOf(RULE), warnedRules(inB))
+            }
+        }
+    }
+
+    /**
+     * The mark of the Gradle import is what the classpath reads, so a mark that appears or disappears while the project
+     * is open changes the warnings of an open file without an edit of any file.
+     */
+    fun testGradleMarkOfTheModuleChangesTheWarningsOfAnOpenFile() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        val inB = project.addModuleFile(FixtureModule.B, "com/example/target/InB.java", target("InB"))
+
+        project.withModuleDependency(FixtureModule.A, FixtureModule.B, DependencyScope.PROVIDED) {
+            assertEquals(listOf(RULE), warnedRules(inB))
+            project.withExternalSystem(FixtureModule.A, GRADLE) {
+                assertEquals(emptyList<String>(), warnedRules(inB))
+            }
             assertEquals(listOf(RULE), warnedRules(inB))
         }
     }
@@ -431,6 +474,8 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
 
     private companion object {
         const val RULE = "must_be_interfaces"
+        const val GRADLE = "GRADLE"
+        const val MAVEN = "Maven"
 
         fun ruleClass(
             scope: String,
