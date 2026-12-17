@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Read compile-time constant expressions wherever a supported DSL method takes a String argument, such as `resideInAPackage(DOMAIN)`, `haveSimpleNameEndingWith(Layers.SUFFIX)`, or `resideInAPackage(BASE + ".service..")`, as if the same string literal were written there, instead of keeping the rule metadata-only. The constant can be declared in the rule class, in another class, or in a library, and package identifiers, names, suffixes, regular expressions, type names, and the member names of exact accesses all accept it. The value is computed from the source without running code; a method call, a non-`final` field, or a `final` field whose initializer is not constant keeps the rule metadata-only with a reason that names the argument. Editing such a constant in another file, or creating the class that a constant type name names, re-evaluates the rule. `.as(...)` still reads only a literal description ([#156](https://github.com/SeongHo5/archunit-lens/issues/156)).
+
 ### Fixed
 
 - Stopped package dependency bans and `callMethod`, `accessField`, and `callConstructor` rules from warning on code that javac's code generator skips after a constant operand of a condition that is not a constant expression, which ArchUnit never sees in the class file. An `&&` chain with a constant `false` operand is always false, an `||` chain with a constant `true` operand is always true, and the negation of either is the opposite, whatever the operands before the constant. The code after such an operand is not generated: the following operands, the `then` branch of an `if` or `?:` that is always false, the `else` branch of one that is always true, and the body and the update of a `while` or `for` loop that is always false, such as `if (call() && DEBUG)` or `call() && DEBUG && Infra.enabled()` with a constant `false` `DEBUG`. The operands before the constant, the body of a `do` loop, and a local or anonymous class declared in the skipped code, which javac still writes, keep the warning ([#344](https://github.com/SeongHo5/archunit-lens/issues/344)).

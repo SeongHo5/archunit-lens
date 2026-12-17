@@ -48,7 +48,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
     @ArchTest
     static final ArchRule catch_all = classes().because("x").as("y");
 
-    private static final String INFRA = "..infrastructure..";
+    private static String INFRA = "..infrastructure..";
 
     static final ArchRule not_annotated =
             noClasses().that().resideInAPackage("shop...service")

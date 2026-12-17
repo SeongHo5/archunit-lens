@@ -329,6 +329,46 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertEquals("Why: Services keep their suffix.", service.discoveries().single().descriptor.reason)
     }
 
+    /** Issue #156: a DSL argument read from a constant of another file is parsed again with the edited value. */
+    fun testOtherFileConstantArgumentEditReparsesRuleFileWithTheNewValue() {
+        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        val constants = myFixture.addFileToProject("com/example/rules/SuffixConstants.java", testData("SuffixConstants.java"))
+        myFixture.addFileToProject("com/example/rules/ConstantSuffixRules.java", testData("ConstantSuffixRules.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals("Controller", service.requiredSuffix())
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        constants.edit { it.replace("\"Controller\"", "\"Handler\"") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals("Handler", service.requiredSuffix())
+    }
+
+    /** Issue #156: a type named by a constant String is looked up by its value, so its class is tracked like a literal's. */
+    fun testConstantStringTypeTargetReparsesWhenItAppearsAndChanges() {
+        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        myFixture.addFileToProject("com/example/rules/ConstantStringTargetRules.java", testData("ConstantStringTargetRules.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(
+            SupportStatus.Unsupported(UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.targets.StringTarget")),
+            service.discoveries().single().descriptor.supportStatus,
+        )
+
+        val target = myFixture.addFileToProject("com/example/targets/StringTarget.java", "package com.example.targets; public class StringTarget {}")
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals("com.example.targets.StringTarget", service.assignableTarget())
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        target.edit { it.replace("class StringTarget", "class RenamedStringTarget") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNull(service.discoveries().single().liveRule)
+    }
+
     fun testNewSamePackageClassShadowingCastTypeReparsesRuleFile() {
         myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
         myFixture.addFileToProject("com/example/reasons/CastReasons.java", testData("CastReasons.java"))

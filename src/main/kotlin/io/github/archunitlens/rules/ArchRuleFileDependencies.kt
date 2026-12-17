@@ -20,12 +20,10 @@ import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiImportStaticStatement
 import com.intellij.psi.PsiJavaCodeReferenceElement
 import com.intellij.psi.PsiJavaFile
-import com.intellij.psi.PsiLiteralExpression
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiPackage
-import com.intellij.psi.PsiParenthesizedExpression
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiTypeCastExpression
 import com.intellij.psi.search.GlobalSearchScope
@@ -341,8 +339,9 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
 
     /**
      * The parser resolves only the root call among the DSL method names, but any value in the chain can be
-     * resolved or constant-folded (package-list fields, `JavaModifier` constants, `because(...)` reasons), so
-     * every non-call reference is tracked, including those nested in concatenations.
+     * resolved or constant-folded (String arguments, package-list fields, `JavaModifier` constants, `because(...)`
+     * reasons), so every non-call reference is tracked, including those nested in concatenations. A String argument
+     * that names a type is looked up by its literal or constant value, so the class that value names is tracked too.
      */
     private fun trackInitializer(initializer: PsiExpression) {
         RawCallExtractor.callsWithSource(initializer).firstOrNull()?.second
@@ -357,8 +356,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
             .filter { it.methodExpression.referenceName in ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES }
             .forEach { call ->
                 call.argumentList.expressions.forEach { argument ->
-                    val literal = argument.unwrapped() as? PsiLiteralExpression ?: return@forEach
-                    trackBinaryTypeLookup(literal.value as? String, initializer)
+                    trackBinaryTypeLookup(argument.constantString(), initializer)
                 }
             }
     }
@@ -670,10 +668,10 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
         sourceFileStamps.putIfAbsent(virtualFile, SourceFileStamp(virtualFile.url, file.viewProvider.modificationStamp))
     }
 
-    private fun PsiExpression.unwrapped(): PsiExpression = when (this) {
-        is PsiParenthesizedExpression -> expression?.unwrapped() ?: this
-        else -> this
-    }
+    /** The value [RawCallExtractor] reads for a String argument: a string literal or a compile-time constant. */
+    private fun PsiExpression.constantString(): String? = JavaPsiFacade.getInstance(project)
+        .constantEvaluationHelper
+        .computeConstantExpression(this) as? String
 
     /** Includes the receiver: a rule initializer is its own last DSL call, and a constant may be a bare reference. */
     private inline fun <reified T : PsiElement> PsiElement.selfAndDescendants(): Collection<T> = PsiTreeUtil.findChildrenOfAnyType(this, false, T::class.java)
