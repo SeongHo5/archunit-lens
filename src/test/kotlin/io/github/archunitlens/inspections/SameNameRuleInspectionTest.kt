@@ -31,12 +31,7 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
         val warning = highlights.archUnitLensWarnings().single()
         val labels = listOf("AlphaRules.services_are_enums", "ZetaRules.alpha", "ZetaRules.services_are_enums")
         // One line per rule states its requirement, then the violation follows once.
-        val requirement = ArchUnitLensBundle.message(
-            "inspection.problem.requirement.selected",
-            ArchUnitLensBundle.message("inspection.problem.requirement.subject.classes"),
-            "resideInPackages(..service..)",
-            "beEnums",
-        )
+        val requirement = "classes that reside in a package '..service..' should be enums"
         assertEquals(
             labels.map { ruleLine(it, requirement) } + ArchUnitLensBundle.message("inspection.problem.class.mustBeEnum"),
             warning.description.orEmpty().lines(),

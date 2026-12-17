@@ -113,6 +113,17 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
     }
 
     /**
+     * The detail of a warning is the line after its rule lines, also when the requirement takes a second line, as in
+     * Korean after ArchUnit's English rule description.
+     */
+    fun testDetailIsTheLineAfterTheRuleLines() {
+        val message = "ArchUnit rule 'R.r': classes should be interfaces\n'all'을(를) 만족해야 합니다\nType is not an interface\nReason: ADR 1"
+        assertEquals("'all'을(를) 만족해야 합니다", RuleViolation("file", 0, 0, message).detail)
+        assertEquals("Type is not an interface", RuleViolation("file", 0, 0, message, ruleLineCount = 2).detail)
+        assertEquals("only line", RuleViolation("file", 0, 0, "only line").detail)
+    }
+
+    /**
      * The lookup checks the files that the rule applies to and leaves out the warnings that the editor suppresses and
      * the files outside the rule's scope; the editor shows no warning in either.
      */

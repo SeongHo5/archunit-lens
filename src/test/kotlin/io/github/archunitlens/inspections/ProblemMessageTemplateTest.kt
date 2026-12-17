@@ -107,7 +107,7 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
                 message(
                     "rule#ref",
                     // The suffix of the requirement is user text as well.
-                    ruleRequirement("classes", "resideInPackages(..p..)", "haveSimpleNameEndingWith(Suffix#loc)"),
+                    "classes that reside in a package '..p..' should have simple name ending with 'Suffix#loc'",
                     detail,
                     ArchUnitLensBundle.message("inspection.problem.reason", "see adr.md#references and #loc"),
                 ),
@@ -134,17 +134,13 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
         val expectedByHighlightedText = mapOf(
             "Unresolved" to ruleFileMessage(
                 "services_end_with_service",
-                ruleRequirement("classes", "resideInPackages(..service..)", "haveSimpleNameEndingWith(Service)"),
+                "classes that reside in a package '..service..' should have simple name ending with 'Service'",
                 ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Service"),
                 ArchUnitLensBundle.message("inspection.problem.reason", "see adr.md#references and #loc"),
             ),
             "value" to ruleFileMessage(
                 "no_fields_match_marker_pattern",
-                ArchUnitLensBundle.message(
-                    "inspection.problem.requirement.none",
-                    ArchUnitLensBundle.message("inspection.problem.requirement.subject.fields"),
-                    "haveNameMatching(value(#ref)?)",
-                ),
+                "no fields should have name matching 'value(#ref)?'",
                 ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", "haveNameMatching(value(#ref)?)"),
             ),
         )
@@ -198,14 +194,6 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
         ArchUnitLensBundle.message("inspection.problem.rule", ruleName, requirement),
         *lines,
     ).joinToString(separator = "\n")
-
-    /** The requirement of a positive rule of [subject] that selects with [predicate] and requires [condition]. */
-    private fun ruleRequirement(subject: String, predicate: String, condition: String): String = ArchUnitLensBundle.message(
-        "inspection.problem.requirement.selected",
-        ArchUnitLensBundle.message("inspection.problem.requirement.subject.$subject"),
-        predicate,
-        condition,
-    )
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

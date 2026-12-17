@@ -120,7 +120,7 @@ object ArchRuleParser {
                 liveRule = null,
             )
         }
-        val rule = definition.liveRule(source).withReason(definition.reason)
+        val rule = definition.liveRule(source).withModifiers(definition.reason, RuleModifier.As(definition.description))
         val descriptor = rule.toDescriptor().copy(ruleModifiers = definition.modifiers)
         if (source.analyzeScope == AnalyzeScope.Unknown) {
             val reason = UnsupportedReason.UnsupportedArgument("AnalyzeClasses", 0, "unresolved or unsupported import scope")
@@ -173,7 +173,7 @@ object ArchRuleParser {
 
             return when (val decision = parseConvention(source, calls, callsWithSource)) {
                 is RuleParseDecision.Matched -> {
-                    val rule = decision.rule.withReason(chain.reason)
+                    val rule = decision.rule.withModifiers(chain.reason, chain.describedAs)
                     DiscoveredArchRule(
                         id = source.id,
                         descriptor = rule.toDescriptor().copy(ruleModifiers = chain.modifiers),
@@ -216,6 +216,9 @@ object ArchRuleParser {
             .filterIsInstance<RuleModifier.Because>()
             .takeIf { becauses -> becauses.isNotEmpty() && becauses.all { it.reason != null } }
             ?.joinToString(separator = ", because ") { it.reason.orEmpty() }
+
+        /** The last `as(...)`, whose text replaces ArchUnit's rule description, or `null` when there is none. */
+        val describedAs: RuleModifier.As? = modifiers.filterIsInstance<RuleModifier.As>().lastOrNull()
     }
 
     /**
@@ -264,9 +267,12 @@ object ArchRuleParser {
         .constantEvaluationHelper
         .computeConstantExpression(this) as? String
 
-    private fun LiveArchRule.withReason(reason: String?): LiveArchRule = when (this) {
-        is ClassConventionRule -> copy(reason = reason)
-        is MemberConventionRule -> copy(reason = reason)
+    private fun LiveArchRule.withModifiers(
+        reason: String?,
+        describedAs: RuleModifier.As?,
+    ): LiveArchRule = when (this) {
+        is ClassConventionRule -> copy(reason = reason, describedAs = describedAs)
+        is MemberConventionRule -> copy(reason = reason, describedAs = describedAs)
     }
 
     private fun List<RawCall>.helperBackedCustomCondition(): RawArgument.NestedCall? {
@@ -360,8 +366,13 @@ object ArchRuleParser {
         return RuleParseDecision.Matched(
             ClassConventionRule(
                 id = source.id,
-                predicate = PredicateExpr.ResideInPackages(sourcePatterns),
-                condition = ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, targetPatterns),
+                predicate = PredicateExpr.ResideInPackages(sourcePatterns, packageList = calls[2].name == "resideInAnyPackage"),
+                condition = ConditionExpr.Dependency(
+                    DependencyKind.DEPEND_ON,
+                    DependencyMode.ANY,
+                    targetPatterns,
+                    targetPackageList = calls[5].name == "resideInAnyPackage",
+                ),
                 sourcePointer = source.fieldPointer,
                 analyzeScope = source.analyzeScope,
                 polarity = RulePolarity.NEGATIVE,
@@ -946,10 +957,10 @@ object ArchRuleParser {
             ?.let { PredicateExpr.AreMetaAnnotatedWith(it, expected = true) }
         "areNotMetaAnnotatedWith" -> call.staticallyResolvableType(context)
             ?.let { PredicateExpr.AreMetaAnnotatedWith(it, expected = false) }
-        "resideInAPackage" -> call.supportedPackagePatterns()?.let(PredicateExpr::ResideInPackages)
-        "resideInAnyPackage" -> resolvedPackagePatterns(factResolver)?.let(PredicateExpr::ResideInPackages)
-        "resideOutsideOfPackage" -> call.supportedPackagePatterns()?.let(PredicateExpr::ResideOutsideOfPackages)
-        "resideOutsideOfPackages" -> resolvedPackagePatterns(factResolver)?.let(PredicateExpr::ResideOutsideOfPackages)
+        "resideInAPackage" -> call.supportedPackagePatterns()?.let { PredicateExpr.ResideInPackages(it, packageList = false) }
+        "resideInAnyPackage" -> resolvedPackagePatterns(factResolver)?.let { PredicateExpr.ResideInPackages(it, packageList = true) }
+        "resideOutsideOfPackage" -> call.supportedPackagePatterns()?.let { PredicateExpr.ResideOutsideOfPackages(it, packageList = false) }
+        "resideOutsideOfPackages" -> resolvedPackagePatterns(factResolver)?.let { PredicateExpr.ResideOutsideOfPackages(it, packageList = true) }
         "haveSimpleNameEndingWith" -> call.stringArgs.singleOrNull()?.let(PredicateExpr::HaveSimpleNameEndingWith)
         "haveSimpleNameNotEndingWith" -> call.stringArgs.singleOrNull()?.let(PredicateExpr::HaveSimpleNameNotEndingWith)
         "haveSimpleName" -> call.stringArgs.singleOrNull()?.let { PredicateExpr.HaveSimpleName(it, expected = true) }
@@ -1025,10 +1036,10 @@ object ArchRuleParser {
             ?.let { ConditionExpr.BeMetaAnnotatedWith(it, required = true) }
         "notBeMetaAnnotatedWith" -> call.staticallyResolvableType(context)
             ?.let { ConditionExpr.BeMetaAnnotatedWith(it, required = false) }
-        "resideInAPackage" -> call.supportedPackagePatterns()?.let(ConditionExpr::ResideInPackages)
-        "resideInAnyPackage" -> resolvedPackagePatterns(factResolver)?.let(ConditionExpr::ResideInPackages)
-        "resideOutsideOfPackage" -> call.supportedPackagePatterns()?.let(ConditionExpr::ResideOutsideOfPackages)
-        "resideOutsideOfPackages" -> resolvedPackagePatterns(factResolver)?.let(ConditionExpr::ResideOutsideOfPackages)
+        "resideInAPackage" -> call.supportedPackagePatterns()?.let { ConditionExpr.ResideInPackages(it, packageList = false) }
+        "resideInAnyPackage" -> resolvedPackagePatterns(factResolver)?.let { ConditionExpr.ResideInPackages(it, packageList = true) }
+        "resideOutsideOfPackage" -> call.supportedPackagePatterns()?.let { ConditionExpr.ResideOutsideOfPackages(it, packageList = false) }
+        "resideOutsideOfPackages" -> resolvedPackagePatterns(factResolver)?.let { ConditionExpr.ResideOutsideOfPackages(it, packageList = true) }
         "haveSimpleNameEndingWith" -> call.stringArgs.singleOrNull()?.let {
             ConditionExpr.HaveSimpleNameEndingWith(it, required = true)
         }
@@ -1132,7 +1143,7 @@ object ArchRuleParser {
         "areMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { PredicateExpr.AreMetaAnnotatedWith(it, true) }
         "areAssignableTo" -> staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableTo(it, true) }
         "implement" -> staticallyResolvableType(context)?.let { PredicateExpr.Implement(it, true) }
-        "resideInAPackage", "resideInAnyPackage" -> supportedPackagePatterns()?.let(PredicateExpr::ResideInPackages)
+        "resideInAPackage", "resideInAnyPackage" -> supportedPackagePatterns()?.let { PredicateExpr.ResideInPackages(it, packageList = name == "resideInAnyPackage") }
         "haveSimpleNameEndingWith" -> stringArgs.singleOrNull()?.let(PredicateExpr::HaveSimpleNameEndingWith)
         "haveSimpleNameNotEndingWith" -> stringArgs.singleOrNull()?.let(PredicateExpr::HaveSimpleNameNotEndingWith)
         "areInterfaces" -> PredicateExpr.AreInterfaces(expected = true)
