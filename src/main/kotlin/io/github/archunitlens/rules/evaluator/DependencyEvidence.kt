@@ -33,12 +33,13 @@ internal enum class DependencyCategory(val isAccess: Boolean) {
  * A class that a dependency points to.
  *
  * [name] is the JVM binary name (`pkg.Outer$Nested`) or, for an array, the element name followed by `[]` per
- * dimension (`pkg.Infra[]`, `int[]`). [packageName] is the package ArchUnit assigns: an array resides in the package
- * of its element, and a primitive array in `java.lang`. [declaration] is the class when the dependency was found by
- * resolving it, and `null` when only its name is known, as for the owner of an access and for an array.
+ * dimension (`pkg.Infra[]`, `int[]`). It is `null` for a local or anonymous class, a class nested in one, and an array
+ * of one: javac numbers their binary names. [packageName] is the package ArchUnit assigns: an array resides in the
+ * package of its element, and a primitive array in `java.lang`. [declaration] is the class when the dependency was found
+ * by resolving it, and `null` when only its name is known, as for the owner of an access and for an array.
  */
 internal data class DependencyTarget(
-    val name: String,
+    val name: String?,
     val packageName: String,
     val declaration: PsiClass? = null,
 )

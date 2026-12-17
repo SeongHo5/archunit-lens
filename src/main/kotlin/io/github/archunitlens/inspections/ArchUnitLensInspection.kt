@@ -580,8 +580,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
  * scope of the element, looked up once per name through [session], with the classes that the rule imports together with
  * this file ([imports]), which decide `areAssignableFrom`; a target whose class is not found, such as an array
  * type, leaves such a leaf undecided. Each target is decided once per rule. A selector or a target leaf that is not
- * decided reports nothing and is collected in [withheld]. A dependency that a rule counts is dropped
- * when javac removes its element for a constant condition ([removedCode]). A `catch` clause type counts only for the
+ * decided reports nothing and is collected in [withheld], and so is a target without a name that the leaf does not
+ * exclude: a warning names the class, and javac numbers a local or anonymous class. A dependency that a rule counts is
+ * dropped when javac removes its element for a constant condition ([removedCode]). A `catch` clause type counts only for the
  * [catchCountingRules], whose ArchUnit reads it.
  */
 private class DependencyReporter(
@@ -608,13 +609,14 @@ private class DependencyReporter(
             val selected = selection(rule, evidence.origin)
             if (selected == false) return@forEach
             val site = evidence.anchor to rule
-            if (selected == null || match == null) {
+            val targetName = evidence.target.name
+            if (selected == null || match == null || targetName == null) {
                 // An element that already warns for the rule, such as the element class of an array, has its verdict.
                 if (site !in reported) withheld?.withhold(rule, evidence.anchor)
                 return@forEach
             }
             if (!reported.add(site)) return@forEach
-            reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, evidence.target.name, match, evidence.category))
+            reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, targetName, match, evidence.category))
         }
     }
 
@@ -623,7 +625,7 @@ private class DependencyReporter(
         context: PsiElement,
     ): List<Pair<ClassConventionRule, DependencyTargetMatch?>> {
         val targetClass by lazy(LazyThreadSafetyMode.NONE) {
-            target.declaration ?: target.name.takeUnless { it.endsWith("[]") }?.let { session.target(context, it) }
+            target.declaration ?: target.name?.takeUnless { it.endsWith("[]") }?.let { session.target(context, it) }
         }
         return conditions.mapNotNull { (rule, condition) ->
             val counts = ClassSubjectEvaluator.packageValue(condition.target, target.packageName)

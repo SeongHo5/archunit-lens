@@ -262,6 +262,50 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
         assertEquals(setOf("Infra"), withheldTexts(file))
     }
 
+    /**
+     * javac numbers a local or anonymous class, so a dependency on one, such as its creation or a call on it, is withheld
+     * unless the target leaf excludes it: a warning names the class that the dependency points to.
+     */
+    fun testUnnamedTargetIsWithheldUnlessTheLeafExcludesIt() {
+        addRules("""noClasses().should().dependOnClassesThat().haveSimpleNameEndingWith("Impl")""")
+        val file = myFixture.configureByText(
+            "Factory.java",
+            """
+            package com.example.app;
+            enum Mode { PLAIN { } }
+            class Factory {
+                Runnable make() {
+                    class LocalImpl implements Runnable { public void run() { } }
+                    class Helper { }
+                    new Helper();
+                    LocalImpl task = new LocalImpl();
+                    task.run();
+                    return new Runnable() { public void run() { } };
+                }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(emptyList<Pair<String, String>>(), warnings())
+        assertEquals(setOf("LocalImpl", "run"), withheldTexts(file))
+    }
+
+    /**
+     * The creation of an anonymous class, and the creation of an enum constant through the constructor of its body, is a
+     * dependency on the anonymous class, which a package leaf decides but which is withheld for want of a name.
+     */
+    fun testCreationOfAnAnonymousClassIsADependencyOnIt() {
+        addRules("""noClasses().should().dependOnClassesThat().resideInAPackage("..app..")""")
+        val file = myFixture.configureByText(
+            "Tasks.java",
+            "package com.example.app; enum Mode { PLAIN { } } class Tasks { Object make() { return new Object() { }; } }",
+        )
+
+        val warned = myFixture.doHighlighting().archUnitLensWarnings().mapTo(HashSet()) { file.text.substring(it.startOffset, it.endOffset) }
+        assertFalse(warned.toString(), "PLAIN" in warned || "new" in warned)
+        assertEquals(setOf("PLAIN", "new"), withheldTexts(file))
+    }
+
     /** Writes the rules file, replacing an earlier one; its test class imports [packages]. */
     private fun addRules(vararg initializers: String, packages: String = "") {
         myFixture.addFileToProject(

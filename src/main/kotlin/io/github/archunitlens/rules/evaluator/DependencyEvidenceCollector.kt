@@ -3,6 +3,7 @@ package io.github.archunitlens.rules.evaluator
 import com.intellij.psi.CommonClassNames
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.JavaRecursiveElementWalkingVisitor
+import com.intellij.psi.JavaTokenType
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnnotationMemberValue
 import com.intellij.psi.PsiAnnotationMethod
@@ -81,7 +82,8 @@ private const val ITERATOR = "java.util.Iterator"
  * compiles ([ExactCodeAccessEvaluator.constructedClass], [ExactCodeAccessEvaluator.calledMethod],
  * [ExactCodeAccessEvaluator.accessedField]), `instanceof` checks, and class literals, plus the calls javac
  * generates without a written owner: `close()` of try-with-resources, `iterator()` of an enhanced `for`, `ordinal()`
- * of an enum `switch`, and the accessors of a record pattern. Members that javac generates without a declaration
+ * of an enum `switch`, the accessors of a record pattern, and the constructor of an anonymous class, which its creation
+ * calls and an enum calls for a constant with a body. Members that javac generates without a declaration
  * contribute their types too: the bridge method of a method that overrides a method with another erased signature or
  * of an implementation that a class inherits for an interface it implements, the constructor parameters that an
  * anonymous class takes for its superclass constructor, and the fields in which a local or anonymous class keeps the
@@ -90,10 +92,11 @@ private const val ITERATOR = "java.util.Iterator"
  * 1.5.0 and later read ([CatchClauseDependencies]), comes as [DependencyCategory.CATCH_CLAUSE] for the caller to count
  * or drop by the ArchUnit version.
  *
- * A dependency of a class on itself is dropped, as ArchUnit does, and so is every target without a stable binary
- * name or that does not resolve. Each element is resolved at most once per visit, except that the variable references
- * in a local or anonymous class are read again for its captured variables, from the resolve cache. [isRemoved] tells
- * which code javac removes for a constant condition, so that a captured variable is reported on a read that remains.
+ * A dependency of a class on itself is dropped, as ArchUnit does, and so is every target that does not resolve. A local
+ * or anonymous class, a class nested in one, and an array of one are targets without a name ([DependencyTarget.name]).
+ * Each element is resolved at most once per visit, except that the variable references in a local or anonymous class
+ * are read again for its captured variables, from the resolve cache. [isRemoved] tells which code javac removes for a
+ * constant condition, so that a captured variable is reported on a read that remains.
  */
 internal class DependencyEvidenceCollector(
     private val sink: (DependencyEvidence) -> Unit,
@@ -105,8 +108,15 @@ internal class DependencyEvidenceCollector(
         if (aClass is PsiTypeParameter) return
         when (aClass) {
             // An enum constant body extends its enum; the base reference is not in the source.
-            is PsiEnumConstantInitializer -> aClass.lBrace?.let { anchor ->
-                classTarget(aClass.baseClassType.resolve())?.let { emit(aClass, it, DependencyCategory.INHERITANCE, anchor) }
+            is PsiEnumConstantInitializer -> {
+                aClass.lBrace?.let { anchor ->
+                    classTarget(aClass.baseClassType.resolve())?.let { emit(aClass, it, DependencyCategory.INHERITANCE, anchor) }
+                }
+                // The static initializer of the enum creates the constant through the constructor of its body.
+                val constant = aClass.enumConstant
+                val enumClass = constant.containingClass
+                val body = classTarget(aClass)
+                if (enumClass != null && body != null) emit(enumClass, body, DependencyCategory.CONSTRUCTOR_CALL, constant.nameIdentifier)
             }
             is PsiAnonymousClass -> {
                 referencedType(aClass, aClass.baseClassReference, DependencyCategory.INHERITANCE)
@@ -203,8 +213,15 @@ internal class DependencyEvidenceCollector(
     }
 
     override fun visitNewExpression(expression: PsiNewExpression) {
-        // An array creation is no access, and an anonymous class is created through its own unnamed constructor.
-        if (expression.isArrayCreation || expression.anonymousClass != null) return
+        // An array creation is no access.
+        if (expression.isArrayCreation) return
+        // An anonymous class is created through its own constructor.
+        expression.anonymousClass?.let { anonymousClass ->
+            val origin = expression.codeOrigin() ?: return
+            val anchor = expression.node.findChildByType(JavaTokenType.NEW_KEYWORD)?.psi ?: return
+            classTarget(anonymousClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, anchor) }
+            return
+        }
         val reference = expression.classReference ?: return
         val createdClass = ExactCodeAccessEvaluator.constructedClass(expression) ?: return
         val origin = expression.codeOrigin() ?: return
@@ -641,8 +658,15 @@ internal class DependencyEvidenceCollector(
         category: DependencyCategory,
         anchor: PsiElement,
     ) {
-        if (origin != null && target.name == originNames.getOrPut(origin) { origin.jvmBinaryName }) return
+        if (origin != null && origin.isClassOf(target)) return
         sink(DependencyEvidence(origin, target, category, anchor))
+    }
+
+    /** Whether [target] is this class: by its name, or for a class without a name by its declaration. */
+    private fun PsiClass.isClassOf(target: DependencyTarget): Boolean = if (target.name == null) {
+        target.declaration == this
+    } else {
+        target.name == originNames.getOrPut(this) { jvmBinaryName }
     }
 }
 
@@ -770,10 +794,11 @@ private fun erasedTypeName(erased: PsiType): String? = when (erased) {
     else -> PsiUtil.resolveClassInClassTypeOnly(erased)?.jvmBinaryName
 }
 
+/** The target of [psiClass], without a name for a local or anonymous class or a class nested in one. A type parameter is no class. */
 private fun classTarget(psiClass: PsiClass?): DependencyTarget? {
-    val name = psiClass?.jvmBinaryName ?: return null
+    if (psiClass == null || psiClass is PsiTypeParameter) return null
     val packageName = (psiClass.containingFile as? PsiClassOwner)?.packageName ?: return null
-    return DependencyTarget(name, packageName, psiClass)
+    return DependencyTarget(psiClass.jvmBinaryName, packageName, psiClass)
 }
 
 /**
@@ -803,9 +828,9 @@ private fun arrayTargets(
     component: PsiType,
     dimensions: Int,
 ): List<DependencyTarget> {
-    val elementName = element?.name ?: component.canonicalText
+    val elementName = if (element == null) component.canonicalText else element.name
     val packageName = element?.packageName ?: JAVA_LANG
-    return listOfNotNull(element) + (dimensions downTo 1).map { DependencyTarget(elementName + "[]".repeat(it), packageName) }
+    return listOfNotNull(element) + (dimensions downTo 1).map { DependencyTarget(elementName?.plus("[]".repeat(it)), packageName) }
 }
 
 private fun ownerTargets(owner: SymbolicOwner): List<DependencyTarget> = when (owner) {
@@ -815,5 +840,6 @@ private fun ownerTargets(owner: SymbolicOwner): List<DependencyTarget> = when (o
         val element = DependencyTarget(owner.elementTypeName, packageName).takeUnless { owner.primitiveElement }
         listOfNotNull(element) + (owner.dimensions downTo 1).map { DependencyTarget(owner.elementTypeName + "[]".repeat(it), packageName) }
     }
+    is SymbolicOwner.Unnamed -> listOfNotNull(classTarget(owner.declaration))
     SymbolicOwner.Unknown -> emptyList()
 }
