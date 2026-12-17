@@ -335,7 +335,7 @@ tasks.test {
     // Tests read fixtures by relative path at run time, so edits must invalidate the up-to-date and build cache checks.
     inputs.dir("src/test/testData").withPropertyName("testFixtures").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(archUnitOracleCorpus).withPropertyName("archUnitOracleCorpus").withPathSensitivity(PathSensitivity.RELATIVE)
-    // CitedDslNameTest reads these documents by relative path.
+    // CitedDslNameTest reads these documents, and DslSupportAppendixTest the first one, by relative path.
     inputs.files(
         "docs/rule-support-matrix.md",
         "README.md",
