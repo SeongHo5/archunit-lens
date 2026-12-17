@@ -202,7 +202,7 @@ Known blind spots ([#182](https://github.com/SeongHo5/archunit-lens/issues/182))
 | `callConstructor`, `accessField` | any `AssertionError` constructor; `$assertionsDisabled` of any class | Same row (`assert`) |
 | `callMethod` | `Throwable.addSuppressed(Throwable)` | Same row (try-with-resources) |
 | `callMethod` | `values()` and `ordinal()` of any class | Exact access rules: case labels of an enum `switch` |
-| `dependOnClassesThat` | any | Package dependency ban: the inferred type arguments of a diamond anonymous class, dependencies that only compiler-generated members hold (enclosing instance), nested patterns of `switch` cases with the same record type |
+| `dependOnClassesThat` | any | The inferred type arguments of a diamond anonymous class and the enclosing instance of an inner, local, or anonymous class, which the package dependency ban row of the support matrix lists as not reported yet; Package dependency ban: nested patterns of `switch` cases with the same record type |
 
 A rule that reads an enum constant (`accessField(Color.class, "RED")`) lists no blind spot, because the rule does not tell that its owner is an enum. A banner at the top of a Java file also says when a rule that applies to the file is metadata-only, when the inspection withheld a verdict because a fact could not be decided, when the file is not under a Java source root, when the inspection is turned off for it, and while the IDE indexes; see the README.
 
