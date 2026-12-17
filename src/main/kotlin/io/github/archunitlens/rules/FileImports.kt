@@ -152,19 +152,22 @@ internal data class SourceRootLayout(
 }
 
 /**
- * Whether every one of [options] includes this file for a test class of [runnable], whatever build runs it and
- * whichever generation of the ArchUnit test patterns applies. The file is placed at each of the locations its root's
- * [SourceRootLayout] allows, in the output directories and, unless [SourceRootLayout.readFromDirectoryBy] proves that
- * the test class reads them from there, in JARs; an option that leaves out one of them gives no warning. Without a
- * known layout, or with no option, nothing is proven beyond the package scope.
+ * Whether every one of [options] includes this file for a test class of [runnable], whatever build runs it. The test
+ * options use the test location patterns of [archUnit], the ArchUnit version of the path's module; when it is unknown,
+ * the file must be included under both generations ([TestLocationPatterns.forArchUnit]). The file is placed at each of
+ * the locations its root's [SourceRootLayout] allows, in the output directories and, unless
+ * [SourceRootLayout.readFromDirectoryBy] proves that the test class reads them from there, in JARs; an option that
+ * leaves out one of them gives no warning. Without a known layout, or with no option, nothing is proven beyond the
+ * package scope.
  */
 internal fun FileContext.isIncludedBy(
     options: Set<BuiltInImportOption>,
     runnable: SourceRootLayout?,
+    archUnit: ArchUnitVersion?,
 ): Boolean {
     if (options.isEmpty()) return true
     val locations = classLocations(runnable) ?: return false
-    return TestLocationPatterns.entries.all { patterns ->
+    return TestLocationPatterns.forArchUnit(archUnit).all { patterns ->
         locations.all { location -> options.all { it.includes(location, patterns) } }
     }
 }
@@ -244,7 +247,7 @@ internal fun ExecutionPath.importsFile(
     val root = file.sourceRootUrl ?: return false
     if (!scope.includes(file.packageName) || !classpaths.contains(pathModule, root)) return false
     val importOptions = (scope as? AnalyzeScope.Packages)?.importOptions.orEmpty()
-    return importOptions.isEmpty() || file.isIncludedBy(importOptions, classpaths.layoutOf(runnableFileUrl))
+    return importOptions.isEmpty() || file.isIncludedBy(importOptions, classpaths.layoutOf(runnableFileUrl), baseline.archUnit)
 }
 
 /**
