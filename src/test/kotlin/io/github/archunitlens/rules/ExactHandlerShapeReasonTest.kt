@@ -37,7 +37,7 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
             mapOf(
                 "dependency_invalid_source_identifier" to invalidPackageIdentifier("..domain..."),
                 "dependency_target_package_field" to UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 0, "dynamic reference"),
-                "suffix_constant_reference" to UnsupportedReason.UnsupportedArgument("haveSimpleNameEndingWith", 0, "dynamic reference"),
+                "suffix_field_reference" to UnsupportedReason.UnsupportedArgument("haveSimpleNameEndingWith", 0, "dynamic reference"),
                 "suffix_invalid_identifier" to invalidPackageIdentifier("..svc..."),
                 "forbidden_annotation_string_target" to LIVE,
                 "forbidden_annotation_undotted_string" to UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "Entity"),

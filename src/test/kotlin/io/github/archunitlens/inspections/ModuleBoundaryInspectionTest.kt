@@ -3,17 +3,24 @@ package io.github.archunitlens.inspections
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.components.service
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.project.ModuleListener
 import com.intellij.openapi.roots.DependencyScope
 import com.intellij.openapi.roots.ModuleRootModificationUtil
+import com.intellij.openapi.roots.ProjectRootModificationTracker
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.util.Function
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ArchRuleScanMetrics
+import io.github.archunitlens.rules.ArchUnitLensModuleListener
 import io.github.archunitlens.rules.ExecutionPath
 import io.github.archunitlens.testing.FixtureModule
 import io.github.archunitlens.testing.MultiModuleProjectDescriptor
@@ -438,6 +445,50 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
             assertEquals(listOf(RULE), warnedRules(inC))
         } finally {
             project.renameModules(moduleB to FixtureModule.B.moduleName, moduleA to FixtureModule.A.moduleName)
+        }
+    }
+
+    /**
+     * The scan stores module names, so a module that is renamed, added, or removed drops it even when the platform leaves
+     * the PSI modification count and the project root count where they were. The events are published without a change
+     * of the project model, which holds both counts still, and the scan that follows is a new one. Without an event the
+     * scan is reused.
+     */
+    fun testModuleListenerEventsDropTheScanWithoutAPsiOrRootsChange() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", ruleClass("com.example.target"), test = true)
+        project.addModuleFile(FixtureModule.A, "com/example/target/InA.java", target("InA"))
+        var scan = collectedScan()
+        assertSame("The scan is reused while nothing changed", scan, collectedScan())
+        val psiCount = PsiModificationTracker.getInstance(project).modificationCount
+        val rootsCount = ProjectRootModificationTracker.getInstance(project).modificationCount
+
+        val publisher = project.messageBus.syncPublisher(ModuleListener.TOPIC)
+        fun assertEventDropsTheScan(
+            event: String,
+            publish: () -> Unit,
+        ) {
+            publish()
+            val next = collectedScan()
+            assertNotSame("$event must drop the scan", scan, next)
+            assertSame("$event drops the scan once", next, collectedScan())
+            scan = next
+        }
+        assertEventDropsTheScan("modulesRenamed") { publisher.modulesRenamed(project, emptyList(), Function<Module, String> { it.name }) }
+        assertEventDropsTheScan("modulesAdded") { publisher.modulesAdded(project, emptyList()) }
+        // Published to the listener alone: a removal event for a module that stays would mislead the other listeners.
+        assertEventDropsTheScan("moduleRemoved") { ArchUnitLensModuleListener().moduleRemoved(project, FixtureModule.B.module(project)) }
+
+        assertEquals("The events do not touch the PSI modification count", psiCount, PsiModificationTracker.getInstance(project).modificationCount)
+        assertEquals("The events do not touch the root modification count", rootsCount, ProjectRootModificationTracker.getInstance(project).modificationCount)
+    }
+
+    /** Collects the scan if it is stale and returns its metrics, which are a new object for each collection. */
+    private fun collectedScan(): ArchRuleScanMetrics {
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        return ReadAction.compute<ArchRuleScanMetrics, RuntimeException> {
+            val service = project.service<ArchRuleProjectService>()
+            service.discoveries()
+            service.scanMetrics()
         }
     }
 

@@ -214,14 +214,14 @@ object ArchRuleParser {
 
     /**
      * Reads modifier values without executing user code. Only `because` is constant-folded; `as`
-     * and `allowEmptyShould` keep literal values and record anything else as unknown.
+     * and `allowEmptyShould` keep literal values and record anything else, a constant included, as unknown.
      */
     private fun ruleModifier(
         call: RawCall,
         sourceCall: PsiMethodCallExpression,
     ): RuleModifier {
         val argument = sourceCall.argumentList.expressions.singleOrNull()
-        val literalString = (call.arguments.singleOrNull() as? RawArgument.StringLiteral)?.value
+        val literalString = (call.arguments.singleOrNull() as? RawArgument.StringLiteral)?.takeUnless { it.fromConstant }?.value
         return when (call.name) {
             "because" -> RuleModifier.Because(literalString ?: argument?.constantString())
             "as" -> RuleModifier.As(literalString)
@@ -843,7 +843,7 @@ object ArchRuleParser {
     }
 
     private fun RawArgument.kindName(): String = when (this) {
-        is RawArgument.StringLiteral -> "string literal"
+        is RawArgument.StringLiteral -> if (fromConstant) "string constant" else "string literal"
         is RawArgument.ClassLiteral -> "class literal"
         is RawArgument.Reference -> "dynamic reference"
         is RawArgument.NestedCall -> "helper call"

@@ -15,6 +15,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiPackageStatement
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.VfsTestUtil
@@ -125,28 +126,102 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
     }
 
     /**
-     * Issue #263: a warning on the package name of `package-info.java` lies in no declaration and no statement, so
-     * a `//noinspection` comment before the package statement does not hide it, and no suppress action is available on it
-     * on any release line: from 2026.2 the platform "Suppress for field" action would write a doc comment there. The
-     * Inspect Code results view reuses the actions of one element for the others, so the actions of a class warning,
-     * which include that action, must not be available on the package statement either.
+     * Issue #327: a `//noinspection` comment before the package statement hides the warning on the package name of
+     * `package-info.java` on every release line, whatever precedes it, and the notice marks its id. Each hiding case has the
+     * plain file as its positive control, and a comment of another id, a block comment, or ids separated by a blank do not hide it.
      */
-    fun testNoSuppressionReachesTheWarningOnThePackageStatement() {
+    fun testNoinspectionCommentBeforeThePackageStatementSuppressesTheWarning() {
         val packageInfo = addFile("suppression/commented/package-info.java")
         myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
-        val highlights = myFixture.doHighlighting()
-        val warnings = highlights.filter { it.inspectionToolId == MAIN_ID }
-        assertEquals(listOf("com.example.suppression.commented"), warnings.map { it.text })
-        assertEmpty(highlights.filter { it.inspectionToolId == NOTICE_ID })
-        assertEmpty(offeredSuppressActions(warnings.single().startOffset))
-        val packageAnchor = checkNotNull(myFixture.file.findElementAt(warnings.single().startOffset))
+        assertEmpty(packageWarnings(MAIN_ID))
+        assertEquals(listOf("ArchUnitLens"), packageWarnings(NOTICE_ID))
+        assertEquals(
+            listOf(ArchUnitLensBundle.message("suppression.notice.inspection")),
+            myFixture.doHighlighting().filter { it.inspectionToolId == NOTICE_ID }.map { it.description },
+        )
+
+        assertEquals(listOf(PACKAGE), packageWarningsOf("@Deprecated\npackage $PACKAGE;\n", MAIN_ID))
+        assertEmpty(packageWarningsOf("/* header */\n\n//noinspection ArchUnitLens\n@Deprecated\npackage $PACKAGE;\n", MAIN_ID))
+        assertEmpty(packageWarningsOf("//noinspection Foo, ArchUnitLens\n@Deprecated\npackage $PACKAGE;\n", MAIN_ID))
+        assertEmpty(packageWarningsOf("//noinspection ALL\n@Deprecated\npackage $PACKAGE;\n", MAIN_ID))
+        assertEquals(listOf(PACKAGE), packageWarningsOf("//noinspection Foo\n@Deprecated\npackage $PACKAGE;\n", MAIN_ID))
+        assertEquals(listOf(PACKAGE), packageWarningsOf("//noinspection Foo ArchUnitLens\n@Deprecated\npackage $PACKAGE;\n", MAIN_ID))
+        assertEquals(listOf(PACKAGE), packageWarningsOf("/* noinspection ArchUnitLens */\n@Deprecated\npackage $PACKAGE;\n", MAIN_ID))
+        assertEquals(listOf(PACKAGE), packageWarningsOf("//noinspection ArchUnitLensRuleLint\n@Deprecated\npackage $PACKAGE;\n", MAIN_ID))
+        assertEquals(listOf("ArchUnitLensRuleLint"), packageWarnings(NOTICE_ID))
+        assertEmpty(packageWarningsOf("//noinspection Foo\n@Deprecated\npackage $PACKAGE;\n", NOTICE_ID))
+        assertEmpty(packageWarningsOf("//noinspection ALL\n@Deprecated\npackage $PACKAGE;\n", NOTICE_ID))
+    }
+
+    /** Every other inspection ignores a comment before the package statement, and the action is offered for the two ids only. */
+    fun testThePackageStatementSuppressorAnswersOnlyForTheIdsOfThisPlugin() {
+        val file = packageInfoWith("//noinspection Foo, ArchUnitLens, ArchUnitLensRuleLint\n@Deprecated\npackage $PACKAGE;\n")
+        val anchor = checkNotNull(file.findElementAt(file.text.indexOf("com.")))
+        val annotation = checkNotNull(file.findElementAt(file.text.indexOf("Deprecated")))
+        val suppressor = PackageStatementSuppressor()
+
+        assertTrue(suppressor.isSuppressedFor(anchor, MAIN_ID))
+        assertTrue(suppressor.isSuppressedFor(annotation, RULE_LINT_ID))
+        assertFalse(suppressor.isSuppressedFor(anchor, "Foo"))
+        assertFalse(suppressor.isSuppressedFor(anchor, NOTICE_ID))
+        assertEquals(listOf("Suppress for package statement"), suppressor.getSuppressActions(anchor, MAIN_ID).map { it.name })
+        assertEquals(listOf("Suppress for package statement"), suppressor.getSuppressActions(anchor, RULE_LINT_ID).map { it.name })
+        assertEmpty(suppressor.getSuppressActions(anchor, "Foo"))
+        assertEmpty(suppressor.getSuppressActions(anchor, NOTICE_ID))
+    }
+
+    /**
+     * The action writes the comment before the annotations of the package statement, so no annotation is taken into the
+     * comment, merges with an existing suppression comment, and hides the warning. The platform actions stay unavailable there.
+     */
+    fun testSuppressActionOfThePackageStatementWritesTheCommentAheadOfTheAnnotation() {
+        val plain = "@Deprecated\npackage $PACKAGE;\n"
+        val packageInfo = packageInfoWith(plain)
+        val warning = myFixture.doHighlighting().single { it.inspectionToolId == MAIN_ID }
+        assertEquals(listOf("Suppress for package statement"), offeredSuppressActions(warning.startOffset))
+
+        myFixture.editor.caretModel.moveToOffset(warning.startOffset)
+        val action = myFixture.filterAvailableIntentions("Suppress for package statement").single()
+        myFixture.launchAction(action)
+        assertEquals("//noinspection ArchUnitLens\n$plain", packageInfo.text)
+        assertEmpty(packageWarnings(MAIN_ID))
+        assertEquals(listOf("ArchUnitLens"), packageWarnings(NOTICE_ID))
+        assertEquals(1, (myFixture.file as PsiJavaFile).packageStatement!!.annotationList!!.annotations.size)
+    }
+
+    fun testSuppressActionOfThePackageStatementMergesIntoAnExistingNoinspectionComment() {
+        val plain = "@Deprecated\npackage $PACKAGE;\n"
+        val packageInfo = packageInfoWith("//noinspection Foo\n$plain")
+        val warning = myFixture.doHighlighting().single { it.inspectionToolId == MAIN_ID }
+
+        myFixture.editor.caretModel.moveToOffset(warning.startOffset)
+        myFixture.launchAction(myFixture.filterAvailableIntentions("Suppress for package statement").single())
+        assertEquals("//noinspection Foo,ArchUnitLens\n$plain", packageInfo.text)
+        assertEmpty(packageWarnings(MAIN_ID))
+        assertEquals(listOf("ArchUnitLens"), packageWarnings(NOTICE_ID))
+    }
+
+    /**
+     * The Inspect Code results view reuses the actions of one element for the others: the actions of a class warning offer the
+     * action of the package statement there and no platform action, and the action of the package statement is no action on a
+     * declaration.
+     */
+    fun testActionsOfAClassWarningOfferOnlyThePackageStatementActionOnThePackageStatement() {
+        val packageInfo = addFile("suppression/convention/package-info.java")
+        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
+        val packageAnchor = checkNotNull(myFixture.file.findElementAt(myFixture.file.text.indexOf("com.")))
+        val packageActions = ArchUnitLensInspection().getBatchSuppressActions(packageAnchor)
 
         val classes = addFile("suppression/convention/Widget.java")
         val classWarning = highlightsPerClass(classes, MAIN_ID).getValue("Widget").single()
-        assertTrue(offeredSuppressActions(classWarning.startOffset).contains("Suppress for class"))
-        val classActions = ArchUnitLensInspection().getBatchSuppressActions(myFixture.file.findElementAt(classWarning.startOffset))
-        assertEmpty(classActions.filter { it.isAvailable(project, packageAnchor) }.map { it.name })
-        assertEmpty(classActions.mapNotNull { (it as? ContainerBasedSuppressQuickFix)?.getContainer(packageAnchor) })
+        val classAnchor = checkNotNull(myFixture.file.findElementAt(classWarning.startOffset))
+        val classNames = offeredSuppressActions(classWarning.startOffset)
+        assertTrue(classNames.contains("Suppress for class"))
+        assertFalse(classNames.contains("Suppress for package statement"))
+        val classActions = ArchUnitLensInspection().getBatchSuppressActions(classAnchor)
+        assertEquals(listOf("Suppress for package statement"), availableNames(classActions, packageAnchor))
+        assertEquals(listOf("Suppress for package statement"), availableNames(packageActions, packageAnchor))
+        assertEmpty(classActions.mapNotNull { (it as? ContainerBasedSuppressQuickFix)?.getContainer(packageAnchor) }.filter { it !is PsiPackageStatement })
     }
 
     /** The results view may also take the actions from the package statement first and reuse them for every declaration. */
@@ -166,28 +241,47 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
 
     /**
      * From IntelliJ IDEA 2026.2 (build 262) `PsiPackageStatement` is a `PsiJavaDocumentedElement`, so the platform suppressor
-     * reads an `@noinspection` tag in a doc comment before the package statement; earlier lines ignore it. The notice does not
-     * mark that comment (#327). The branch before 262 goes away when `since-build` reaches 262.
+     * reads an `@noinspection` tag in a doc comment before the package statement, and the notice marks that tag when it hides the
+     * warning; earlier lines ignore the comment, and so does the notice (#327). The branch before 262 goes away when `since-build`
+     * reaches 262.
      */
     fun testNoinspectionDocCommentOnThePackageStatementFollowsTheReleaseLine() {
-        val plain = "@Deprecated\npackage com.example.suppression.commented;\n"
-        val packageInfo = myFixture.addJavaFileAtPackagePath("package-info.java", plain)
-        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
-        assertEquals(listOf("com.example.suppression.commented"), packageWarnings(MAIN_ID))
-
-        WriteAction.runAndWait<Throwable> {
-            VfsUtil.saveText(packageInfo.virtualFile, "/** @noinspection ArchUnitLens */\n$plain")
-        }
-        myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
-        if (ApplicationInfo.getInstance().build.baselineVersion >= 262) {
-            assertEmpty(packageWarnings(MAIN_ID))
-        } else {
-            assertEquals(listOf("com.example.suppression.commented"), packageWarnings(MAIN_ID))
-        }
+        val plain = "@Deprecated\npackage $PACKAGE;\n"
+        assertEquals(listOf(PACKAGE), packageWarningsOf(plain, MAIN_ID))
         assertEmpty(packageWarnings(NOTICE_ID))
+
+        val warnings = packageWarningsOf("/** @noinspection ArchUnitLens */\n$plain", MAIN_ID)
+        if (ApplicationInfo.getInstance().build.baselineVersion >= 262) {
+            assertEmpty(warnings)
+            assertEquals(listOf("ArchUnitLens"), packageWarnings(NOTICE_ID))
+        } else {
+            assertEquals(listOf(PACKAGE), warnings)
+            assertEmpty(packageWarnings(NOTICE_ID))
+        }
     }
 
     private fun packageWarnings(toolId: String): List<String> = myFixture.doHighlighting().filter { it.inspectionToolId == toolId }.map { it.text }
+
+    /** The texts that the tool [toolId] highlights in `package-info.java` of [PACKAGE] when it reads [text]. */
+    private fun packageWarningsOf(
+        text: String,
+        toolId: String,
+    ): List<String> {
+        packageInfoWith(text)
+        return packageWarnings(toolId)
+    }
+
+    /** Opens `package-info.java` of [PACKAGE] with [text] in the editor, replacing the text it had. */
+    private fun packageInfoWith(text: String): PsiFile {
+        val existing = myFixture.findFileInTempDir("com/example/suppression/commented/package-info.java")
+        if (existing == null) {
+            myFixture.configureFromExistingVirtualFile(myFixture.addJavaFileAtPackagePath("package-info.java", text).virtualFile)
+        } else {
+            WriteAction.runAndWait<Throwable> { VfsUtil.saveText(existing, text) }
+            myFixture.configureFromExistingVirtualFile(existing)
+        }
+        return myFixture.file
+    }
 
     fun testDeclarationsKeepThePlatformSuppressActions() {
         val holder = addHolder()
@@ -440,6 +534,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
 }
 
 private const val MAIN_ID = "ArchUnitLens"
+private const val PACKAGE = "com.example.suppression.commented"
 private val HOLDER_DECLARATIONS = listOf("Holder {", "count", "Holder()", "run")
 private const val RULE_LINT_ID = "ArchUnitLensRuleLint"
 private const val NOTICE_ID = "ArchUnitLensSuppression"

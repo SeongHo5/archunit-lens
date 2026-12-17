@@ -1,14 +1,19 @@
 package io.github.archunitlens.ui
 
 import com.intellij.openapi.application.impl.NonBlockingReadActionImpl
+import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.project.ModuleListener
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.components.JBList
+import com.intellij.util.Function
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.testing.FixtureModule
 import io.github.archunitlens.testing.MultiModuleProjectDescriptor
 import io.github.archunitlens.testing.addArchUnitStubs
@@ -96,6 +101,28 @@ class ModuleBoundaryOverviewTest : BasePlatformTestCase() {
         } finally {
             Disposer.dispose(panel)
             project.renameModules(moduleB to FixtureModule.B.moduleName, moduleA to FixtureModule.A.moduleName)
+        }
+    }
+
+    /**
+     * A module event refreshes the open Overview, which collects again because the event dropped the scan, even though
+     * no root or PSI change came with it. The list itself stays the same, so the new scan is what shows the refresh.
+     */
+    fun testOverviewRefreshesWhenAModuleIsRenamedWithoutARootsChange() {
+        project.addModuleFile(FixtureModule.A, "com/example/arch/ArchitectureTest.java", RULE_CLASS, test = true)
+        val panel = ArchUnitLensRuleOverviewPanel(project, isOverviewVisible = { true })
+        try {
+            awaitRefresh()
+            awaitCondition { rows(panel) == listOf(ROW) }
+            val scan = project.service<ArchRuleProjectService>().scanMetrics()
+            awaitRefresh()
+            assertSame("Nothing refreshes the Overview without an event", scan, project.service<ArchRuleProjectService>().scanMetrics())
+
+            project.messageBus.syncPublisher(ModuleListener.TOPIC).modulesRenamed(project, emptyList(), Function<Module, String> { it.name })
+            awaitCondition { project.service<ArchRuleProjectService>().scanMetrics() !== scan }
+            awaitCondition { rows(panel) == listOf(ROW) }
+        } finally {
+            Disposer.dispose(panel)
         }
     }
 
