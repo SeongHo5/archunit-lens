@@ -10,6 +10,8 @@ import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.project.ModuleListener
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ModuleRootEvent
 import com.intellij.openapi.roots.ModuleRootListener
@@ -26,6 +28,7 @@ import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.JBTextField
+import com.intellij.util.Function
 import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.ArchUnitLensBundle
@@ -201,6 +204,28 @@ internal class ArchUnitLensRuleOverviewPanel(
                 }
             },
         )
+        // The module name of an execution path decides which files a rule applies to, and a rename, an addition, or a
+        // removal of a module is not always reported as a roots change.
+        connection.subscribe(
+            ModuleListener.TOPIC,
+            object : ModuleListener {
+                override fun modulesAdded(
+                    project: Project,
+                    modules: List<Module>,
+                ) = refreshAfterModuleStructureChange()
+
+                override fun moduleRemoved(
+                    project: Project,
+                    module: Module,
+                ) = refreshAfterModuleStructureChange()
+
+                override fun modulesRenamed(
+                    project: Project,
+                    modules: List<Module>,
+                    oldNameProvider: Function<in Module, String>,
+                ) = refreshAfterModuleStructureChange()
+            },
+        )
         PsiManager.getInstance(project).addPsiTreeChangeListener(
             object : PsiTreeAnyChangeAbstractAdapter() {
                 override fun onChange(file: PsiFile?) {
@@ -219,6 +244,10 @@ internal class ArchUnitLensRuleOverviewPanel(
             this,
         )
         refresh()
+    }
+
+    private fun refreshAfterModuleStructureChange() {
+        if (!disposed) scheduleRefreshAfterSourceChange()
     }
 
     override fun dispose() {
