@@ -2,6 +2,7 @@ package io.github.archunitlens
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.text.MessageFormat
 import java.util.Locale
 import java.util.ResourceBundle
 
@@ -21,11 +22,11 @@ class ArchUnitLensBundleTest {
         assertEquals("Open source", english.getString("toolwindow.openSource"))
         assertEquals("소스 열기", korean.getString("toolwindow.openSource"))
         assertEquals(
-            "Forbidden constructor call: {0}",
+            "Calls constructor ''{0}''",
             english.getString("inspection.problem.constructorCall"),
         )
         assertEquals(
-            "금지된 생성자 호출: {0}",
+            "생성자 호출: ''{0}''",
             korean.getString("inspection.problem.constructorCall"),
         )
         assertEquals(
@@ -36,5 +37,39 @@ class ArchUnitLensBundleTest {
             "ArchUnit rule이 금지한 annotation ''{0}'' 제거",
             korean.getString("quickfix.removeAnnotation.name"),
         )
+    }
+
+    /**
+     * The first two lines of a warning in both languages, formatted as the bundle formats them: the rule with its
+     * requirement in single quotes, then the violation.
+     */
+    @Test
+    fun formatsTheRuleRequirementAndViolationLinesInBothLanguages() {
+        val noFallback = ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_DEFAULT)
+        val expected = mapOf(
+            Locale.ENGLISH to listOf(
+                "ArchUnit rule 'Rules.services': classes that 'resideInPackages(..service..)' should 'haveSimpleNameEndingWith(Service)'",
+                "Class name does not end with 'Service'",
+            ),
+            Locale.KOREAN to listOf(
+                "ArchUnit rule 'Rules.services': 'resideInPackages(..service..)'에 해당하는 클래스는 " +
+                    "'haveSimpleNameEndingWith(Service)'을(를) 만족해야 합니다",
+                "클래스 이름이 'Service'로 끝나지 않습니다",
+            ),
+        )
+        expected.forEach { (locale, lines) ->
+            val bundle = ResourceBundle.getBundle("messages.ArchUnitLensBundle", locale, noFallback)
+            fun format(key: String, vararg arguments: Any) = MessageFormat(bundle.getString(key), locale).format(arguments)
+            val requirement = format(
+                "inspection.problem.requirement.selected",
+                bundle.getString("inspection.problem.requirement.subject.classes"),
+                "resideInPackages(..service..)",
+                "haveSimpleNameEndingWith(Service)",
+            )
+            assertEquals(
+                lines,
+                listOf(format("inspection.problem.rule", "Rules.services", requirement), format("inspection.problem.class.missingSuffix", "Service")),
+            )
+        }
     }
 }

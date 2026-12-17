@@ -7,7 +7,7 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.ArchUnitViolation
-import io.github.archunitlens.inspections.problemMessage
+import io.github.archunitlens.inspections.detailMessage
 import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ArchRuleSourceFinder
@@ -112,9 +112,9 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
                     else -> error("Not a code-access leaf: $leaf")
                 }
                 val target = Regex("""${Regex.escape(shown)}\(((?:[^()]|\([^()]*\))*)\)""").findAll(overview).map { it.groupValues[1] }.toList()
-                val message = violation.problemMessage()
+                val message = violation.detailMessage()
                 "${source.ruleName}: warning '$message' names none of the targets $target of '$overview'"
-                    .takeIf { target.none { message.contains(": $it") } }
+                    .takeIf { target.none { message.contains("'$it'") } }
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
@@ -281,7 +281,7 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
         condition.leaves.singleOrNull()?.let { evaluatorReached += it.name }
         val expected = render("evaluator", condition)
         val named = violation.condition.dslText()
-        val message = ArchUnitViolation.MemberConvention(rule, violation).problemMessage()
+        val message = ArchUnitViolation.MemberConvention(rule, violation).detailMessage()
         return when {
             named != expected -> "evaluator condition '$named', expected '$expected'"
             !message.contains(named) -> "warning '$message' does not name '$named'"

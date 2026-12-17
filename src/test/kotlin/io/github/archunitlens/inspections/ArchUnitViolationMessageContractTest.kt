@@ -13,11 +13,17 @@ import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.DependencyKind
+import io.github.archunitlens.rules.DependencyMode
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
+import io.github.archunitlens.rules.MemberConventionRule
+import io.github.archunitlens.rules.MemberPredicateExpr
+import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
@@ -31,6 +37,19 @@ import io.github.archunitlens.unresolvedSourcePointer
  */
 class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
     private val rule: LiveArchRule = suffixConventionRule(RuleId(null, RuleMemberKind.FIELD, "rule_name"), "..p..", "Suffix", unresolvedSourcePointer())
+
+    /** The first line of every warning of [rule]: its name and what it requires. */
+    private val expectedRuleLine: String
+        get() = ArchUnitLensBundle.message(
+            "inspection.problem.rule",
+            "rule_name",
+            ArchUnitLensBundle.message(
+                "inspection.problem.requirement.selected",
+                ArchUnitLensBundle.message("inspection.problem.requirement.subject.classes"),
+                "resideInPackages(..p..)",
+                "haveSimpleNameEndingWith(Suffix)",
+            ),
+        )
 
     private val renderTarget by lazy { myFixture.configureByText("Rendered.java", "class Rendered {}") }
 
@@ -144,7 +163,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
 
         violations.forEach { violation ->
             val lines = violation.renderedMessage().lines()
-            assertEquals("Rule line for $violation", ArchUnitLensBundle.message("inspection.problem.message", rule.ruleName), lines[0])
+            assertEquals("Rule line for $violation", expectedRuleLine, lines[0])
             // An undeclared target adds one line that names the target after the wrapped detail.
             val expectedLines = if (violation is ArchUnitViolation.UndeclaredTarget) 3 else 2
             assertEquals("Detail lines for $violation: $lines", expectedLines, lines.size)
@@ -171,7 +190,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         expectedDetails.forEach { (violation, detail) ->
             assertEquals(
                 violation.toString(),
-                listOf(ArchUnitLensBundle.message("inspection.problem.message", rule.ruleName), detail),
+                listOf(expectedRuleLine, detail),
                 violation.renderedMessage().lines(),
             )
         }
@@ -199,7 +218,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
 
     /**
      * Rules that report the same detail on the same element share one warning: a line that names every rule in
-     * order, the detail once, the reason of each rule that has one, each shared corrective fix once, and the
+     * order and states what it requires, the detail once, the reason of each rule that has one, each shared corrective fix once, and the
      * navigation to every rule. A group of one rule keeps the message and fixes of its violation.
      */
     fun testViolationsOfSeveralRulesWithTheSameDetailShareOneMessage() {
@@ -210,9 +229,12 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         val third = missingSuffix(suffixRule("rule_c", "ADR #12"))
         val group = listOf(second, first, third)
 
+        val requirement = first.rule.requirementMessage()
         assertEquals(
             listOf(
-                ArchUnitLensBundle.message("inspection.problem.message.multiple", "rule_a, rule_b, rule_c"),
+                ArchUnitLensBundle.message("inspection.problem.rule", "rule_a", requirement),
+                ArchUnitLensBundle.message("inspection.problem.rule", "rule_b", requirement),
+                ArchUnitLensBundle.message("inspection.problem.rule", "rule_c", requirement),
                 ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Suffix"),
                 ArchUnitLensBundle.message("inspection.problem.reason.named", "rule_b", "keep names uniform"),
                 ArchUnitLensBundle.message("inspection.problem.reason.named", "rule_c", "ADR #12"),
@@ -252,6 +274,63 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
 
         assertEquals(second.problemMessage(), listOf(second, second).problemMessage())
         assertEquals(second.quickFixes().map { it.name }, listOf(second, second).quickFixes().map { it.name })
+    }
+
+    /**
+     * The requirement follows the frame of ArchUnit's rule description for every subject and polarity: the subject,
+     * `that` and the predicate unless the rule selects everything, `should` and the condition, each in DSL notation.
+     */
+    fun testRequirementNamesSubjectPolarityPredicateAndConditionInDslNotation() {
+        fun subject(name: String) = ArchUnitLensBundle.message("inspection.problem.requirement.subject.$name")
+        val pointer = unresolvedSourcePointer()
+        val id = RuleId(null, RuleMemberKind.FIELD, "rule")
+        val cases = listOf(
+            ClassConventionRule(id, PredicateExpr.All, ConditionExpr.BeInterfaces(required = true), pointer) to
+                ArchUnitLensBundle.message("inspection.problem.requirement.all", subject("classes"), "beInterfaces"),
+            ClassConventionRule(
+                id,
+                PredicateExpr.ResideInPackages(listOf("..domain..")),
+                ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..adapter..", "..web..")),
+                pointer,
+                polarity = RulePolarity.NEGATIVE,
+            ) to ArchUnitLensBundle.message(
+                "inspection.problem.requirement.noneSelected",
+                subject("classes"),
+                "resideInPackages(..domain..)",
+                "dependOnClassesThat(resideInPackages(..adapter.., ..web..))",
+            ),
+            ClassConventionRule(id, PredicateExpr.All, ConditionExpr.AccessField("com.example.A", "field"), pointer, polarity = RulePolarity.NEGATIVE) to
+                ArchUnitLensBundle.message("inspection.problem.requirement.none", subject("classes"), "accessField(com.example.A.field)"),
+            MemberConventionRule(
+                id = id,
+                subject = MemberSubjectKind.Methods,
+                predicate = MemberPredicateExpr.DeclaredInClasses(PredicateExpr.AreInterfaces(expected = true)),
+                condition = MemberConditionExpr.BeStatic,
+                sourcePointer = pointer,
+            ) to ArchUnitLensBundle.message(
+                "inspection.problem.requirement.selected",
+                subject("methods"),
+                "areDeclaredInClassesThat(areInterfaces)",
+                "beStatic",
+            ),
+            MemberConventionRule(
+                id = id,
+                subject = MemberSubjectKind.Constructors,
+                predicate = MemberPredicateExpr.All,
+                condition = MemberConditionExpr.BePrivate,
+                sourcePointer = pointer,
+            ) to ArchUnitLensBundle.message("inspection.problem.requirement.all", subject("constructors"), "bePrivate"),
+            MemberConventionRule(
+                id = id,
+                subject = MemberSubjectKind.Fields,
+                predicate = MemberPredicateExpr.All,
+                condition = MemberConditionExpr.HaveName("legacy", required = true),
+                polarity = RulePolarity.NEGATIVE,
+                sourcePointer = pointer,
+            ) to ArchUnitLensBundle.message("inspection.problem.requirement.none", subject("fields"), "haveName(legacy)"),
+        )
+
+        cases.forEach { (rule, requirement) -> assertEquals(rule.toString(), requirement, rule.requirementMessage()) }
     }
 
     private fun assertDistinctResolvedMessages(violations: List<Pair<Any, ArchUnitViolation>>) {

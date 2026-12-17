@@ -30,9 +30,16 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
         val highlights = myFixture.doHighlighting()
         val warning = highlights.archUnitLensWarnings().single()
         val labels = listOf("AlphaRules.services_are_enums", "ZetaRules.alpha", "ZetaRules.services_are_enums")
+        // One line per rule states its requirement, then the violation follows once.
+        val requirement = ArchUnitLensBundle.message(
+            "inspection.problem.requirement.selected",
+            ArchUnitLensBundle.message("inspection.problem.requirement.subject.classes"),
+            "resideInPackages(..service..)",
+            "beEnums",
+        )
         assertEquals(
-            ArchUnitLensBundle.message("inspection.problem.message.multiple", labels.joinToString()),
-            warning.description.orEmpty().lines().first(),
+            labels.map { ruleLine(it, requirement) } + ArchUnitLensBundle.message("inspection.problem.class.mustBeEnum"),
+            warning.description.orEmpty().lines(),
         )
         assertEquals(labels, violatedRuleLabels(warning.description))
         assertEquals(listOf("services_are_enums", "alpha", "services_are_enums"), violatedRuleNames(warning.description))
@@ -74,10 +81,7 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
         val highlights = myFixture.doHighlighting()
         val warning = highlights.archUnitLensWarnings().single()
         val names = listOf("com.a.ArchitectureTest.invoices_are_enums", "com.b.ArchitectureTest.invoices_are_enums")
-        assertEquals(
-            ArchUnitLensBundle.message("inspection.problem.message.multiple", names.joinToString()),
-            warning.description.orEmpty().lines().first(),
-        )
+        assertEquals(names, violatedRuleLabels(warning.description))
         assertOneWarningPerElementAndRequirement(highlights)
         assertEquals(names.map { ArchUnitLensBundle.message("quickfix.goto.name", it) }, goToRuleFixes().map { it.text })
 

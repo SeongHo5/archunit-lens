@@ -11,6 +11,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiRecursiveElementVisitor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.xml.util.XmlStringUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
@@ -105,6 +106,8 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
             assertEquals(
                 message(
                     "rule#ref",
+                    // The suffix of the requirement is user text as well.
+                    ruleRequirement("classes", "resideInPackages(..p..)", "haveSimpleNameEndingWith(Suffix#loc)"),
                     detail,
                     ArchUnitLensBundle.message("inspection.problem.reason", "see adr.md#references and #loc"),
                 ),
@@ -131,11 +134,17 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
         val expectedByHighlightedText = mapOf(
             "Unresolved" to ruleFileMessage(
                 "services_end_with_service",
+                ruleRequirement("classes", "resideInPackages(..service..)", "haveSimpleNameEndingWith(Service)"),
                 ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Service"),
                 ArchUnitLensBundle.message("inspection.problem.reason", "see adr.md#references and #loc"),
             ),
             "value" to ruleFileMessage(
                 "no_fields_match_marker_pattern",
+                ArchUnitLensBundle.message(
+                    "inspection.problem.requirement.none",
+                    ArchUnitLensBundle.message("inspection.problem.requirement.subject.fields"),
+                    "haveNameMatching(value(#ref)?)",
+                ),
                 ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", "haveNameMatching(value(#ref)?)"),
             ),
         )
@@ -148,9 +157,9 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
         )
         highlights.forEach { highlight ->
             val tooltip = highlight.toolTip.orEmpty()
-            expectedByHighlightedText.getValue(highlightedText(highlight)).lines().drop(1).forEach { line ->
-                assertTrue("Tooltip misses '$line': $tooltip", tooltip.contains(line))
-            }
+            // The tooltip is HTML: the platform wraps the description escaped by XmlStringUtil.escapeString.
+            val expected = XmlStringUtil.escapeString(expectedByHighlightedText.getValue(highlightedText(highlight)))
+            assertTrue("Tooltip misses '$expected': $tooltip", tooltip.contains(expected))
         }
 
         val holder = ProblemsHolder(InspectionManager.getInstance(project), myFixture.file, false)
@@ -182,12 +191,21 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
     private fun highlightedText(highlight: HighlightInfo): String = myFixture.file.text.substring(highlight.startOffset, highlight.endOffset)
 
     /** [message] of a rule declared in the `ArchitectureRules` fixture class. */
-    private fun ruleFileMessage(ruleName: String, vararg lines: String): String = message("ArchitectureRules.$ruleName", *lines)
+    private fun ruleFileMessage(ruleName: String, requirement: String, vararg lines: String): String = message("ArchitectureRules.$ruleName", requirement, *lines)
 
-    private fun message(ruleName: String, vararg lines: String): String = listOf(
-        ArchUnitLensBundle.message("inspection.problem.message", ruleName),
+    /** A warning of the rule [ruleName] that requires [requirement]: the line of the rule, then [lines]. */
+    private fun message(ruleName: String, requirement: String, vararg lines: String): String = listOf(
+        ArchUnitLensBundle.message("inspection.problem.rule", ruleName, requirement),
         *lines,
     ).joinToString(separator = "\n")
+
+    /** The requirement of a positive rule of [subject] that selects with [predicate] and requires [condition]. */
+    private fun ruleRequirement(subject: String, predicate: String, condition: String): String = ArchUnitLensBundle.message(
+        "inspection.problem.requirement.selected",
+        ArchUnitLensBundle.message("inspection.problem.requirement.subject.$subject"),
+        predicate,
+        condition,
+    )
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

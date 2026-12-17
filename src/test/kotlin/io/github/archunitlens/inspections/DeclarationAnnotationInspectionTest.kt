@@ -60,10 +60,10 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
         myFixture.configureByText("DomainClasses.java", testData("javaSources/declarationAnnotations/DomainClasses.java"))
 
         val expected = listOf(
-            ArchUnitLensBundle.message("inspection.problem.message", "ArchitectureRules.no_foos"),
+            ruleLinePrefix("ArchitectureRules.no_foos"),
             ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.decl.Foos"),
         ).joinToString(separator = "\n")
-        val descriptions = myFixture.doHighlighting().archUnitLensWarnings().mapNotNull { it.description }
+        val descriptions = myFixture.doHighlighting().archUnitLensWarnings().mapNotNull { withoutRequirements(it.description) }
         assertEquals(listOf(expected, expected), descriptions)
     }
 

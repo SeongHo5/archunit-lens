@@ -118,7 +118,15 @@ IDE suppression does not affect the ArchUnit test result. Suppressing `ArchUnitL
 
 ## Quick fixes
 
-Every warning names its rule as `Class.member`, such as `ArchUnit rule violation: ArchitectureRules.services_end_with_service`, and includes **Go to ArchUnit rule** for it. When several rules report the same requirement on the same element, they share one warning, `ArchUnit rule violations: ArchitectureRules.a, ArchitectureRules.b`, that shows the requirement once, the `because` reason of each rule after its name, and one **Go to ArchUnit rule** per rule. When two of these rules have the same `Class.member` name, the warning adds the package to both. Some violations also include a direct fix:
+Every warning states the rule's requirement, the violation, and the reason, one per line:
+
+```text
+ArchUnit rule 'ArchitectureRules.services_end_with_service': classes that 'resideInPackages(..service..)' should 'haveSimpleNameEndingWith(Service)'
+Class name does not end with 'Service'
+Reason: keep names uniform
+```
+
+The first line names the rule as `Class.member` and states what it requires, framed like ArchUnit's rule description (`classes that ... should ...`, or `no classes ...` for a `noClasses()` rule) with the selector and the condition written as the Rule Overview shows them. The second line states what the highlighted code does that the rule forbids, and the third gives the `because` reason when the rule has one. Code in the message is in single quotes. Each warning includes **Go to ArchUnit rule** for its rule. When several rules report the same violation on the same element, they share one warning that starts with the requirement line of each rule, states the violation once, gives the `because` reason of each rule as `Reason for 'ArchitectureRules.a': ...`, and offers one **Go to ArchUnit rule** per rule. When two of these rules have the same `Class.member` name, the warning adds the package to both. Some violations also include a direct fix:
 
 - Missing class suffix -> rename the class by appending the required suffix. This applies to every rule whose failed condition is `haveSimpleNameEndingWith(...)`, including class conventions with annotation or `and()` selectors and `andShould()` conditions; when several conditions of one rule fail, only the suffix warning offers the rename, and a rule that also checks the class name in another way, such as with `haveSimpleNameStartingWith(...)`, offers none. A suffix that would not leave a Java identifier, such as `-Impl`, offers navigation only. The rename does not check other rules: if the new name breaks one, that rule warns as usual.
 - Forbidden annotation, `notBeAnnotatedWith(...)` or `notBeMetaAnnotatedWith(...)` in a `classes()` rule, `notBeMetaAnnotatedWith(...)` in a `methods()` rule, or a `noFields()`/`noMethods()` rule whose only condition is `beAnnotatedWith(...)` or `beMetaAnnotatedWith(...)` -> the warning is on each annotation that carries the forbidden annotation, and the fix removes it.

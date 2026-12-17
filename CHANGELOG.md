@@ -22,6 +22,23 @@
 - Applied the test location patterns of the ArchUnit version of the project to `ImportOption.DoNotIncludeTests` and `OnlyIncludeTests`, instead of requiring both ArchUnit 1.4.1 and 1.5.0 and later to include a file. With ArchUnit 1.4.1 or earlier on the classpath of the module that runs the rule, `DoNotIncludeTests` now also warns on a source set that is not a test root and whose name only ArchUnit 1.5.0 and later count as test, such as `integrationTest`; with 1.5.0 and 1.5.1 the patterns that also count `tests`, `<name>Test`, and `<name>Tests` apply. A test root of such a source set still gets no warning under either option, because the Maven and IntelliJ IDEA build locations of a test root are test locations in every version and a JAR location is none. An unknown or later ArchUnit keeps both generations, as in 0.5.0. See the built-in import options of the rule support matrix ([#349](https://github.com/SeongHo5/archunit-lens/issues/349)).
 - Showed the selector of a package dependency ban in the Rule Overview as `resideInPackages(...)`, as for every other rule, instead of `resideInAPackage(...)` or `resideInAnyPackage(...)`, so a search for `resideInPackages(..domain..)` now finds these rules too, a search for `resideInAPackage(` or `resideInAnyPackage(` no longer finds a live ban, and the text of **Copy diagnostics** shows `resideInPackages(...)` as the selector of a live ban. A ban is now a class rule with a dependency condition, evaluated as before: its warnings, their place and text, its quick fixes, and the dependency rule setting are unchanged ([#158](https://github.com/SeongHo5/archunit-lens/issues/158)).
 - Wrote the predicates and conditions of the Rule Overview, its search, the text of **Copy diagnostics**, and the warning of a `noMethods()` or `noFields()` rule from one notation, in which a call that selects classes for the next call takes that call as its argument, as `areDeclaredInClassesThat(...)` already did ([#180](https://github.com/SeongHo5/archunit-lens/issues/180)). The condition of a package dependency ban now reads `dependOnClassesThat(resideInPackages(..infrastructure..))` instead of `dependOnClassesThat.resideInPackages(..infrastructure..)`, and the predicate of a rule that is not evaluated reads `areDeclaredInClassesThat(areInterfaces)` instead of `areDeclaredInClassesThat.areInterfaces`, so a search for the old text no longer finds these rules. Every other text of the Rule Overview and every warning text is unchanged.
+- Restructured every warning as the rule's requirement, then the violation, then the reason ([#180](https://github.com/SeongHo5/archunit-lens/issues/180)). The first line names the rule as `Class.member` and states what it requires in the notation of the Rule Overview, framed like ArchUnit's rule description (`classes that ... should ...`, `no classes ...`, `methods ...`); the second line states what the highlighted code does that the rule forbids, instead of repeating the requirement with "must"; the `because` reason, if any, follows as before. Code in the message is quoted with single quotes, as the IntelliJ Platform UI guidelines ask. A warning that several rules share starts with the requirement line of each rule, then states the violation once, then gives the reason of each rule as `Reason for 'Class.member': ...`. The warnings themselves, where they are shown, and their quick fixes are unchanged. If you search your code or logs for warning text, update the pattern; for example, the warning of a suffix rule changes from
+
+  ```text
+  ArchUnit rule violation: ArchitectureRules.services_end_with_service
+  Class name must end with Service
+  Reason: keep names uniform
+  ```
+
+  to
+
+  ```text
+  ArchUnit rule 'ArchitectureRules.services_end_with_service': classes that 'resideInPackages(..service..)' should 'haveSimpleNameEndingWith(Service)'
+  Class name does not end with 'Service'
+  Reason: keep names uniform
+  ```
+
+  and a shared warning changes from `ArchUnit rule violations: ArchitectureRules.a, ArchitectureRules.b` on its first line to one `ArchUnit rule 'ArchitectureRules.a': ...` line per rule. The Korean messages change the same way (`ArchUnit rule 'ArchitectureRules.services_end_with_service': 'resideInPackages(..service..)'에 해당하는 클래스는 'haveSimpleNameEndingWith(Service)'을(를) 만족해야 합니다`, then `클래스 이름이 'Service'로 끝나지 않습니다`).
 
 ### Fixed
 

@@ -289,7 +289,7 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
     private fun warnings(): List<Pair<IntRange, String>> {
         val warnings = myFixture.doHighlighting().archUnitLensWarnings()
         assertOneWarningPerElementAndRequirement(warnings)
-        return warnings.sortedBy { it.startOffset }.map { IntRange(it.startOffset, it.endOffset - 1) to it.description.orEmpty() }
+        return warnings.sortedBy { it.startOffset }.map { IntRange(it.startOffset, it.endOffset - 1) to withoutRequirements(it.description).orEmpty() }
     }
 
     /**
@@ -311,7 +311,7 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         rule: String = DOMAIN_RULE,
         pattern: String = "..infrastructure..",
     ): String = listOf(
-        ArchUnitLensBundle.message("inspection.problem.message", "ArchitectureRules.$rule"),
+        ruleLinePrefix("ArchitectureRules.$rule"),
         ArchUnitLensBundle.message(
             "inspection.problem.dependency",
             ArchUnitLensBundle.message("inspection.problem.dependency.$kind"),
