@@ -7,10 +7,14 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiExpression
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiSwitchBlock
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.util.ClassUtil
 import com.intellij.psi.util.PsiTreeUtil
@@ -36,6 +40,10 @@ import java.nio.file.Path
  * puts the same sources into an IntelliJ fixture, derives `(rule, class, violated)` facts from the inspection
  * highlights, and fails for every difference that `known-differences.txt` does not list, as well as for
  * every listed difference that no longer occurs.
+ *
+ * A warning counts for the class around it in the source. A warning on the selector of an enum `switch` counts for the
+ * synthetic switch map class of its top-level class as well, which javac compiles without a source and whose
+ * dependencies on the enum ArchUnit reports for that class ([switchMapClass]).
  */
 class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
@@ -210,8 +218,38 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
                 }
                 rules.forEach { rule -> violations += RuleClass(rule, className) }
             }
+            file.switchMapClass(info.startOffset, info.endOffset, scenario)?.let { switchMap ->
+                rules.forEach { rule -> violations += RuleClass(rule, switchMap) }
+            }
         }
         return violations
+    }
+
+    /**
+     * Names the synthetic switch map class of the enum `switch` whose selector a warning from [start] to [end]
+     * highlights, or null when the warning highlights no such selector or javac compiled no switch map.
+     *
+     * javac reads `ordinal()` of the selector in the class that holds the `switch`, through the array of a switch map
+     * class (`Outer$1`) that it generates once per top-level class, in the same package, and whose initializer calls
+     * `values()` and `ordinal()` of the enum. ArchUnit reports that class as an origin of its own. It has no source, so
+     * ArchUnit Lens reports its dependencies on the selector of the `switch`, together with those of the class that holds it.
+     */
+    private fun PsiJavaFile.switchMapClass(
+        start: Int,
+        end: Int,
+        scenario: OracleScenario,
+    ): String? {
+        val selector = generateSequence(findElementAt(start)) { it.parent }
+            .takeWhile { it !is PsiFile && it.textRange.startOffset >= start && it.textRange.endOffset <= end }
+            .lastOrNull() as? PsiExpression ?: return null
+        val block = selector.parent as? PsiSwitchBlock ?: return null
+        if (block.expression !== selector || selector.textRange.endOffset != end) return null
+        if ((selector.type as? PsiClassType)?.resolve()?.isEnum != true) return null
+        val topLevel = PsiTreeUtil.getTopmostParentOfType(block, PsiClass::class.java) ?: return null
+        val sourceClasses = (PsiTreeUtil.findChildrenOfType(topLevel, PsiClass::class.java) + topLevel)
+            .filterNot { it is PsiTypeParameter }
+            .mapTo(mutableSetOf()) { it.oracleName() }
+        return ArchUnitOracleComparison.switchMapClass(topLevel.oracleName(), scenario.classNames, sourceClasses)
     }
 
     /**

@@ -166,6 +166,21 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         }
     }
 
+    fun testBridgeMethodsWarnOnTheOverridingMethodWhenTheErasedSignatureDiffers() {
+        addShared("Bridging.java")
+        configure("Bridges.java")
+
+        // The overload, which overrides nothing, and the bridge method that takes Object stay silent.
+        assertEquals(
+            listOf(
+                highlightIn("accept(SubInfra value)") to dependency("parameterType", INFRA),
+                highlightIn("SubInfra make()") to dependency("returnType", INFRA),
+                highlightIn("run(String input)") to dependency("throwsClause", "com.example.infrastructure.InfraSupport\$Failure"),
+            ),
+            warnings(),
+        )
+    }
+
     fun testNestedPatternsOfMergedSwitchCasesStaySilentUnlikeThoseOfASingleCase() {
         withLanguageLevel(LanguageLevel.JDK_21) {
             configure("MergedCases.java")
@@ -378,6 +393,9 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "WithoutEnclosingInstance extends Inner" to "Inner",
             "? null : Holder.get().name" to "name",
             "value instanceof Infra && DEBUG" to "Infra",
+            "accept(SubInfra value)" to "accept",
+            "SubInfra make()" to "make",
+            "run(String input)" to "run",
         )
     }
 }
