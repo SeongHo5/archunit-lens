@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Applied the test location patterns of the ArchUnit version of the project to `ImportOption.DoNotIncludeTests` and `OnlyIncludeTests`, instead of requiring both ArchUnit 1.4.1 and 1.5.0 and later to include a file. With ArchUnit 1.4.1 or earlier on the classpath of the module that runs the rule, `DoNotIncludeTests` now also warns on a source set that is not a test root and whose name only ArchUnit 1.5.0 and later count as test, such as `integrationTest`; with 1.5.0 and 1.5.1 the patterns that also count `tests`, `<name>Test`, and `<name>Tests` apply. A test root of such a source set still gets no warning under either option, because the Maven and IntelliJ IDEA build locations of a test root are test locations in every version and a JAR location is none. An unknown or later ArchUnit keeps both generations, as in 0.5.0. See the built-in import options of the rule support matrix ([#349](https://github.com/SeongHo5/archunit-lens/issues/349)).
+
 ## [0.5.0] - 2026-12-16
 
 Minor release focused on warnings that follow the project: rules of test classes that use ArchUnit's built-in import options are now evaluated, verdicts that differ between ArchUnit and javac versions follow the versions of the project, and code that javac removes for a constant condition no longer gets warnings.

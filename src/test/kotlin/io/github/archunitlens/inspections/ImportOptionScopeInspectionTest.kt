@@ -7,15 +7,20 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ARCHUNIT_JAR_PROPERTY
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.COMPARED_ARCHUNIT_JAR_PROPERTY
+import io.github.archunitlens.oracleArchUnitJar
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.BuiltInImportOption
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitImportOptionDeclaration
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.archUnitLookalikeJar
 import io.github.archunitlens.testing.markSourceFolder
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.withSourceFolders
 import io.github.archunitlens.ui.label
 import java.nio.file.Path
@@ -61,17 +66,86 @@ class ImportOptionScopeInspectionTest : BasePlatformTestCase() {
     }
 
     /**
-     * ArchUnit 1.4.1 does not count `build/classes/java/integrationTest` as a test location, ArchUnit 1.5.0 does, and
-     * IntelliJ IDEA's own build writes a test root to `out/test`: neither option proves anything there.
+     * A test root is written to `out/test` by IntelliJ IDEA's build and to `target/test-classes` by Maven, which every
+     * ArchUnit version counts as test locations, and a JAR or `out/integrationTest/classes` is none: neither option
+     * proves anything there, with any ArchUnit version.
      */
-    fun testNonStandardTestSourceSetGetsNoWarningUnderEitherTestOption() {
-        withBuildProject { project ->
+    fun testTestRootOfANonStandardSourceSetGetsNoWarningUnderEitherTestOption() {
+        listOf<String?>(null, "1.4.1", "1.5.1").forEach { version ->
+            withBuildProject { project ->
+                project.testClass("AllTest", "all_rule")
+                project.testClass("NoTestsTest", "no_tests_rule", "ImportOption.DoNotIncludeTests.class")
+                project.testClass("OnlyTestsTest", "only_tests_rule", "ImportOption.OnlyIncludeTests.class")
+                val inIntegrationTest = project.target(INTEGRATION_TEST, "InIntegrationTest")
+                val inMain = project.target(MAIN, "InMain")
+                val inTest = project.target(TEST, "InTest")
+
+                withArchUnit(version) {
+                    assertEquals("ArchUnit $version", setOf("all_rule"), warnedRules(inIntegrationTest))
+                    // Positive controls: the same options warn on a production root and on the test root of `test`.
+                    assertEquals("ArchUnit $version", setOf("all_rule", "no_tests_rule"), warnedRules(inMain))
+                    assertEquals("ArchUnit $version", setOf("all_rule", "only_tests_rule"), warnedRules(inTest))
+                }
+            }
+        }
+    }
+
+    /**
+     * A source set that is no test root, such as `integrationTest` before the build marks it, is a test location only
+     * for ArchUnit 1.5.0 and later (`build/classes/java/integrationTest`), so the ArchUnit of the test module decides
+     * whether `DoNotIncludeTests` leaves it out. `OnlyIncludeTests` warns on neither, as `target/classes` is no test
+     * location. An unknown ArchUnit keeps both generations: no warning.
+     */
+    fun testArchUnitVersionDecidesWhetherASourceSetNamedLikeATestIsLeftOutByDoNotIncludeTests() {
+        val expected = mapOf(
+            "1.4.1" to setOf("all_rule", "no_tests_rule"),
+            "1.5.1" to setOf("all_rule"),
+            null to setOf("all_rule"),
+        )
+        expected.forEach { (version, warned) ->
+            withBuildProject(integrationTest = ContentRootKind.PRODUCTION_SOURCE) { project ->
+                project.testClass("AllTest", "all_rule")
+                project.testClass("NoTestsTest", "no_tests_rule", "ImportOption.DoNotIncludeTests.class")
+                project.testClass("OnlyTestsTest", "only_tests_rule", "ImportOption.OnlyIncludeTests.class")
+                val inIntegrationTest = project.target(INTEGRATION_TEST, "InIntegrationTest")
+                val inMain = project.target(MAIN, "InMain")
+
+                withArchUnit(version) {
+                    assertEquals("ArchUnit $version", warned, warnedRules(inIntegrationTest))
+                    // Positive control: the version changes nothing for a production root.
+                    assertEquals("ArchUnit $version", setOf("all_rule", "no_tests_rule"), warnedRules(inMain))
+                }
+            }
+        }
+    }
+
+    /** An ArchUnit newer than the newest known one is unknown: both generations apply, as without an ArchUnit JAR. */
+    fun testArchUnitNewerThanTheKnownVersionsKeepsBothGenerations() {
+        withBuildProject(integrationTest = ContentRootKind.PRODUCTION_SOURCE) { project ->
             project.testClass("AllTest", "all_rule")
             project.testClass("NoTestsTest", "no_tests_rule", "ImportOption.DoNotIncludeTests.class")
-            project.testClass("OnlyTestsTest", "only_tests_rule", "ImportOption.OnlyIncludeTests.class")
             val inIntegrationTest = project.target(INTEGRATION_TEST, "InIntegrationTest")
+            val inMain = project.target(MAIN, "InMain")
 
-            assertEquals(setOf("all_rule"), warnedRules(inIntegrationTest))
+            // Positive control: ArchUnit 1.4.1 on the same classpath warns on the same file.
+            withArchUnit("1.4.1") { assertEquals(setOf("all_rule", "no_tests_rule"), warnedRules(inIntegrationTest)) }
+            module.withJarLibrary(testRootDisposable, "ArchUnit", archUnitLookalikeJar("1.5.2")) {
+                assertEquals(setOf("all_rule"), warnedRules(inIntegrationTest))
+                assertEquals(setOf("all_rule", "no_tests_rule"), warnedRules(inMain))
+            }
+        }
+    }
+
+    /** Runs [action] with the real ArchUnit [version] on the classpath of the module, or without any ArchUnit JAR for `null`. */
+    private fun withArchUnit(
+        version: String?,
+        action: () -> Unit,
+    ) {
+        when (version) {
+            null -> action()
+            "1.4.1" -> module.withJarLibrary(testRootDisposable, "ArchUnit", oracleArchUnitJar(ARCHUNIT_JAR_PROPERTY)) { action() }
+            "1.5.1" -> module.withJarLibrary(testRootDisposable, "ArchUnit", oracleArchUnitJar(COMPARED_ARCHUNIT_JAR_PROPERTY)) { action() }
+            else -> error("No ArchUnit JAR for $version")
         }
     }
 
@@ -269,14 +343,17 @@ class ImportOptionScopeInspectionTest : BasePlatformTestCase() {
         PsiDocumentManager.getInstance(myFixture.project).commitAllDocuments()
     }
 
-    private fun withBuildProject(action: (BuildProject) -> Unit) {
+    private fun withBuildProject(
+        integrationTest: ContentRootKind = ContentRootKind.TEST_SOURCE,
+        action: (BuildProject) -> Unit,
+    ) {
         myFixture.withSourceFolders(
             module,
             "import-options-app",
             mapOf(
                 MAIN to ContentRootKind.PRODUCTION_SOURCE,
                 TEST to ContentRootKind.TEST_SOURCE,
-                INTEGRATION_TEST to ContentRootKind.TEST_SOURCE,
+                INTEGRATION_TEST to integrationTest,
                 TEST_FIXTURES to ContentRootKind.PRODUCTION_SOURCE,
             ),
         ) { root -> action(BuildProject(root)) }

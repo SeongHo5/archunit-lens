@@ -60,10 +60,10 @@ internal data class ClassLocation(
 )
 
 /**
- * The test location patterns of `ImportOption.Predefined` in two generations of ArchUnit. Until the plugin knows the
- * ArchUnit version of a project (#142), a file counts as imported only when both generations import it, so a source set
- * that one of them counts as test and the other does not gets no warning under `DoNotIncludeTests` or
- * `OnlyIncludeTests`.
+ * The test location patterns of `ImportOption.Predefined` in two generations of ArchUnit. [forArchUnit] picks the
+ * generation of the ArchUnit of the project. When that version is unknown, a file counts as imported only when both
+ * generations import it, so a source set that one of them counts as test and the other does not gets no warning under
+ * `DoNotIncludeTests` or `OnlyIncludeTests`.
  */
 internal enum class TestLocationPatterns(
     private val patterns: List<Regex>,
@@ -79,6 +79,18 @@ internal enum class TestLocationPatterns(
     ;
 
     fun isTestLocation(uri: String): Boolean = patterns.any { it.matches(uri) }
+
+    companion object {
+        /**
+         * The generations that decide for [archUnit]: its own when [archUnit] is known, which includes every version
+         * older than 1.4.1 (they behave as 1.4.1, as the version table assumes), and both when it is unknown.
+         */
+        fun forArchUnit(archUnit: ArchUnitVersion?): List<TestLocationPatterns> = when (VersionBehaviorTable.ArchUnitBehavior.TEST_LOCATION_PATTERNS_BY_SOURCE_SET.isPresentIn(archUnit)) {
+            true -> listOf(ARCHUNIT_1_5)
+            false -> listOf(ARCHUNIT_1_4)
+            null -> entries
+        }
+    }
 }
 
 private const val IMPORT_OPTION_FQN = "com.tngtech.archunit.core.importer.ImportOption"
