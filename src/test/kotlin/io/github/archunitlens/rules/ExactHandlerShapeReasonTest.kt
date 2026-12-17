@@ -80,7 +80,8 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
                 "missing_meta_method_predicate" to missingMetaTarget("areMetaAnnotatedWith"),
                 "missing_meta_declaring_class_predicate" to missingMetaTarget("areMetaAnnotatedWith"),
                 "missing_meta_field_condition" to missingMetaTarget("beMetaAnnotatedWith"),
-                "missing_meta_constructor_condition" to missingMetaTarget("notBeMetaAnnotatedWith"),            ),
+                "missing_meta_constructor_condition" to missingMetaTarget("notBeMetaAnnotatedWith"),
+            ),
         )
     }
 
