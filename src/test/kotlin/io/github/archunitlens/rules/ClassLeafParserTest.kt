@@ -32,8 +32,8 @@ class ClassLeafParserTest : BasePlatformTestCase() {
 
     fun testSimpleNameLeavesRejectArgumentsThatAreNotOneStringLiteral() {
         assertRejected(
-            "constant" to Rejected(
-                "should().haveSimpleName(NAME)",
+            "nonFinalField" to Rejected(
+                "should().haveSimpleName(name)",
                 UnsupportedReason.UnsupportedArgument("haveSimpleName", 0, "dynamic reference"),
             ),
             "noArgument" to Rejected(
@@ -86,8 +86,8 @@ class ClassLeafParserTest : BasePlatformTestCase() {
                 "should().haveNameNotMatching(\"(\")",
                 UnsupportedReason.UnsupportedArgument("haveNameNotMatching", 0, "invalid regular expression: Unclosed group"),
             ),
-            "constant" to Rejected(
-                "should().haveFullyQualifiedName(NAME)",
+            "nonFinalField" to Rejected(
+                "should().haveFullyQualifiedName(name)",
                 UnsupportedReason.UnsupportedArgument("haveFullyQualifiedName", 0, "dynamic reference"),
             ),
             "classLiteral" to Rejected(
@@ -328,8 +328,8 @@ class ClassLeafParserTest : BasePlatformTestCase() {
                     "invalid package identifier 'com.**.service': ${PackagePattern.invalidReason("com.**.service")}",
                 ),
             ),
-            "constant" to Rejected(
-                "should().resideOutsideOfPackage(NAME)",
+            "nonFinalField" to Rejected(
+                "should().resideOutsideOfPackage(name)",
                 UnsupportedReason.UnsupportedArgument("resideOutsideOfPackage", 0, "dynamic reference"),
             ),
             "nonPrivateList" to Rejected(
@@ -408,7 +408,7 @@ class ClassLeafParserTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.core.domain.JavaModifier;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.$entryPoint;
                 class ArchitectureRules {
-                    private static final String NAME = "A";
+                    static String name = "A";
                     private static final String[] PACKAGES = {"..a..", "..b.."};
                     static final String[] OPEN_PACKAGES = {"..a.."};
                     static Object prefix() { return null; }

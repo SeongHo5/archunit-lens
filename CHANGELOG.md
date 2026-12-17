@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Read compile-time constant expressions wherever a supported DSL method takes a String argument, such as `resideInAPackage(DOMAIN)`, `haveSimpleNameEndingWith(Layers.SUFFIX)`, or `resideInAPackage(BASE + ".service..")`, as if the same string literal were written there, instead of keeping the rule metadata-only. The constant can be declared in the rule class, in another class, or in a library, and package identifiers, names, suffixes, regular expressions, type names, and the member names of exact accesses all accept it. The value is computed from the source without running code; a method call, a non-`final` field, or a `final` field whose initializer is not constant keeps the rule metadata-only with a reason that names the argument. Editing such a constant in another file, or creating the class that a constant type name names, re-evaluates the rule. `.as(...)` still reads only a literal description ([#156](https://github.com/SeongHo5/archunit-lens/issues/156)).
+
 ### Changed
 
 - Applied the test location patterns of the ArchUnit version of the project to `ImportOption.DoNotIncludeTests` and `OnlyIncludeTests`, instead of requiring both ArchUnit 1.4.1 and 1.5.0 and later to include a file. With ArchUnit 1.4.1 or earlier on the classpath of the module that runs the rule, `DoNotIncludeTests` now also warns on a source set that is not a test root and whose name only ArchUnit 1.5.0 and later count as test, such as `integrationTest`; with 1.5.0 and 1.5.1 the patterns that also count `tests`, `<name>Test`, and `<name>Tests` apply. A test root of such a source set still gets no warning under either option, because the Maven and IntelliJ IDEA build locations of a test root are test locations in every version and a JAR location is none. An unknown or later ArchUnit keeps both generations, as in 0.5.0. See the built-in import options of the rule support matrix ([#349](https://github.com/SeongHo5/archunit-lens/issues/349)).
