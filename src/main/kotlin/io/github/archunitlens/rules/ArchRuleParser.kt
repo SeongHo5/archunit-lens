@@ -71,7 +71,7 @@ object ArchRuleParser {
     /**
      * Returns the discovery entry of [source]. An [UnsupportedArchTestSource] always becomes a metadata-only entry
      * with its declaration shape as the reason and is never parsed into a live rule. Returns `null` only for an
-     * [ArchRuleSource] whose initializer has no method call.
+     * [ArchRuleSource] whose initializer is neither a method call nor a predefined rule of ArchUnit.
      */
     fun discover(source: ArchTestSource): DiscoveredArchRule? = when (source) {
         is ArchRuleSource -> discover(source)
@@ -80,7 +80,7 @@ object ArchRuleParser {
 
     fun discover(source: ArchRuleSource): DiscoveredArchRule? {
         val callsWithSource = RawCallExtractor.callsWithSource(source.initializer)
-        if (callsWithSource.isEmpty()) return null
+        if (callsWithSource.isEmpty()) return discoverPredefinedRule(source)
         val chain = callsWithSource.splitTrailingRuleModifiers()
         if (source.analyzeScope == AnalyzeScope.Unknown) {
             return DiscoveredArchRule(
@@ -95,6 +95,38 @@ object ArchRuleParser {
         }
 
         return RuleNormalizer.normalize(source, chain)
+    }
+
+    /**
+     * The entry of a field whose initializer refers to a predefined rule of ArchUnit: live with the definition of
+     * [PredefinedRuleCatalog] for the ArchUnit release the reference resolves into, otherwise metadata-only with
+     * [UnsupportedReason.PredefinedRule]; `null` when the initializer is no such reference.
+     */
+    private fun discoverPredefinedRule(source: ArchRuleSource): DiscoveredArchRule? {
+        val reference = PredefinedRuleCatalog.referenceOf(source.initializer) ?: return null
+        val definition = when (val lookup = PredefinedRuleCatalog.lookup(reference)) {
+            is PredefinedRuleLookup.Evaluated -> lookup.definition
+            is PredefinedRuleLookup.NotEvaluated -> return DiscoveredArchRule(
+                id = source.id,
+                descriptor = RuleDescriptor(
+                    subject = SubjectKind.NotDetermined,
+                    sourcePointer = source.memberPointer,
+                    scope = source.analyzeScope,
+                    predicate = PredicateExpr.Leaf("unknown"),
+                    condition = ConditionExpr.Leaf("unknown"),
+                    reason = null,
+                    supportStatus = SupportStatus.Unsupported(lookup.reason),
+                ),
+                liveRule = null,
+            )
+        }
+        val rule = definition.liveRule(source).withReason(definition.reason)
+        val descriptor = rule.toDescriptor(emptyList(), source).copy(ruleModifiers = definition.modifiers)
+        if (source.analyzeScope == AnalyzeScope.Unknown) {
+            val reason = UnsupportedReason.UnsupportedArgument("AnalyzeClasses", 0, "unresolved or unsupported import scope")
+            return DiscoveredArchRule(id = source.id, descriptor = descriptor.copy(supportStatus = SupportStatus.Unsupported(reason)), liveRule = null)
+        }
+        return DiscoveredArchRule(id = source.id, descriptor = descriptor, liveRule = rule)
     }
 
     private object RuleNormalizer {

@@ -8,6 +8,7 @@ import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.projectRoots.JavaSdk
 import com.intellij.openapi.roots.ModuleRootManager
+import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiElement
@@ -88,6 +89,17 @@ internal object ProjectToolVersions {
         .classes()
         .usingCache()
         .roots
+
+    /**
+     * The release of the ArchUnit JAR that holds the compiled [element], as its manifest names it; `null` when [element]
+     * is a source declaration, lies in no library root with ArchUnit, or the manifest names no release.
+     */
+    @RequiresReadLock
+    fun archUnitHolding(element: PsiElement): ArchUnitVersion? {
+        val file = element.containingFile?.virtualFile ?: return null
+        val root = ProjectFileIndex.getInstance(element.project).getClassRootForFile(file) ?: return null
+        return (contentOf(root) as? LibraryRootContent.ArchUnit)?.version
+    }
 
     /** Whether [root] holds ArchUnit and, if so, the version that its manifest names. */
     @RequiresReadLock

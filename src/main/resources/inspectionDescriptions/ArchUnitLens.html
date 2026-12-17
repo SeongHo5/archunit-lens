@@ -167,10 +167,14 @@ While the IDE is indexing (dumb mode), ArchUnit Lens does not evaluate rules and
 Warnings shown before indexing are not updated until indexing finishes.
 </p>
 <p>
-Only <code>static final</code> fields declared as <code>ArchRule</code> whose initializer is a rule call chain are evaluated.
+Only <code>static final</code> fields declared as <code>ArchRule</code> whose initializer is a rule call chain or a predefined rule of ArchUnit are evaluated.
+Of the predefined rules, recognized by the qualified name of the class they resolve to, <code>GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION</code> is evaluated
+with its definition in ArchUnit 1.3.0 to 1.5.1 (followed from ArchUnit 1.4.1): a field annotated with Spring <code>@Autowired</code> or <code>@Value</code>, or with a Guice, <code>javax</code>, or <code>jakarta</code>
+<code>@Inject</code>, or a <code>javax</code> or <code>jakarta</code> <code>@Resource</code>, is reported. Every other predefined rule, and this one with an ArchUnit JAR of another release,
+is listed in the Rule Overview as an ArchUnit predefined rule that is not evaluated.
 Every other <code>@ArchTest</code> field or method whose annotation resolves to ArchUnit's <code>@ArchTest</code>, such as an <code>@ArchTest</code> method, an <code>@ArchTest ArchTests</code> inclusion field (whose included rules are listed where they are declared),
 a field that is not <code>static</code> or not <code>final</code>, a field declared as a subtype of <code>ArchRule</code>, or a field whose
-initializer is a reference, a cast, or a conditional expression, is listed in the Rule Overview with a reason that names its shape,
+initializer is a reference to another field, a cast, or a conditional expression, is listed in the Rule Overview with a reason that names its shape,
 but is not evaluated and never produces a warning.
 </p>
 <p>

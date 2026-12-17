@@ -130,6 +130,10 @@ internal fun UnsupportedReason.label(): String = when (this) {
     )
     UnsupportedReason.UnsupportedOrAmbiguousRuleChain -> ArchUnitLensBundle.message("overview.unsupported.ambiguous")
     is UnsupportedReason.UnsupportedDeclaration -> ArchUnitLensBundle.message(shape.labelKey())
+    is UnsupportedReason.PredefinedRule -> when (val version = unknownDefinitionIn) {
+        null -> ArchUnitLensBundle.message("overview.unsupported.predefinedRule")
+        else -> ArchUnitLensBundle.message("overview.unsupported.predefinedRule.unknownVersion", version.toString())
+    }
 }
 
 /** What the user can change so that ArchUnit Lens evaluates the rule, or null when the reason suggests nothing. */

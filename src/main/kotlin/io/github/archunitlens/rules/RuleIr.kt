@@ -333,11 +333,21 @@ sealed interface UnsupportedReason {
 
     /** The `@ArchTest` member itself has a [shape] that ArchUnit runs but ArchUnit Lens does not evaluate. */
     data class UnsupportedDeclaration(val shape: UnsupportedDeclarationShape) : UnsupportedReason
+
+    /**
+     * The initializer refers to [constant] (`pkg.Class.FIELD`), a predefined rule of ArchUnit that [PredefinedRuleCatalog]
+     * does not evaluate: it is not in the table, or [unknownDefinitionIn] is the ArchUnit release it resolves into, whose
+     * definition of it the table does not know.
+     */
+    data class PredefinedRule(
+        val constant: String,
+        val unknownDefinitionIn: ArchUnitVersion? = null,
+    ) : UnsupportedReason
 }
 
 /**
  * Shapes of `@ArchTest` declarations that ArchUnit runs but ArchUnit Lens only lists. ArchUnit Lens evaluates only
- * `static final` fields declared as `ArchRule` whose initializer is a rule call chain.
+ * `static final` fields declared as `ArchRule` whose initializer is a rule call chain or a predefined rule of ArchUnit.
  *
  * The declaration order is the reporting priority: a declaration with several of these shapes is reported with the
  * first one, so the shape that decides what the member is (a method, a rule library, a field of another type) comes
@@ -374,7 +384,10 @@ enum class UnsupportedDeclarationShape {
     /** Initializer wrapped in a cast or a conditional expression. */
     WRAPPED_INITIALIZER,
 
-    /** Initializer that refers to another field or constant, such as a `GeneralCodingRules` constant. */
+    /**
+     * Initializer that refers to another field or constant. A predefined rule of ArchUnit, such as a `GeneralCodingRules`
+     * constant, is read through [PredefinedRuleCatalog] instead.
+     */
     REFERENCE_INITIALIZER,
 
     /** Any other initializer that is not a method call chain, such as an object creation or a lambda. */
