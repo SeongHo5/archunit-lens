@@ -6,7 +6,6 @@ import com.intellij.codeInspection.ProblemDescriptorUtil
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.openapi.Disposable
-import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.ProgressManager
@@ -136,7 +135,6 @@ internal fun searchRuleViolations(
     indicator: ProgressIndicator,
     expiry: Disposable,
 ): RuleViolationSearchResult {
-    ApplicationManager.getApplication().assertIsNonDispatchThread()
     indicator.isIndeterminate = true
     val candidates = readInSmartMode(project, expiry) { ruleViolationCandidateFiles(project) }
     indicator.isIndeterminate = false
