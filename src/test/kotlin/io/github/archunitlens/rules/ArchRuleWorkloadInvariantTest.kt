@@ -433,7 +433,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         synthetic.assertEveryRuleIsLive(service)
         val packageName = "com.example.domain0x1"
         assertEquals(1, service.rulesForPackage(packageName).count { it is PackageDependencyBanRule })
-        assertTrue(service.rulesForPackage(packageName).any { it is NoClassesCodeAccessRule })
+        assertTrue(service.rulesForPackage(packageName).any { it.asCodeAccessRule != null })
         return myFixture.addFileToProject(
             "${packageName.replace('.', '/')}/InferredReceivers.java",
             buildString {

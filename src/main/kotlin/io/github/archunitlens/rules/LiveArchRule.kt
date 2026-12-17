@@ -21,7 +21,9 @@ sealed interface LiveArchRule {
 /**
  * Statically evaluable class convention composed only from supported typed
  * [predicate] and [condition] nodes. A [RulePolarity.NEGATIVE] rule, as `noClasses()`
- * writes it, is violated by a selected class that satisfies [condition].
+ * writes it, is violated by a selected class that satisfies [condition]. A condition
+ * reads either the declaration of a class or the code accesses in its own code, never
+ * both; see [conditionEvidence].
  */
 data class ClassConventionRule(
     override val id: RuleId,
@@ -43,6 +45,33 @@ internal val ClassConventionRule.effectiveCondition: ConditionExpr?
         RulePolarity.NEGATIVE -> condition.negated()
     }
 
+/** What the inspection reads to decide the condition of a [ClassConventionRule]. */
+internal enum class ConditionEvidence {
+    /** Facts of the class declaration, decided once per class. */
+    DECLARATION,
+
+    /**
+     * The field accesses, method calls, and constructor calls in the own code of a class, matched access by access: a
+     * `noClasses()` rule whose condition has only `accessField`, `callMethod`, and `callConstructor` leaves.
+     */
+    CODE_ACCESS,
+}
+
+/**
+ * The evidence the condition of this rule reads, or `null` when nothing can evaluate it: code access leaves together
+ * with other leaves, or code access leaves in a [RulePolarity.POSITIVE] rule. The parser builds neither.
+ */
+internal val ClassConventionRule.conditionEvidence: ConditionEvidence?
+    get() {
+        val leaves = condition.leaves()
+        return when {
+            leaves.none { it.isCodeAccessLeaf } -> ConditionEvidence.DECLARATION
+            // A matched access violates the rule, which is what `noClasses()` means.
+            polarity == RulePolarity.NEGATIVE && leaves.all { it.isCodeAccessLeaf } -> ConditionEvidence.CODE_ACCESS
+            else -> null
+        }
+    }
+
 /**
  * Rule requiring classes in [sourcePackagePatterns] to avoid dependencies on
  * [forbiddenPackagePatterns]. Both lists must hold package identifiers that
@@ -59,19 +88,6 @@ data class PackageDependencyBanRule(
     internal val compiledSourcePackagePatterns = sourcePackagePatterns.map { PackagePattern.of(it) }
     internal val compiledForbiddenPackagePatterns = forbiddenPackagePatterns.map { PackagePattern.of(it) }
 }
-
-/**
- * Rule forbidding classes from performing any exact access represented by
- * [condition]. The parser only creates this rule from a complete `noClasses()`
- * chain whose code-access siblings are all statically supported.
- */
-data class NoClassesCodeAccessRule(
-    override val id: RuleId,
-    val condition: ConditionExpr,
-    override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
-    override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
-    override val reason: String? = null,
-) : LiveArchRule
 
 /**
  * A positive method or constructor declaration convention composed from typed
