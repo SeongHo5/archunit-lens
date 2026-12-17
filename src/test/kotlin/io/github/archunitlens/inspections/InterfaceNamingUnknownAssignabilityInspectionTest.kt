@@ -67,14 +67,15 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
                     fixes += descriptor.action.text
                     null
                 }
-                info.description.orEmpty().lines() to fixes.sorted()
+                withoutRequirements(info.description).orEmpty().lines() to fixes.sorted()
             }
             .sortedBy { it.first.joinToString("\n") }
 
         assertEquals(
             listOf(MUST_BE_INTERFACE, MUST_BE_ASSIGNABLE).map { detail ->
                 listOf(
-                    ArchUnitLensBundle.message("inspection.problem.message.multiple", listOf("ports_are_base_ports", "ports_are_base_ports_twin").joinToString { label(it) }),
+                    ruleLinePrefix(label("ports_are_base_ports")),
+                    ruleLinePrefix(label("ports_are_base_ports_twin")),
                     detail,
                 ) to
                     listOf(
@@ -93,7 +94,7 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
     private fun warnings(): List<String> = myFixture.doHighlighting()
         .flatMap { info ->
             val rules = violatedRuleNames(info.description).orEmpty()
-            val details = info.description.orEmpty().lines().drop(1).joinToString(" / ")
+            val details = violationLines(info.description).joinToString(" / ")
             val owner = PsiTreeUtil.getParentOfType(myFixture.file.findElementAt(info.startOffset), PsiClass::class.java)
             rules.map { rule -> "$rule: ${owner?.name}: $details" }
         }

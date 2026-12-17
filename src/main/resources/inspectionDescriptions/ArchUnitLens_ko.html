@@ -118,7 +118,12 @@ rule 클래스나 다른 클래스, 라이브러리의 <code>static final String
 <code>as(...)</code>의 설명은 literal에서만 읽습니다.
 </p>
 <p>
-여러 rule이 같은 요소에서 같은 요구 사항 위반을 보고하면 warning 하나로 합칩니다. 이 warning은 모든 rule 이름을 나열하고, 요구 사항은 한 번만,
+warning은 rule의 요구 사항, 위반 내용, reason을 한 줄씩 보여 줍니다. 첫 줄은 rule을 <code>Class.member</code> 형태로 표시하고,
+그 rule이 요구하는 내용을 ArchUnit rule description처럼 나타냅니다. 예를 들어
+<code>ArchUnit rule 'ArchitectureRules.services_end_with_service': 'resideInPackages(..service..)'에 해당하는 클래스는 'haveSimpleNameEndingWith(Service)'을(를) 만족해야 합니다</code>
+처럼 selector와 condition을 Rule Overview와 같은 표기로 씁니다. 둘째 줄은 <code>클래스 이름이 'Service'로 끝나지 않습니다</code>처럼
+강조된 코드가 rule을 어떻게 위반했는지 알려 주고, 셋째 줄은 <code>because</code> reason이 있을 때 그 reason을 보여 줍니다.
+여러 rule이 같은 요소에서 같은 위반을 보고하면 warning 하나로 합칩니다. 이 warning은 각 rule의 요구 사항 줄로 시작하고, 위반 내용은 한 번만,
 reason은 rule 이름과 함께 표시하며, rule마다 이동 action을 제공합니다.
 </p>
 <p>

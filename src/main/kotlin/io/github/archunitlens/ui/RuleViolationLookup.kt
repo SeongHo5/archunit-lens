@@ -47,7 +47,10 @@ internal class RuleViolation(
     val line: Int,
     val message: String,
 ) {
-    /** The requirement that the code breaks: the line of [message] after the one that names the rule. */
+    /**
+     * The violation that the code commits: the line of [message] after the one that names the rule and states what it
+     * requires. The search reports the warnings of one rule, so [message] names no other rule before it.
+     */
     val detail: String
         get() = message.lines().let { it.getOrNull(1) ?: it.first() }
 }

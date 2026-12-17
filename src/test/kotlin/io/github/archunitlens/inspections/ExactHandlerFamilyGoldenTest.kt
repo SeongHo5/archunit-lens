@@ -49,8 +49,8 @@ class ExactHandlerFamilyGoldenTest : BasePlatformTestCase() {
     fun testWarningsOfEveryExactHandlerScenarioMatchTheirGoldenFiles() {
         assertEquals(
             "The golden files are rendered with the English bundle",
-            "ArchUnit rule violation: x",
-            ArchUnitLensBundle.message("inspection.problem.message", "x"),
+            "ArchUnit rule 'x': y",
+            ArchUnitLensBundle.message("inspection.problem.rule", "x", "y"),
         )
         val scenarios = scenarioDirectories()
         assertFalse("No exact handler scenario found in $scenariosRoot", scenarios.isEmpty())

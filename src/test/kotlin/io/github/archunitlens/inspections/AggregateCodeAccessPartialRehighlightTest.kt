@@ -19,7 +19,6 @@ import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 
@@ -218,10 +217,9 @@ class AggregateCodeAccessPartialRehighlightTest : BasePlatformTestCase() {
     }
 
     private fun warnings(): List<String> {
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
         val file = myFixture.file
         return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(prefix) == true }
+            .archUnitLensWarnings()
             .map { info ->
                 val range = info.highlighter?.textRange ?: TextRange(info.startOffset, info.endOffset)
                 "${owner(file.findElementAt(range.startOffset))}:${range.substring(file.text)}"

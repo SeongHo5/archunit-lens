@@ -532,8 +532,8 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         // The field type is a dependency on both OrderJpaRepository and OrderJpaRepository[], reported once.
         val warnings = warningHighlights()
         assertEquals(listOf("OrderJpaRepository"), warnings.map(::highlightedText))
-        assertTrue(warnings.single().description.orEmpty().contains(dependencyKind("fieldType")))
-        assertTrue(warnings.single().description.orEmpty().contains("com.example.infrastructure.persistence.OrderJpaRepository "))
+        assertTrue(violationLine(warnings.single().description).orEmpty().contains(dependencyKind("fieldType")))
+        assertTrue(violationLine(warnings.single().description).orEmpty().contains("'com.example.infrastructure.persistence.OrderJpaRepository'"))
 
         addArchitectureRules(
             """
@@ -1848,7 +1848,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 problemMessage("no_print_stack_trace") + "\n" +
                     ArchUnitLensBundle.message("inspection.problem.methodCall", "java.lang.Throwable.printStackTrace()"),
             ),
-            warnings.map { it.description },
+            warnings.map { withoutRequirements(it.description) },
         )
     }
 
@@ -2052,7 +2052,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                         "org.slf4j.Logger.$methodName(java.lang.String, java.lang.Throwable)",
                     )
             },
-            warnings.map { it.description },
+            warnings.map { withoutRequirements(it.description) },
         )
     }
 
@@ -2085,7 +2085,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         val warnings = warningHighlights()
         assertEquals(warnings.mapNotNull { it.description }.toString(), 1, warnings.size)
         assertEquals("error", myFixture.file.text.substring(warnings.single().startOffset, warnings.single().endOffset))
-        assertTrue(warnings.single().description.orEmpty().contains("java.lang.String, java.lang.Object[]"))
+        assertTrue(violationLine(warnings.single().description).orEmpty().contains("java.lang.String, java.lang.Object[]"))
     }
 
     fun testSignatureAwareConstructorRulesMatchOnlyExactSymbolicTargets() {
@@ -2150,7 +2150,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 problemMessageOf("SignatureCodeAccessRules", "no_page_impl_constructors") + "\n" +
                     ArchUnitLensBundle.message("inspection.problem.constructorCall", "org.springframework.data.domain.PageImpl($parameters)")
             },
-            warnings.map { it.description },
+            warnings.map { withoutRequirements(it.description) },
         )
     }
 
@@ -2380,14 +2380,16 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(setOf("source_signatures", "jvm_signatures"), liveRules.map { it.ruleName }.toSet())
         val warnings = warningHighlights()
         assertEquals(warnings.mapNotNull { it.description }.toString(), 16, warnings.size)
-        assertTrue(warnings.all { it.description.orEmpty().contains("jvm_signatures") })
+        assertTrue(warnings.all { violatedRuleNames(it.description) == listOf("jvm_signatures") })
         assertEquals(3, warnings.count { myFixture.file.text.substring(it.startOffset, it.endOffset) == "this" })
         assertEquals(2, warnings.count { myFixture.file.text.substring(it.startOffset, it.endOffset) == "super" })
-        val innerCalls = warnings.filter { it.description.orEmpty().contains("Outer\$ExplicitInner") }
+        // The requirement line names every constructor of the rule, so the called one is read from the violation.
+        val calls = warnings.map { violationLine(it.description).orEmpty() }
+        val innerCalls = calls.filter { it.contains("Outer\$ExplicitInner") }
         assertEquals(8, innerCalls.size)
-        assertEquals(3, innerCalls.count { it.description.orEmpty().endsWith("(org.example.Outer)") })
-        assertEquals(5, innerCalls.count { it.description.orEmpty().endsWith("(org.example.Outer, java.lang.String)") })
-        assertFalse(innerCalls.any { it.description.orEmpty().contains("org.example.OuterChild") })
+        assertEquals(3, innerCalls.count { it.endsWith("(org.example.Outer)'") })
+        assertEquals(5, innerCalls.count { it.endsWith("(org.example.Outer, java.lang.String)'") })
+        assertFalse(innerCalls.any { it.contains("org.example.OuterChild") })
     }
 
     fun testInnerConstructorRulesFailClosedWithoutValidEnclosingInstances() {
@@ -2449,7 +2451,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(warnings.mapNotNull { it.description }.toString(), 3, warnings.size)
         assertEquals(listOf("super", "super", "super"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         assertTrue(warnings.all { it.description.orEmpty().contains("inner_default_constructor") })
-        assertTrue(warnings.all { it.description.orEmpty().contains("org.example.Outer") })
+        assertTrue(warnings.all { violationLine(it.description).orEmpty().contains("org.example.Outer") })
     }
 
     fun testImplicitDefaultConstructorFallbackFailsClosedForInvalidCalls() {
@@ -4038,7 +4040,8 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         return warnings.flatMap { violatedRuleNames(it.description).orEmpty() }
     }
 
-    private fun warningDescriptions(): List<String> = warningHighlights().mapNotNull { it.description }
+    /** The descriptions of the warnings, [withoutRequirements]. */
+    private fun warningDescriptions(): List<String> = warningHighlights().mapNotNull { withoutRequirements(it.description) }
 
     private fun highlightedText(highlight: HighlightInfo): String = myFixture.file.text.substring(highlight.startOffset, highlight.endOffset)
 
@@ -4055,7 +4058,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         val warnings = warningHighlights()
         assertEquals(warnings.mapNotNull { it.description }.toString(), 1, warnings.size)
         val warning = warnings.single()
-        assertTrue(warning.description.orEmpty().contains(expectedDetail))
+        assertTrue(violationLines(warning.description).any { it.contains(expectedDetail) })
         assertEquals(expectedText, myFixture.file.text.substring(warning.startOffset, warning.endOffset))
     }
 
@@ -4064,10 +4067,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningHighlights().isEmpty())
     }
 
-    /** The first line of a warning of [ruleName], declared in [RULE_CLASS]. */
+    /** The first line of a warning of [ruleName], declared in [RULE_CLASS], [withoutRequirements]. */
     private fun problemMessage(ruleName: String): String = problemMessageOf(RULE_CLASS, ruleName)
 
-    private fun problemMessageOf(ruleClass: String, ruleName: String): String = ArchUnitLensBundle.message("inspection.problem.message", "$ruleClass.$ruleName")
+    private fun problemMessageOf(ruleClass: String, ruleName: String): String = ruleLinePrefix("$ruleClass.$ruleName")
 
     private fun problemMessage(ruleName: String, vararg lines: String): String = listOf(problemMessage(ruleName), *lines)
         .joinToString(separator = "\n")
