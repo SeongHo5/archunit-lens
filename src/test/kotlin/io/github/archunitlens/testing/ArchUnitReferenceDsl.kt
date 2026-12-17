@@ -1,0 +1,65 @@
+package io.github.archunitlens.testing
+
+import com.intellij.openapi.project.Project
+import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiModifier
+import com.intellij.psi.search.GlobalSearchScope
+
+/**
+ * Reads the DSL vocabulary of the ArchUnit reference version as compiled PSI from the JAR that the `test` task attaches
+ * (see `RealJdkAndArchUnitProjectDescriptor`). Methods include inherited ones, as a user's chain sees them.
+ */
+class ArchUnitReferenceDsl(private val project: Project) {
+    /** Method names of the interfaces of `com.tngtech.archunit.lang.syntax.elements` named by [simpleNames]. */
+    fun methodNames(vararg simpleNames: String): Set<String> = simpleNames.flatMap { simpleName ->
+        namesOf(referenceClass("$ELEMENTS_PACKAGE.$simpleName"))
+    }.toSet()
+
+    /** Public static methods of `ArchRuleDefinition`, the entry points of a rule chain. */
+    fun entryPointNames(): Set<String> = referenceClass("com.tngtech.archunit.lang.syntax.ArchRuleDefinition")
+        .methods
+        .filter { it.hasModifierProperty(PsiModifier.STATIC) && it.hasModifierProperty(PsiModifier.PUBLIC) }
+        .map { it.name }
+        .toSet()
+
+    /**
+     * Every method name that can appear in a rule chain: the entry points, all types of the `syntax.elements` package,
+     * and the rule, condition and predicate types that chains end in, combine with, or take as arguments.
+     */
+    fun allChainMethodNames(): Set<String> {
+        val elementsPackage = checkNotNull(JavaPsiFacade.getInstance(project).findPackage(ELEMENTS_PACKAGE)) {
+            "$ELEMENTS_PACKAGE is not in the attached ArchUnit JAR"
+        }
+        val elements = elementsPackage.getClasses(GlobalSearchScope.allScope(project)).flatMap { namesOf(it) }
+        val others = CHAIN_TYPES.flatMap { namesOf(referenceClass(it)) }
+        return (elements + others).toSet() + entryPointNames()
+    }
+
+    private fun namesOf(psiClass: PsiClass): List<String> = psiClass.allMethods
+        .filter { it.containingClass?.qualifiedName != "java.lang.Object" }
+        .map { it.name }
+
+    private fun referenceClass(qualifiedName: String): PsiClass = checkNotNull(
+        JavaPsiFacade.getInstance(project).findClass(qualifiedName, GlobalSearchScope.allScope(project)),
+    ) { "$qualifiedName is not in the attached ArchUnit JAR" }
+
+    private companion object {
+        const val ELEMENTS_PACKAGE = "com.tngtech.archunit.lang.syntax.elements"
+        val CHAIN_TYPES = listOf(
+            "com.tngtech.archunit.lang.ArchRule",
+            "com.tngtech.archunit.base.DescribedPredicate",
+            "com.tngtech.archunit.lang.ArchCondition",
+            "com.tngtech.archunit.lang.conditions.ArchConditions",
+            "com.tngtech.archunit.lang.conditions.ArchPredicates",
+            "com.tngtech.archunit.core.domain.JavaClass.Predicates",
+            "com.tngtech.archunit.core.domain.JavaAccess.Predicates",
+            "com.tngtech.archunit.core.domain.JavaCall.Predicates",
+            "com.tngtech.archunit.core.domain.JavaCodeUnit.Predicates",
+            "com.tngtech.archunit.core.domain.properties.HasName.Predicates",
+            "com.tngtech.archunit.core.domain.properties.HasOwner.Predicates",
+            "com.tngtech.archunit.core.domain.properties.HasParameterTypes.Predicates",
+            "com.tngtech.archunit.library.dependencies.SlicesRuleDefinition",
+        )
+    }
+}

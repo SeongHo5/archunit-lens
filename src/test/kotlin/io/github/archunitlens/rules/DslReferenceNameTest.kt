@@ -1,11 +1,9 @@
 package io.github.archunitlens.rules
 
-import com.intellij.psi.JavaPsiFacade
-import com.intellij.psi.PsiModifier
-import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
+import io.github.archunitlens.testing.ArchUnitReferenceDsl
 
 /**
  * Every DSL name the parser recognizes must exist in the ArchUnit reference version at the position where the parser
@@ -18,6 +16,8 @@ import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
  */
 class DslReferenceNameTest : BasePlatformTestCase() {
     override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkAndArchUnitProjectDescriptor
+
+    private val reference get() = ArchUnitReferenceDsl(project)
 
     fun testEveryParserNameExistsInTheReferenceAtItsPosition() {
         val missing = namesMissingFromReference(parserPositions())
@@ -39,14 +39,14 @@ class DslReferenceNameTest : BasePlatformTestCase() {
 
     /** Parser name set and the reference method names of its position, keyed by the name of the parser set. */
     private fun parserPositions(): Map<String, Pair<Set<String>, Set<String>>> {
-        val classesThat = methodNames("ClassesThat")
-        val membersThat = methodNames("MembersThat", "MethodsThat", "FieldsThat", "CodeUnitsThat")
-        val membersShould = methodNames("MembersShould", "MethodsShould", "FieldsShould", "CodeUnitsShould")
+        val classesThat = reference.methodNames("ClassesThat")
+        val membersThat = reference.methodNames("MembersThat", "MethodsThat", "FieldsThat", "CodeUnitsThat")
+        val membersShould = reference.methodNames("MembersShould", "MethodsShould", "FieldsShould", "CodeUnitsShould")
         return mapOf(
-            "ARCHUNIT_SUBJECT_ENTRY_POINTS" to (ARCHUNIT_SUBJECT_ENTRY_POINTS to entryPointNames()),
+            "ARCHUNIT_SUBJECT_ENTRY_POINTS" to (ARCHUNIT_SUBJECT_ENTRY_POINTS to reference.entryPointNames()),
             "CLASS_PREDICATE_LEAF_NAMES" to (ArchRuleParser.CLASS_PREDICATE_LEAF_NAMES to classesThat),
-            "CLASS_CONDITION_LEAF_NAMES" to (ArchRuleParser.CLASS_CONDITION_LEAF_NAMES to methodNames("ClassesShould")),
-            "CODE_ACCESS_CONDITION_LEAF_NAMES" to (ArchRuleParser.CODE_ACCESS_CONDITION_LEAF_NAMES to methodNames("ClassesShould")),
+            "CLASS_CONDITION_LEAF_NAMES" to (ArchRuleParser.CLASS_CONDITION_LEAF_NAMES to reference.methodNames("ClassesShould")),
+            "CODE_ACCESS_CONDITION_LEAF_NAMES" to (ArchRuleParser.CODE_ACCESS_CONDITION_LEAF_NAMES to reference.methodNames("ClassesShould")),
             "MEMBER_PREDICATE_LEAF_NAMES" to (ArchRuleParser.MEMBER_PREDICATE_LEAF_NAMES to membersThat),
             "MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES" to (ArchRuleParser.MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES to classesThat),
             "MEMBER_CONDITION_LEAF_NAMES" to (ArchRuleParser.MEMBER_CONDITION_LEAF_NAMES to membersShould),
@@ -56,21 +56,4 @@ class DslReferenceNameTest : BasePlatformTestCase() {
     private fun namesMissingFromReference(positions: Map<String, Pair<Set<String>, Set<String>>>): Map<String, Set<String>> = positions
         .mapValues { (_, namesAndReference) -> namesAndReference.first - namesAndReference.second }
         .filterValues { it.isNotEmpty() }
-
-    private fun entryPointNames(): Set<String> = referenceClass("com.tngtech.archunit.lang.syntax.ArchRuleDefinition")
-        .methods
-        .filter { it.hasModifierProperty(PsiModifier.STATIC) && it.hasModifierProperty(PsiModifier.PUBLIC) }
-        .map { it.name }
-        .toSet()
-
-    private fun methodNames(vararg simpleNames: String): Set<String> = simpleNames.flatMap { simpleName ->
-        referenceClass("com.tngtech.archunit.lang.syntax.elements.$simpleName")
-            .allMethods
-            .filter { it.containingClass?.qualifiedName != "java.lang.Object" }
-            .map { it.name }
-    }.toSet()
-
-    private fun referenceClass(qualifiedName: String) = checkNotNull(
-        JavaPsiFacade.getInstance(project).findClass(qualifiedName, GlobalSearchScope.allScope(project)),
-    ) { "$qualifiedName is not in the attached ArchUnit JAR" }
 }
