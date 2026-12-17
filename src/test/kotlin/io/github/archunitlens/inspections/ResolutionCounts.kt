@@ -35,6 +35,7 @@ import com.intellij.psi.PsiTypeElement
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.PsiTypeTestPattern
 import com.intellij.psi.util.PsiTreeUtil
+import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import java.util.EnumMap
 import java.util.function.Consumer
 
@@ -62,11 +63,14 @@ internal data class ResolutionCounts(
 /**
  * Runs the inspection visitor once over every reference, call, and construction in [file], counting the resolution
  * calls the visitor makes on them. This is the counting mechanism of the code-access prefilter timing test, without its
- * timing.
+ * timing. With [withheld], the visitor collects its withheld verdicts as an editor pass does.
  */
-internal fun countInspectionResolutions(file: PsiJavaFile): ResolutionCounts {
+internal fun countInspectionResolutions(
+    file: PsiJavaFile,
+    withheld: WithheldVerdictCollector? = null,
+): ResolutionCounts {
     val holder = ProblemsHolder(InspectionManager.getInstance(file.project), file, false)
-    val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
+    val visitor = ArchUnitLensInspection().buildVisitor(holder, ClassHierarchySession(), withheld = withheld) as JavaElementVisitor
     var fieldResolves = 0
     var methodResolves = 0
     var constructorResolves = 0

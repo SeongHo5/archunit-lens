@@ -21,11 +21,13 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.DependencyPath
 import io.github.archunitlens.inspections.ResolutionCounts
+import io.github.archunitlens.inspections.WithheldVerdictCollector
 import io.github.archunitlens.inspections.countDependencyPathQueries
 import io.github.archunitlens.inspections.countInspectionResolutions
 import io.github.archunitlens.inspections.violatedRuleNames
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ConstantConditionBranches
+import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.rules.evaluator.IntersectionCastWalks
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
@@ -222,6 +224,48 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
             )
         }
         assertEquals(readsOfOneRule, readsOfThreeRules)
+    }
+
+    /**
+     * Issue #182: collecting the withheld verdicts of an editor pass adds no resolve and no evaluation, and a pass that
+     * withholds nothing records nothing. Both targets get warnings, so the rules ran on them.
+     */
+    fun testCollectingWithheldVerdictsAddsNoWork() {
+        val synthetic = myFixture.addSyntheticArchProject(
+            THIRTY_BY_FIFTEEN.copy(targetFiles = 1, referencesPerTarget = SMALL_TARGET_REFERENCES, matchingReferencesPerTarget = MATCHING_REFERENCES),
+        )
+        synthetic.assertEveryRuleIsLive(project.service<ArchRuleProjectService>())
+        val targetPackage = "com.example.infra0x1.infra0x6.infra1x1"
+        myFixture.addFileToProject(
+            "${targetPackage.replace('.', '/')}/Dependency.java",
+            "package $targetPackage; public class Dependency { public static int value; public static void run() {} }",
+        )
+        val targets = listOf(synthetic.targetFiles.single() as PsiJavaFile, addDependencyTarget("com.example.domain0x1.domain0x6.domain1x1"))
+
+        targets.forEach { target ->
+            val withoutCollector = countInspectionResolutions(target)
+            val tracesBefore = EvaluationTrace.createdCount()
+            val collector = WithheldVerdictCollector()
+            val withCollector = countInspectionResolutions(target, collector)
+
+            assertTrue("${target.name} gets warnings", withoutCollector.problems > 0)
+            assertEquals(target.name, withoutCollector, withCollector)
+            assertEquals(target.name, tracesBefore, EvaluationTrace.createdCount())
+            assertSame(target.name, emptyList<Any>(), collector.found)
+            assertNotNull(collector.appliedRules)
+
+            // Every element, the classes and members included, as an editor pass visits them.
+            val wholeFile = WithheldVerdictCollector()
+            val holder = ProblemsHolder(InspectionManager.getInstance(project), target, true)
+            val visitor = ArchUnitLensInspection().buildVisitor(holder, ClassHierarchySession(), withheld = wholeFile)
+            PsiTreeUtil.processElements(target) { element ->
+                element.accept(visitor)
+                true
+            }
+            assertTrue(target.name, holder.results.isNotEmpty())
+            assertSame(target.name, emptyList<Any>(), wholeFile.found)
+            assertEquals(target.name, tracesBefore, EvaluationTrace.createdCount())
+        }
     }
 
     /**
