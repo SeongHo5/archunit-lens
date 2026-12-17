@@ -31,9 +31,8 @@ codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ReturnLa
 codeAccessOwner/intersectionReceiver | no_SubApi_call | com.example.access.SwitchRuleDeclaredCastCall | archunit-only | #324: the parameter of a lambda in the result of a switch expression is not proven in a file with an intersection cast, so the owner stays unknown
 dependencyBan/intersectionReceiver | domain_must_not_depend_on_infrastructure | com.example.domain.UnboundVarargsReferenceSubCall | archunit-only | #324: javac infers the receiver of the method reference from the cast in its context, which the PSI does not prove, so the owner stays unknown
 
-# Implicit members (#138, #139)
-implicitMember/implicitSuperConstructorCall | no_Base_constructor | com.example.access.Child | archunit-only | #139: the implicit default constructor calls the superclass constructor
-implicitMember/anonymousClassConstructorCall | no_Thread_constructor | com.example.access.AnonymousSubclass$1 | archunit-only | #139: the anonymous class constructor calls the superclass constructor
+# Compiler-generated accesses that depend on the javac version (#139)
+compilerGeneratedAccess/enumSwitchCaseLabel | app_must_not_read_RED | com.example.app.ColorSwitch$1 | archunit-only | #139: javac reads the constant of a case label in the switch map class, a form that depends on the javac version, so case labels are not evaluated
 
 # Implicit constructors of anonymous and local classes, annotation facts of package-info (#150)
 

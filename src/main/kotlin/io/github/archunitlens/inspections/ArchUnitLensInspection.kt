@@ -15,6 +15,8 @@ import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
+import com.intellij.psi.PsiEnumConstantInitializer
+import com.intellij.psi.PsiExpressionList
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiForeachStatement
 import com.intellij.psi.PsiImportStatement
@@ -30,7 +32,9 @@ import com.intellij.psi.PsiPackageStatement
 import com.intellij.psi.PsiPattern
 import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiResourceExpression
 import com.intellij.psi.PsiResourceList
+import com.intellij.psi.PsiResourceVariable
 import com.intellij.psi.PsiSwitchExpression
 import com.intellij.psi.PsiSwitchStatement
 import com.intellij.psi.PsiTypeParameter
@@ -66,6 +70,8 @@ import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.rules.evaluator.MetaAnnotationFacts
 import io.github.archunitlens.rules.evaluator.PackageInfoFacts
+import io.github.archunitlens.rules.evaluator.ResolvedConstructorCall
+import io.github.archunitlens.rules.evaluator.codeOrigin
 import io.github.archunitlens.rules.evaluator.matches
 import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.rules.jvmBinaryName
@@ -180,9 +186,16 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             /** Registers the [matches] of [access] whose rule selects the class whose code holds [access]. */
             private fun reportAccessLocalCodeAccess(access: PsiElement, matches: List<CodeAccessMatch>) {
                 if (matches.isEmpty()) return
-                val accessingClass by lazy(LazyThreadSafetyMode.NONE) { accessingClass(access) }
+                val accessingClass by lazy(LazyThreadSafetyMode.NONE) { access.codeOrigin() }
                 matches
                     .filter { codeAccessSelection.selects(it.rule) { accessingClass } }
+                    .forEach(::reportCodeAccess)
+            }
+
+            /** Registers the [matches] of the accesses that javac generates into [aClass] whose rule selects [aClass]. */
+            private fun reportAccessLocalCodeAccess(aClass: PsiClass, matches: List<CodeAccessMatch>) {
+                matches
+                    .filter { codeAccessSelection.selects(it.rule) { aClass } }
                     .forEach(::reportCodeAccess)
             }
 
@@ -224,7 +237,10 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             override fun visitResourceList(resourceList: PsiResourceList) {
-                reporter.collect { dependencies?.visitResourceList(resourceList) }
+                reporter.collect {
+                    dependencies?.visitResourceList(resourceList)
+                    reportAccessLocalCodeAccess(resourceList, accessLocalCodeAccess.resourceCloses(resourceList))
+                }
             }
 
             override fun visitCatchSection(section: PsiCatchSection) {
@@ -274,6 +290,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             private fun reportClass(aClass: PsiClass) {
                 if (aClass is PsiTypeParameter) return
                 dependencies?.visitClass(aClass)
+                reportAccessLocalCodeAccess(aClass, accessLocalCodeAccess.implicitSuperCall(aClass))
                 reportAggregateCodeAccess(aClass)
                 if (aClass is PsiAnonymousClass) {
                     reportAnonymousClass(aClass)
@@ -427,6 +444,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
             private fun reportMethod(method: PsiMethod) {
                 dependencies?.visitMethod(method)
+                if (method.isConstructor) {
+                    method.containingClass?.let { aClass ->
+                        reportAccessLocalCodeAccess(aClass, accessLocalCodeAccess.implicitSuperCall(method))
+                    }
+                }
                 if (!method.isConstructor) {
                     memberConventionRules
                         .filter { it.subject == MemberSubjectKind.Methods }
@@ -618,15 +640,111 @@ private class CodeAccessMatcher(
     }
 
     /**
-     * The matches of the accesses in the own code of [aClass], in source order: its members, initializers, and
-     * lambdas, but not nested, local, or anonymous classes, each of which is a class of its own, as in ArchUnit.
+     * The superclass constructor call of the constructor that javac generates for [aClass]: for a class that declares
+     * no constructor, or a record without an explicit canonical constructor, on its name, and for an anonymous class on
+     * its base type reference. Only a leaf that names a class of the simple name of the superclass, or `Object` for an
+     * anonymous class, resolves anything.
+     */
+    fun implicitSuperCall(aClass: PsiClass): List<CodeAccessMatch> {
+        val candidates = implicitSuperCandidates(aClass)
+        if (candidates.isEmpty()) return emptyList()
+        val (call, anchor) = if (aClass is PsiAnonymousClass) {
+            (ExactCodeAccessEvaluator.resolveAnonymousSuperCall(aClass) ?: return emptyList()) to
+                (ImplicitMembers.anonymousClassAnchor(aClass) ?: return emptyList())
+        } else {
+            (ExactCodeAccessEvaluator.resolveGeneratedConstructorSuperCall(aClass) ?: return emptyList()) to
+                (aClass.nameIdentifier ?: return emptyList())
+        }
+        return constructorCallMatches(candidates, call, anchor)
+    }
+
+    /** The `super()` call that javac inserts into [constructor] when it calls no other constructor, on its name. */
+    fun implicitSuperCall(constructor: PsiMethod): List<CodeAccessMatch> {
+        val candidates = constructor.containingClass?.let(::implicitSuperCandidates).orEmpty()
+        if (candidates.isEmpty()) return emptyList()
+        val call = ExactCodeAccessEvaluator.resolveImplicitSuperCall(constructor) ?: return emptyList()
+        return constructorCallMatches(candidates, call, constructor.nameIdentifier ?: constructor)
+    }
+
+    /** The `close()` calls that javac generates for the resources of [resourceList], each on its resource. */
+    fun resourceCloses(resourceList: PsiResourceList): List<CodeAccessMatch> {
+        val candidates = methodCallsByName["close"] ?: return emptyList()
+        return resourceList.flatMap { resource ->
+            val anchor = when (resource) {
+                is PsiResourceVariable -> resource.nameIdentifier ?: resource
+                is PsiResourceExpression -> resource.expression
+                else -> return@flatMap emptyList()
+            }
+            val call = ExactCodeAccessEvaluator.resolveResourceClose(resource) ?: return@flatMap emptyList()
+            val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
+            if (matched.isEmpty() || removedCode.isRemoved(anchor)) return@flatMap emptyList()
+            matched.map { (rule, condition) ->
+                CodeAccessMatch(rule, condition, anchor, ArchUnitViolation.ForbiddenMethodCall(rule, condition))
+            }
+        }
+    }
+
+    private fun implicitSuperCandidates(aClass: PsiClass): List<Pair<ClassConventionRule, ConditionExpr.CallConstructor>> {
+        if (constructorCalls.isEmpty()) return emptyList()
+        val name = ExactCodeAccessEvaluator.implicitSuperClassName(aClass) ?: return emptyList()
+        val candidates = constructorCallsByClassName[name].orEmpty()
+        // The constructor of an anonymous class of an interface calls Object().
+        if (aClass !is PsiAnonymousClass) return candidates
+        return candidates + constructorCallsByClassName[OBJECT_SIMPLE_NAME].orEmpty()
+    }
+
+    private fun constructorCallMatches(
+        candidates: List<Pair<ClassConventionRule, ConditionExpr.CallConstructor>>,
+        call: ResolvedConstructorCall,
+        anchor: PsiElement,
+    ): List<CodeAccessMatch> {
+        val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
+        if (matched.isEmpty() || removedCode.isRemoved(anchor)) return emptyList()
+        return matched.map { (rule, condition) ->
+            CodeAccessMatch(rule, condition, anchor, ArchUnitViolation.ForbiddenConstructorCall(rule, condition))
+        }
+    }
+
+    /**
+     * The matches of the accesses in the own code of [aClass], in source order: the calls javac generates into its
+     * constructors, and its members, initializers, and lambdas, but not nested, local, or anonymous classes, each of
+     * which is a class of its own, as in ArchUnit. The arguments of `new Base(args) { }` belong to the code around the
+     * anonymous class, so they count for [aClass] where it creates the anonymous class, and not for the anonymous class.
      */
     fun ownCodeMatches(aClass: PsiClass): List<CodeAccessMatch> {
-        val matches = mutableListOf<CodeAccessMatch>()
-        aClass.accept(
+        val matches = implicitSuperCall(aClass).toMutableList()
+        collectOwnCodeMatches(aClass, aClass, matches)
+        return matches
+    }
+
+    /**
+     * Adds the matches in [root] that belong to the own code of [owner]. Each argument list of an anonymous class that
+     * [owner] creates is walked by a walker of its own, because a walking visitor cannot walk a subtree it skips.
+     */
+    private fun collectOwnCodeMatches(root: PsiElement, owner: PsiClass, matches: MutableList<CodeAccessMatch>) {
+        val ownArguments = (owner as? PsiAnonymousClass)?.takeUnless { it is PsiEnumConstantInitializer }?.argumentList
+        root.accept(
             object : JavaRecursiveElementWalkingVisitor() {
                 override fun visitClass(visited: PsiClass) {
-                    if (visited === aClass) super.visitClass(visited)
+                    if (visited === owner) {
+                        super.visitClass(visited)
+                    } else if (visited is PsiAnonymousClass && visited !is PsiEnumConstantInitializer) {
+                        visited.argumentList?.let { collectOwnCodeMatches(it, owner, matches) }
+                    }
+                }
+
+                override fun visitExpressionList(list: PsiExpressionList) {
+                    if (list !== ownArguments) super.visitExpressionList(list)
+                }
+
+                override fun visitMethod(method: PsiMethod) {
+                    if (method.isConstructor && method.containingClass === owner) matches += implicitSuperCall(method)
+                    super.visitMethod(method)
+                }
+
+                override fun visitResourceList(resourceList: PsiResourceList) {
+                    matches += resourceCloses(resourceList)
+                    super.visitResourceList(resourceList)
                 }
 
                 override fun visitReferenceExpression(expression: PsiReferenceExpression) {
@@ -645,9 +763,10 @@ private class CodeAccessMatcher(
                 }
             },
         )
-        return matches
     }
 }
+
+private const val OBJECT_SIMPLE_NAME = "Object"
 
 /** An access that matches the code access leaf [condition] of [rule], with the warning to register on [anchor]. */
 private data class CodeAccessMatch(
@@ -672,19 +791,6 @@ private class CodeAccessSelection(
         val aClass = accessingClass() ?: return false
         return results.getOrPut(aClass, ::IdentityHashMap).getOrPut(rule) { evaluate(rule, aClass) }
     }
-}
-
-/**
- * The class whose code holds [access], as javac compiles it: the innermost class around it, where a nested, local, or
- * anonymous class is a class of its own, as in ArchUnit, but the arguments of `new Base(args) { }`, which PSI puts in
- * the anonymous class, are evaluated in the code around it.
- */
-private fun accessingClass(access: PsiElement): PsiClass? {
-    var aClass = PsiTreeUtil.getParentOfType(access, PsiClass::class.java)
-    while (aClass is PsiTypeParameter || (aClass is PsiAnonymousClass && PsiTreeUtil.isAncestor(aClass.argumentList, access, false))) {
-        aClass = PsiTreeUtil.getParentOfType(aClass, PsiClass::class.java)
-    }
-    return aClass
 }
 
 private fun LiveArchRule.isEnabledBy(
