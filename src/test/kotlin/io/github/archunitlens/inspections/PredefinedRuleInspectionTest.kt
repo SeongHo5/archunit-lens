@@ -1,8 +1,11 @@
 package io.github.archunitlens.inspections
 
+import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiMember
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
@@ -10,12 +13,16 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitPredefinedRuleDeclarations
+import io.github.archunitlens.testing.addJarLibrary
 import io.github.archunitlens.testing.archUnitManifest
+import io.github.archunitlens.testing.removeCompiledLibrary
 import io.github.archunitlens.testing.withJarLibrary
 import org.jetbrains.org.objectweb.asm.ClassWriter
 import org.jetbrains.org.objectweb.asm.Opcodes
@@ -89,7 +96,84 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
         }
     }
 
+    /**
+     * The cached discovery of a rule file depends on the library the constant resolves into: attaching ArchUnit makes
+     * the unresolved reference a live rule, swapping it for a release outside the table takes the rule back, and swapping
+     * back makes it live again. With ArchUnit attached every name of the rule file resolves, so only the root change
+     * tells the cache that the constant now resolves into another JAR. Each swap attaches the next release before it
+     * detaches the previous one, so no collection sees the reference unresolved in between.
+     */
+    fun testCachedRuleFileFollowsTheArchUnitLibraryOfTheConstant() {
+        addFixture("FieldInjectionRules.java")
+        val notes = myFixture.addFileToProject("notes.txt", "notes")
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.REFERENCE_INITIALIZER)),
+            service.statusOf("no_field_injection"),
+        )
+
+        val known = module.addJarLibrary(testRootDisposable, "ArchUnit 1.5.1", archUnitJarWithPredefinedRules("1.5.1"))
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(SupportStatus.Supported, service.statusOf("no_field_injection"))
+        // Control: the entry is reused while nothing it depends on changes.
+        notes.editText { "$it, more notes" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        val older = module.addJarLibrary(testRootDisposable, "ArchUnit 1.2.2", archUnitJarWithPredefinedRules("1.2.2"))
+        module.removeCompiledLibrary(known)
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(
+            SupportStatus.Unsupported(UnsupportedReason.PredefinedRule(FIELD_INJECTION, ArchUnitVersion(1, 2, 2))),
+            service.statusOf("no_field_injection"),
+        )
+
+        val knownAgain = module.addJarLibrary(testRootDisposable, "ArchUnit 1.5.1 again", archUnitJarWithPredefinedRules("1.5.1"))
+        module.removeCompiledLibrary(older)
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(SupportStatus.Supported, service.statusOf("no_field_injection"))
+        module.removeCompiledLibrary(knownAgain)
+    }
+
+    /**
+     * A class of the rule file's package shadows a class of an on-demand import, so it changes what the reference
+     * resolves to; the cached entry follows it appearing and disappearing. A single-type import cannot be shadowed this
+     * way (JLS 6.4.1), and a qualified name is not looked up in the package.
+     */
+    fun testCachedRuleFileFollowsAPackageClassThatShadowsAnOnDemandImport() {
+        myFixture.addArchUnitPredefinedRuleDeclarations()
+        addFixture("OnDemandImportRules.java")
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(SupportStatus.Supported, service.statusOf("on_demand_field_injection"))
+
+        val shadow = myFixture.addFileToProject("com/example/rules/GeneralCodingRules.java", fixtureText("ProjectGeneralCodingRules.java").replace("package com.example.shared;", "package com.example.rules;"))
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.REFERENCE_INITIALIZER)),
+            service.statusOf("on_demand_field_injection"),
+        )
+
+        WriteCommandAction.runWriteCommandAction(project) { shadow.delete() }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(SupportStatus.Supported, service.statusOf("on_demand_field_injection"))
+    }
+
     private fun ArchRuleProjectService.statusOf(ruleName: String): SupportStatus = discoveries().single { it.ruleName == ruleName }.descriptor.supportStatus
+
+    /** Runs discovery and asserts that it collected again instead of returning the previous snapshot. */
+    private fun ArchRuleProjectService.recollect(): ArchRuleScanMetrics {
+        val previous = scanMetrics()
+        discoveries()
+        return scanMetrics().also { assertNotSame("Expected a new discovery collection", previous, it) }
+    }
+
+    private fun PsiFile.editText(transform: (String) -> String) {
+        val documentManager = PsiDocumentManager.getInstance(project)
+        val document = documentManager.getDocument(this) ?: error("Expected document for $name")
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.setText(transform(document.text))
+            documentManager.commitDocument(document)
+        }
+    }
 
     /**
      * A JAR that ArchUnit Lens takes for ArchUnit [version], with a compiled `GeneralCodingRules` that declares the
