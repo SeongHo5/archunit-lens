@@ -8,6 +8,7 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.assertSamplesCoverSealedLeaves
 import io.github.archunitlens.inspections.ArchUnitViolation
 import io.github.archunitlens.inspections.detailMessage
+import io.github.archunitlens.inspections.requirementMessage
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleScanMetrics
@@ -44,6 +45,8 @@ import io.github.archunitlens.unresolvedSourcePointer
  *
  * - The Overview shows the predicate and the condition of a rule as their `dslText()`, and a search for that text finds
  *   the rule. A member rule is shown through the descriptor that the parser builds for it.
+ * - The first line of every warning states what the rule requires with the predicate and the condition in that same
+ *   text, each in single quotes.
  * - The warning detail of a member rule whose forbidden condition holds shows that same text.
  * - Every other warning detail names the violated fact in words and the arguments of the leaf as the Overview shows
  *   them: the text in the parentheses of the notation, or, for a call that selects classes for the next call, in the
@@ -89,6 +92,24 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
                 found.isEmpty() -> "$node: a search for '$expected' does not find the rule"
                 else -> null
             }
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    fun testTheRequirementOfEveryWarningShowsThePredicateAndTheConditionAsTheOverview() {
+        val cases = PREDICATES.filterNot { it == PredicateExpr.All }.map { classDescriptor(predicate = it) to classRule(ConditionExpr.BeInterfaces(true), it) } +
+            CONDITIONS.map { classDescriptor(condition = it) to classRule(it) } +
+            MEMBER_PREDICATES.filterNot { it == MemberPredicateExpr.All }.map {
+                memberDescriptor(predicate = it) to memberRule(MemberConditionExpr.BeStatic, RulePolarity.POSITIVE, it)
+            } +
+            MEMBER_CONDITIONS.map { memberDescriptor(condition = it) to memberRule(it, RulePolarity.POSITIVE) }
+        val problems = cases.mapNotNull { (descriptor, rule) ->
+            val requirement = rule.requirementMessage()
+            val shown = listOfNotNull(
+                overviewLine(descriptor, "overview.predicate").takeUnless { it == PredicateExpr.All.dslText() },
+                overviewLine(descriptor, "overview.condition"),
+            )
+            "$rule: the requirement '$requirement' does not quote $shown".takeUnless { shown.all { "'$it'" in requirement } }
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
@@ -165,7 +186,10 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
         else -> error("Not a rule IR node: $node")
     }
 
-    private fun classRule(condition: ConditionExpr): ClassConventionRule = ClassConventionRule(ID, PredicateExpr.All, condition, unresolvedSourcePointer())
+    private fun classRule(
+        condition: ConditionExpr,
+        predicate: PredicateExpr = PredicateExpr.All,
+    ): ClassConventionRule = ClassConventionRule(ID, predicate, condition, unresolvedSourcePointer())
 
     private fun memberRule(
         condition: MemberConditionExpr,

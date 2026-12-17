@@ -46,11 +46,11 @@ class NestedTypeNameInspectionTest : BasePlatformTestCase() {
             warnings("com/example/adapters/Adapters.java").map { it.first },
         )
         val gatewayDescription = myFixture.doHighlighting()
-            .single { it.description.orEmpty().contains("gateways_assignable_by_binary_name") }
+            .single { violatedRuleNames(it.description) == listOf("gateways_assignable_by_binary_name") }
             .description.orEmpty()
         assertEquals(
             ArchUnitLensBundle.message("inspection.problem.class.assignableTo", "com.example.shared.Outer\$Port"),
-            gatewayDescription.lines()[1],
+            violationLine(gatewayDescription),
         )
     }
 
