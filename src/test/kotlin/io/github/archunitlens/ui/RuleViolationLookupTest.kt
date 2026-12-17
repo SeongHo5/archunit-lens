@@ -14,12 +14,21 @@ import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.archUnitLensWarnings
 import io.github.archunitlens.inspections.goToRuleTargets
+import io.github.archunitlens.inspections.label
+import io.github.archunitlens.inspections.ruleLines
 import io.github.archunitlens.inspections.violationLine
 import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ClassConventionRule
+import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.RuleModifier
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import io.github.archunitlens.unresolvedSourcePointer
 import java.nio.file.Path
 
 /**
@@ -121,6 +130,22 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
         assertEquals("'all'을(를) 만족해야 합니다", RuleViolation("file", 0, 0, message).detail)
         assertEquals("Type is not an interface", RuleViolation("file", 0, 0, message, ruleLineCount = 2).detail)
         assertEquals("only line", RuleViolation("file", 0, 0, "only line").detail)
+    }
+
+    /** An `as(...)` text with a line break takes as many lines of the warning, which the detail skips. */
+    fun testRuleLinesCountTheLinesOfAMultilineDescription() {
+        val rule = ClassConventionRule(
+            id = RuleId("com.example.Rules", RuleMemberKind.FIELD, "ports"),
+            predicate = PredicateExpr.All,
+            condition = ConditionExpr.BeInterfaces(required = true),
+            sourcePointer = unresolvedSourcePointer(),
+        )
+        assertEquals(1, rule.ruleLineCount())
+
+        val described = rule.copy(describedAs = RuleModifier.As("Architecture requirement\nAdditional explanation"))
+        assertEquals(2, described.ruleLineCount())
+        val message = (described.ruleLines(described.label) + "Type is not an interface").joinToString("\n")
+        assertEquals("Type is not an interface", RuleViolation("file", 0, 0, message, described.ruleLineCount()).detail)
     }
 
     /**

@@ -47,8 +47,8 @@ internal class RuleViolation(
     val line: Int,
     val message: String,
     /**
-     * How many lines of [message] name the rule and state what it requires, see
-     * [io.github.archunitlens.inspections.ruleLines]: one, or two when the requirement is repeated in the language of the IDE.
+     * How many lines of [message] name the rule and state what it requires (`LiveArchRule.ruleLineCount`): one, more
+     * when the requirement is repeated in the language of the IDE or its `as(...)` text spans several lines.
      */
     private val ruleLineCount: Int = 1,
 ) {
@@ -150,7 +150,7 @@ internal fun ruleViolationsIn(
         },
     )
     val text = javaFile.viewProvider.contents
-    val ruleLineCount = rule?.let { it.ruleLines(it.label).size } ?: 1
+    val ruleLineCount = rule?.ruleLineCount() ?: 1
     val violations = holder.results
         .filter { descriptor -> descriptor.psiElement?.let { !inspection.isSuppressedFor(it) } ?: false }
         .map { descriptor ->
@@ -161,6 +161,13 @@ internal fun ruleViolationsIn(
         .sortedBy { it.offset }
     return RuleViolationFile(file.url, file.name, javaFile.packageName, violations)
 }
+
+/**
+ * The number of physical lines that the [ruleLines] of [this] rule take at the start of its warning: one per line, and
+ * one more for each line break in a line, such as in the text of `as("requirement
+explanation")`.
+ */
+internal fun LiveArchRule.ruleLineCount(): Int = ruleLines(label).sumOf { it.lines().size }
 
 private fun ProblemDescriptor.startOffset(): Int = psiElement.textRange.startOffset + (textRangeInElement?.startOffset ?: 0)
 
