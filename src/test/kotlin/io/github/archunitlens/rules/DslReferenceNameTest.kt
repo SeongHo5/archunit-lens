@@ -52,7 +52,7 @@ class DslReferenceNameTest : BasePlatformTestCase() {
         assertFalse(reference.methodNames(constructorTypes.second).contains("beStatic"))
 
         val everySubject = DslLeaf("beStatic", DslArguments.None, setOf(RulePolarity.NEGATIVE), MEMBER_SUBJECTS.toSet()) { "flag" }
-        val withEverySubject = MEMBER_TABLES + ("MEMBER_CONDITION_LEAVES" to (MEMBER_CONDITION_LEAVES.filter { it.name != "beStatic" } + everySubject to SHOULD))
+        val withEverySubject = MEMBER_TABLES + ("MEMBER_CONDITION_LEAVES" to (MEMBER_CONDITION_LEAVES.filter { it.name != "beStatic" } + everySubject to Clause.SHOULD))
         assertEquals(
             mapOf("MEMBER_CONDITION_LEAVES" to setOf("beStatic for Constructors")),
             rowsMissingFromSubjectTypes(withEverySubject),
@@ -83,31 +83,27 @@ class DslReferenceNameTest : BasePlatformTestCase() {
 
     /**
      * The rows of each member table, as `name for Subject`, that the type of a subject of their subject column does not
-     * declare: the type that `that()` (for [THAT]) or `should()` (for [SHOULD]) returns after that subject's entry point.
+     * declare: the type that the table's [Clause] returns after that subject's entry point.
      */
-    private fun rowsMissingFromSubjectTypes(tables: Map<String, Pair<List<DslLeaf<*, *>>, Boolean>>): Map<String, Set<String>> {
-        val subjectNames = MEMBER_SUBJECTS.associateWith { subject ->
-            val (that, should) = reference.subjectTypes(SUBJECT_ENTRY_POINTS.getValue(subject))
-            reference.methodNames(that) to reference.methodNames(should)
-        }
-        return tables.mapValues { (_, rowsAndPosition) ->
-            val (rows, isShould) = rowsAndPosition
-            rows.flatMap { row ->
-                row.subjects.filter { subject ->
-                    val (thatNames, shouldNames) = subjectNames.getValue(subject)
-                    row.name !in (if (isShould) shouldNames else thatNames)
-                }.map { "${row.name} for $it" }
-            }.toSet()
+    private fun rowsMissingFromSubjectTypes(tables: Map<String, Pair<List<DslLeaf<*, *>>, Clause>>): Map<String, Set<String>> {
+        val subjectTypes = MEMBER_SUBJECTS.associateWith { reference.subjectTypes(SUBJECT_ENTRY_POINTS.getValue(it)) }
+        return tables.mapValues { (_, rowsAndClause) ->
+            val (rows, clause) = rowsAndClause
+            val declared = subjectTypes.mapValues { (_, types) -> reference.methodNames(clause.typeOf(types)) }
+            rows.flatMap { row -> row.subjects.filter { row.name !in declared.getValue(it) }.map { "${row.name} for $it" } }.toSet()
         }.filterValues { it.isNotEmpty() }
     }
 
-    private companion object {
-        const val THAT = false
-        const val SHOULD = true
+    /** The call that a member table follows, and which type of [ArchUnitReferenceDsl.subjectTypes] it returns. */
+    private enum class Clause(val typeOf: (Pair<String, String>) -> String) {
+        THAT({ it.first }),
+        SHOULD({ it.second }),
+    }
 
-        val MEMBER_TABLES: Map<String, Pair<List<DslLeaf<*, *>>, Boolean>> = mapOf(
-            "MEMBER_PREDICATE_LEAVES" to (MEMBER_PREDICATE_LEAVES to THAT),
-            "MEMBER_CONDITION_LEAVES" to (MEMBER_CONDITION_LEAVES to SHOULD),
+    private companion object {
+        val MEMBER_TABLES: Map<String, Pair<List<DslLeaf<*, *>>, Clause>> = mapOf(
+            "MEMBER_PREDICATE_LEAVES" to (MEMBER_PREDICATE_LEAVES to Clause.THAT),
+            "MEMBER_CONDITION_LEAVES" to (MEMBER_CONDITION_LEAVES to Clause.SHOULD),
         )
 
         /** An ArchUnit entry point of each member subject; the negative one of a subject returns the same type. */
