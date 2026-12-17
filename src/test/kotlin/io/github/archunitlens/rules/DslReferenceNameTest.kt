@@ -46,6 +46,7 @@ class DslReferenceNameTest : BasePlatformTestCase() {
             "ARCHUNIT_SUBJECT_ENTRY_POINTS" to (ARCHUNIT_SUBJECT_ENTRY_POINTS to entryPointNames()),
             "CLASS_PREDICATE_LEAF_NAMES" to (ArchRuleParser.CLASS_PREDICATE_LEAF_NAMES to classesThat),
             "CLASS_CONDITION_LEAF_NAMES" to (ArchRuleParser.CLASS_CONDITION_LEAF_NAMES to methodNames("ClassesShould")),
+            "CODE_ACCESS_CONDITION_LEAF_NAMES" to (ArchRuleParser.CODE_ACCESS_CONDITION_LEAF_NAMES to methodNames("ClassesShould")),
             "MEMBER_PREDICATE_LEAF_NAMES" to (ArchRuleParser.MEMBER_PREDICATE_LEAF_NAMES to membersThat),
             "MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES" to (ArchRuleParser.MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES to classesThat),
             "MEMBER_CONDITION_LEAF_NAMES" to (ArchRuleParser.MEMBER_CONDITION_LEAF_NAMES to membersShould),

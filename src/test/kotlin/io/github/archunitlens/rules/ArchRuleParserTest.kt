@@ -1507,11 +1507,14 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 "noClasses().should().callMethod(java.lang.Throwable.class, \"printStackTrace\")",
                 "noClasses",
             ),
-        ) as NoClassesCodeAccessRule
+        ) as ClassConventionRule
         assertEquals(
             ConditionExpr.CallMethod("java.lang.Throwable", "printStackTrace", emptyList()),
             callRule.condition,
         )
+        assertEquals(PredicateExpr.All, callRule.predicate)
+        assertEquals(RulePolarity.NEGATIVE, callRule.polarity)
+        assertEquals(ConditionEvidence.CODE_ACCESS, callRule.conditionEvidence)
 
         val fieldsRule = parseSingleRule(
             exactRule(
@@ -1519,7 +1522,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                     ".orShould().accessField(java.lang.System.class, \"err\")",
                 "noClasses",
             ),
-        ) as NoClassesCodeAccessRule
+        ) as ClassConventionRule
         assertEquals(
             ConditionExpr.Or(
                 ConditionExpr.AccessField("java.lang.System", "out"),
@@ -1527,6 +1530,44 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             ),
             fieldsRule.condition,
         )
+        assertEquals(ConditionEvidence.CODE_ACCESS, fieldsRule.conditionEvidence)
+    }
+
+    /** The descriptor that the Rule Overview shows is the one that the code access rules had before they were class conventions. */
+    fun testCodeAccessRuleDescriptorShowsTheConditionTreeWithNegativePolarity() {
+        val discovered = discoverSingleRule(
+            exactRule(
+                "noClasses().should().callMethod(java.lang.Throwable.class, \"printStackTrace\")" +
+                    ".andShould().accessField(java.lang.System.class, \"out\").because(\"use a logger\")",
+                "noClasses",
+            ),
+        )
+        val expectedCondition = ConditionExpr.And(
+            ConditionExpr.CallMethod("java.lang.Throwable", "printStackTrace", emptyList()),
+            ConditionExpr.AccessField("java.lang.System", "out"),
+        )
+        assertEquals(expectedCondition, (discovered.liveRule as ClassConventionRule).condition)
+        assertEquals("use a logger", discovered.liveRule.reason)
+        with(discovered.descriptor) {
+            assertEquals(SubjectKind.Classes, subject)
+            assertEquals(PredicateExpr.All, predicate)
+            assertEquals(expectedCondition, condition)
+            assertEquals(RulePolarity.NEGATIVE, polarity)
+            assertEquals("use a logger", reason)
+            assertEquals(SupportStatus.Supported, supportStatus)
+        }
+    }
+
+    /** Only a negative rule whose leaves are all code access leaves is matched access by access; the parser builds no other one. */
+    fun testConditionEvidenceSeparatesDeclarationAndCodeAccessConditions() {
+        val codeAccess = parseSingleRule(codeAccessRule()) as ClassConventionRule
+        val declaration = parseSingleRule(classConventionRule("areNotEnums()", "beInterfaces()")) as ClassConventionRule
+
+        assertEquals(ConditionEvidence.CODE_ACCESS, codeAccess.conditionEvidence)
+        assertEquals(ConditionEvidence.DECLARATION, declaration.conditionEvidence)
+        assertEquals(ConditionEvidence.DECLARATION, declaration.copy(polarity = RulePolarity.NEGATIVE).conditionEvidence)
+        assertNull(codeAccess.copy(polarity = RulePolarity.POSITIVE).conditionEvidence)
+        assertNull(codeAccess.copy(condition = ConditionExpr.Or(codeAccess.condition, declaration.condition)).conditionEvidence)
     }
 
     fun testParsesOrderedMethodAndConstructorSignaturesWithMixedBooleanOperators() {
@@ -1539,7 +1580,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                     ".andShould().callMethod(org.slf4j.Logger.class, \"info\", long.class, java.lang.Object[].class)",
                 "noClasses",
             ),
-        ) as NoClassesCodeAccessRule
+        ) as ClassConventionRule
         assertEquals(
             ConditionExpr.And(
                 ConditionExpr.Or(
@@ -1571,7 +1612,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                     "java.util.List.class, org.springframework.data.domain.Pageable.class, long.class)",
                 "noClasses",
             ),
-        ) as NoClassesCodeAccessRule
+        ) as ClassConventionRule
         assertEquals(
             ConditionExpr.Or(
                 ConditionExpr.CallConstructor(
@@ -1590,7 +1631,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 "noClasses().should().callConstructor(org.springframework.data.domain.PageImpl.class)",
                 "noClasses",
             ),
-        ) as NoClassesCodeAccessRule
+        ) as ClassConventionRule
         assertEquals(
             ConditionExpr.CallConstructor("org.springframework.data.domain.PageImpl", emptyList()),
             zeroArgumentConstructorRule.condition,
@@ -1925,19 +1966,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
     )
 
     fun testEveryExactHandlerClassifiesOwnedForeignAndMalformedShapes() {
-        val cases = exactHandlerCases()
-        cases.forEachIndexed { index, (family, code) ->
+        exactHandlerCases().forEach { (family, code) ->
             val source = findSingleSource(code)
             val calls = RawCallExtractor.callsWithSource(source.initializer).map { it.first }
 
             assertTrue(
                 "$family should match its valid shape",
                 ArchRuleParser.classifyExactHandler(family, source, calls) is ExactHandlerDecision.Matched,
-            )
-            val foreignFamily = cases[(index + 1) % cases.size].first
-            assertEquals(
-                ExactHandlerDecision.NotApplicable,
-                ArchRuleParser.classifyExactHandler(foreignFamily, source, calls),
             )
             val malformedCalls = calls.toMutableList().also { malformed ->
                 malformed[0] = malformed[0].copy(arguments = listOf(RawArgument.Reference(0, "dynamic")))
@@ -1962,6 +1997,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 "$family should preserve its exact unsupported-argument reason",
                 ExactHandlerDecision.Unsupported(unsupportedArgument),
                 ArchRuleParser.classifyExactHandler(family, source, wrongKindCalls),
+            )
+            // Code access rules are class conventions, so no exact handler owns them.
+            val foreignSource = findSingleSource(codeAccessRule())
+            assertEquals(
+                "$family should not own a code access rule",
+                ExactHandlerDecision.NotApplicable,
+                ArchRuleParser.classifyExactHandler(family, foreignSource, RawCallExtractor.callsWithSource(foreignSource.initializer).map { it.first }),
             )
         }
     }
@@ -2014,6 +2056,16 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             },
         )
         assertEquals(1, fallbackCalls)
+
+        val codeAccessSource = findSingleSource(codeAccessRule())
+        assertEquals(
+            ExactHandlerDecision.NotApplicable,
+            ArchRuleParser.routeExactHandlers(codeAccessSource, RawCallExtractor.callsWithSource(codeAccessSource.initializer).map { it.first }) {
+                fallbackCalls++
+                ExactHandlerDecision.NotApplicable
+            },
+        )
+        assertEquals(2, fallbackCalls)
     }
 
     fun testMixedLiteralAndDynamicExactArgumentsStayMetadataOnly() {
@@ -2164,10 +2216,11 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().resideInAPackage(\"..adapter..\")",
             "noClasses",
         ),
-        ExactHandlerFamily.CODE_ACCESS to exactRule(
-            "noClasses().should().callMethod(java.lang.Throwable.class, \"printStackTrace\")",
-            "noClasses",
-        ),
+    )
+
+    private fun codeAccessRule(): String = exactRule(
+        "noClasses().should().callMethod(java.lang.Throwable.class, \"printStackTrace\")",
+        "noClasses",
     )
 
     fun testParsesNegativeFieldRuleWithRootPolarity() {

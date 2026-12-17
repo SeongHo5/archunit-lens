@@ -7,6 +7,10 @@ import com.intellij.psi.SmartPsiElementPointer
 internal val LiveArchRule?.requiredSuffix: String?
     get() = ((this as? ClassConventionRule)?.condition as? ConditionExpr.HaveSimpleNameEndingWith)?.takeIf { it.required }?.suffix
 
+/** [this] as a `noClasses()` code access rule, whose condition the inspection matches access by access, or `null`. */
+internal val LiveArchRule?.asCodeAccessRule: ClassConventionRule?
+    get() = (this as? ClassConventionRule)?.takeIf { it.conditionEvidence == ConditionEvidence.CODE_ACCESS }
+
 /** The patterns of [this] class convention rule whose selector is a single package leaf, or `null`. */
 internal val LiveArchRule?.selectorPackagePatterns: List<String>?
     get() = ((this as? ClassConventionRule)?.predicate as? PredicateExpr.ResideInPackages)?.patterns

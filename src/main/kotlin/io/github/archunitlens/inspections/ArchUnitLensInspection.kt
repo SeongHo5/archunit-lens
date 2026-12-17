@@ -40,16 +40,17 @@ import com.intellij.psi.util.PsiUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
+import io.github.archunitlens.rules.ConditionEvidence
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberSubjectKind
-import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.VersionBehaviorTable
+import io.github.archunitlens.rules.conditionEvidence
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
@@ -68,6 +69,7 @@ import io.github.archunitlens.rules.evaluator.PackageInfoFacts
 import io.github.archunitlens.rules.evaluator.matches
 import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.rules.jvmBinaryName
+import io.github.archunitlens.rules.leaves
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
 import io.github.archunitlens.settings.archUnitLensSettingsFor
 import java.util.IdentityHashMap
@@ -120,11 +122,12 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
         val dependencyRules = rules.filterIsInstance<PackageDependencyBanRule>()
         val memberConventionRules = rules.filterIsInstance<MemberConventionRule>()
-        val classConventionRules = rules.filterIsInstance<ClassConventionRule>()
+        val classRulesByEvidence = rules.filterIsInstance<ClassConventionRule>().groupBy { it.conditionEvidence }
+        val classConventionRules = classRulesByEvidence[ConditionEvidence.DECLARATION].orEmpty()
         // A rule with an `andShould` leaf is violated only by accesses in several places of one class, so its warnings
         // are registered while the class is visited (#287); any other rule's warning depends only on its own access.
-        val (aggregateCodeAccessRules, accessLocalCodeAccessRules) = rules
-            .filterIsInstance<NoClassesCodeAccessRule>()
+        val (aggregateCodeAccessRules, accessLocalCodeAccessRules) = classRulesByEvidence[ConditionEvidence.CODE_ACCESS]
+            .orEmpty()
             .partition { it.condition.combinesCodeAccesses() }
         val accessLocalCodeAccess = CodeAccessMatcher(accessLocalCodeAccessRules, removedCode)
         val aggregateCodeAccess = CodeAccessMatcher(aggregateCodeAccessRules, removedCode)
@@ -521,14 +524,15 @@ private fun PsiClass.acceptsAppendedSuffix(suffix: String): Boolean {
 }
 
 /**
- * Matches accesses against the code access leaves of [rules]. Only an access whose name a leaf names is resolved, and
- * an access that javac removes for a constant condition ([removedCode]) matches nothing.
+ * Matches accesses against the code access leaves of [rules], whose [conditionEvidence] is [ConditionEvidence.CODE_ACCESS].
+ * Only an access whose name a leaf names is resolved, and an access that javac removes for a constant condition
+ * ([removedCode]) matches nothing.
  */
 private class CodeAccessMatcher(
-    rules: List<NoClassesCodeAccessRule>,
+    rules: List<ClassConventionRule>,
     private val removedCode: ConstantConditionBranches,
 ) {
-    private val leaves = rules.flatMap { rule -> rule.condition.codeAccessLeaves().distinct().map { rule to it } }
+    private val leaves = rules.flatMap { rule -> rule.condition.leaves().distinct().map { rule to it } }
     private val fieldAccessesByName = leaves
         .mapNotNull { (rule, leaf) -> (leaf as? ConditionExpr.AccessField)?.let { rule to it } }
         .groupBy { it.second.fieldName }
@@ -623,7 +627,7 @@ private class CodeAccessMatcher(
 
 /** An access that matches the code access leaf [condition] of [rule], with the warning to register on [anchor]. */
 private data class CodeAccessMatch(
-    val rule: NoClassesCodeAccessRule,
+    val rule: ClassConventionRule,
     val condition: ConditionExpr,
     val anchor: PsiElement,
     val violation: ArchUnitViolation,
@@ -636,13 +640,6 @@ private fun LiveArchRule.isEnabledBy(
     is ClassConventionRule -> condition.isEnabledBy(settings)
     is PackageDependencyBanRule -> settings.dependencyRulesEnabled
     is MemberConventionRule -> settings.memberDeclarationRulesEnabled
-    is NoClassesCodeAccessRule -> settings.dependencyRulesEnabled
-}
-
-private fun ConditionExpr.codeAccessLeaves(): List<ConditionExpr> = when (this) {
-    is ConditionExpr.And -> left.codeAccessLeaves() + right.codeAccessLeaves()
-    is ConditionExpr.Or -> left.codeAccessLeaves() + right.codeAccessLeaves()
-    else -> listOf(this)
 }
 
 /** True when [this] is violated only by several accesses together, which an `andShould` leaf anywhere in it requires. */
