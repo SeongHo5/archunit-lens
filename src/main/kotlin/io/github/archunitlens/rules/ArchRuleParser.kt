@@ -528,6 +528,17 @@ object ArchRuleParser {
         reader: DslArgumentReader,
     ): T? = get(call.name)?.takeIf { polarity in it.polarities }?.convert(reader)
 
+    /**
+     * The IR node of [call] by the row of its name that a member rule of [subject] and [polarity] takes, or `null` when
+     * there is none or [reader] cannot read its arguments.
+     */
+    private fun <T> Map<String, DslLeaf<*, T>>.convert(
+        call: RawCall,
+        subject: MemberSubjectKind,
+        polarity: RulePolarity,
+        reader: DslArgumentReader,
+    ): T? = get(call.name)?.convert(subject, polarity, reader)
+
     /** The static fact resolver of a class rule and the index of the call in its chain. */
     private class ClassFacts(
         val resolver: StaticClassFactResolver,
@@ -628,6 +639,10 @@ object ArchRuleParser {
     private val MEMBER_DECLARING_CLASS_PREDICATES_BY_NAME: Map<String, DslLeaf<*, PredicateExpr>> =
         MEMBER_DECLARING_CLASS_PREDICATE_LEAVES.associateBy { it.name }
 
+    private val MEMBER_PREDICATES_BY_NAME: Map<String, DslLeaf<*, MemberPredicateExpr>> = MEMBER_PREDICATE_LEAVES.associateBy { it.name }
+
+    private val MEMBER_CONDITIONS_BY_NAME: Map<String, DslLeaf<*, MemberConditionExpr>> = MEMBER_CONDITION_LEAVES.associateBy { it.name }
+
     /** The names of the rows of every [DSL_LEAF_TABLES] table whose arguments have one of [checks]. */
     private fun namesChecking(vararg checks: DslArgumentCheck): Set<String> = DSL_LEAF_TABLES.flatten()
         .filter { it.arguments.check in checks }
@@ -658,6 +673,17 @@ object ArchRuleParser {
     internal val CLASS_FALLBACK_TYPE_LOOKUPS: Map<String, TypeLookup> = (CLASS_PREDICATE_LEAVES + CLASS_CONDITION_LEAVES)
         .mapNotNull { row -> (row.arguments as? DslArguments.TypeName)?.let { row.name to it.lookup } }
         .toMap()
+
+    /**
+     * Methods that take a type in a member rule, for [memberFallbackReason]: it names the first such call whose type is
+     * not on the class path. These are the type-name rows of the member predicate, member condition, and declaring-class
+     * predicate positions, and the declaring-class predicates `areNotMetaAnnotatedWith`, `areNotAssignableTo`, and
+     * `doNotImplement`, which have no row there but still name an unresolved type as the reason.
+     */
+    internal val MEMBER_FALLBACK_TYPE_NAMES: Set<String> =
+        (MEMBER_PREDICATE_LEAVES + MEMBER_CONDITION_LEAVES + MEMBER_DECLARING_CLASS_PREDICATE_LEAVES)
+            .filter { it.arguments.check == DslArgumentCheck.TYPE_NAME }
+            .mapTo(LinkedHashSet()) { it.name } + setOf("areNotMetaAnnotatedWith", "areNotAssignableTo", "doNotImplement")
 
     /** Class conditions that may be the whole condition of a `noClasses()` class convention. */
     private val NEGATIVE_CLASS_CONDITION_LEAF_NAMES: Set<String> = CLASS_CONDITION_LEAVES
@@ -705,31 +731,24 @@ object ArchRuleParser {
      */
     internal val DEPENDENCY_TARGET_LEAF_NAMES = setOf("resideInAPackage", "resideInAnyPackage")
 
-    internal val MEMBER_PREDICATE_LEAF_NAMES = setOf("areAnnotatedWith", "areMetaAnnotatedWith")
+    /** Names of the [MEMBER_PREDICATE_LEAVES] rows: member predicates after `that()` of a member rule. */
+    internal val MEMBER_PREDICATE_LEAF_NAMES: Set<String> = MEMBER_PREDICATES_BY_NAME.keys
 
     /** Names of the [MEMBER_DECLARING_CLASS_PREDICATE_LEAVES] rows: class predicates after `areDeclaredInClassesThat()`. */
     internal val MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES: Set<String> = MEMBER_DECLARING_CLASS_PREDICATES_BY_NAME.keys
 
-    internal val MEMBER_CONDITION_LEAF_NAMES = setOf(
-        "bePrivate", "notBePrivate", "bePublic", "notBePublic", "beProtected", "notBeProtected",
-        "bePackagePrivate", "notBePackagePrivate", "beStatic", "notBeStatic", "beFinal", "notBeFinal",
-        "beAnnotatedWith", "notBeAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
-        "haveName", "notHaveName", "haveNameMatching", "haveRawReturnType",
-    )
+    /** Names of the [MEMBER_CONDITION_LEAVES] rows: member conditions after `should()` of a member rule. */
+    internal val MEMBER_CONDITION_LEAF_NAMES: Set<String> = MEMBER_CONDITIONS_BY_NAME.keys
 
     /**
-     * The argument check of every name the parser validates: the grammar calls and the member leaves that no row has,
-     * listed here until the member positions have rows, then the check of every row. Checks run by name over the whole
-     * chain, so a member leaf that shares its name with a row, such as `beAnnotatedWith`, is checked as the row says.
+     * The argument check of every name the parser validates: the grammar calls, then the check of every row. Checks run
+     * by name over the whole chain, so rows of one name at different positions, such as `beAnnotatedWith`, share theirs.
      */
     private val ARGUMENT_EXPECTATIONS: Map<String, ArgumentExpectation> = buildMap {
         listOf(
             "classes", "noClasses", "fields", "noFields", "methods", "noMethods", "constructors",
             "that", "should", "andShould", "orShould", "dependOnClassesThat", "and", "or", "areDeclaredInClassesThat",
-            "beStatic", "notBeStatic", "beFinal", "notBeFinal",
         ).forEach { put(it, ArgumentExpectation.None) }
-        listOf("haveName", "notHaveName").forEach { put(it, ArgumentExpectation.Strings(exact = 1)) }
-        put("haveRawReturnType", ArgumentExpectation.Annotation)
         DSL_LEAF_TABLES.flatten().forEach { row -> row.arguments.check.expectation()?.let { put(row.name, it) } }
     }
 
@@ -1028,21 +1047,13 @@ object ArchRuleParser {
                 index += 1
             } else {
                 if (encounteredDeclaringClass) return null
-                if (subject == MemberSubjectKind.Constructors) return null
-                leaf = call.memberPredicateLeaf(context) ?: return null
+                leaf = MEMBER_PREDICATES_BY_NAME.convert(call, subject, polarity, argumentReader(call, context, classFacts = null)) ?: return null
             }
             expression = expression.appendMemberPredicate(leaf, pendingOperator)
             pendingOperator = null
             index += 1
         }
         return expression?.takeIf { pendingOperator == null }
-    }
-
-    private fun RawCall.memberPredicateLeaf(context: PsiExpression): MemberPredicateExpr? = when (name) {
-        !in MEMBER_PREDICATE_LEAF_NAMES -> null
-        "areAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberPredicateExpr.IsAnnotatedWith(it, metaAnnotated = false) }
-        "areMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberPredicateExpr.IsAnnotatedWith(it, metaAnnotated = true) }
-        else -> null
     }
 
     private fun RawCall.memberDeclaringClassPredicateLeaf(
@@ -1076,7 +1087,7 @@ object ArchRuleParser {
                 expectsCondition = true
             } else {
                 if (!expectsCondition) return null
-                val leaf = call.memberConditionLeaf(context, subject, polarity) ?: return null
+                val leaf = MEMBER_CONDITIONS_BY_NAME.convert(call, subject, polarity, argumentReader(call, context, classFacts = null)) ?: return null
                 expression = expression?.let {
                     if (pendingOperator == "orShould") MemberConditionExpr.Or(it, leaf) else MemberConditionExpr.And(it, leaf)
                 } ?: leaf
@@ -1085,42 +1096,6 @@ object ArchRuleParser {
             }
         }
         return expression.takeIf { !expectsCondition }
-    }
-
-    private fun RawCall.memberConditionLeaf(
-        context: PsiExpression,
-        subject: MemberSubjectKind,
-        polarity: RulePolarity,
-    ): MemberConditionExpr? = when (name) {
-        !in MEMBER_CONDITION_LEAF_NAMES -> null
-        "bePrivate" -> if (subject == MemberSubjectKind.Constructors) {
-            MemberConditionExpr.BePrivate
-        } else {
-            MemberConditionExpr.HaveModifier("private", true).takeIf { polarity == RulePolarity.NEGATIVE }
-        }
-        "notBePrivate" -> MemberConditionExpr.HaveModifier("private", false).takeIf { polarity == RulePolarity.NEGATIVE }
-        "bePublic" -> MemberConditionExpr.HaveModifier("public", true).takeIf { polarity == RulePolarity.NEGATIVE }
-        "notBePublic" -> MemberConditionExpr.HaveModifier("public", false).takeIf { polarity == RulePolarity.NEGATIVE }
-        "beProtected" -> MemberConditionExpr.HaveModifier("protected", true).takeIf { polarity == RulePolarity.NEGATIVE }
-        "notBeProtected" -> MemberConditionExpr.HaveModifier("protected", false).takeIf { polarity == RulePolarity.NEGATIVE }
-        "bePackagePrivate" -> MemberConditionExpr.HaveModifier("package-private", true).takeIf { polarity == RulePolarity.NEGATIVE }
-        "notBePackagePrivate" -> MemberConditionExpr.HaveModifier("package-private", false).takeIf { polarity == RulePolarity.NEGATIVE }
-        "beStatic" -> if (subject == MemberSubjectKind.Methods) MemberConditionExpr.BeStatic else MemberConditionExpr.HaveModifier("static", true).takeIf { subject == MemberSubjectKind.Fields }
-        "notBeStatic" -> MemberConditionExpr.HaveModifier("static", false).takeIf { polarity == RulePolarity.NEGATIVE }
-        "beFinal" -> MemberConditionExpr.HaveModifier("final", true).takeIf { polarity == RulePolarity.NEGATIVE }
-        "notBeFinal" -> MemberConditionExpr.HaveModifier("final", false).takeIf { polarity == RulePolarity.NEGATIVE }
-        "beAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, false, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
-        "notBeAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, false, false) }.takeIf { polarity == RulePolarity.NEGATIVE }
-        "beMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, true, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
-        "notBeMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, true, false) }
-            .takeIf { polarity == RulePolarity.NEGATIVE || subject == MemberSubjectKind.Methods }
-        "haveName" -> stringArgs.singleOrNull()?.let { MemberConditionExpr.HaveName(it, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
-        "notHaveName" -> stringArgs.singleOrNull()?.let { MemberConditionExpr.HaveName(it, false) }.takeIf { polarity == RulePolarity.NEGATIVE }
-        "haveNameMatching" -> stringArgs.singleOrNull()?.takeIf(::isValidRegex)?.let { MemberConditionExpr.HaveNameMatching(it, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
-        "haveRawReturnType" -> staticallyResolvableType(context)
-            ?.takeIf { subject == MemberSubjectKind.Methods }
-            ?.let(MemberConditionExpr::HaveRawReturnType)
-        else -> null
     }
 
     private fun isValidRegex(pattern: String): Boolean = runCatching { Regex(pattern) }.isSuccess
@@ -1188,14 +1163,7 @@ object ArchRuleParser {
 
     private fun List<RawCall>.memberFallbackReason(context: PsiExpression): UnsupportedReason {
         invalidPackageIdentifierReason()?.let { return it }
-        val typeCall = firstOrNull {
-            it.name in setOf(
-                "areAnnotatedWith", "areMetaAnnotatedWith", "areNotAnnotatedWith", "areNotMetaAnnotatedWith",
-                "beAnnotatedWith", "notBeAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
-                "areAssignableTo", "areNotAssignableTo", "implement", "doNotImplement", "haveRawReturnType",
-            ) &&
-                it.staticallyResolvableType(context) == null
-        }
+        val typeCall = firstOrNull { it.name in MEMBER_FALLBACK_TYPE_NAMES && it.staticallyResolvableType(context) == null }
         if (typeCall != null) {
             val symbol = typeCall.arguments.singleOrNull()?.let { argument ->
                 when (argument) {

@@ -37,6 +37,18 @@ class MemberLeafNameSnapshotTest {
         assertEquals(TYPE_NAME_ARGUMENT_NAMES, ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES.toSortedSet())
     }
 
+    @Test
+    fun memberFallbackTypeNames() {
+        assertEquals(
+            sortedSetOf(
+                "areAnnotatedWith", "areMetaAnnotatedWith", "areNotAnnotatedWith", "areNotMetaAnnotatedWith",
+                "beAnnotatedWith", "notBeAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
+                "areAssignableTo", "areNotAssignableTo", "implement", "doNotImplement", "haveRawReturnType",
+            ),
+            ArchRuleParser.MEMBER_FALLBACK_TYPE_NAMES.toSortedSet(),
+        )
+    }
+
     /** The seven member-only names that the hand list of `ARGUMENT_EXPECTATIONS` held, checked through their reasons. */
     @Test
     fun memberOnlyArgumentExpectations() {

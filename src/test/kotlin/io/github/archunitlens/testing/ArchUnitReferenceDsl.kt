@@ -3,7 +3,9 @@ package io.github.archunitlens.testing
 import com.intellij.openapi.project.Project
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiModifier
+import com.intellij.psi.PsiType
 import com.intellij.psi.search.GlobalSearchScope
 
 /**
@@ -17,11 +19,32 @@ class ArchUnitReferenceDsl(private val project: Project) {
     }.toSet()
 
     /** Public static methods of `ArchRuleDefinition`, the entry points of a rule chain. */
-    fun entryPointNames(): Set<String> = referenceClass("com.tngtech.archunit.lang.syntax.ArchRuleDefinition")
+    fun entryPointNames(): Set<String> = referenceClass(ARCH_RULE_DEFINITION)
         .methods
         .filter { it.hasModifierProperty(PsiModifier.STATIC) && it.hasModifierProperty(PsiModifier.PUBLIC) }
         .map { it.name }
         .toSet()
+
+    /**
+     * The simple names of the types that `that()` and `should()` return after the entry point [entryPoint], such as
+     * `CodeUnitsThat` and `CodeUnitsShould` for `constructors()`, which inherits both methods from `GivenCodeUnits`.
+     */
+    fun subjectTypes(entryPoint: String): Pair<String, String> {
+        val entryMethod = referenceClass(ARCH_RULE_DEFINITION).findMethodsByName(entryPoint, false).single { it.parameterList.parametersCount == 0 }
+        val given = checkNotNull(returnedClass(entryMethod.returnType)) { "$entryPoint() returns no class" }
+        return returnedTypeName(given, "that") to returnedTypeName(given, "should")
+    }
+
+    /** The return type of the no-argument [methodName] of [owner] that overrides every other one [owner] inherits. */
+    private fun returnedTypeName(owner: PsiClass, methodName: String): String {
+        val candidates = owner.findMethodsByName(methodName, true).filter { it.parameterList.parametersCount == 0 }
+        val mostDerived = candidates.single { candidate ->
+            candidates.all { other -> other === candidate || candidate.containingClass!!.isInheritor(other.containingClass!!, true) }
+        }
+        return checkNotNull(returnedClass(mostDerived.returnType)?.name) { "${owner.name}.$methodName() returns no class" }
+    }
+
+    private fun returnedClass(type: PsiType?): PsiClass? = (type as? PsiClassType)?.resolve()
 
     /**
      * Every method name that can appear in a rule chain: the entry points, all types of the `syntax.elements` package,
@@ -46,6 +69,7 @@ class ArchUnitReferenceDsl(private val project: Project) {
 
     private companion object {
         const val ELEMENTS_PACKAGE = "com.tngtech.archunit.lang.syntax.elements"
+        const val ARCH_RULE_DEFINITION = "com.tngtech.archunit.lang.syntax.ArchRuleDefinition"
         val CHAIN_TYPES = listOf(
             "com.tngtech.archunit.lang.ArchRule",
             "com.tngtech.archunit.base.DescribedPredicate",
