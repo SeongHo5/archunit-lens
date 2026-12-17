@@ -11,6 +11,7 @@ import com.intellij.openapi.actionSystem.Separator
 import com.intellij.openapi.actionSystem.ToggleAction
 import com.intellij.openapi.actionSystem.ex.ActionUtil
 import com.intellij.testFramework.TestActionEvent
+import com.intellij.util.ui.MouseEventAdapter
 import io.github.archunitlens.ArchUnitLensBundle
 import java.awt.Component
 import java.awt.Container
@@ -57,7 +58,14 @@ internal val ENTER_KEY: KeyStroke = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0)
 
 internal fun jumpToSourceKey(): KeyStroke = CommonShortcuts.getEditSource().shortcuts.filterIsInstance<KeyboardShortcut>().first().firstKeyStroke
 
-/** Double-clicks the row of [path] in [tree] with the left mouse button, as a user does: two clicks in a row. */
+/**
+ * Double-clicks the row of [path] in [tree] with the left mouse button, as a user does: two clicks in a row.
+ *
+ * Headless Swing cannot run the mouse handler of the tree's look and feel, which asks the toolkit for the menu shortcut
+ * key, so this stands in for it as `BasicTreeUI` handles a press: the press selects the row, and the press with
+ * [JTree.getToggleClickCount] clicks expands or collapses a row that has children. Every other mouse listener of
+ * [tree], such as a `DoubleClickListener`, gets the events.
+ */
 internal fun doubleClickOverviewRow(
     tree: JTree,
     path: TreePath,
@@ -68,9 +76,22 @@ internal fun doubleClickOverviewRow(
     val x = bounds.x + bounds.width / 2
     val y = bounds.y + bounds.height / 2
     val time = System.currentTimeMillis()
+    // The look and feel's handler, directly or wrapped by the IntelliJ tree UI.
+    val listeners = tree.mouseListeners.filterNot { it.javaClass.name.startsWith("javax.swing.plaf.") || it is MouseEventAdapter<*> }
     listOf(1, 2).forEach { clickCount ->
+        tree.selectionPath = path
+        if (clickCount == tree.toggleClickCount && !tree.model.isLeaf(path.lastPathComponent)) {
+            if (tree.isExpanded(path)) tree.collapsePath(path) else tree.expandPath(path)
+        }
         listOf(MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED).forEach { id ->
-            tree.dispatchEvent(MouseEvent(tree, id, time, InputEvent.BUTTON1_DOWN_MASK, x, y, clickCount, false, MouseEvent.BUTTON1))
+            val event = MouseEvent(tree, id, time, InputEvent.BUTTON1_DOWN_MASK, x, y, clickCount, false, MouseEvent.BUTTON1)
+            listeners.forEach { listener ->
+                when (id) {
+                    MouseEvent.MOUSE_PRESSED -> listener.mousePressed(event)
+                    MouseEvent.MOUSE_RELEASED -> listener.mouseReleased(event)
+                    else -> listener.mouseClicked(event)
+                }
+            }
         }
     }
 }
