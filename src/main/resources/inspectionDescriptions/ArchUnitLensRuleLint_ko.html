@@ -1,0 +1,54 @@
+<html lang="ko">
+<body>
+<p>
+Rule Overview에 나오는 <code>@ArchTest</code> field의 initializer에서 ArchUnit rule 자체의 결함을 보고합니다.
+Rule이 검사하는 클래스는 평가하지 않고, <b>ArchUnit Lens</b> inspection이 보고하는 내용도 바꾸지 않습니다.
+두 inspection은 각각 따로 끌 수 있습니다. ArchUnit 메서드로 resolve되는 호출의 literal 또는 compile-time 상수 인자만
+검사하고, lambda와 익명 클래스 안의 호출은 건너뜁니다. 타입, 상수, retention 중 하나라도 resolve되지 않으면 보고하지 않습니다.
+Error는 ArchUnit이 rule을 만들거나 평가할 때 거부한다는 뜻이고, warning은 rule은 실행되지만 지정한 대상과 일치할 수 없다는
+뜻입니다.
+</p>
+<ul>
+<li><b>Error</b>: ArchUnit 1.4.1 <code>PackageMatcher</code>가 거부하는 package identifier(<code>"com...service"</code>,
+<code>"..(..).."</code>, <code>"[a]"</code>, 괄호 짝이 맞지 않는 identifier 등). 대상은 <code>resideInAPackage</code>,
+<code>resideInAnyPackage</code>, <code>resideOutsideOfPackage(s)</code>, <code>accessClassesThatResideIn(AnyPackage)</code>,
+<code>onlyBeAccessedByAnyPackage</code>, <code>onlyBeAccessed().byAnyPackage</code>, <code>onlyHaveDependentsInAnyPackage</code>,
+<code>onlyHaveDependenciesInAnyPackage</code>, layer의 <code>definedBy</code>, <code>consideringOnlyDependenciesInAnyPackage</code>,
+<code>ensureAllClassesAreContainedInArchitectureIgnoring</code>, onion architecture의 각 부분(<code>adapter</code>는 이름 다음의
+identifier), <code>slices().matching</code>, <code>Slices.matching</code>, <code>defineByPackages</code>, <code>definedByPackages</code>입니다.
+<b>ArchUnit Lens</b> inspection과 같은 <code>PackageMatcher</code> 검증 이식본을 쓰므로, 여기서 보고되는 identifier는 그쪽에서
+rule을 metadata-only로 만드는 identifier입니다.</li>
+<li><b>Error</b>: <code>areAnnotatedWith</code>, <code>beAnnotatedWith</code>, 그 부정형과 meta-annotation 형태,
+<code>annotatedWith</code>/<code>metaAnnotatedWith</code>에 <code>@Retention(SOURCE)</code> annotation을 class literal로 쓴 경우.
+ArchUnit이 rule을 만들 때 거부합니다. <b>Warning</b>: 같은 annotation을 타입 이름으로 쓴 경우. Rule은 실행되지만 class 파일에
+annotation이 남지 않으므로 찾지 못합니다. Annotation이나 그 <code>@Retention</code>이 resolve되지 않으면 보고하지 않습니다.</li>
+<li><b>Warning</b>: ArchUnit이 binary name(<code>com.example.Outer$Nested</code>)으로 비교하는 자리에 중첩 타입을 점 표기 문자열
+(<code>"com.example.Outer.Nested"</code>)로 쓴 경우. 대상은 위의 annotation 메서드, <code>(not)HaveFullyQualifiedName</code>,
+<code>(are/be)(Not)AssignableTo/From</code>, <code>implement</code>, <code>doNotImplement</code>, <code>notImplement</code>,
+<code>be</code>, <code>notBe</code>, <code>theClass</code>, <code>noClass</code>, <code>(are/be)(Not)DeclaredIn</code>,
+<code>(not)HaveRawType</code>, <code>(not)HaveRawReturnType</code>, <code>(not)HaveRawParameterTypes</code>,
+<code>(not)DeclareThrowableOfType</code>, <code>doNotDeclareThrowableOfType</code>, 대응하는 <code>Predicates</code> factory, 문자열 인자로 쓴
+<code>callMethod</code>, <code>callConstructor</code>, <code>accessField</code>, <code>getField</code>, <code>setField</code>의 owner와
+parameter type입니다. 점 표기 이름이 중첩 클래스로 resolve되고, 그 문자열을 binary name으로 가진 클래스가 없을 때만 보고합니다.
+Quick fix는 문자열을 binary name으로 바꿉니다.</li>
+<li><b>Weak warning</b>: <code>callMethod</code>, <code>accessField</code>, <code>getField</code>, <code>setField</code>에 정확히 지정한
+owner가 final이 아니고 하위 타입이 있는 경우. ArchUnit은 receiver의 정적 타입을 owner로 기록하므로 하위 타입을 통한 호출과 접근은
+일치하지 않습니다. 메시지는 owner만 넓히고 이름과 메서드의 parameter type은 그대로 둔 형태를 보여 줍니다.
+<code>JavaCall.Predicates.target</code>을 쓰는 <code>callMethodWhere(target(rawParameterTypes(...)).and(target(owner(assignableTo(...)))).and(target(name(...))))</code>,
+또는 <code>accessFieldWhere(target(owner(assignableTo(...))).and(target(name(...))))</code>와 나머지 field용 형태입니다.
+<code>java.lang.Object</code>만 선언한 메서드는 javac가 그 호출의 owner를 <code>Object</code>로 기록해 두 형태 모두 일치하지 않으므로
+보고하지 않습니다. 생성자 호출은 생성하는 클래스를 가리키므로 <code>callConstructor</code>는 보고하지 않습니다.
+JDK와 library 클래스의 하위 타입은 프로젝트 root가 바뀔 때까지 한 번만 찾습니다.</li>
+</ul>
+<p>
+<code>static final</code>이 아닌 <code>@ArchTest</code> field는 올바른 ArchUnit 코드이므로 여기서 보고하지 않습니다. Rule 파일의 gutter
+아이콘이 ArchUnit Lens가 평가하지 않는다는 사실을 보여 줍니다.
+각 검사의 심각도는 고정되어 있으며, 설정에서 inspection에 지정한 심각도를 따르지 않습니다.
+</p>
+<p>
+IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. <code>ArchUnitLensRuleLint</code>를 억제하면 에디터의 경고만 숨겨지고
+rule은 쓰인 그대로 남으므로, ArchUnit은 여전히 그 rule을 거부하거나 이름 붙인 대상과 일치하지 않은 채로 실행합니다. 별도
+inspection인 <b>억제된 ArchUnit Lens 경고</b>(<code>ArchUnitLensSuppression</code>)가 이 id를 억제한 위치를 표시합니다.
+</p>
+</body>
+</html>

@@ -5,20 +5,24 @@ import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
-import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
 import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class ArchRuleProjectServiceTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
+        useDefaultSettingsUntilDisposed(testRootDisposable)
+        module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
     }
 
@@ -64,15 +68,15 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             assertEquals(listOf("active_sibling", "active_nested"), service.discoveries().map { it.ruleName })
             assertEquals(
                 listOf("active_sibling", "active_nested"),
-                service.rulesForPackage("com.example.ignoredfield").map { it.ruleName },
+                service.rulesForPackage("com.example.ignoredfield.active.nested").map { it.ruleName },
             )
-            state.excludedPathFragments = "Rules.java"
+            state.excludedPathFragments = "example"
             assertTrue(service.discoveries().isEmpty())
             state.excludedPathFragments = ""
             assertEquals(listOf("active_sibling", "active_nested"), service.discoveries().map { it.ruleName })
             assertEquals(
                 listOf("active_sibling", "active_nested"),
-                service.rulesForPackage("com.example.ignoredclass").map { it.ruleName },
+                service.rulesForPackage("com.example.ignoredclass.active.nested").map { it.ruleName },
             )
         } finally {
             state.excludedPathFragments = original
@@ -83,30 +87,43 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         val realAnnotation = addArchIgnoreAnnotation()
         val sourceRoot = myFixture.tempDirFixture.getFile("src/test/java") ?: error("Expected Java source root")
         PsiTestUtil.addSourceRoot(module, sourceRoot)
-        addArchitectureRules("WildcardRules.java", testData("archIgnore/WildcardRules.java"))
-        val service = project.service<ArchRuleProjectService>()
-        assertTrue(service.discoveries().isEmpty())
-        assertTrue(service.rulesForPackage("com.example.active").isEmpty())
+        try {
+            addArchitectureRules("WildcardRules.java", testData("archIgnore/WildcardRules.java"))
+            val service = project.service<ArchRuleProjectService>()
+            assertTrue(service.discoveries().isEmpty())
+            assertTrue(service.rulesForPackage("com.example.active").isEmpty())
 
-        WriteCommandAction.runWriteCommandAction(project) { realAnnotation.delete() }
-        val unrelatedAnnotation = myFixture.addFileToProject(
-            "src/test/java/com/example/fake/ArchIgnore.java",
-            testData("archIgnore/UnrelatedArchIgnore.java"),
-        )
-        assertEquals(listOf("wildcard_rule"), service.discoveries().map { it.ruleName })
-        assertEquals(listOf("wildcard_rule"), service.rulesForPackage("com.example.active").map { it.ruleName })
-        assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
+            WriteCommandAction.runWriteCommandAction(project) { realAnnotation.delete() }
+            val unrelatedAnnotation = myFixture.addFileToProject(
+                "src/test/java/com/example/fake/ArchIgnore.java",
+                testData("archIgnore/UnrelatedArchIgnore.java"),
+            )
+            assertEquals(listOf("wildcard_rule"), service.discoveries().map { it.ruleName })
+            assertEquals(listOf("wildcard_rule"), service.rulesForPackage("com.example.active").map { it.ruleName })
+            assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
 
-        WriteCommandAction.runWriteCommandAction(project) { unrelatedAnnotation.delete() }
-        addArchIgnoreAnnotation()
-        assertTrue(service.discoveries().isEmpty())
-        assertTrue(service.rulesForPackage("com.example.active").isEmpty())
+            WriteCommandAction.runWriteCommandAction(project) { unrelatedAnnotation.delete() }
+            addArchIgnoreAnnotation()
+            assertTrue(service.discoveries().isEmpty())
+            assertTrue(service.rulesForPackage("com.example.active").isEmpty())
+        } finally {
+            PsiTestUtil.removeSourceRoot(module, sourceRoot)
+        }
     }
 
     private fun addArchIgnoreAnnotation(): PsiFile = myFixture.addFileToProject(
         "src/test/java/com/tngtech/archunit/junit/ArchIgnore.java",
         testData("archIgnore/ArchIgnore.java"),
     )
+
+    /** Declares `@ArchTest` and the `@AnalyzeClasses` the rule classes carry, so every name of a rule file resolves. */
+    private fun addArchTestAnnotation(): PsiFile {
+        myFixture.addFileToProject("src/test/java/com/tngtech/archunit/junit/AnalyzeClasses.java", testData("ruleFileDependencies/AnalyzeClasses.java"))
+        return myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            testData("ruleFileDependencies/ArchTest.java"),
+        )
+    }
 
     fun testDiscoveriesRequireReadAccess() {
         val service = project.service<ArchRuleProjectService>()
@@ -118,7 +135,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
 
             assertTrue(failure is AssertionError)
         } finally {
-            executor.shutdownNow()
+            executor.shutdownNowAndAwaitTermination()
         }
     }
 
@@ -154,8 +171,13 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             assertEquals(2, metrics.packageLookupCacheHits + metrics.packageLookupCacheMisses)
         } finally {
             startReaders.countDown()
-            executor.shutdownNow()
+            executor.shutdownNowAndAwaitTermination()
         }
+    }
+
+    private fun ExecutorService.shutdownNowAndAwaitTermination() {
+        shutdownNow()
+        assertTrue("Executor threads did not terminate", awaitTermination(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS))
     }
 
     fun testDiscoverySkipsOrdinaryJavaFilesAndRevalidatesUnchangedRuleEntryPointOwnership() {
@@ -166,7 +188,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule controller_classes_should_end_with_controller =
                             classes()
@@ -219,7 +241,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule controller_classes_should_end_with_controller =
                             classes().that().resideInAPackage("..controller..")
@@ -238,7 +260,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class MoreArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MoreArchitectureRules {
                     @ArchTest
                     static final ArchRule services_should_end_with_service =
                             classes().that().resideInAPackage("..service..")
@@ -261,7 +283,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         )
 
         val service = project.service<ArchRuleProjectService>()
-        val firstRule = service.discoveries().single().liveRule as ClassNameSuffixRule
+        val firstRule = service.discoveries().single().liveRule
         assertEquals("Controller", firstRule.requiredSuffix)
 
         val document = PsiDocumentManager.getInstance(project).getDocument(ruleFile)
@@ -271,7 +293,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             PsiDocumentManager.getInstance(project).commitDocument(document)
         }
 
-        val secondRule = service.discoveries().single().liveRule as ClassNameSuffixRule
+        val secondRule = service.discoveries().single().liveRule
         val secondScan = service.scanMetrics()
         assertEquals("Handler", secondRule.requiredSuffix)
         assertEquals(1, secondScan.indexedJavaCandidateFiles)
@@ -285,14 +307,20 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         assertEquals(initialSource.length, updatedSource.length)
         assertEquals(initialSource.hashCode(), updatedSource.hashCode())
 
+        addArchTestAnnotation()
         val ruleFile = addArchitectureRules("ArchitectureRules.java", initialSource)
         val service = project.service<ArchRuleProjectService>()
         val initialDiscovery = service.discoveries().single()
-        assertEquals("AaService", (initialDiscovery.liveRule as ClassNameSuffixRule).requiredSuffix)
+        assertEquals("AaService", initialDiscovery.liveRule.requiredSuffix)
         assertEquals(
             "AaService",
-            (service.rulesForPackage("com.example.controller").single() as ClassNameSuffixRule).requiredSuffix,
+            service.rulesForPackage("com.example.controller").single().requiredSuffix,
         )
+        // Every name in the rule file resolves, so a Java edit elsewhere keeps the cached rule and only the
+        // rule file's own content stamp can detect the equal-hash edit below.
+        myFixture.addFileToProject("src/test/java/com/example/domain/Unrelated.java", "package com.example.domain; class Unrelated {}")
+        assertEquals("AaService", service.discoveries().single().liveRule.requiredSuffix)
+        assertEquals(0, service.scanMetrics().parsedRuleCandidateFiles)
 
         val document = PsiDocumentManager.getInstance(project).getDocument(ruleFile)
             ?: error("Expected document for ArchUnit rule file")
@@ -302,14 +330,14 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         }
 
         val updatedDiscovery = service.discoveries().single()
-        assertEquals("BBService", (updatedDiscovery.liveRule as ClassNameSuffixRule).requiredSuffix)
+        assertEquals("BBService", updatedDiscovery.liveRule.requiredSuffix)
         assertEquals(
             "BBService",
-            (service.discoveriesForPackage("com.example.controller").single().liveRule as ClassNameSuffixRule).requiredSuffix,
+            service.discoveriesForPackage("com.example.controller").single().liveRule.requiredSuffix,
         )
         assertEquals(
             "BBService",
-            (service.rulesForPackage("com.example.controller").single() as ClassNameSuffixRule).requiredSuffix,
+            service.rulesForPackage("com.example.controller").single().requiredSuffix,
         )
         assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
 
@@ -421,6 +449,64 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
     }
 
+    fun testBecauseExternalConstantEditRefreshesLiveRuleReason() {
+        myFixture.addFileToProject("java/lang/String.java", testData("archrules/analyzeScopeString.java"))
+        val constants = myFixture.addFileToProject("com/rules/ReasonConstants.java", testData("archrules/becauseReasonConstants.java"))
+        addArchitectureRules("ArchitectureRules.java", testData("archrules/becauseExternalConstant.java"))
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals("Services stay explicit.", service.discoveries().single().descriptor.reason)
+        assertEquals("Services stay explicit.", service.rulesForPackage("com.example.service").single().reason)
+
+        replaceText(constants, "Services stay explicit.", "Services keep their suffix.")
+
+        assertEquals("Services keep their suffix.", service.discoveries().single().descriptor.reason)
+        assertEquals("Services keep their suffix.", service.rulesForPackage("com.example.service").single().reason)
+        assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
+    }
+
+    fun testBecauseExternalConstantEditRefreshesRuleFileWithoutEntryPoints() {
+        myFixture.addFileToProject("java/lang/String.java", testData("archrules/analyzeScopeString.java"))
+        val constants = myFixture.addFileToProject("com/rules/ReasonConstants.java", testData("archrules/becauseReasonConstants.java"))
+        addArchitectureRules("LayerRules.java", testData("archrules/becauseExternalConstantWithoutEntryPoint.java"))
+        val service = project.service<ArchRuleProjectService>()
+        assertNull(service.discoveries().single().liveRule)
+        assertEquals("Layers stay ordered.", service.discoveries().single().descriptor.reason)
+        assertEquals("Layers stay ordered.", service.discoveriesForPackage("com.example.service").single().descriptor.reason)
+
+        replaceText(constants, "Layers stay ordered.", "Layers stay acyclic.")
+
+        assertEquals("Layers stay acyclic.", service.discoveries().single().descriptor.reason)
+        assertEquals("Layers stay acyclic.", service.discoveriesForPackage("com.example.service").single().descriptor.reason)
+        assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
+    }
+
+    fun testConcatenatedExternalConstantReasonRefreshesRuleFileWithoutEntryPoints() {
+        myFixture.addFileToProject("java/lang/String.java", testData("archrules/analyzeScopeString.java"))
+        val constants = myFixture.addFileToProject("com/rules/ReasonConstants.java", testData("archrules/becauseReasonConstants.java"))
+        addArchitectureRules("LayerRules.java", testData("archrules/becauseConcatenatedConstantWithoutEntryPoint.java"))
+        val service = project.service<ArchRuleProjectService>()
+        assertNull(service.discoveries().single().liveRule)
+        assertEquals("Why: Layers stay ordered.", service.discoveries().single().descriptor.reason)
+
+        replaceText(constants, "Layers stay ordered.", "Layers stay acyclic.")
+
+        assertEquals("Why: Layers stay acyclic.", service.discoveries().single().descriptor.reason)
+        assertEquals(1, service.scanMetrics().parsedRuleCandidateFiles)
+    }
+
+    private fun replaceText(
+        file: PsiFile,
+        oldValue: String,
+        newValue: String,
+    ) {
+        val documentManager = PsiDocumentManager.getInstance(project)
+        val document = documentManager.getDocument(file) ?: error("Expected document for ${file.name}")
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.setText(document.text.replace(oldValue, newValue))
+            documentManager.commitDocument(document)
+        }
+    }
+
     fun testAnalyzeClassesPackageRootEditInvalidatesProvenScope() {
         val anchor = myFixture.addFileToProject("com/allowed/domain/ScopeAnchor.java", testData("archrules/analyzeScopeAnchor.java"))
         addArchitectureRules("ArchitectureRules.java", testData("archrules/analyzeScopePackagesOf.java"))
@@ -492,47 +578,6 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         assertTrue(service.discoveriesForPackage("com.other.mapper").isEmpty())
     }
 
-    fun testDumbModeUsesCachedDiscoveriesAndMarksStaleFallback() {
-        addArchitectureRules(
-            "ArchitectureRules.java",
-            classSuffixRule("Controller"),
-        )
-
-        val service = project.service<ArchRuleProjectService>()
-        assertEquals(1, service.discoveries().size)
-
-        addArchitectureRules(
-            "MoreArchitectureRules.java",
-            classSuffixRule("Service", className = "MoreArchitectureRules"),
-        )
-
-        DumbModeTestUtils.runInDumbModeSynchronously(project) {
-            assertEquals(1, service.discoveries().size)
-            val metrics = service.scanMetrics()
-            assertEquals(ArchRuleIndexingStatus.INDEXING, metrics.indexingStatus)
-            assertTrue(metrics.staleCacheFallback)
-        }
-
-        assertEquals(2, service.discoveries().size)
-        assertEquals(ArchRuleIndexingStatus.SMART, service.scanMetrics().indexingStatus)
-    }
-
-    fun testDumbModeDoesNotResolveNewBoundedStaticClassFacts() {
-        addArchitectureRules("ArchitectureRules.java", boundedRecordRule("ArchitectureRules", "initial_records"))
-        val service = project.service<ArchRuleProjectService>()
-        assertEquals(listOf("initial_records"), service.discoveries().map { it.ruleName })
-        assertTrue(service.discoveries().single().liveRule is ClassConventionRule)
-
-        addArchitectureRules("MoreArchitectureRules.java", boundedRecordRule("MoreArchitectureRules", "new_records"))
-
-        DumbModeTestUtils.runInDumbModeSynchronously(project) {
-            assertEquals(listOf("initial_records"), service.discoveries().map { it.ruleName })
-            assertEquals(ArchRuleIndexingStatus.INDEXING, service.scanMetrics().indexingStatus)
-        }
-
-        assertEquals(setOf("initial_records", "new_records"), service.discoveries().map { it.ruleName }.toSet())
-    }
-
     fun testInlineMultiPackageClassRuleRevalidatesEntryPointOwnershipAfterJavaChanges() {
         addArchitectureRules(
             "ArchitectureRules.java",
@@ -540,7 +585,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule inline_packages = classes().that()
                             .resideInAnyPackage("..api..", "..application..").should().beRecords();
                 }
@@ -580,7 +625,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class MemberRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MemberRules {
                     @ArchTest static final ArchRule mapped_methods = methods().that()
                             .areMetaAnnotatedWith("com.example.RequestMapping")
                             .should().haveRawReturnType("com.example.ResponseEntity");
@@ -615,7 +660,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class MemberRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MemberRules {
                     @ArchTest static final ArchRule unannotated_methods_are_static = methods().that()
                             .areDeclaredInClassesThat().areNotAnnotatedWith("com.example.Component")
                             .should().beStatic();
@@ -646,7 +691,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ClassRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ClassRules {
                     @ArchTest static final ArchRule annotated = classes().that()
                             .areAnnotatedWith("com.example.Component")
                             .should().beEnums();
@@ -809,7 +854,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class $className {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class $className {
                 @ArchTest
                 static final ArchRule controller_classes_should_end_with_controller =
                         classes()
@@ -820,32 +865,13 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             }
         """.trimIndent()
 
-    private fun boundedRecordRule(
-        className: String,
-        ruleName: String,
-    ): String =
-        """
-            package com.example;
-
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-            class $className {
-                private static final String[] PACKAGES = {"..util.."};
-
-                @ArchTest static final ArchRule $ruleName = classes().that()
-                        .resideInAnyPackage(PACKAGES).should().beRecords();
-            }
-        """.trimIndent()
-
     private fun commentedClassLiteralAssignabilityRule(): String =
         """
             import com.tngtech.archunit.junit.ArchTest;
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class ArchitectureRules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                 @ArchTest
                 static final ArchRule assignable_types = classes().that().areNotEnums()
                         .should().beAssignableTo(com.example.Base /* target */ . /* token */ class);
@@ -858,7 +884,7 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class ArchitectureRules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                 @ArchTest
                 static final ArchRule assignable_types = classes().that().areNotEnums()
                         .should().beAssignableTo /* gap */ ( "com.example.Base" );

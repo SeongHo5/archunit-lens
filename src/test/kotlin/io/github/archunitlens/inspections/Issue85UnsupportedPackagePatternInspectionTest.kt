@@ -37,14 +37,23 @@ class Issue85UnsupportedPackagePatternInspectionTest : BasePlatformTestCase() {
         )
 
         val service = project.service<ArchRuleProjectService>()
-        val discoveries = service.discoveriesForPackage("com.example.domain")
-        assertEquals(1, discoveries.size)
-        assertTrue(discoveries.single().liveRule == null)
-        assertTrue(discoveries.single().descriptor.supportStatus is SupportStatus.Unsupported)
-        assertTrue(service.rulesForPackage("com.example.domain").isEmpty())
+        val discoveries = service.discoveriesForPackage("com.example.domain").associateBy { it.ruleName }
+        assertEquals(
+            setOf("domain_should_not_depend_on_unsupported_package_list", "domain_should_not_depend_on_infrastructure"),
+            discoveries.keys,
+        )
+        val mixedList = discoveries.getValue("domain_should_not_depend_on_unsupported_package_list")
+        assertTrue(mixedList.liveRule == null)
+        assertTrue(mixedList.descriptor.supportStatus is SupportStatus.Unsupported)
+        assertEquals(
+            listOf("domain_should_not_depend_on_infrastructure"),
+            service.rulesForPackage("com.example.domain").map { it.ruleName },
+        )
 
+        val highlights = myFixture.doHighlighting()
+        assertTrue(highlights.any { it.description?.contains("domain_should_not_depend_on_infrastructure") == true })
         assertTrue(
-            myFixture.doHighlighting().none {
+            highlights.none {
                 it.description?.contains("domain_should_not_depend_on_unsupported_package_list") == true
             },
         )

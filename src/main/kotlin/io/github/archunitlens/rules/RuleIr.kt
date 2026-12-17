@@ -15,6 +15,9 @@ sealed interface SubjectKind {
     data object Constructors : SubjectKind
     data object Methods : SubjectKind
     data class CustomTransformer(val description: String?) : SubjectKind
+
+    /** The declaration has no rule call chain to read the subject from, such as an `@ArchTest` method. */
+    data object NotDetermined : SubjectKind
 }
 
 /**
@@ -28,9 +31,50 @@ sealed interface PredicateExpr {
     data class AreMetaAnnotatedWith(val qualifiedName: String, val expected: Boolean) : PredicateExpr
     data class AreAssignableTo(val qualifiedName: String, val expected: Boolean) : PredicateExpr
     data class Implement(val qualifiedName: String, val expected: Boolean) : PredicateExpr
-    data class ResideInPackages(val patterns: List<String>) : PredicateExpr
+
+    /** [patterns] must be package identifiers that [PackagePattern.of] accepts; they are compiled once here. */
+    data class ResideInPackages(val patterns: List<String>) : PredicateExpr {
+        internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
+    }
+
+    /** `resideOutsideOfPackage(s)`: the package matches none of [patterns], which [PackagePattern.of] accepts. */
+    data class ResideOutsideOfPackages(val patterns: List<String>) : PredicateExpr {
+        internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
+    }
     data class HaveSimpleNameEndingWith(val suffix: String) : PredicateExpr
     data class HaveSimpleNameNotEndingWith(val suffix: String) : PredicateExpr
+
+    /** `haveSimpleName(name)`, or `doNotHaveSimpleName(name)` when [expected] is `false`. */
+    data class HaveSimpleName(val name: String, val expected: Boolean) : PredicateExpr
+
+    /** `haveSimpleNameStartingWith(prefix)`, or `haveSimpleNameNotStartingWith(prefix)` when [expected] is `false`. */
+    data class HaveSimpleNameStartingWith(val prefix: String, val expected: Boolean) : PredicateExpr
+
+    /** `haveSimpleNameContaining(infix)`, or `haveSimpleNameNotContaining(infix)` when [expected] is `false`. */
+    data class HaveSimpleNameContaining(val infix: String, val expected: Boolean) : PredicateExpr
+
+    /** `haveFullyQualifiedName(name)`, or `doNotHaveFullyQualifiedName(name)` when [expected] is `false`; [name] is a JVM binary name. */
+    data class HaveFullyQualifiedName(val name: String, val expected: Boolean) : PredicateExpr
+
+    /** `haveNameMatching(pattern)`, or `haveNameNotMatching(pattern)` when [expected] is `false`; matched against the JVM binary name. */
+    data class HaveNameMatching(val pattern: String, val expected: Boolean) : PredicateExpr {
+        internal val compiledPattern = Regex(pattern)
+    }
+
+    /** `are<Position>Classes()`, or `areNot<Position>Classes()` when [expected] is `false`. */
+    data class HavePosition(val position: ClassPosition, val expected: Boolean) : PredicateExpr
+
+    /** `are<Visibility>()`, or `areNot<Visibility>()` when [expected] is `false`. */
+    data class HaveVisibility(val visibility: ClassVisibility, val expected: Boolean) : PredicateExpr
+
+    /** `haveModifier(JavaModifier.X)`, or `doNotHaveModifier(JavaModifier.X)` when [expected] is `false`. */
+    data class HaveModifier(val modifier: ClassModifier, val expected: Boolean) : PredicateExpr
+
+    /** `areAnnotations()`, or `areNotAnnotations()` when [expected] is `false`. */
+    data class AreAnnotations(val expected: Boolean) : PredicateExpr
+
+    /** `areAssignableFrom(type)`, or `areNotAssignableFrom(type)` when [expected] is `false`; [qualifiedName] is a JVM binary name. */
+    data class AreAssignableFrom(val qualifiedName: String, val expected: Boolean) : PredicateExpr
     data class AreInterfaces(val expected: Boolean) : PredicateExpr
     data class AreEnums(val expected: Boolean) : PredicateExpr
     data class AreRecords(val expected: Boolean) : PredicateExpr
@@ -44,14 +88,54 @@ sealed interface PredicateExpr {
 sealed interface ConditionExpr {
     data class Leaf(val condition: String) : ConditionExpr
     data class BeAnnotatedWith(val qualifiedName: String, val required: Boolean) : ConditionExpr
-    data class ResideInPackages(val patterns: List<String>) : ConditionExpr
+
+    /** [patterns] must be package identifiers that [PackagePattern.of] accepts; they are compiled once here. */
+    data class ResideInPackages(val patterns: List<String>) : ConditionExpr {
+        internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
+    }
+
+    /** `resideOutsideOfPackage(s)`: the package must match none of [patterns], which [PackagePattern.of] accepts. */
+    data class ResideOutsideOfPackages(val patterns: List<String>) : ConditionExpr {
+        internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
+    }
     data class HaveSimpleNameEndingWith(val suffix: String, val required: Boolean) : ConditionExpr
+
+    /** `haveSimpleName(name)`, or `notHaveSimpleName(name)` when [required] is `false`. */
+    data class HaveSimpleName(val name: String, val required: Boolean) : ConditionExpr
+
+    /** `haveSimpleNameStartingWith(prefix)`, or `haveSimpleNameNotStartingWith(prefix)` when [required] is `false`. */
+    data class HaveSimpleNameStartingWith(val prefix: String, val required: Boolean) : ConditionExpr
+
+    /** `haveSimpleNameContaining(infix)`, or `haveSimpleNameNotContaining(infix)` when [required] is `false`. */
+    data class HaveSimpleNameContaining(val infix: String, val required: Boolean) : ConditionExpr
+
+    /** `haveFullyQualifiedName(name)`, or `notHaveFullyQualifiedName(name)` when [required] is `false`; [name] is a JVM binary name. */
+    data class HaveFullyQualifiedName(val name: String, val required: Boolean) : ConditionExpr
+
+    /** `haveNameMatching(pattern)`, or `haveNameNotMatching(pattern)` when [required] is `false`; matched against the JVM binary name. */
+    data class HaveNameMatching(val pattern: String, val required: Boolean) : ConditionExpr {
+        internal val compiledPattern = Regex(pattern)
+    }
+
+    /** `be<Position>Classes()`, or `notBe<Position>Classes()` when [required] is `false`. */
+    data class HavePosition(val position: ClassPosition, val required: Boolean) : ConditionExpr
+
+    /** `be<Visibility>()`, or `notBe<Visibility>()` when [required] is `false`. */
+    data class HaveVisibility(val visibility: ClassVisibility, val required: Boolean) : ConditionExpr
     data class BeInterfaces(val required: Boolean) : ConditionExpr
     data class BeEnums(val required: Boolean) : ConditionExpr
     data class BeRecords(val required: Boolean) : ConditionExpr
     data class HaveModifier(val modifier: ClassModifier, val required: Boolean) : ConditionExpr
     data class BeMetaAnnotatedWith(val qualifiedName: String, val required: Boolean) : ConditionExpr
-    data class BeAssignableTo(val qualifiedName: String) : ConditionExpr
+
+    /** `beAssignableTo(type)`, or `notBeAssignableTo(type)` when [required] is `false`. */
+    data class BeAssignableTo(val qualifiedName: String, val required: Boolean) : ConditionExpr
+
+    /** `beAssignableFrom(type)`, or `notBeAssignableFrom(type)` when [required] is `false`. */
+    data class BeAssignableFrom(val qualifiedName: String, val required: Boolean) : ConditionExpr
+
+    /** `implement(type)`, or `notImplement(type)` when [required] is `false`. */
+    data class Implement(val qualifiedName: String, val required: Boolean) : ConditionExpr
     data class AccessField(val ownerQualifiedName: String, val fieldName: String) : ConditionExpr
     data class CallMethod(
         val ownerQualifiedName: String,
@@ -64,6 +148,40 @@ sealed interface ConditionExpr {
     ) : ConditionExpr
     data class And(val left: ConditionExpr, val right: ConditionExpr) : ConditionExpr
     data class Or(val left: ConditionExpr, val right: ConditionExpr) : ConditionExpr
+}
+
+/**
+ * The condition a class satisfies exactly when it does not satisfy this one: every leaf flips its requirement and
+ * `And` and `Or` swap. `null` when a leaf has no negation as a class fact: an unparsed [ConditionExpr.Leaf], or an
+ * access leaf, which is evaluated per access rather than per class.
+ */
+internal fun ConditionExpr.negated(): ConditionExpr? = when (this) {
+    is ConditionExpr.Leaf,
+    is ConditionExpr.AccessField,
+    is ConditionExpr.CallMethod,
+    is ConditionExpr.CallConstructor,
+    -> null
+    is ConditionExpr.BeAnnotatedWith -> copy(required = !required)
+    is ConditionExpr.ResideInPackages -> ConditionExpr.ResideOutsideOfPackages(patterns)
+    is ConditionExpr.ResideOutsideOfPackages -> ConditionExpr.ResideInPackages(patterns)
+    is ConditionExpr.HaveSimpleNameEndingWith -> copy(required = !required)
+    is ConditionExpr.HaveSimpleName -> copy(required = !required)
+    is ConditionExpr.HaveSimpleNameStartingWith -> copy(required = !required)
+    is ConditionExpr.HaveSimpleNameContaining -> copy(required = !required)
+    is ConditionExpr.HaveFullyQualifiedName -> copy(required = !required)
+    is ConditionExpr.HaveNameMatching -> copy(required = !required)
+    is ConditionExpr.HavePosition -> copy(required = !required)
+    is ConditionExpr.HaveVisibility -> copy(required = !required)
+    is ConditionExpr.BeInterfaces -> copy(required = !required)
+    is ConditionExpr.BeEnums -> copy(required = !required)
+    is ConditionExpr.BeRecords -> copy(required = !required)
+    is ConditionExpr.HaveModifier -> copy(required = !required)
+    is ConditionExpr.BeMetaAnnotatedWith -> copy(required = !required)
+    is ConditionExpr.BeAssignableTo -> copy(required = !required)
+    is ConditionExpr.BeAssignableFrom -> copy(required = !required)
+    is ConditionExpr.Implement -> copy(required = !required)
+    is ConditionExpr.And -> ConditionExpr.Or(left.negated() ?: return null, right.negated() ?: return null)
+    is ConditionExpr.Or -> ConditionExpr.And(left.negated() ?: return null, right.negated() ?: return null)
 }
 
 /**
@@ -94,7 +212,11 @@ sealed interface MemberConditionExpr {
         val required: Boolean,
     ) : MemberConditionExpr
 
-    data class HaveModifier(val modifier: String, val required: Boolean) : MemberConditionExpr
+    data class HaveModifier(val modifier: String, val required: Boolean) : MemberConditionExpr {
+        /** The DSL method, such as `bePackagePrivate` or `notBeFinal`; [modifier] is a Java keyword or `package-private`. */
+        val dslMethodName: String
+            get() = (if (required) "be" else "notBe") + modifier.split('-').joinToString("") { it.replaceFirstChar(Char::uppercase) }
+    }
     data class HaveName(val name: String, val required: Boolean) : MemberConditionExpr
     data class HaveNameMatching(
         val pattern: String,
@@ -116,11 +238,41 @@ sealed interface MemberSubjectKind {
 }
 
 /**
- * Class-level ArchUnit modifier facts that Java PSI can prove without loading
- * bytecode-only metadata or interpreting user code.
+ * Where a class is declared, as ArchUnit 1.4.1 derives it from the class file: a nested class has an enclosing class
+ * (a member, local, or anonymous class), a member class has an `InnerClasses` entry naming its outer class, and an inner
+ * class is a nested class without the `STATIC` modifier. [dslName] is the part of the DSL method name, as in
+ * `areMemberClasses()`.
+ */
+enum class ClassPosition(val dslName: String) {
+    TOP_LEVEL("TopLevel"),
+    NESTED("Nested"),
+    MEMBER("Member"),
+    INNER("Inner"),
+    ANONYMOUS("Anonymous"),
+    LOCAL("Local"),
+}
+
+/**
+ * The ArchUnit `JavaModifier` constants that ArchUnit 1.4.1 reads for a class (`JavaModifier.getModifiersForClass`).
+ * The other constants apply to fields or methods only and are not supported as class arguments. Lens derives these
+ * class-level facts from Java PSI without loading bytecode-only metadata or interpreting user code.
  */
 enum class ClassModifier {
+    PUBLIC,
+    PROTECTED,
+    PRIVATE,
+    STATIC,
     FINAL,
+    ABSTRACT,
+    SYNTHETIC,
+}
+
+/** ArchUnit's class visibility: package-private means none of `PUBLIC`, `PROTECTED`, and `PRIVATE`. */
+enum class ClassVisibility(val dslName: String) {
+    PUBLIC("Public"),
+    PROTECTED("Protected"),
+    PACKAGE_PRIVATE("PackagePrivate"),
+    PRIVATE("Private"),
 }
 
 /**
@@ -167,10 +319,79 @@ sealed interface UnsupportedReason {
     ) : UnsupportedReason
 
     data object UnsupportedOrAmbiguousRuleChain : UnsupportedReason
+
+    /** The `@ArchTest` member itself has a [shape] that ArchUnit runs but ArchUnit Lens does not evaluate. */
+    data class UnsupportedDeclaration(val shape: UnsupportedDeclarationShape) : UnsupportedReason
+}
+
+/**
+ * Shapes of `@ArchTest` declarations that ArchUnit runs but ArchUnit Lens only lists. ArchUnit Lens evaluates only
+ * `static final` fields declared as `ArchRule` whose initializer is a rule call chain.
+ *
+ * The declaration order is the reporting priority: a declaration with several of these shapes is reported with the
+ * first one, so the shape that decides what the member is (a method, a rule library, a field of another type) comes
+ * before the modifiers, and the modifiers come before the initializer.
+ */
+enum class UnsupportedDeclarationShape {
+    /** `@ArchTest` method, which ArchUnit calls with the imported `JavaClasses`. */
+    ARCH_TEST_METHOD,
+
+    /**
+     * `@ArchTest ArchTests` field that includes the `@ArchTest` members of another class through `ArchTests.in(X.class)`;
+     * those members run with the scope of the including test class and are listed where they are declared.
+     */
+    RULE_LIBRARY_INCLUSION,
+
+    /** `@ArchTest ArchTests` field whose included class is not a class literal of a resolvable class. */
+    UNRESOLVED_RULE_LIBRARY_INCLUSION,
+
+    /** Field whose declared type is neither `ArchRule` nor a subtype of it, or does not resolve. */
+    NOT_AN_ARCH_RULE_TYPE,
+
+    /** Field that is not `static`; ArchUnit reads it from a new instance of the declaring class. */
+    NOT_STATIC,
+
+    /** Field that is `static` but not `final`. */
+    NOT_FINAL,
+
+    /** Field declared as a subtype of `ArchRule`, such as `ClassesShouldConjunction`, `SliceRule`, or `LayeredArchitecture`. */
+    ARCH_RULE_SUBTYPE,
+
+    /** Field without an initializer. */
+    NO_INITIALIZER,
+
+    /** Initializer wrapped in a cast or a conditional expression. */
+    WRAPPED_INITIALIZER,
+
+    /** Initializer that refers to another field or constant, such as a `GeneralCodingRules` constant. */
+    REFERENCE_INITIALIZER,
+
+    /** Any other initializer that is not a method call chain, such as an object creation or a lambda. */
+    OTHER_INITIALIZER,
+}
+
+/**
+ * One call from the trailing run of `ArchRule` modifiers. These calls change only the rule text or
+ * how ArchUnit treats an empty selection, never which elements violate the rule.
+ *
+ * A `null` value means the call is present but its argument is not statically known.
+ */
+sealed interface RuleModifier {
+    /** `because(reason)` with the literal or constant-folded [reason]. */
+    data class Because(val reason: String?) : RuleModifier
+
+    /** `as(description)` with the literal replacement [description]. */
+    data class As(val description: String?) : RuleModifier
+
+    /** `allowEmptyShould(allowed)` with the literal [allowed] flag. */
+    data class AllowEmptyShould(val allowed: Boolean?) : RuleModifier
 }
 
 /**
  * Normalized rule descriptor for engine metadata.
+ *
+ * [ruleModifiers] keeps the trailing modifier run in source order; it never affects [supportStatus]
+ * beyond requiring a well-formed run.
  */
 data class RuleDescriptor(
     val subject: SubjectKind,
@@ -181,16 +402,29 @@ data class RuleDescriptor(
     val reason: String?,
     val supportStatus: SupportStatus,
     val polarity: RulePolarity = RulePolarity.POSITIVE,
+    val ruleModifiers: List<RuleModifier> = emptyList(),
 )
 
 /**
  * One discovered ArchUnit rule source with retained normalized metadata.
  *
- * [liveRule] stays null for unsupported shapes so current inspections keep
- * reporting only the rules they can evaluate safely.
+ * [liveRule] is the rule the inspection evaluates. It stays null for unsupported shapes and for rules with an
+ * unconfirmed execution path, so current inspections keep reporting only the rules they can evaluate safely.
+ *
+ * [id] identifies the rule by its declaration. [executionPaths] lists the test classes that run it, in discovery order;
+ * the scope in [descriptor] and [liveRule] is the [AnalyzeScope.union] of their scopes. [executionPathUnconfirmed] is
+ * set when no test class that the plugin can see runs the rule: ArchUnit runs an `@ArchTest` member only from a class
+ * that has `@AnalyzeClasses` and declares, inherits, or includes it. Such a rule is not evaluated, and its
+ * [descriptor] keeps the scope its own class declares for display only.
  */
 data class DiscoveredArchRule(
-    val ruleName: String,
+    val id: RuleId,
     val descriptor: RuleDescriptor,
     val liveRule: LiveArchRule?,
-)
+    val executionPaths: List<ExecutionPath> = emptyList(),
+    val executionPathUnconfirmed: Boolean = false,
+) {
+    /** Name of the field or method the rule is declared in. */
+    val ruleName: String
+        get() = id.name
+}

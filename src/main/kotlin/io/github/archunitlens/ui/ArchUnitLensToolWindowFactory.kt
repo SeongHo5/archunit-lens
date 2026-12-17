@@ -10,26 +10,43 @@ import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.openapi.module.Module
+import com.intellij.openapi.project.ModuleListener
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ModuleRootEvent
+import com.intellij.openapi.roots.ModuleRootListener
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
+import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
+import com.intellij.psi.PsiTreeAnyChangeAbstractAdapter
+import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.JBTextField
+import com.intellij.util.Function
 import com.intellij.util.concurrency.AppExecutorUtil
+import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.ArchRuleDiscoverySnapshot
 import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.declaringModuleName
+import io.github.archunitlens.settings.ARCH_UNIT_LENS_PROJECT_SETTINGS_CHANGED
 import io.github.archunitlens.settings.ARCH_UNIT_LENS_SETTINGS_CHANGED
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsListener
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import java.awt.datatransfer.StringSelection
+import java.awt.event.HierarchyEvent
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.DefaultListModel
 import javax.swing.JButton
 import javax.swing.JCheckBox
@@ -67,10 +84,19 @@ class ArchUnitLensToolWindowFactory : ToolWindowFactory {
 }
 
 /**
- * Keeps one overview synchronized with preferences and the selected editor for its content lifetime.
+ * Keeps one overview synchronized with preferences, rule sources, and the selected editor for its content lifetime.
+ *
+ * Discoveries are read again only for Refresh, settings changes not made by this panel's display filters,
+ * current-file changes, and Java PSI changes while the overview is showing. Search and display filter changes
+ * re-filter the last read snapshot in memory.
  */
 internal class ArchUnitLensRuleOverviewPanel(
     private val project: Project,
+    private val readDiscoveries: (currentFile: CurrentJavaFile?) -> ArchRuleDiscoverySnapshot = { currentFile ->
+        val service = project.service<ArchRuleProjectService>()
+        if (currentFile == null) service.discoverySnapshot() else service.discoverySnapshot(currentFile.file, currentFile.packageName)
+    },
+    private val isOverviewVisible: (() -> Boolean)? = null,
 ) : JPanel(BorderLayout()),
     Disposable {
     private val searchField = JBTextField(SEARCH_FIELD_COLUMNS).apply {
@@ -78,12 +104,14 @@ internal class ArchUnitLensRuleOverviewPanel(
     }
     private val showSupported = JCheckBox(ArchUnitLensBundle.message("toolwindow.filter.supported"))
     private val showUnsupported = JCheckBox(ArchUnitLensBundle.message("toolwindow.filter.unsupported"))
+    private val showUnconfirmed = JCheckBox(ArchUnitLensBundle.message("toolwindow.filter.unconfirmed"))
     private val currentFileOnly = JCheckBox(ArchUnitLensBundle.message("toolwindow.filter.currentFile"))
     private val showDiagnostics = JCheckBox(ArchUnitLensBundle.message("toolwindow.filter.diagnostics"))
     private val refreshButton = JButton(ArchUnitLensBundle.message("toolwindow.refresh"))
     private val openSourceButton = JButton(ArchUnitLensBundle.message("toolwindow.openSource"))
     private val copyDiagnosticsButton = JButton(ArchUnitLensBundle.message("toolwindow.copyDiagnostics"))
     private val listModel = DefaultListModel<RuleOverviewRow>()
+    private var pendingRuleSelection: PendingRuleSelection? = null
     private val ruleList = JBList(listModel).apply {
         selectionMode = ListSelectionModel.SINGLE_SELECTION
     }
@@ -93,16 +121,23 @@ internal class ArchUnitLensRuleOverviewPanel(
         text = ArchUnitLensBundle.message("toolwindow.loading")
     }
     private val refreshCoalesceKey = Any()
-    private val refreshDebounceTimer = Timer(REFRESH_DEBOUNCE_MILLIS) { runRefresh(refreshGeneration) }.apply {
+    private val searchDebounceTimer = Timer(SEARCH_DEBOUNCE_MILLIS) { applyFilters() }.apply {
+        isRepeats = false
+    }
+    private val sourceChangeDebounceTimer = Timer(SOURCE_CHANGE_DEBOUNCE_MILLIS) { refreshAfterSourceChange() }.apply {
         isRepeats = false
     }
     private var disposed = false
+    private var rebuildingList = false
+    private var persistingDisplayFilter = false
+    private var sourceChangedWhileHidden = false
+    private val sourceChangePosted = AtomicBoolean()
 
     @Volatile
     private var refreshGeneration = 0
 
+    private var latestSnapshot: RuleOverviewSnapshot? = null
     private var latestOverviewText: String = ArchUnitLensBundle.message("toolwindow.loading")
-    private var latestCurrentPackage: String? = null
 
     val preferredFocusComponent = searchField
 
@@ -119,18 +154,29 @@ internal class ArchUnitLensRuleOverviewPanel(
         refreshButton.addActionListener { refresh() }
         openSourceButton.addActionListener { openSelectedRuleSource() }
         copyDiagnosticsButton.addActionListener { copyOverviewDiagnostics() }
-        listOf(showSupported, showUnsupported, showDiagnostics).forEach { checkbox ->
+        listOf(showSupported, showUnsupported, showUnconfirmed, showDiagnostics).forEach { checkbox ->
             checkbox.addActionListener {
-                persistOverviewSetting(checkbox)
+                persistingDisplayFilter = true
+                try {
+                    persistOverviewSetting(checkbox)
+                } finally {
+                    persistingDisplayFilter = false
+                }
+                applyFilters()
             }
         }
         currentFileOnly.addActionListener { refresh() }
         searchField.document.addDocumentListener(object : DocumentListener {
-            override fun insertUpdate(event: DocumentEvent) = scheduleRefresh()
-            override fun removeUpdate(event: DocumentEvent) = scheduleRefresh()
-            override fun changedUpdate(event: DocumentEvent) = scheduleRefresh()
+            override fun insertUpdate(event: DocumentEvent) = scheduleSearch()
+            override fun removeUpdate(event: DocumentEvent) = scheduleSearch()
+            override fun changedUpdate(event: DocumentEvent) = scheduleSearch()
         })
-        ruleList.addListSelectionListener { updateDetails() }
+        ruleList.addListSelectionListener {
+            if (!rebuildingList) updateDetails()
+        }
+        addHierarchyListener { event ->
+            if (event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) refreshIfShownWithChangedSources()
+        }
         val connection = project.messageBus.connect(this)
         connection.subscribe(
             FileEditorManagerListener.FILE_EDITOR_MANAGER,
@@ -144,16 +190,71 @@ internal class ArchUnitLensRuleOverviewPanel(
             ARCH_UNIT_LENS_SETTINGS_CHANGED,
             ArchUnitLensSettingsListener {
                 resetFiltersFromSettings()
-                refresh()
+                // A display filter persisted by this panel cannot change discoveries; its action re-filters instead.
+                if (!persistingDisplayFilter) refresh()
             },
         )
+        connection.subscribe(ARCH_UNIT_LENS_PROJECT_SETTINGS_CHANGED, ArchUnitLensSettingsListener { refresh() })
+        // Which rules apply to a file depends on the module roots and dependencies, which change without a PSI change.
+        connection.subscribe(
+            ModuleRootListener.TOPIC,
+            object : ModuleRootListener {
+                override fun rootsChanged(event: ModuleRootEvent) {
+                    if (!disposed) scheduleRefreshAfterSourceChange()
+                }
+            },
+        )
+        // The module name of an execution path decides which files a rule applies to, and a rename, an addition, or a
+        // removal of a module is not always reported as a roots change.
+        connection.subscribe(
+            ModuleListener.TOPIC,
+            object : ModuleListener {
+                override fun modulesAdded(
+                    project: Project,
+                    modules: List<Module>,
+                ) = refreshAfterModuleStructureChange()
+
+                override fun moduleRemoved(
+                    project: Project,
+                    module: Module,
+                ) = refreshAfterModuleStructureChange()
+
+                override fun modulesRenamed(
+                    project: Project,
+                    modules: List<Module>,
+                    oldNameProvider: Function<in Module, String>,
+                ) = refreshAfterModuleStructureChange()
+            },
+        )
+        PsiManager.getInstance(project).addPsiTreeChangeListener(
+            object : PsiTreeAnyChangeAbstractAdapter() {
+                override fun onChange(file: PsiFile?) {
+                    if (file != null && file !is PsiJavaFile) return
+                    val application = ApplicationManager.getApplication()
+                    if (application.isDispatchThread) {
+                        scheduleRefreshAfterSourceChange()
+                    } else if (sourceChangePosted.compareAndSet(false, true)) {
+                        application.invokeLater({
+                            sourceChangePosted.set(false)
+                            if (!disposed) scheduleRefreshAfterSourceChange()
+                        }, ModalityState.any())
+                    }
+                }
+            },
+            this,
+        )
         refresh()
+    }
+
+    private fun refreshAfterModuleStructureChange() {
+        if (!disposed) scheduleRefreshAfterSourceChange()
     }
 
     override fun dispose() {
         disposed = true
         refreshGeneration++
-        refreshDebounceTimer.stop()
+        searchDebounceTimer.stop()
+        sourceChangeDebounceTimer.stop()
     }
 
     private fun toolbar(): JPanel = JPanel(FlowLayout(FlowLayout.LEFT)).apply {
@@ -162,23 +263,47 @@ internal class ArchUnitLensRuleOverviewPanel(
         add(searchField)
         add(showSupported)
         add(showUnsupported)
+        add(showUnconfirmed)
         add(currentFileOnly)
         add(showDiagnostics)
         add(openSourceButton)
         add(copyDiagnosticsButton)
     }
 
-    private fun refresh() = scheduleRefresh(immediate = true)
+    private fun overviewVisible(): Boolean = isOverviewVisible?.invoke() ?: isShowing
 
-    private fun scheduleRefresh(immediate: Boolean = false) {
+    private fun scheduleSearch() {
+        if (!disposed) searchDebounceTimer.restart()
+    }
+
+    // The PSI listener is removed with this panel, so no disposed check is needed here.
+    private fun scheduleRefreshAfterSourceChange() {
+        if (project.isDisposed) return
+        if (overviewVisible()) {
+            sourceChangeDebounceTimer.restart()
+        } else {
+            sourceChangedWhileHidden = true
+        }
+    }
+
+    private fun refreshAfterSourceChange() {
+        if (overviewVisible()) {
+            refresh()
+        } else {
+            sourceChangedWhileHidden = true
+        }
+    }
+
+    private fun refreshIfShownWithChangedSources() {
+        if (sourceChangedWhileHidden && overviewVisible()) refresh()
+    }
+
+    private fun refresh() {
         if (disposed || project.isDisposed) return
         refreshGeneration++
-        if (immediate) {
-            refreshDebounceTimer.stop()
-            runRefresh(refreshGeneration)
-        } else {
-            refreshDebounceTimer.restart()
-        }
+        sourceChangedWhileHidden = false
+        sourceChangeDebounceTimer.stop()
+        runRefresh(refreshGeneration)
     }
 
     private fun runRefresh(generation: Int) {
@@ -192,62 +317,95 @@ internal class ArchUnitLensRuleOverviewPanel(
             .coalesceBy(refreshCoalesceKey)
             .finishOnUiThread(ModalityState.defaultModalityState()) { snapshot ->
                 if (!disposed && generation == refreshGeneration) {
-                    applySnapshot(snapshot)
+                    latestSnapshot = snapshot
+                    applyFilters()
+                    applyPendingRuleSelection(generation)
                 }
             }
             .submit(AppExecutorUtil.getAppExecutorService())
     }
 
-    private fun applySnapshot(snapshot: RuleOverviewSnapshot) {
-        latestCurrentPackage = snapshot.currentPackage
-        latestOverviewText = snapshot.overviewText
-        listModel.clear()
-        snapshot.visibleDiscoveries.forEach { listModel.addElement(RuleOverviewRow(it)) }
-        if (listModel.isEmpty) {
-            details.text = latestOverviewText
-            openSourceButton.isEnabled = false
-        } else if (ruleList.selectedIndex < 0) {
-            ruleList.selectedIndex = 0
-        } else {
+    private fun applyFilters() {
+        searchDebounceTimer.stop()
+        val snapshot = latestSnapshot
+        if (disposed || snapshot == null) return
+        val filter = RuleOverviewFilter(
+            showSupported = showSupported.isSelected,
+            showUnsupported = showUnsupported.isSelected,
+            showUnconfirmed = showUnconfirmed.isSelected,
+            searchQuery = searchField.text,
+            currentPackage = snapshot.currentPackage,
+            currentPackageOnly = snapshot.currentFileOnly,
+            showDiagnostics = showDiagnostics.isSelected,
+        )
+        latestOverviewText = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = snapshot.discoveries,
+            metrics = snapshot.metrics,
+            filter = filter,
+            emptyStateDiagnosis = snapshot.emptyStateDiagnosis,
+        )
+        rebuildList(ArchUnitLensRuleOverviewFormatter.filteredDiscoveries(snapshot.discoveries, filter).map(::RuleOverviewRow))
+    }
+
+    private fun rebuildList(rows: List<RuleOverviewRow>) {
+        if (rows.map { it.selectionKey } == listModel.elements().toList().map { it.selectionKey }) {
+            // Same rules in the same order: swap in the new content without touching selection or scroll position.
+            rows.forEachIndexed { index, row -> listModel.set(index, row) }
             updateDetails()
+            return
         }
-        details.caretPosition = 0
+        val selectedKey = ruleList.selectedValue?.selectionKey
+        rebuildingList = true
+        try {
+            listModel.clear()
+            listModel.addAll(rows)
+            val retainedIndex = rows.indexOfFirst { it.selectionKey == selectedKey }
+            when {
+                rows.isEmpty() -> ruleList.clearSelection()
+                selectedKey != null && retainedIndex >= 0 -> ruleList.selectedIndex = retainedIndex
+                else -> ruleList.selectedIndex = 0
+            }
+        } finally {
+            rebuildingList = false
+        }
+        if (ruleList.selectedIndex >= 0) ruleList.ensureIndexIsVisible(ruleList.selectedIndex)
+        updateDetails()
     }
 
     private fun updateDetails() {
         val row = ruleList.selectedValue
         openSourceButton.isEnabled = row != null
-        details.text = row?.let {
-            ArchUnitLensRuleOverviewFormatter.renderDetails(it.item, latestCurrentPackage)
+        val text = row?.let {
+            ArchUnitLensRuleOverviewFormatter.renderDetails(it.item, latestSnapshot?.currentPackage)
         } ?: latestOverviewText
-        details.caretPosition = 0
+        if (details.text != text) {
+            details.text = text
+            details.caretPosition = 0
+        }
     }
 
     private fun readRuleOverviewSnapshot(request: RuleOverviewRefreshRequest): RuleOverviewSnapshot {
-        val service = project.service<ArchRuleProjectService>()
-        val currentPackage = packageNameForJavaFile(project, request.selectedFile)
-        val filter = request.toFilter(currentPackage)
-        val discoverySnapshot = service.discoverySnapshot(
-            packageName = currentPackage?.takeIf { request.currentFileOnly },
-        )
-        val discoveries = discoverySnapshot.discoveries.map { it.toOverviewItem() }
+        val currentFile = currentJavaFile(project, request.selectedFile)
+        val discoverySnapshot = readDiscoveries(currentFile?.takeIf { request.currentFileOnly })
         return RuleOverviewSnapshot(
-            currentPackage = currentPackage,
-            visibleDiscoveries = ArchUnitLensRuleOverviewFormatter.filteredDiscoveries(discoveries, filter),
-            overviewText = ArchUnitLensRuleOverviewFormatter.render(
-                discoveries = discoveries,
-                metrics = discoverySnapshot.scanMetrics,
-                filter = filter,
-            ),
+            currentPackage = currentFile?.packageName,
+            currentFileOnly = request.currentFileOnly,
+            discoveries = project.hasSeveralModules().let { several ->
+                discoverySnapshot.discoveries.map { it.toOverviewItem(several) }.withShownNames()
+            },
+            metrics = discoverySnapshot.scanMetrics,
+            emptyStateDiagnosis = diagnoseEmptyState(discoverySnapshot.scanMetrics),
         )
     }
 
+    private fun diagnoseEmptyState(metrics: ArchRuleScanMetrics): RuleOverviewEmptyStateDiagnosis = if (metrics.supportedRules + metrics.unsupportedRules == 0) {
+        RuleOverviewEmptyStateDiagnosis(archUnitOnClasspath = isArchUnitOnClasspath(project))
+    } else {
+        RuleOverviewEmptyStateDiagnosis()
+    }
+
     private fun currentRefreshRequest(): RuleOverviewRefreshRequest = RuleOverviewRefreshRequest(
-        showSupported = showSupported.isSelected,
-        showUnsupported = showUnsupported.isSelected,
-        searchQuery = searchField.text,
         currentFileOnly = currentFileOnly.isSelected,
-        showDiagnostics = showDiagnostics.isSelected,
         selectedFile = FileEditorManager.getInstance(project).selectedFiles.firstOrNull(),
     )
 
@@ -255,6 +413,7 @@ internal class ArchUnitLensRuleOverviewPanel(
         val state = service<ArchUnitLensSettings>().state
         showSupported.isSelected = state.showSupportedRulesInOverview
         showUnsupported.isSelected = state.showUnsupportedRulesInOverview
+        showUnconfirmed.isSelected = state.showUnconfirmedRulesInOverview
         showDiagnostics.isSelected = state.showDiagnosticsInOverview
     }
 
@@ -263,6 +422,7 @@ internal class ArchUnitLensRuleOverviewPanel(
             when (checkbox) {
                 showSupported -> state.showSupportedRulesInOverview = checkbox.isSelected
                 showUnsupported -> state.showUnsupportedRulesInOverview = checkbox.isSelected
+                showUnconfirmed -> state.showUnconfirmedRulesInOverview = checkbox.isSelected
                 showDiagnostics -> state.showDiagnosticsInOverview = checkbox.isSelected
             }
         }
@@ -280,59 +440,118 @@ internal class ArchUnitLensRuleOverviewPanel(
     private fun copyOverviewDiagnostics() {
         CopyPasteManager.getInstance().setContents(StringSelection(latestOverviewText))
     }
+
+    /**
+     * Selects the rule identified by [key]. When the list does not show it, the overview refreshes and, once that
+     * refresh completes, selects the rule or says in the details that the current filters do not list it.
+     */
+    internal fun selectRule(key: RuleOverviewSelectionKey) {
+        if (disposed) return
+        if (selectListedRule(key)) {
+            pendingRuleSelection = null
+            return
+        }
+        refresh()
+        pendingRuleSelection = PendingRuleSelection(key, refreshGeneration)
+    }
+
+    private fun applyPendingRuleSelection(completedGeneration: Int) {
+        val pending = pendingRuleSelection?.takeIf { completedGeneration >= it.generation } ?: return
+        pendingRuleSelection = null
+        if (selectListedRule(pending.key)) return
+        ruleList.clearSelection()
+        val name = latestSnapshot?.discoveries?.firstOrNull { it.selectionKey() == pending.key }?.shownName ?: pending.key.id.label
+        details.text = ArchUnitLensBundle.message("toolwindow.selectRule.notListed", name) +
+            "\n\n" + latestOverviewText
+        details.caretPosition = 0
+    }
+
+    private fun selectListedRule(key: RuleOverviewSelectionKey): Boolean {
+        val index = (0 until listModel.size()).indexOfFirst { listModel.getElementAt(it).selectionKey == key }
+        if (index < 0) return false
+        ruleList.selectedIndex = index
+        ruleList.ensureIndexIsVisible(index)
+        return true
+    }
 }
 
-internal fun currentJavaPackage(project: Project): String? = readAction {
-    packageNameForJavaFile(project, FileEditorManager.getInstance(project).selectedFiles.firstOrNull())
-}
+/** The Java file selected in the editor, whose rules the "current file only" filter lists. */
+internal class CurrentJavaFile(
+    val file: VirtualFile,
+    val packageName: String,
+)
 
-private fun packageNameForJavaFile(
+private fun currentJavaFile(
     project: Project,
     selectedFile: VirtualFile?,
-): String? {
+): CurrentJavaFile? {
     if (project.isDisposed || selectedFile?.isValid != true) {
         return null
     }
     val psiFile = selectedFile.let { PsiManager.getInstance(project).findFile(it) } as? PsiJavaFile ?: return null
-    return psiFile.packageName
+    return CurrentJavaFile(selectedFile, psiFile.packageName)
 }
+
+/** Checks the whole project scope, including libraries. */
+@RequiresReadLock
+internal fun isArchUnitOnClasspath(project: Project): Boolean = JavaPsiFacade.getInstance(project)
+    .findClass(ARCH_RULE_FQN, GlobalSearchScope.allScope(project)) != null
 
 private fun <T> readAction(action: () -> T): T = ApplicationManager.getApplication().runReadAction<T>(action)
 
+private const val ARCH_RULE_FQN = "com.tngtech.archunit.lang.ArchRule"
 private const val SEARCH_FIELD_COLUMNS = 24
-private const val REFRESH_DEBOUNCE_MILLIS = 250
+private const val SEARCH_DEBOUNCE_MILLIS = 250
+private const val SOURCE_CHANGE_DEBOUNCE_MILLIS = 500
 
 private data class RuleOverviewRefreshRequest(
-    val showSupported: Boolean,
-    val showUnsupported: Boolean,
-    val searchQuery: String,
     val currentFileOnly: Boolean,
-    val showDiagnostics: Boolean,
     val selectedFile: VirtualFile?,
-) {
-    fun toFilter(currentPackage: String?): RuleOverviewFilter = RuleOverviewFilter(
-        showSupported = showSupported,
-        showUnsupported = showUnsupported,
-        searchQuery = searchQuery,
-        currentPackage = currentPackage,
-        currentPackageOnly = currentFileOnly,
-        showDiagnostics = showDiagnostics,
-    )
-}
-
-private data class RuleOverviewSnapshot(
-    val currentPackage: String?,
-    val visibleDiscoveries: List<RuleOverviewItem>,
-    val overviewText: String,
 )
 
-private data class RuleOverviewRow(
+private class RuleOverviewSnapshot(
+    val currentPackage: String?,
+    val currentFileOnly: Boolean,
+    val discoveries: List<RuleOverviewItem>,
+    val metrics: ArchRuleScanMetrics,
+    val emptyStateDiagnosis: RuleOverviewEmptyStateDiagnosis,
+)
+
+private class RuleOverviewRow(
     val item: RuleOverviewItem,
 ) {
-    override fun toString(): String = item.discovery.ruleName
+    val selectionKey: RuleOverviewSelectionKey = item.selectionKey()
+
+    override fun toString(): String = item.shownName
 }
 
-private fun DiscoveredArchRule.toOverviewItem(): RuleOverviewItem {
-    val sourceFileName = descriptor.sourcePointer.element?.containingFile?.name
-    return RuleOverviewItem(this, sourceFileName)
+/**
+ * Identifies the selected rule across overview rebuilds: the file that declares it and its [RuleId]. The file is part
+ * of the key because two modules can each declare a class of the same binary name with a rule of the same name.
+ */
+internal data class RuleOverviewSelectionKey(
+    val sourceFileUrl: String?,
+    val id: RuleId,
+)
+
+/** A gutter request to select [key] once the refresh numbered [generation] or a later one completes. */
+private class PendingRuleSelection(
+    val key: RuleOverviewSelectionKey,
+    val generation: Int,
+)
+
+private fun RuleOverviewItem.selectionKey(): RuleOverviewSelectionKey = RuleOverviewSelectionKey(
+    sourceFileUrl = sourceFileUrl,
+    id = discovery.id,
+)
+
+private fun DiscoveredArchRule.toOverviewItem(showPathModules: Boolean): RuleOverviewItem {
+    val sourceFile = descriptor.sourcePointer.virtualFile
+    return RuleOverviewItem(
+        this,
+        sourceFileName = sourceFile?.name,
+        sourceFileUrl = sourceFile?.url,
+        showPathModules = showPathModules,
+        declaringModule = descriptor.sourcePointer.declaringModuleName(),
+    )
 }

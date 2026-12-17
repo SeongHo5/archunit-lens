@@ -1,29 +1,48 @@
 package io.github.archunitlens.rules.evaluator
 
-import com.intellij.psi.JavaPsiFacade
-import com.intellij.psi.PsiAnnotation
+import com.intellij.psi.CommonClassNames
+import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
-import com.intellij.psi.PsiModifier
-import io.github.archunitlens.rules.AnnotationExclusivityRule
+import com.intellij.psi.PsiCompiledElement
+import com.intellij.psi.PsiEnumConstantInitializer
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ClassModifier
-import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.ClassPosition
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.ForbiddenAnnotationRule
-import io.github.archunitlens.rules.InterfaceNamingRule
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
+import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.PackageDependencyBanRule
-import io.github.archunitlens.rules.PackagePattern
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.effectiveCondition
+import io.github.archunitlens.rules.jvmBinaryName
 
 internal sealed interface ClassConditionViolation {
     data class MissingAnnotation(val qualifiedName: String) : ClassConditionViolation
     data class ForbiddenAnnotation(val qualifiedName: String) : ClassConditionViolation
     data class OutsidePackages(val patterns: List<String>) : ClassConditionViolation
+    data class InsidePackages(val patterns: List<String>) : ClassConditionViolation
     data class MissingSuffix(val suffix: String) : ClassConditionViolation
     data class ForbiddenSuffix(val suffix: String) : ClassConditionViolation
+    data class MissingSimpleName(val name: String) : ClassConditionViolation
+    data class ForbiddenSimpleName(val name: String) : ClassConditionViolation
+    data class MissingPrefix(val prefix: String) : ClassConditionViolation
+    data class ForbiddenPrefix(val prefix: String) : ClassConditionViolation
+    data class MissingInfix(val infix: String) : ClassConditionViolation
+    data class ForbiddenInfix(val infix: String) : ClassConditionViolation
+    data class MissingFullyQualifiedName(val name: String) : ClassConditionViolation
+    data class ForbiddenFullyQualifiedName(val name: String) : ClassConditionViolation
+    data class MissingNamePattern(val pattern: String) : ClassConditionViolation
+    data class ForbiddenNamePattern(val pattern: String) : ClassConditionViolation
+    data class MissingPosition(val position: ClassPosition) : ClassConditionViolation
+    data class ForbiddenPosition(val position: ClassPosition) : ClassConditionViolation
+    data class MissingVisibility(val visibility: ClassVisibility) : ClassConditionViolation
+    data class ForbiddenVisibility(val visibility: ClassVisibility) : ClassConditionViolation
+    data class ForbiddenAssignableType(val qualifiedName: String) : ClassConditionViolation
+    data class MissingAssignableFrom(val qualifiedName: String) : ClassConditionViolation
+    data class ForbiddenAssignableFrom(val qualifiedName: String) : ClassConditionViolation
+    data class MissingImplementation(val qualifiedName: String) : ClassConditionViolation
+    data class ForbiddenImplementation(val qualifiedName: String) : ClassConditionViolation
     data object MustBeInterface : ClassConditionViolation
     data object MustNotBeInterface : ClassConditionViolation
     data object MustBeEnum : ClassConditionViolation
@@ -38,192 +57,241 @@ internal sealed interface ClassConditionViolation {
 }
 
 /**
+ * Three-valued `and` of two condition results, each `null` when unknown, empty when satisfied, and otherwise the
+ * violations: every conjunct that is definitely violated is reported, whatever the other one is.
+ */
+internal fun conjunction(
+    left: List<ClassConditionViolation>?,
+    right: List<ClassConditionViolation>?,
+): List<ClassConditionViolation>? = when {
+    left == null -> right?.takeIf { it.isNotEmpty() }
+    right == null -> left.takeIf { it.isNotEmpty() }
+    else -> left + right
+}
+
+/** Three-valued `or` of two condition results: violated only when both disjuncts are definitely violated. */
+internal fun disjunction(
+    left: List<ClassConditionViolation>?,
+    right: List<ClassConditionViolation>?,
+): List<ClassConditionViolation>? = when {
+    left?.isEmpty() == true || right?.isEmpty() == true -> emptyList()
+    left == null || right == null -> null
+    else -> left + right
+}
+
+/**
  * Common evaluator for statically supported class-subject ArchUnit descriptors.
  *
  * The evaluator never executes ArchUnit or user helper code. It only consumes PSI
  * facts that are already available to the IntelliJ inspection.
  */
 object ClassSubjectEvaluator {
-    fun matches(
+    /**
+     * [session] memoizes hierarchy facts across the rules and classes of one inspection pass. [imports] are the classes
+     * the rule imports together with [aClass]; by default every class of a package in its scope.
+     */
+    internal fun matches(
         rule: ClassConventionRule,
         aClass: PsiClass,
         packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) && evaluatePredicate(aClass, packageName, rule.predicate) == true
+        session: ClassHierarchySession = ClassHierarchySession(),
+        imports: ImportedClasses = ImportedClasses.byPackage(rule.analyzeScope),
+    ): Boolean = rule.analyzeScope.includes(packageName) &&
+        evaluatePredicate(aClass, packageName, rule.predicate, imports, session) == true
 
     internal fun matchesPredicate(
         aClass: PsiClass,
         packageName: String,
         predicate: PredicateExpr,
-    ): Boolean? = evaluatePredicate(aClass, packageName, predicate)
+        session: ClassHierarchySession = ClassHierarchySession(),
+    ): Boolean? = evaluatePredicate(aClass, packageName, predicate, NO_IMPORTS, session)
 
     internal fun violations(
         rule: ClassConventionRule,
         aClass: PsiClass,
         packageName: String,
-    ): List<ClassConditionViolation> = evaluateCondition(aClass, packageName, rule.condition).orEmpty()
-
-    fun appliesToPackage(
-        rule: PackageDependencyBanRule,
-        packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) &&
-        rule.sourcePackagePatterns.any { PackagePattern.matches(it, packageName) }
-
-    fun appliesToPackage(
-        rule: ClassNameSuffixRule,
-        packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) && PackagePattern.matches(rule.sourcePackagePattern, packageName)
-
-    fun appliesToPackage(
-        rule: ForbiddenAnnotationRule,
-        packageName: String,
-    ): Boolean = rule.analyzeScope.includes(packageName) && PackagePattern.matches(rule.sourcePackagePattern, packageName)
+        session: ClassHierarchySession = ClassHierarchySession(),
+        imports: ImportedClasses = ImportedClasses.byPackage(rule.analyzeScope),
+    ): List<ClassConditionViolation> = rule.effectiveCondition
+        ?.let { evaluateCondition(aClass, packageName, it, imports, session) }
+        .orEmpty()
 
     fun matchedForbiddenDependencyPattern(
         rule: PackageDependencyBanRule,
         targetPackageName: String,
-    ): String? = rule.forbiddenPackagePatterns.firstOrNull { PackagePattern.matches(it, targetPackageName) }
+    ): String? = rule.compiledForbiddenPackagePatterns.firstOrNull { it.matches(targetPackageName) }?.identifier
 
-    fun isMissingRequiredSuffix(
-        aClass: PsiClass,
-        rule: ClassNameSuffixRule,
-    ): Boolean = aClass.name?.endsWith(rule.requiredSuffix) == false
-
-    fun isMissingInterface(aClass: PsiClass): Boolean = !aClass.isInterface
-
-    fun isMissingAssignableType(
-        aClass: PsiClass,
-        rule: InterfaceNamingRule,
-    ): Boolean {
-        if (aClass.qualifiedName == rule.assignableToQualifiedName) return false
-        val targetClass = JavaPsiFacade.getInstance(aClass.project).findClass(rule.assignableToQualifiedName, aClass.resolveScope)
-            ?: return false
-        return !aClass.isInheritor(targetClass, true)
+    /** Whether [aClass] implements the interface [qualifiedName]; `null` when that name is no resolvable interface. */
+    private fun implementsInterface(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
+        val target = aClass.implementsListTypes
+            .mapNotNull(PsiClassType::resolve)
+            .firstOrNull { it.jvmBinaryName == qualifiedName }
+            ?: session.target(aClass, qualifiedName)
+                ?.takeIf { it.isInterface } ?: return null
+        val implementsTarget = !aClass.isInterface &&
+            (
+                aClass.implementsListTypes.any {
+                    it.canonicalText == target.qualifiedName || it.resolve()?.qualifiedName == target.qualifiedName
+                } ||
+                    aClass.implementsList?.referenceElements?.any {
+                        it.qualifiedName == target.qualifiedName || (it.resolve() as? PsiClass)?.qualifiedName == target.qualifiedName
+                    } == true ||
+                    aClass.interfaces.any { it.qualifiedName == target.qualifiedName } ||
+                    aClass.isInheritor(target, true)
+                )
+        return implementsTarget
     }
 
-    fun hasQualifiedAnnotation(
+    /**
+     * ArchUnit's `implement`: a class or enum that is assignable to the interface [qualifiedName]; never true when
+     * [qualifiedName] names a class that is not an interface. `null` when the name does not resolve, or when [aClass] does
+     * not inherit it and its hierarchy is unprovable.
+     */
+    private fun implement(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
+        val declared = aClass.implementsListTypes.any { it.resolve()?.jvmBinaryName == qualifiedName }
+        if (!declared && session.target(aClass, qualifiedName)?.isInterface == false) return false
+        val implements = implementsInterface(aClass, qualifiedName, session) ?: return null
+        return if (!implements && !aClass.isInterface && session.hasUnprovableSupertype(aClass)) null else implements
+    }
+
+    /** `null` when the target does not resolve or [aClass] does not inherit it and its hierarchy is unprovable. */
+    private fun assignableTo(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
+        val target = session.target(aClass, qualifiedName) ?: return null
+        return aClass.jvmBinaryName == qualifiedName || (isAssignableTo(aClass, target, session) ?: return null)
+    }
+
+    /**
+     * ArchUnit's `isAssignableFrom`: [aClass] is the class [qualifiedName] or one of its supertypes. ArchUnit finds the
+     * class among the imported subclasses of [aClass], so a subclass that [imports] may not hold, or that is compiled
+     * library code, leaves the fact unknown.
+     */
+    private fun assignableFrom(
         aClass: PsiClass,
-        rule: AnnotationExclusivityRule,
-    ): Boolean = aClass.modifierList
-        ?.annotations
-        ?.any { it.qualifiedName == rule.requiredAnnotationQualifiedName } == true
-
-    fun isForbiddenAnnotation(
-        annotation: PsiAnnotation,
-        rule: ForbiddenAnnotationRule,
-    ): Boolean = annotation.qualifiedName == rule.forbiddenAnnotationQualifiedName
-
-    fun isForbiddenAnnotation(
-        annotation: PsiAnnotation,
-        rule: AnnotationExclusivityRule,
-        annotatedClass: PsiClass,
-    ): Boolean = annotation.qualifiedName == rule.forbiddenAnnotationQualifiedName && hasQualifiedAnnotation(annotatedClass, rule)
-
-    fun isForbiddenMetaAnnotation(
-        annotation: PsiAnnotation,
-        rule: ClassMetaAnnotationRule,
-    ): Boolean = MetaAnnotationFacts.matches(annotation, rule.forbiddenMetaAnnotationQualifiedName) == true
-
-    private fun PsiClass.metaAnnotationState(qualifiedName: String): Boolean? {
-        var unresolved = false
-        modifierList?.annotations.orEmpty().forEach { annotation ->
-            when (MetaAnnotationFacts.matches(annotation, qualifiedName)) {
-                true -> return true
-                null -> unresolved = true
-                false -> Unit
-            }
+        qualifiedName: String,
+        imports: ImportedClasses,
+        session: ClassHierarchySession,
+    ): Boolean? {
+        if (aClass.jvmBinaryName == qualifiedName) return true
+        val source = session.target(aClass, qualifiedName) ?: return null
+        if (source == aClass) return true
+        if (source.inherits(aClass)) {
+            return if (source !is PsiCompiledElement && imports.includes(source)) true else null
         }
-        return if (unresolved) null else false
+        return if (session.hasUnprovableSupertype(source)) null else false
     }
 
-    fun isForbiddenMetaAnnotation(
-        annotation: PsiAnnotation,
-        rule: MethodMetaAnnotationRule,
-    ): Boolean = MetaAnnotationFacts.matches(annotation, rule.forbiddenMetaAnnotationQualifiedName) == true
+    /**
+     * `null` when [aClass] does not inherit [target] but an `extends`/`implements` reference in its hierarchy is
+     * unresolved or cyclic, since such a hierarchy cannot be compiled yet.
+     */
+    private fun isAssignableTo(aClass: PsiClass, target: PsiClass, session: ClassHierarchySession): Boolean? = when {
+        aClass == target || aClass.inherits(target) -> true
+        aClass.isInterface && target.isJavaLangObject -> false
+        session.hasUnprovableSupertype(aClass) -> null
+        else -> false
+    }
 
+    /**
+     * Whether this class extends or implements [supertype], as ArchUnit's class hierarchy shows it. ArchUnit drops the
+     * superclass that the class file of an interface or annotation type names, so these are not assignable to `Object`.
+     */
+    private fun PsiClass.inherits(supertype: PsiClass): Boolean = !(isInterface && supertype.isJavaLangObject) && isInheritor(supertype, true)
+
+    private val PsiClass.isJavaLangObject: Boolean
+        get() = qualifiedName == CommonClassNames.JAVA_LANG_OBJECT
+
+    private fun PsiClass.metaAnnotationState(qualifiedName: String): Boolean? = MetaAnnotationFacts.matches(this, qualifiedName)
+
+    /** [imports] are the classes the rule imports together with [aClass]; they decide what `areAssignableFrom` sees. */
     private fun evaluatePredicate(
         aClass: PsiClass,
         packageName: String,
         predicate: PredicateExpr,
+        imports: ImportedClasses,
+        session: ClassHierarchySession,
     ): Boolean? = when (predicate) {
         PredicateExpr.All -> true
         is PredicateExpr.Leaf -> null
         is PredicateExpr.AreAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)
         is PredicateExpr.AreNotAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)?.not()
-        is PredicateExpr.AreAssignableTo -> {
-            val target = JavaPsiFacade.getInstance(aClass.project).findClass(predicate.qualifiedName, aClass.resolveScope)
-                ?: return null
-            (aClass == target || aClass.isInheritor(target, true)) == predicate.expected
+        is PredicateExpr.AreAssignableTo -> if (predicate.expected) {
+            val target = session.target(aClass, predicate.qualifiedName) ?: return null
+            aClass == target || aClass.inherits(target)
+        } else {
+            assignableTo(aClass, predicate.qualifiedName, session)?.not()
         }
-        is PredicateExpr.Implement -> {
-            val target = aClass.implementsListTypes
-                .mapNotNull(PsiClassType::resolve)
-                .firstOrNull { it.qualifiedName == predicate.qualifiedName }
-                ?: JavaPsiFacade.getInstance(aClass.project).findClass(predicate.qualifiedName, aClass.resolveScope)
-                    ?.takeIf { it.isInterface } ?: return null
-            val implementsTarget = !aClass.isInterface &&
-                (
-                    aClass.implementsListTypes.any {
-                        it.canonicalText == target.qualifiedName || it.resolve()?.qualifiedName == target.qualifiedName
-                    } ||
-                        aClass.implementsList?.referenceElements?.any {
-                            it.qualifiedName == target.qualifiedName || (it.resolve() as? PsiClass)?.qualifiedName == target.qualifiedName
-                        } == true ||
-                        aClass.interfaces.any { it.qualifiedName == target.qualifiedName } ||
-                        aClass.isInheritor(target, true)
-                    )
-            implementsTarget == predicate.expected
-        }
-        is PredicateExpr.ResideInPackages -> predicate.patterns.any { PackagePattern.matches(it, packageName) }
-        is PredicateExpr.HaveSimpleNameEndingWith -> aClass.name?.endsWith(predicate.suffix)
-        is PredicateExpr.HaveSimpleNameNotEndingWith -> aClass.name?.endsWith(predicate.suffix)?.not()
+        is PredicateExpr.Implement -> if (predicate.expected) implementsInterface(aClass, predicate.qualifiedName, session) else implement(aClass, predicate.qualifiedName, session)?.not()
+        is PredicateExpr.AreAssignableFrom -> assignableFrom(aClass, predicate.qualifiedName, imports, session)?.let { it == predicate.expected }
+        is PredicateExpr.AreAnnotations -> aClass.isAnnotationType == predicate.expected
+        is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
+        is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
+        is PredicateExpr.HaveSimpleNameEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)
+        is PredicateExpr.HaveSimpleNameNotEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)?.not()
+        is PredicateExpr.HaveSimpleName -> ClassDeclarationFacts.simpleName(aClass)
+            ?.let { (it == predicate.name) == predicate.expected }
+        is PredicateExpr.HaveSimpleNameStartingWith -> ClassDeclarationFacts.simpleName(aClass)
+            ?.let { it.startsWith(predicate.prefix) == predicate.expected }
+        is PredicateExpr.HaveSimpleNameContaining -> ClassDeclarationFacts.simpleName(aClass)
+            ?.let { it.contains(predicate.infix) == predicate.expected }
+        is PredicateExpr.HaveFullyQualifiedName -> ClassDeclarationFacts.binaryName(aClass)
+            ?.let { (it == predicate.name) == predicate.expected }
+        is PredicateExpr.HaveNameMatching -> ClassDeclarationFacts.binaryName(aClass)
+            ?.let { predicate.compiledPattern.matches(it) == predicate.expected }
+        is PredicateExpr.HavePosition -> ClassDeclarationFacts.hasPosition(aClass, predicate.position)
+            ?.let { it == predicate.expected }
+        is PredicateExpr.HaveVisibility -> ClassDeclarationFacts.hasVisibility(aClass, predicate.visibility)
+            ?.let { it == predicate.expected }
+        is PredicateExpr.HaveModifier -> ClassDeclarationFacts.hasModifier(aClass, predicate.modifier)
+            ?.let { it == predicate.expected }
         is PredicateExpr.AreInterfaces -> aClass.isInterface == predicate.expected
-        is PredicateExpr.AreEnums -> aClass.isEnum == predicate.expected
+        is PredicateExpr.AreEnums -> aClass.archUnitIsEnum == predicate.expected
         is PredicateExpr.AreRecords -> aClass.isRecord == predicate.expected
         is PredicateExpr.AreMetaAnnotatedWith -> aClass.metaAnnotationState(predicate.qualifiedName)
             ?.let { isMetaAnnotated -> isMetaAnnotated == predicate.expected }
         is PredicateExpr.And -> {
-            val left = evaluatePredicate(aClass, packageName, predicate.left) ?: return null
-            val right = evaluatePredicate(aClass, packageName, predicate.right) ?: return null
+            val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session) ?: return null
+            val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session) ?: return null
             left && right
         }
         is PredicateExpr.Or -> {
-            val left = evaluatePredicate(aClass, packageName, predicate.left) ?: return null
-            val right = evaluatePredicate(aClass, packageName, predicate.right) ?: return null
+            val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session) ?: return null
+            val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session) ?: return null
             left || right
         }
     }
 
-    private fun PsiClass.annotationMatch(qualifiedName: String): Boolean? {
-        val matches = modifierList?.annotations.orEmpty().map { annotation ->
-            annotation.resolveAnnotationType()?.qualifiedName?.let { it == qualifiedName }
-        }
-        return when {
-            matches.any { it == true } -> true
-            matches.any { it == null } -> null
-            else -> false
-        }
-    }
+    private fun PsiClass.annotationMatch(qualifiedName: String): Boolean? = DeclarationAnnotationFacts.isAnnotatedWith(this, qualifiedName)
 
     private fun evaluateCondition(
         aClass: PsiClass,
         packageName: String,
         condition: ConditionExpr,
+        imports: ImportedClasses,
+        session: ClassHierarchySession,
     ): List<ClassConditionViolation>? = when (condition) {
         is ConditionExpr.Leaf -> null
-        is ConditionExpr.BeAnnotatedWith -> if (aClass.hasAnnotation(condition.qualifiedName) == condition.required) {
-            emptyList()
-        } else if (condition.required) {
-            listOf(ClassConditionViolation.MissingAnnotation(condition.qualifiedName))
-        } else {
-            listOf(ClassConditionViolation.ForbiddenAnnotation(condition.qualifiedName))
+        is ConditionExpr.BeAnnotatedWith -> {
+            val annotated = aClass.annotationMatch(condition.qualifiedName) ?: return null
+            if (annotated == condition.required) {
+                emptyList()
+            } else if (condition.required) {
+                listOf(ClassConditionViolation.MissingAnnotation(condition.qualifiedName))
+            } else {
+                listOf(ClassConditionViolation.ForbiddenAnnotation(condition.qualifiedName))
+            }
         }
-        is ConditionExpr.ResideInPackages -> if (condition.patterns.any { PackagePattern.matches(it, packageName) }) {
+        is ConditionExpr.ResideInPackages -> if (condition.compiledPatterns.any { it.matches(packageName) }) {
             emptyList()
         } else {
             listOf(ClassConditionViolation.OutsidePackages(condition.patterns))
         }
+        is ConditionExpr.ResideOutsideOfPackages -> if (condition.compiledPatterns.none { it.matches(packageName) }) {
+            emptyList()
+        } else {
+            listOf(ClassConditionViolation.InsidePackages(condition.patterns))
+        }
         is ConditionExpr.HaveSimpleNameEndingWith -> {
-            val endsWith = aClass.name?.endsWith(condition.suffix) ?: return null
+            val endsWith = aClass.archUnitSimpleName?.endsWith(condition.suffix) ?: return null
             if (endsWith == condition.required) {
                 emptyList()
             } else if (condition.required) {
@@ -232,6 +300,48 @@ object ClassSubjectEvaluator {
                 listOf(ClassConditionViolation.ForbiddenSuffix(condition.suffix))
             }
         }
+        is ConditionExpr.HaveSimpleName -> requirement(
+            ClassDeclarationFacts.simpleName(aClass)?.let { it == condition.name },
+            condition.required,
+            ClassConditionViolation.MissingSimpleName(condition.name),
+            ClassConditionViolation.ForbiddenSimpleName(condition.name),
+        )
+        is ConditionExpr.HaveSimpleNameStartingWith -> requirement(
+            ClassDeclarationFacts.simpleName(aClass)?.startsWith(condition.prefix),
+            condition.required,
+            ClassConditionViolation.MissingPrefix(condition.prefix),
+            ClassConditionViolation.ForbiddenPrefix(condition.prefix),
+        )
+        is ConditionExpr.HaveSimpleNameContaining -> requirement(
+            ClassDeclarationFacts.simpleName(aClass)?.contains(condition.infix),
+            condition.required,
+            ClassConditionViolation.MissingInfix(condition.infix),
+            ClassConditionViolation.ForbiddenInfix(condition.infix),
+        )
+        is ConditionExpr.HaveFullyQualifiedName -> requirement(
+            ClassDeclarationFacts.binaryName(aClass)?.let { it == condition.name },
+            condition.required,
+            ClassConditionViolation.MissingFullyQualifiedName(condition.name),
+            ClassConditionViolation.ForbiddenFullyQualifiedName(condition.name),
+        )
+        is ConditionExpr.HaveNameMatching -> requirement(
+            ClassDeclarationFacts.binaryName(aClass)?.let(condition.compiledPattern::matches),
+            condition.required,
+            ClassConditionViolation.MissingNamePattern(condition.pattern),
+            ClassConditionViolation.ForbiddenNamePattern(condition.pattern),
+        )
+        is ConditionExpr.HavePosition -> requirement(
+            ClassDeclarationFacts.hasPosition(aClass, condition.position),
+            condition.required,
+            ClassConditionViolation.MissingPosition(condition.position),
+            ClassConditionViolation.ForbiddenPosition(condition.position),
+        )
+        is ConditionExpr.HaveVisibility -> requirement(
+            ClassDeclarationFacts.hasVisibility(aClass, condition.visibility),
+            condition.required,
+            ClassConditionViolation.MissingVisibility(condition.visibility),
+            ClassConditionViolation.ForbiddenVisibility(condition.visibility),
+        )
         is ConditionExpr.BeInterfaces -> if (aClass.isInterface == condition.required) {
             emptyList()
         } else if (condition.required) {
@@ -239,7 +349,7 @@ object ClassSubjectEvaluator {
         } else {
             listOf(ClassConditionViolation.MustNotBeInterface)
         }
-        is ConditionExpr.BeEnums -> if (aClass.isEnum == condition.required) {
+        is ConditionExpr.BeEnums -> if (aClass.archUnitIsEnum == condition.required) {
             emptyList()
         } else if (condition.required) {
             listOf(ClassConditionViolation.MustBeEnum)
@@ -253,16 +363,12 @@ object ClassSubjectEvaluator {
         } else {
             listOf(ClassConditionViolation.MustNotBeRecord)
         }
-        is ConditionExpr.HaveModifier -> {
-            val hasModifier = aClass.hasModifier(condition.modifier)
-            if (hasModifier == condition.required) {
-                emptyList()
-            } else if (condition.required) {
-                listOf(ClassConditionViolation.MissingModifier(condition.modifier))
-            } else {
-                listOf(ClassConditionViolation.ForbiddenModifier(condition.modifier))
-            }
-        }
+        is ConditionExpr.HaveModifier -> requirement(
+            ClassDeclarationFacts.hasModifier(aClass, condition.modifier),
+            condition.required,
+            ClassConditionViolation.MissingModifier(condition.modifier),
+            ClassConditionViolation.ForbiddenModifier(condition.modifier),
+        )
         is ConditionExpr.BeMetaAnnotatedWith -> {
             val isMetaAnnotated = aClass.metaAnnotationState(condition.qualifiedName) ?: return null
             if (isMetaAnnotated == condition.required) {
@@ -273,28 +379,65 @@ object ClassSubjectEvaluator {
                 listOf(ClassConditionViolation.ForbiddenMetaAnnotation(condition.qualifiedName))
             }
         }
-        is ConditionExpr.BeAssignableTo -> {
-            val targetClass = JavaPsiFacade.getInstance(aClass.project).findClass(condition.qualifiedName, aClass.resolveScope)
-                ?: return null
-            if (aClass.qualifiedName == condition.qualifiedName || aClass.isInheritor(targetClass, true)) {
-                emptyList()
-            } else {
-                listOf(ClassConditionViolation.MissingAssignableType(condition.qualifiedName))
-            }
-        }
-        is ConditionExpr.And -> {
-            val left = evaluateCondition(aClass, packageName, condition.left) ?: return null
-            val right = evaluateCondition(aClass, packageName, condition.right) ?: return null
-            left + right
-        }
+        is ConditionExpr.BeAssignableTo -> requirement(
+            assignableTo(aClass, condition.qualifiedName, session),
+            condition.required,
+            ClassConditionViolation.MissingAssignableType(condition.qualifiedName),
+            ClassConditionViolation.ForbiddenAssignableType(condition.qualifiedName),
+        )
+        is ConditionExpr.BeAssignableFrom -> requirement(
+            assignableFrom(aClass, condition.qualifiedName, imports, session),
+            condition.required,
+            ClassConditionViolation.MissingAssignableFrom(condition.qualifiedName),
+            ClassConditionViolation.ForbiddenAssignableFrom(condition.qualifiedName),
+        )
+        is ConditionExpr.Implement -> requirement(
+            implement(aClass, condition.qualifiedName, session),
+            condition.required,
+            ClassConditionViolation.MissingImplementation(condition.qualifiedName),
+            ClassConditionViolation.ForbiddenImplementation(condition.qualifiedName),
+        )
+        is ConditionExpr.And -> conjunction(
+            evaluateCondition(aClass, packageName, condition.left, imports, session),
+            evaluateCondition(aClass, packageName, condition.right, imports, session),
+        )
+        is ConditionExpr.Or -> disjunction(
+            evaluateCondition(aClass, packageName, condition.left, imports, session),
+            evaluateCondition(aClass, packageName, condition.right, imports, session),
+        )
         is ConditionExpr.AccessField,
         is ConditionExpr.CallMethod,
         is ConditionExpr.CallConstructor,
-        is ConditionExpr.Or,
         -> null
     }
 
-    private fun PsiClass.hasModifier(modifier: ClassModifier): Boolean = when (modifier) {
-        ClassModifier.FINAL -> hasModifierProperty(PsiModifier.FINAL)
+    /** No violation when [actual] equals [required]; `null` when [actual] is unknown. */
+    private fun requirement(
+        actual: Boolean?,
+        required: Boolean,
+        missing: ClassConditionViolation,
+        forbidden: ClassConditionViolation,
+    ): List<ClassConditionViolation>? = when (actual) {
+        null -> null
+        required -> emptyList()
+        else -> listOf(if (required) missing else forbidden)
     }
+
+    /** ArchUnit's simple name: empty for an anonymous class, whose PSI name is `null`. */
+    private val PsiClass.archUnitSimpleName: String?
+        get() = if (this is PsiAnonymousClass) "" else name
+
+    /**
+     * ArchUnit reads enum and modifier facts of an anonymous class from its class access flags. javac marks an enum
+     * constant body `ACC_FINAL | ACC_ENUM` and a plain anonymous class neither, while PSI reports every anonymous
+     * class as final and none as an enum.
+     */
+    private val PsiClass.archUnitIsEnum: Boolean
+        get() = if (this is PsiAnonymousClass) isEnumConstantBody else isEnum
+
+    private val PsiAnonymousClass.isEnumConstantBody: Boolean
+        get() = this is PsiEnumConstantInitializer
 }
+
+/** For a predicate outside a rule's own selection, where no imported class set is known. */
+private val NO_IMPORTS = ImportedClasses { false }

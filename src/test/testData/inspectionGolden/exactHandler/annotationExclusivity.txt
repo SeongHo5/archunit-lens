@@ -1,0 +1,1 @@
+Order.java:7 | @Transient | ArchUnit rule violation: ArchitectureRules.Entity_must_not_be_Transient\nClass must not be annotated with com.example.annotations.Transient | Go to ArchUnit rule 'ArchitectureRules.Entity_must_not_be_Transient'; Remove annotation 'Transient' forbidden by an ArchUnit rule

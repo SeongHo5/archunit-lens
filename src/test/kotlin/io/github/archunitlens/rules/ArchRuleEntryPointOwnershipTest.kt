@@ -29,7 +29,12 @@ class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {
         }
     }
 
-    fun testInheritedArchUnitStaticEntryPointPreservesItsDeclarationOwner() {
+    /**
+     * Impossible with real ArchUnit: `ArchRuleDefinition` is final with a private constructor, so no project class
+     * can inherit its static roots and javac rejects the fixture. The case only guards that the owner of a resolved
+     * static entry point is the declaring class, not the class the static import names.
+     */
+    fun testStubOnlyInheritanceOfFinalArchRuleDefinitionPreservesItsDeclarationOwner() {
         myFixture.addArchUnitEntryPointDeclarations()
         addProjectOwner("RealRoots", "RealRoots")
         val source = sources("InheritedArchUnit").single()
@@ -73,7 +78,7 @@ class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {
             "ArchitectureRules.java",
             testData("archrules/entryPointOwnership$fixture.java"),
         )
-        return ArchRuleSourceFinder.findInFile(file)
+        return ArchRuleSourceFinder.findInFile(file).map { it as ArchRuleSource }
     }
 
     private fun addProjectOwner(className: String, fixture: String) {
@@ -87,7 +92,7 @@ class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {
         val discovery = ArchRuleParser.discover(source) ?: error("Expected retained metadata")
         assertNull(discovery.liveRule)
         assertEquals(
-            SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint(RawCallExtractor.from(source.initializer).first().name)),
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint(RawCallExtractor.callsWithSource(source.initializer).first().first.name)),
             discovery.descriptor.supportStatus,
         )
     }

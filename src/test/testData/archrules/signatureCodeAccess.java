@@ -8,7 +8,7 @@ import java.util.List;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-class SignatureCodeAccessRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class SignatureCodeAccessRules {
     @ArchTest
     static final ArchRule no_logger_failures = noClasses()
             .should().callMethod(Logger.class, "error", java.lang.String.class, java.lang.Throwable.class)

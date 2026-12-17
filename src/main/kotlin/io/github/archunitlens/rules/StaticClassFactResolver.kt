@@ -1,6 +1,5 @@
 package io.github.archunitlens.rules
 
-import com.intellij.openapi.project.DumbService
 import com.intellij.psi.PsiArrayAccessExpression
 import com.intellij.psi.PsiArrayInitializerExpression
 import com.intellij.psi.PsiArrayType
@@ -41,9 +40,6 @@ internal class StaticClassFactResolver(
     private val sourceCalls = callsWithSource.map { it.second }
 
     fun packagePatterns(callIndex: Int): StaticArgumentResult<List<String>> {
-        if (DumbService.isDumb(sourceCalls[callIndex].project)) {
-            return StaticArgumentResult.Unsupported("indexing mode")
-        }
         val call = sourceCalls[callIndex]
         val arguments = call.argumentList.expressions
         if (arguments.size != 1) {
@@ -74,9 +70,6 @@ internal class StaticClassFactResolver(
     }
 
     fun modifier(callIndex: Int): StaticArgumentResult<ClassModifier> {
-        if (DumbService.isDumb(sourceCalls[callIndex].project)) {
-            return StaticArgumentResult.Unsupported("indexing mode")
-        }
         val expression = sourceCalls[callIndex].argumentList.expressions.singleOrNull()?.unwrapped()
             ?: return StaticArgumentResult.Unsupported("modifier must be one enum constant")
         val reference = expression as? PsiReferenceExpression
@@ -86,10 +79,9 @@ internal class StaticClassFactResolver(
         if (field.containingClass?.qualifiedName != ARCHUNIT_JAVA_MODIFIER_FQN) {
             return StaticArgumentResult.Unsupported("modifier '${reference.text}' is not ArchUnit JavaModifier")
         }
-        return when (field.name) {
-            ClassModifier.FINAL.name -> StaticArgumentResult.Resolved(ClassModifier.FINAL)
-            else -> StaticArgumentResult.Unsupported("ArchUnit JavaModifier.${field.name} is not supported for classes")
-        }
+        return ClassModifier.entries.firstOrNull { it.name == field.name }
+            ?.let { StaticArgumentResult.Resolved(it) }
+            ?: StaticArgumentResult.Unsupported("ArchUnit JavaModifier.${field.name} is not supported for classes")
     }
 
     private fun PsiExpression?.literalStringArrayValues(): List<String>? {

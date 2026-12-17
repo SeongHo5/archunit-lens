@@ -1,0 +1,32 @@
+<html lang="en">
+<body>
+<p>
+Marks each place in Java code where a warning of <b>ArchUnit Lens</b> (<code>ArchUnitLens</code>) or of <b>ArchUnit rule defects</b>
+(<code>ArchUnitLensRuleLint</code>) is suppressed. IDE suppression does not affect the ArchUnit test result: it hides only the
+warning in the editor, the ArchUnit test still reports the violation, and a defective rule stays as written.
+</p>
+<p>
+The suppression actions of the platform stay available for both inspections. ArchUnit Lens does not read freeze stores,
+<code>archunit_ignore_patterns.txt</code>, or every placement of <code>@ArchIgnore</code>, so a warning can stand on a violation
+that the ArchUnit test accepts, and suppression is the way to silence that one place. This notice keeps the difference visible.
+It is a separate inspection, so suppressing <code>ArchUnitLens</code> or <code>ArchUnitLensRuleLint</code> does not hide it;
+suppress <code>ArchUnitLensSuppression</code> or turn this inspection off to hide it.
+</p>
+<p>
+It reports only the forms that suppress in Java: the id in the first attribute of <code>@SuppressWarnings</code> (a string literal,
+a string constant, an element of an array, or a comma-separated list) on a class, method, field, local variable, parameter, or record
+component; the id in a <code>//noinspection</code> line comment directly before a statement or before the <code>package</code>
+statement of <code>package-info.java</code>; and the id in the first
+<code>@noinspection</code> tag of the doc comment of a class (also a local class), method, or field. An annotation on a parameter covers
+the parameter declaration only, not the method body. A <code>@SuppressWarnings</code> in <code>package-info.java</code> or on a type
+parameter and a <code>//noinspection</code> comment before a class or member suppress nothing and are not reported, nor are a block
+comment, another id, and <code>ALL</code>; <code>ALL</code> also hides this notice. A warning on the <code>package</code>
+statement cannot be hidden with <code>@SuppressWarnings</code>; the action <b>Suppress for package statement</b> writes the
+<code>//noinspection ArchUnitLens</code> comment before it, which hides the warning on every supported version and is reported.
+From IntelliJ IDEA 2026.2 a <code>/** @noinspection ArchUnitLens */</code> doc comment before the package statement hides it too,
+and is reported there (#327). An <code>import</code> statement gets no warning. <code>@Generated</code> on an enclosing
+declaration or on the package suppresses every inspection, ArchUnit Lens included, and gets no notice. Only Java files under production
+or test source roots are inspected, the same files as the <b>ArchUnit Lens</b> inspection.
+</p>
+</body>
+</html>

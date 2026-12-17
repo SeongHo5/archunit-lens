@@ -1,5 +1,6 @@
 package io.github.archunitlens.rules
 
+import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiArrayAccessExpression
 import com.intellij.psi.PsiArrayType
 import com.intellij.psi.PsiClassObjectAccessExpression
@@ -35,11 +36,18 @@ data class RawCall(
 sealed interface RawArgument {
     val position: Int
 
+    /**
+     * A String argument whose value is known without running code: a string literal, or a compile-time constant
+     * expression (JLS 15.29) such as a `static final String` field of any class or a concatenation of constants,
+     * marked [fromConstant]. Both are read the same way wherever a DSL method expects a String.
+     */
     data class StringLiteral(
         override val position: Int,
         val value: String,
+        val fromConstant: Boolean = false,
     ) : RawArgument
 
+    /** [resolvedQualifiedName] is the JVM binary name of the resolved type (`pkg.Outer$Nested`, `int[]`). */
     data class ClassLiteral(
         override val position: Int,
         val canonicalName: String,
@@ -70,8 +78,6 @@ sealed interface RawArgument {
  * Extracts ArchUnit DSL calls in source order without executing user code.
  */
 object RawCallExtractor {
-    fun from(expression: PsiExpression): List<RawCall> = callsWithSource(expression).map { it.first }
-
     internal fun isArchUnitEntryPoint(call: PsiMethodCallExpression): Boolean {
         val result = call.methodExpression.multiResolve(false).singleOrNull() ?: return false
         if (!result.isValidResult) return false
@@ -115,10 +121,18 @@ object RawCallExtractor {
         is PsiMethodCallExpression -> RawArgument.NestedCall(position, methodExpression.referenceName)
         is PsiLambdaExpression -> RawArgument.Lambda(position)
         is PsiNewExpression -> RawArgument.CustomExpression(position, text)
-        is PsiReferenceExpression, is PsiArrayAccessExpression ->
-            RawArgument.Reference(position, text)
-        else -> RawArgument.CustomExpression(position, text)
+        is PsiArrayAccessExpression -> RawArgument.Reference(position, text)
+        else -> constantString()?.let { RawArgument.StringLiteral(position, it, fromConstant = true) }
+            ?: if (this is PsiReferenceExpression) RawArgument.Reference(position, text) else RawArgument.CustomExpression(position, text)
     }
+
+    /**
+     * The value javac inlines for a compile-time constant String expression, read from PSI without running code; `null`
+     * for any other expression, such as a non-`final` field or a `final` field with a non-constant initializer.
+     */
+    private fun PsiExpression.constantString(): String? = JavaPsiFacade.getInstance(project)
+        .constantEvaluationHelper
+        .computeConstantExpression(this) as? String
 
     private fun PsiExpression.unwrapped(): PsiExpression = when (this) {
         is PsiParenthesizedExpression -> expression?.unwrapped() ?: this
@@ -128,6 +142,6 @@ object RawCallExtractor {
     private fun PsiType.resolvedClassLiteralName(): String? = when (this) {
         is PsiPrimitiveType -> canonicalText
         is PsiArrayType -> componentType.resolvedClassLiteralName()?.plus("[]")
-        else -> (TypeConversionUtil.erasure(this) as? PsiClassType)?.resolve()?.qualifiedName
+        else -> (TypeConversionUtil.erasure(this) as? PsiClassType)?.resolve()?.jvmBinaryName
     }
 }

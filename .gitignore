@@ -27,3 +27,7 @@ AGENTS.override.md
 **/.DS_Store
 **/._.DS_Store
 tasks/lessons.md
+
+### Local agent tooling ###
+.agents/
+.specify/

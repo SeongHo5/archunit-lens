@@ -3,38 +3,152 @@
 <p>
 ArchUnit Lens가 정적으로 해석할 수 있는 보수적 ArchUnit rule subset의 위반을 보고합니다.
 최종 기준은 계속 ArchUnit 테스트이며, 이 inspection은 에디터에서 제공하는 조기 피드백입니다.
+ArchUnit과 판정이 다른 것으로 알려진 경우는
+<a href="https://github.com/SeongHo5/archunit-lens/blob/main/docs/rule-support-matrix.md#known-differences-from-archunit">Known differences from ArchUnit</a>에 정리되어 있습니다.
 </p>
 <p>
 canonical 지원 계약은 <code>docs/rule-support-matrix.md</code>에 있습니다. 현재 live warning family는
-explicit import와 resolved Java reference 기반 package dependency ban, class suffix rule, forbidden annotation,
+package dependency ban, class suffix rule, forbidden annotation,
 annotation exclusivity, annotation/meta-annotation/package/suffix/interface/enum/record/final modifier fact 기반 typed class convention, QueryMapper 형태 interface rule,
-literal class/method meta-annotation rule, private constructor/static method/resolved exact raw return type 기반 positive method/constructor declaration convention,
+literal class/method meta-annotation rule, private constructor/static method/resolved exact raw return type/method의 금지된 meta-annotation 기반 positive method/constructor declaration convention,
 정적으로 판정 가능한 negative <code>noFields()</code>/<code>noMethods()</code> annotation/name/modifier/declaring-class rule입니다. 부정 polarity는 지원되는 전체 condition tree에 한 번만 적용됩니다.
-exact <code>noClasses()</code> field access, signature-aware method call, constructor access도 지원합니다. 모든 leaf가 exact하고 정적으로 지원·resolve될 때만 class predicate
+exact <code>noClasses()</code> field access, signature-aware method call, constructor access도 지원합니다.
+ArchUnit과 같이 class/member rule은 javac가 언어 명세에 따라 생성하는 암묵적 기본 생성자(로컬 클래스 포함), enum <code>values()</code>/<code>valueOf(String)</code>,
+record canonical 생성자, accessor, component field, <code>equals</code>/<code>hashCode</code>/<code>toString</code>, 익명 클래스와 그 생성자, 애너테이션이 붙은 패키지의 <code>package-info</code>와 그 애너테이션도 평가합니다.
+<code>$values()</code>, <code>$VALUES</code>, lambda 메서드처럼 컴파일러가 합성하는 멤버는 평가하지 않습니다. 모든 leaf가 exact하고 정적으로 지원·resolve될 때만 class predicate
 <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, code-access의 left-associative <code>andShould()</code>/<code>orShould()</code>를 live warning으로 평가합니다.
 </p>
 <p>
-필드 또는 해당 필드를 직접 선언한 test class에 실제 <code>com.tngtech.archunit.junit.ArchIgnore</code>가 있으면 rule을 discovery, live warning, Rule Overview에서 제외합니다.
-무시된 outer의 독립 nested test class에는 이를 전파하지 않습니다. <code>ArchTests.in(...)</code> 실행 경로와 상속 rule의 ignore 전파는 지원 범위 밖입니다.
+package dependency ban은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽는 위치에서 경고합니다. supertype, field·return·parameter·<code>throws</code>
+타입과 그 type argument의 class, type parameter bound, class 파일에 남는 annotation과 member 값, javac가 기록한 owner의 field access·호출·method reference,
+<code>instanceof</code> 검사와 class literal, 그리고 try-with-resources, 향상된 <code>for</code>, enum <code>switch</code>, record pattern에서 javac가 생성하는 호출이
+대상입니다. rule을 실행하는 test class가 속한 module의 classpath에 ArchUnit 1.5.0 이상이 있으면, 줄 맨 앞에서 시작하고 본문이 javac가 줄 번호를 붙이는
+코드로 시작하는 <code>try</code> 문의 <code>catch</code> 절 타입도 대상입니다. access는 접근한 이름에, 나머지 dependency는 원인이 된 타입에 표시합니다. import, Javadoc, local variable 타입, cast, 코드 안의 type argument,
+inline되는 상수, 배열 생성, class 자신에 대한 reference, 인자가 어떤 선언에도 맞지 않거나 대상에 접근할 수 없거나 static context에서 instance member를 쓰는 호출과 field access는
+ArchUnit이 보지 않으므로 경고하지 않습니다. 상수 조건 때문에 javac가 제거하는 코드도 package dependency ban과 exact access rule 모두에서 경고하지 않습니다.
+상수 조건이 선택하지 않는 <code>if</code> branch와 <code>?:</code> 피연산자, 상수 <code>false</code> 뒤의 <code>&amp;&amp;</code> 오른쪽 피연산자,
+상수 <code>true</code> 뒤의 <code>||</code> 오른쪽 피연산자가 여기에 해당합니다. 상수식이 아닌 조건이라도 javac의 code generator가 상수 피연산자 뒤에서
+생성하지 않는 코드는 경고하지 않습니다. <code>if (call() &amp;&amp; DEBUG)</code>의 본문, <code>call() &amp;&amp; false</code> 뒤의 피연산자,
+그런 조건을 가진 <code>while</code>·<code>for</code> 반복문의 본문과 update가 여기에 해당하며, 상수 앞의 피연산자는 계속 경고합니다.
+그 밖의 상수식이 아닌 조건 아래의 코드도 계속 경고합니다.
 </p>
 <p>
-meta-annotation fact는 각 annotation 단계에서 CLASS/RUNTIME retention(기본 CLASS)을 따릅니다.
-SOURCE retention 경로는 meta-annotation 일치나 annotation 제거 fix를 만들지 않습니다. 미해결 경로나 retention 값은 일치를 증명하지 못하지만, 별도의 확인된 retained 경로가 일치하면 warning을 만들 수 있습니다.
+필드나 메서드에 실제 <code>com.tngtech.archunit.junit.ArchIgnore</code>가 직접 또는 meta-annotation으로 있으면 rule을 discovery, live warning, Rule Overview에서 제외합니다.
+rule을 실행하는 test class, <code>ArchTests</code> 포함 field, 포함된 class에 있으면 그 경로로 실행되는 경우만 건너뜁니다.
+test class나 포함된 class가 구현한 interface에 있거나, superclass에 이를 담은 <code>@Inherited</code> annotation이 있어도 건너뛰며, ArchUnit과 마찬가지로 superclass에 직접 있으면 효과가 없습니다.
+JUnit 4 runner는 class나 member에 직접 붙은 <code>@ArchIgnore</code>만 읽으므로, 그 runner로 실행되는 class에서는 이 inspection의 경고가 JUnit 4 실행이 보고하는 위반보다 적을 수 있습니다.
+무시된 outer의 독립 nested test class에는 이를 전파하지 않습니다.
+프로덕션 또는 테스트 source root 아래의 Java 파일만 rule source와 inspection 대상입니다. ArchUnit은 컴파일된 클래스만 분석하므로
+resource 디렉터리의 템플릿처럼 그 밖에 있는 Java 파일은 무시합니다.
+</p>
+<p>
+단순 이름(<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>, <code>haveSimpleNameContaining</code>)과
+fully qualified name(<code>haveFullyQualifiedName</code>, <code>haveNameMatching</code>)에 대한 class selector와 condition, 그리고 각각의 부정형은
+string literal이나 String 상수 하나를 받고, ArchUnit이 클래스 파일에서 읽는 이름을 사용합니다. 익명 클래스의 단순 이름은 빈 문자열이고,
+fully qualified name은 <code>com.example.Outer$Nested</code> 같은 binary name입니다. 소스만으로는 이름을 확정할 수 없으므로
+이름에 <code>$</code>가 들어간 top-level 클래스에는 단순 이름 warning을, local 클래스와 익명 클래스 및 그 안에 선언한 클래스에는
+fully qualified name warning을 표시하지 않습니다. 올바른 Java 정규식이 아닌 pattern은 rule 전체를 metadata-only로 유지합니다.
+선언 위치 leaf(<code>areTopLevelClasses</code>, <code>areNestedClasses</code>, <code>areMemberClasses</code>, <code>areInnerClasses</code>,
+<code>areAnonymousClasses</code>, <code>areLocalClasses</code>, 이에 대응하는 <code>be...Classes</code> condition과 각각의 부정형)는 ArchUnit을 따릅니다.
+inner 클래스는 javac가 static으로 표시하지 않은 중첩 클래스이므로 local enum과 local interface는 inner 클래스이고, record와 interface의 멤버는 inner 클래스가 아닙니다.
+접근 수준 leaf(<code>arePublic</code>, <code>areProtected</code>, <code>arePackagePrivate</code>, <code>arePrivate</code>, 이에 대응하는 <code>be...</code> condition과 각각의 부정형)와
+<code>haveModifier</code>/<code>doNotHaveModifier</code>/<code>notHaveModifier</code>는 ArchUnit이 클래스에서 읽는 modifier인 <code>PUBLIC</code>, <code>PROTECTED</code>,
+<code>PRIVATE</code>, <code>STATIC</code>, <code>FINAL</code>, <code>ABSTRACT</code>, <code>SYNTHETIC</code>을 사용하며, javac가 암묵적으로 붙이는 modifier도 포함합니다.
+local 클래스와 익명 클래스는 package-private입니다. constant body가 있고 interface를 구현하면서 abstract method를 선언하지 않은 enum에는
+<code>ABSTRACT</code>에 의존하는 warning을 표시하지 않습니다.
+<code>areAnnotations</code>, <code>areAssignableTo</code>, <code>areAssignableFrom</code>, <code>implement</code>, <code>beAssignableTo</code>,
+<code>beAssignableFrom</code>과 각각의 부정형은 resolve되는 타입을 가리키는 class literal이나 String 하나를 인자로 받습니다. <code>implement</code>는
+interface에 할당 가능한 클래스에만 성립하고 interface에는 성립하지 않습니다. ArchUnit은 interface가 아닌 class literal을 받은 <code>implement</code>를
+거부하므로 이런 rule은 metadata로만 보존합니다. 상위 타입 계층이 resolve되지 않는 클래스에는 부정형이나 condition으로
+warning을 표시하지 않습니다. ArchUnit은 import한 클래스 중에서만 X를 찾으므로, X가 라이브러리 코드이거나 <code>@AnalyzeClasses</code> package 밖에 있으면
+<code>areAssignableFrom(X)</code>는 X의 상위 타입에 대해 판정하지 않습니다.
+</p>
+<p>
+<code>resideInAPackage(...)</code>, <code>resideInAnyPackage(...)</code>, <code>resideOutsideOfPackage(...)</code>,
+<code>resideOutsideOfPackages(...)</code>의 package identifier는 ArchUnit 1.4.1 <code>PackageMatcher</code>와 같이
+<code>*</code>, 중간의 <code>..</code>, <code>(*)</code>/<code>(**)</code> capture group, <code>[a|b]</code> alternation을 포함해 해석합니다.
+ArchUnit이 rule 생성 시점에 거부하는 identifier가 있으면 rule 전체를 metadata-only로 유지합니다.
+</p>
+<p>
+direct annotation과 meta-annotation fact는 클래스 파일에 남는 선언 annotation만 사용하며, meta-annotation fact는 각 annotation 단계에서 CLASS/RUNTIME retention(기본 CLASS)을 따릅니다.
+반복해서 쓴 <code>@Repeatable</code> annotation은 container annotation으로만 취급하고, <code>@Target</code>이 type-use 전용인 annotation은 field, method, constructor에서 일치로 보지 않습니다.
+SOURCE retention 경로는 일치나 annotation 제거 fix를 만들지 않습니다. 미해결 meta-annotation 경로, retention 값, <code>@Target</code> 값은 일치를 증명하지 못하지만, 별도의 확인된 retained 경로가 일치하면 warning을 만들 수 있습니다. type이 resolve되지 않는 annotation은 작성된 simple name이 rule의 annotation과 같거나 같은 선언에 두 번 이상 쓰였을 때 fact를 알 수 없음으로 두고 warning을 만들지 않습니다. <code>beAssignableTo</code> condition과 interface naming rule에서는 대상을 상속하지 않으면서 <code>extends</code>/<code>implements</code> 계층에 resolve되지 않거나 순환하는 참조가 있는 후보도 알 수 없음으로 둡니다.
 </p>
 <p>
 소스의 non-static member constructor는 바로 바깥 클래스 타입을 첫 JVM parameter로 포함합니다. compiled inner constructor의 시그니처를 확정할 수 없으면 warning을 만들지 않습니다.
 Package scope는 literal/Java 상수 <code>@AnalyzeClasses(packages = ...)</code>와 해석 가능한
-<code>packagesOf</code> class literal의 package를 합칩니다. bare annotation이나 빈 배열은 annotation을 붙인 클래스의 package를 사용합니다.
-해석할 수 없는 범위 원소, 비어 있지 않은 location provider/import option/개별 클래스, 전체 classpath import가 있으면
-rule 전체를 metadata로만 보존합니다. 프로젝트 provider와 option은 실행하지 않습니다.
+<code>packagesOf</code> class literal의 package를 합칩니다. bare annotation이나 빈 배열은 rule을 실행하는 test class의 package를 사용합니다.
+해석할 수 없는 범위 원소, 비어 있지 않은 location provider/개별 클래스, 사용자 정의이거나 해석할 수 없는 import option,
+전체 classpath import가 있으면 rule 전체를 metadata로만 보존합니다. 프로젝트 provider와 option은 실행하지 않습니다.
+</p>
+<p>
+ArchUnit 기본 import option(<code>ImportOption.DoNotIncludeTests</code>, <code>OnlyIncludeTests</code>,
+<code>DoNotIncludeGradleTestFixtures</code>, <code>DoNotIncludeJars</code>, <code>DoNotIncludeArchives</code>,
+<code>DoNotIncludePackageInfos</code>)은 파일의 source root로 판정해 적용합니다. ArchUnit은 이 option을 class 파일 위치로
+판정하므로, 모든 build(Maven, Gradle, IntelliJ IDEA 자체 build)와 project model의 module output 디렉터리가 그 파일의 class를 option이 포함하는 위치에 둘 때만
+ArchUnit 1.4.1과 1.5의 pattern 모두로 경고합니다. <code>DoNotIncludeTests</code>에서는 <code>src/test/java</code>의 파일,
+<code>OnlyIncludeTests</code>에서는 <code>src/main/java</code>의 파일에 경고하지 않고, <code>src/integrationTest/java</code> 같은
+다른 test source set이나 <code>src/&lt;source set&gt;/&lt;language&gt;</code> 구조가 아닌 source root의 파일에는 둘 다 경고하지
+않습니다. <code>DoNotIncludeJars</code>나 <code>DoNotIncludeArchives</code>에서는 다른 build project가 test classpath에 JAR로
+올라갈 수 있으므로 test class와 같은 build project의 파일에만 경고합니다. Rule Overview는 범위와 함께 option을 보여 줍니다.
+</p>
+<p>
+rule은 ArchUnit JUnit 5 engine처럼 그 rule을 실행하는 test class 범위의 합집합에 적용됩니다.
+<code>@AnalyzeClasses</code>를 직접 또는 runtime에 유지되는 meta-annotation으로 붙인 class는 자기 rule, superclass와 interface에서 상속한 rule,
+<code>@ArchTest ArchTests</code> field로 포함한 class의 rule을 실행합니다. test class는 자기 module의 test runtime classpath에 있는 class만 가져오므로,
+그 rule은 그 module과 그 module이 의존하는 module의 파일에서만 경고합니다. 범위나 module을 증명할 수 없는 test class는 아무것도 더하지 않으며,
+ArchUnit Lens가 실행하는 test class를 찾지 못한 rule은 평가하지 않고, Rule Overview에 실행 경로 미확인으로 표시합니다.
+ArchUnit은 <code>@AnalyzeClasses</code>가 있는 class에서만 <code>@ArchTest</code> member를 실행합니다. test class는 project의 Java 소스에서만 읽으며 Kotlin이나 compiled class는 읽지 않고, 해석할 수 없는 annotation을 거쳐야만 <code>@AnalyzeClasses</code>에 닿는 class는 아무 rule도 실행하지 않는 것으로 봅니다.
+평가하려면 <code>@AnalyzeClasses</code>가 있는 Java test class에서 rule class를 상속하거나 <code>@ArchTest ArchTests.in(...)</code> field로 포함하세요.
+rule class에 <code>@AnalyzeClasses</code>를 직접 붙이면 그 class가 독립된 test class가 되어 ArchUnit도 그 범위로 실행합니다. Rule Overview는 rule을 실행하는 test class를 모두 보여 줍니다.
+</p>
+<p>
+순서와 개수에 관계없이 rule 끝에 붙은 <code>because(...)</code>, <code>as(...)</code>, <code>allowEmptyShould(...)</code> 호출은 보고 대상을 바꾸지 않습니다.
+literal이나 컴파일 타임 상수 식으로 된 <code>because</code> reason은 warning에 덧붙이며, 상수가 아닌 reason은 reason 없이 live rule로 유지합니다.
+ArchUnit의 최종 rule 설명과 같이 <code>as(...)</code>는 설명 전체를 바꾸므로 마지막 <code>as(...)</code> 뒤의 <code>because</code>만 reason으로 사용합니다.
+modifier 뒤에 다른 호출이 이어지면 rule 전체를 metadata로만 보존합니다.
+</p>
+<p>
+package identifier, 이름, suffix, 정규식, 타입 이름처럼 지원하는 DSL 메서드가 String을 받는 자리에서는 컴파일 타임 상수 식을 같은 string literal과 똑같이 읽습니다.
+rule 클래스나 다른 클래스, 라이브러리의 <code>static final String</code> 상수와 상수끼리의 연결식이 여기에 해당합니다.
+메서드 호출, <code>final</code>이 아닌 field, initializer가 상수가 아닌 <code>final</code> field는 그 인자를 밝힌 reason과 함께 rule을 metadata-only로 유지합니다.
+다른 파일의 상수를 고쳐도 rule을 다시 평가하며, 프로젝트를 indexing하는 동안에는 이런 rule도 warning을 표시하지 않습니다.
+<code>as(...)</code>의 설명은 literal에서만 읽습니다.
+</p>
+<p>
+여러 rule이 같은 요소에서 같은 요구 사항 위반을 보고하면 warning 하나로 합칩니다. 이 warning은 모든 rule 이름을 나열하고, 요구 사항은 한 번만,
+reason은 rule 이름과 함께 표시하며, rule마다 이동 action을 제공합니다.
+</p>
+<p>
+<code>classes()</code> rule의 금지된 annotation이나 meta-annotation, 조건이 <code>beAnnotatedWith(...)</code> 하나뿐인 <code>noClasses()</code> rule의 annotation,
+<code>methods()</code> rule의 금지된 meta-annotation, 그리고 조건이 그 annotation 하나뿐인 <code>noFields()</code>/<code>noMethods()</code> rule의 위반은 요소에 직접 쓴 annotation 가운데 그것을 지니는 annotation마다 warning을 표시하며, quick fix로 그 annotation을 제거할 수 있습니다.
+조건이 둘 이상인 <code>noFields()</code>/<code>noMethods()</code> rule 같은 다른 warning은 이름에 표시합니다.
+이름 변경이나 제거는 적용해도 같은 rule의 다른 조건이 실패하지 않을 때만 제공하며, 여러 rule이 함께 쓰는 warning은 모든 rule이 제공하는 fix만 제공합니다.
 </p>
 <p>
 지원하는 subject entry point는 실제 <code>ArchRuleDefinition</code>의 유일하고 유효한 static 메서드 선언으로 resolve되어야 합니다. 같은 이름의 project helper와 소유권이 미해결이거나 모호한 root는 metadata-only로 유지합니다.
-컴파일 시 인라인되는 primitive/String 상수 읽기는 제외하며 비상수 읽기와 명시적인 쓰기는 계속 검출합니다. 선언 initializer의 암시적 쓰기는 PSI에서 별도로 생성하지 않습니다.
+컴파일 시 인라인되는 primitive/String 상수 읽기는 제외하며 enum 상수를 포함한 비상수 읽기와 명시적인 쓰기는 계속 검출합니다. 선언 initializer의 암시적 쓰기는 PSI에서 별도로 생성하지 않습니다.
 지원하지 않거나 custom/helper 기반이거나 의미가 불확실한 rule은 가능한 경우 Rule Overview metadata로
 보존하지만 warning은 만들지 않습니다. 지원하지 않는 field/method/constructor declaration, literal schema가 아닌 method/constructor access,
 access predicate, method reference, unsupported sibling은 metadata-only로 유지합니다. 지원/미지원 rule, scope, reason, unsupported reason,
 scan metrics는 ArchUnit Lens tool window에서 확인할 수 있습니다.
+</p>
+<p>
+IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가하지 않고 Rule Overview도 새로 고치지 않습니다.
+인덱싱 전에 표시된 warning은 인덱싱이 끝날 때까지 갱신되지 않습니다.
+</p>
+<p>
+평가하는 것은 initializer가 rule call chain이고 <code>ArchRule</code>로 선언된 <code>static final</code> field뿐입니다.
+<code>@ArchTest</code> 메서드, <code>@ArchTest ArchTests</code> 포함 field(포함된 rule은 선언된 위치에 표시), <code>static</code>이나 <code>final</code>이 아닌 field,
+<code>ArchRule</code>의 하위 타입으로 선언된 field, initializer가 참조이거나 cast 또는 조건 연산식인 field 같이 annotation이 ArchUnit의 <code>@ArchTest</code>로 resolve되는 나머지 선언은
+Rule Overview에 형태를 알려 주는 reason과 함께 표시되지만, 평가하지 않으며 warning을 만들지 않습니다.
+</p>
+<p>
+IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. <code>@SuppressWarnings("ArchUnitLens")</code> 등으로
+<code>ArchUnitLens</code>를 억제하면 에디터의 warning만 숨겨지고, ArchUnit 테스트는 여전히 위반을 보고합니다. ArchUnit Lens는
+freeze store, <code>archunit_ignore_patterns.txt</code>, 모든 위치의 <code>@ArchIgnore</code>를 읽지 않아 ArchUnit 테스트가 받아들이는
+위반에도 warning이 남을 수 있으므로 억제 동작은 그대로 제공합니다. 별도 inspection인 <b>억제된 ArchUnit Lens 경고</b>
+(<code>ArchUnitLensSuppression</code>)가 이 id를 억제한 위치를 표시합니다.
 </p>
 </body>
 </html>

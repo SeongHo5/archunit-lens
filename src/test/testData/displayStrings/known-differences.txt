@@ -1,0 +1,16 @@
+# Places that render a rule node differently from the DSL notation, read by ArchUnitLensGeneratedDisplayStringTest.
+#
+# The DSL notation of a call is its method name, followed by its arguments in parentheses when it has any: string
+# arguments as written, class literals as the binary name of the class, JavaModifier constants by name. A call that
+# selects classes for the next call, such as areDeclaredInClassesThat(), takes that call as its argument. Nodes are
+# joined as (left AND right) and (left OR right) in source order.
+#
+# Format: site | DSL notation | rendered | reason
+# - site: formatter (Rule Overview text of typed class nodes), descriptor-member (strings the parser stores for member
+#   rules), descriptor-exact (strings the parser stores for the fixed rule shapes of the exact handlers), evaluator (the
+#   condition named by the warning for a satisfied noMethods() condition), or * for every site without its own row.
+# - {args} stands for the rendered arguments.
+# A row that is not exercised, or that a site no longer needs, fails the test; delete it in the change that fixes it.
+* | resideInAPackage({args}) | resideInPackages({args}) | on purpose: resideInAPackage and resideInAnyPackage are one node, documented as resideInPackages (CONTRIBUTING.md, Adding a DSL leaf, item 6)
+* | resideInAnyPackage({args}) | resideInPackages({args}) | on purpose: resideInAPackage and resideInAnyPackage are one node, documented as resideInPackages (CONTRIBUTING.md, Adding a DSL leaf, item 6)
+* | resideOutsideOfPackage({args}) | resideOutsideOfPackages({args}) | on purpose: resideOutsideOfPackage and resideOutsideOfPackages are one node (RuleIr.kt)

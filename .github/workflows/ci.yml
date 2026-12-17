@@ -16,22 +16,41 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6.3.0
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # Downloads what the next steps need in a step of its own, repeated after a pause when it fails, so that a
+      # rate limit of an artifact repository does not fail the job and the steps below run once.
+      - name: Download dependencies
+        timeout-minutes: 15
+        run: .github/scripts/retry.sh ./gradlew resolveDependencies --no-daemon
 
       - name: Check Kotlin formatting
         run: ./gradlew ktlintCheck --no-daemon
 
-      - name: Run tests
-        run: ./gradlew test --no-daemon
-
-      - name: Run full check
+      # check depends on test and on the ktlint tasks, which are up to date
+      # after the formatting step.
+      - name: Run tests and checks
+        id: check
         run: ./gradlew check --no-daemon
+
+      - name: Build and verify plugin distribution
+        run: ./gradlew buildPlugin verifyPluginStructure --no-daemon
+
+      - name: Upload test reports
+        if: failure() && steps.check.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports
+          path: |
+            build/reports/tests
+            build/test-results
+          if-no-files-found: warn

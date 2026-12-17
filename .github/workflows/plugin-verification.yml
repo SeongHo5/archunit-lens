@@ -5,6 +5,19 @@ on:
   push:
     branches: ["main"]
     tags: ["*"]
+  # Plugin Verifier downloads the target IDEs, so pull requests run it only when
+  # they change the plugin descriptor or the build configuration. A skipped
+  # run leaves its check pending, so do not make this a required check.
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "src/main/resources/META-INF/plugin.xml"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "gradle/**"
+      - ".github/scripts/retry.sh"
+      - ".github/workflows/plugin-verification.yml"
 
 permissions:
   contents: read
@@ -16,16 +29,22 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6.3.0
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # Downloads what the next steps need in a step of its own, repeated after a pause when it fails, so that a
+      # rate limit of an artifact repository does not fail the job and the steps below run once.
+      - name: Download dependencies
+        timeout-minutes: 20
+        run: .github/scripts/retry.sh ./gradlew resolveDependencies -PresolvePluginVerifierIdes=true --no-daemon
 
       - name: Build plugin distribution
         run: ./gradlew buildPlugin --no-daemon
@@ -34,14 +53,14 @@ jobs:
         run: ./gradlew verifyPlugin --no-daemon
 
       - name: Upload plugin distribution
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: archunit-lens-plugin
           path: build/distributions/*.zip
           if-no-files-found: error
 
       - name: Upload Plugin Verifier reports
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plugin-verifier-reports
           path: build/reports/pluginVerifier/**

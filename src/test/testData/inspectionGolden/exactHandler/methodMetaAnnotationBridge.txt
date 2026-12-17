@@ -1,0 +1,1 @@
+StringApi.java:6 | @Internal | ArchUnit rule violation: ArchitectureRules.interface_methods_must_not_be_Internal\nMethod must not be meta-annotated with com.example.annotations.Internal | Go to ArchUnit rule 'ArchitectureRules.interface_methods_must_not_be_Internal'; Remove annotation 'Internal' forbidden by an ArchUnit rule

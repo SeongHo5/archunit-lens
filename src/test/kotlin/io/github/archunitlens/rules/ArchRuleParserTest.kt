@@ -1,5 +1,6 @@
 package io.github.archunitlens.rules
 
+import com.intellij.openapi.components.service
 import com.intellij.psi.PsiFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.nio.file.Path
@@ -19,6 +20,11 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         myFixture.addFileToProject(
             "src/test/java/com/example/QueryMapper.java",
             "package com.example; public interface QueryMapper {}",
+        )
+        // Interface naming resolves its beAssignableTo target at parse time.
+        myFixture.addFileToProject(
+            "src/test/java/com/example/Mapper.java",
+            "package com.example; public interface Mapper {}",
         )
         myFixture.addFileToProject(
             "src/test/java/java/lang/Throwable.java",
@@ -44,10 +50,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             "src/test/java/org/springframework/data/domain/PageImpl.java",
             "package org.springframework.data.domain; public class PageImpl<T> {}",
         )
-        myFixture.addFileToProject(
-            "src/test/java/com/tngtech/archunit/core/domain/JavaModifier.java",
-            "package com.tngtech.archunit.core.domain; public enum JavaModifier { FINAL, STATIC }",
-        )
+        myFixture.addArchUnitJavaModifierDeclaration()
         myFixture.addFileToProject(
             "src/test/java/com/example/Value.java",
             "package com.example; public @interface Value {}",
@@ -61,8 +64,16 @@ class ArchRuleParserTest : BasePlatformTestCase() {
     fun testArchIgnoreOmitsFieldAndDeclaringClassRulesButKeepsActiveSiblings() {
         addArchIgnoreAnnotation()
         val sources = ArchRuleSourceFinder.findInFile(configureJava(testData("archIgnore/Rules.java")))
-        assertEquals(listOf("active_sibling", "active_nested"), sources.map { it.ruleName })
+        // Members of an @ArchIgnore class stay found, flagged, because a test class that inherits or includes them
+        // still runs them; project discovery leaves them out when nothing else runs them.
+        assertEquals(listOf("active_sibling", "active_nested"), sources.filterNot { it.declaringClassIgnored }.map { it.ruleName })
+        assertEquals(listOf("ignored_class", "ignored_nested"), sources.filter { it.declaringClassIgnored }.map { it.ruleName })
         assertTrue(sources.all { ArchRuleParser.discover(it)?.liveRule != null })
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(listOf("active_sibling", "active_nested"), service.discoveries().map { it.ruleName })
+        // Two fields carry @ArchIgnore themselves and two belong to an @ArchIgnore class that no test class runs.
+        assertEquals(4, service.scanMetrics().archIgnoredMembers)
+        assertEquals(2, service.scanMetrics().archRuleSources)
     }
 
     fun testArchIgnoreDoesNotDisableRulesForUnrelatedOrShadowedAnnotations() {
@@ -152,11 +163,11 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(rule is ClassNameSuffixRule)
-        rule as ClassNameSuffixRule
+        rule as ClassConventionRule
         assertEquals("controller_classes_should_end_with_controller", rule.ruleName)
-        assertEquals("..controller..", rule.sourcePackagePattern)
-        assertEquals("Controller", rule.requiredSuffix)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..controller..")), rule.predicate)
+        assertEquals(ConditionExpr.HaveSimpleNameEndingWith("Controller", required = true), rule.condition)
+        assertEquals(RulePolarity.POSITIVE, rule.polarity)
     }
 
     fun testParsesForbiddenAnnotationRuleWithQualifiedImport() {
@@ -179,11 +190,12 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(rule is ForbiddenAnnotationRule)
-        rule as ForbiddenAnnotationRule
+        assertTrue(rule is ClassConventionRule)
+        rule as ClassConventionRule
         assertEquals("domain_should_not_be_service", rule.ruleName)
-        assertEquals("..domain..", rule.sourcePackagePattern)
-        assertEquals("org.springframework.stereotype.Service", rule.forbiddenAnnotationQualifiedName)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..domain..")), rule.predicate)
+        assertEquals(ConditionExpr.BeAnnotatedWith("org.springframework.stereotype.Service", required = true), rule.condition)
+        assertEquals(RulePolarity.NEGATIVE, rule.polarity)
     }
 
     fun testParsesAnalyzeClassesScopeAndBecauseReason() {
@@ -194,7 +206,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                @AnalyzeClasses(packages = {"io.indoorplus", "com.example"})
+                @AnalyzeClasses(packages = {"org.example", "com.example"})
                 class ArchitectureRules {
                     @ArchTest
                     static final ArchRule mapper_annotation_must_be_exclusive =
@@ -202,14 +214,14 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                                     .that()
                                     .areAnnotatedWith("org.apache.ibatis.annotations.Mapper")
                                     .should()
-                                    .notBeAnnotatedWith("io.indoorplus.SecondaryMapper")
+                                    .notBeAnnotatedWith("org.example.SecondaryMapper")
                                     .because("Primary and secondary mapper annotations must be exclusive.");
                 }
             """.trimIndent(),
         )
 
-        assertTrue(rule is AnnotationExclusivityRule)
-        assertEquals(AnalyzeScope.Packages(listOf("io.indoorplus", "com.example")), rule.analyzeScope)
+        assertTrue(rule is ClassConventionRule)
+        assertEquals(AnalyzeScope.Packages(listOf("org.example", "com.example")), rule.analyzeScope)
         assertEquals("Primary and secondary mapper annotations must be exclusive.", rule.reason)
     }
 
@@ -265,10 +277,43 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             val discovery = discoverSingleRule(testData("archrules/$fixture.java"))
             assertNull(fixture, discovery.liveRule)
             assertEquals(fixture, AnalyzeScope.Unknown, discovery.descriptor.scope)
+            // Scope fixtures differ in what makes them unsupported; this test guards scope metadata, not reason values.
             assertTrue(discovery.descriptor.supportStatus is SupportStatus.Unsupported)
             assertEquals("Import scope must be preserved.", discovery.descriptor.reason)
             assertFalse(discovery.descriptor.scope.includes("com.allowed"))
             assertFalse(discovery.descriptor.scope.includes("com.outside"))
+        }
+    }
+
+    fun testAnalyzeClassesWithBuiltInImportOptionIsSupportedWithTheOptionInItsScope() {
+        myFixture.addArchUnitImportOptionDeclaration()
+        val discovery = discoverSingleRule(testData("archrules/analyzeScopeBuiltInImportOption.java"))
+
+        assertNotNull(discovery.liveRule)
+        assertEquals(SupportStatus.Supported, discovery.descriptor.supportStatus)
+        val expected = AnalyzeScope.Packages(listOf("com.allowed"), setOf(BuiltInImportOption.DO_NOT_INCLUDE_TESTS))
+        assertEquals(expected, discovery.descriptor.scope)
+        assertEquals(expected, discovery.liveRule?.analyzeScope)
+        assertTrue(discovery.descriptor.scope.includes("com.allowed.child"))
+        assertFalse(discovery.descriptor.scope.includes("com.outside"))
+    }
+
+    /** Every built-in option, written as a nested, imported, or fully qualified class literal, combines with empty packages. */
+    fun testAnalyzeClassesWithSeveralBuiltInImportOptionsKeepsEveryOption() {
+        myFixture.addArchUnitImportOptionDeclaration()
+        val discovery = discoverSingleRule(testData("archrules/analyzeScopeBuiltInImportOptions.java"))
+
+        assertNotNull(discovery.liveRule)
+        assertEquals(AnalyzeScope.Packages(listOf("com.rules"), BuiltInImportOption.entries.toSet()), discovery.descriptor.scope)
+    }
+
+    fun testAnalyzeClassesWithUserDefinedOrUnresolvedImportOptionRetainsOnlyMetadata() {
+        myFixture.addArchUnitImportOptionDeclaration()
+        listOf("analyzeScopeUserImportOption", "analyzeScopeUnresolvedImportOption").forEach { fixture ->
+            val discovery = discoverSingleRule(testData("archrules/$fixture.java"))
+            assertNull(fixture, discovery.liveRule)
+            assertEquals(fixture, AnalyzeScope.Unknown, discovery.descriptor.scope)
+            assertTrue(fixture, discovery.descriptor.supportStatus is SupportStatus.Unsupported)
         }
     }
 
@@ -296,16 +341,57 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                                     .that()
                                     .areAnnotatedWith("org.apache.ibatis.annotations.Mapper")
                                     .should()
-                                    .notBeAnnotatedWith("io.indoorplus.SecondaryMapper");
+                                    .notBeAnnotatedWith("org.example.SecondaryMapper");
                 }
             """.trimIndent(),
         )
 
-        assertTrue(rule is AnnotationExclusivityRule)
-        rule as AnnotationExclusivityRule
+        rule as ClassConventionRule
         assertEquals("mapper_annotation_must_be_exclusive", rule.ruleName)
-        assertEquals("org.apache.ibatis.annotations.Mapper", rule.requiredAnnotationQualifiedName)
-        assertEquals("io.indoorplus.SecondaryMapper", rule.forbiddenAnnotationQualifiedName)
+        assertEquals(PredicateExpr.AreAnnotatedWith("org.apache.ibatis.annotations.Mapper"), rule.predicate)
+        assertEquals(ConditionExpr.BeAnnotatedWith("org.example.SecondaryMapper", required = false), rule.condition)
+        assertEquals(RulePolarity.POSITIVE, rule.polarity)
+    }
+
+    /** An undotted String can name only an annotation in the default package, which is not resolved from a String. */
+    fun testUndottedAnnotationStringLeavesTheExclusivityShapeUnresolved() {
+        val dotted = discoverSingleRule(classConventionRule("areAnnotatedWith(\"com.example.Mapper\")", "notBeAnnotatedWith(\"com.example.Secondary\")"))
+        assertTrue(dotted.liveRule is ClassConventionRule)
+
+        val undotted = discoverSingleRule(classConventionRule("areAnnotatedWith(\"com.example.Mapper\")", "notBeAnnotatedWith(\"Secondary\")"))
+        assertNull(undotted.liveRule)
+        assertEquals(UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "Secondary"), undotted.unsupportedReason())
+
+        val undottedSelector = discoverSingleRule(classConventionRule("areAnnotatedWith(\"Mapper\")", "notBeAnnotatedWith(\"com.example.Secondary\")"))
+        assertEquals(null to UnsupportedReason.UnresolvedSymbol("areAnnotatedWith", "Mapper"), undottedSelector.liveRule to undottedSelector.unsupportedReason())
+    }
+
+    fun testUndottedAssignableStringLeavesTheInterfaceNamingShapeUnresolved() {
+        myFixture.addFileToProject("Target.java", "public interface Target {}")
+        val literal = parseSingleRule(
+            classConventionRule("haveSimpleNameEndingWith(\"Port\")", "beInterfaces().andShould().beAssignableTo(Target.class)"),
+        ) as ClassConventionRule
+        assertEquals(
+            ConditionExpr.And(ConditionExpr.BeInterfaces(required = true), ConditionExpr.BeAssignableTo("Target", required = true)),
+            literal.condition,
+        )
+
+        val undotted = discoverSingleRule(
+            classConventionRule("haveSimpleNameEndingWith(\"Port\")", "beInterfaces().andShould().beAssignableTo(\"Target\")"),
+        )
+        assertNull(undotted.liveRule)
+        assertEquals(UnsupportedReason.UnresolvedSymbol("beAssignableTo", "Target"), undotted.unsupportedReason())
+    }
+
+    fun testUndottedMetaAnnotationStringLeavesTheMethodMetaShapeUnresolved() {
+        myFixture.addFileToProject("com/example/Proxy.java", "package com.example; public @interface Proxy {}")
+        val selector = "methods().that().areDeclaredInClassesThat().areInterfaces()"
+        val dotted = discoverSingleRule(exactRule("$selector.should().notBeMetaAnnotatedWith(\"com.example.Proxy\")", "methods"))
+        assertTrue(dotted.liveRule is MemberConventionRule)
+
+        val undotted = discoverSingleRule(exactRule("$selector.should().notBeMetaAnnotatedWith(\"Proxy\")", "methods"))
+        assertNull(undotted.liveRule)
+        assertEquals(UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "Proxy"), undotted.unsupportedReason())
     }
 
     fun testDiscoversSupportedRuleDescriptorWithoutChangingLiveRuleParse() {
@@ -333,7 +419,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         val discovered = ArchRuleParser.discover(source) ?: error("Expected discovered rule metadata")
 
         assertEquals("controller_classes_should_end_with_controller", discovered.ruleName)
-        assertTrue(discovered.liveRule is ClassNameSuffixRule)
+        assertTrue(discovered.liveRule is ClassConventionRule)
         assertEquals(discovered.liveRule, ArchRuleParser.discover(source)?.liveRule)
         assertEquals(SubjectKind.Classes, discovered.descriptor.subject)
         assertEquals(source.fieldPointer, discovered.descriptor.sourcePointer)
@@ -386,9 +472,9 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertTrue(classNameSuffix.liveRule is ClassNameSuffixRule)
-        assertEquals(PredicateExpr.Leaf("resideInAPackage(..controller..)"), classNameSuffix.descriptor.predicate)
-        assertEquals(ConditionExpr.Leaf("haveSimpleNameEndingWith(Controller)"), classNameSuffix.descriptor.condition)
+        assertTrue(classNameSuffix.liveRule is ClassConventionRule)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..controller..")), classNameSuffix.descriptor.predicate)
+        assertEquals(ConditionExpr.HaveSimpleNameEndingWith("Controller", required = true), classNameSuffix.descriptor.condition)
         assertEquals(SupportStatus.Supported, classNameSuffix.descriptor.supportStatus)
 
         val forbiddenAnnotation = discoverSingleRule(
@@ -409,12 +495,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertTrue(forbiddenAnnotation.liveRule is ForbiddenAnnotationRule)
-        assertEquals(PredicateExpr.Leaf("resideInAPackage(..domain..)"), forbiddenAnnotation.descriptor.predicate)
+        assertTrue(forbiddenAnnotation.liveRule is ClassConventionRule)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..domain..")), forbiddenAnnotation.descriptor.predicate)
         assertEquals(
-            ConditionExpr.Leaf("beAnnotatedWith(org.springframework.stereotype.Service)"),
+            ConditionExpr.BeAnnotatedWith("org.springframework.stereotype.Service", required = true),
             forbiddenAnnotation.descriptor.condition,
         )
+        assertEquals(RulePolarity.NEGATIVE, forbiddenAnnotation.descriptor.polarity)
         assertEquals(SupportStatus.Supported, forbiddenAnnotation.descriptor.supportStatus)
 
         val annotationExclusivity = discoverSingleRule(
@@ -430,17 +517,17 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                                     .that()
                                     .areAnnotatedWith("org.apache.ibatis.annotations.Mapper")
                                     .should()
-                                    .notBeAnnotatedWith("io.indoorplus.SecondaryMapper");
+                                    .notBeAnnotatedWith("org.example.SecondaryMapper");
                 }
             """.trimIndent(),
         )
-        assertTrue(annotationExclusivity.liveRule is AnnotationExclusivityRule)
+        assertTrue(annotationExclusivity.liveRule is ClassConventionRule)
         assertEquals(
-            PredicateExpr.Leaf("areAnnotatedWith(org.apache.ibatis.annotations.Mapper)"),
+            PredicateExpr.AreAnnotatedWith("org.apache.ibatis.annotations.Mapper"),
             annotationExclusivity.descriptor.predicate,
         )
         assertEquals(
-            ConditionExpr.Leaf("notBeAnnotatedWith(io.indoorplus.SecondaryMapper)"),
+            ConditionExpr.BeAnnotatedWith("org.example.SecondaryMapper", required = false),
             annotationExclusivity.descriptor.condition,
         )
         assertEquals(SupportStatus.Supported, annotationExclusivity.descriptor.supportStatus)
@@ -570,7 +657,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                                     .or()
                                     .haveSimpleNameEndingWith("Adapter")
                                     .should()
-                                    .notBeAnnotatedWith("io.indoorplus.SecondaryMapper");
+                                    .notBeAnnotatedWith("org.example.SecondaryMapper");
                 }
             """.trimIndent(),
         )
@@ -601,13 +688,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                                     .resideInAPackage("..persistence..")
                                     .areAnnotatedWith("org.apache.ibatis.annotations.Mapper")
                                     .should()
-                                    .notBeAnnotatedWith("io.indoorplus.SecondaryMapper");
+                                    .notBeAnnotatedWith("org.example.SecondaryMapper");
                 }
             """.trimIndent(),
         )
 
         assertNull(discovered.liveRule)
-        assertTrue(discovered.descriptor.supportStatus is SupportStatus.Unsupported)
+        assertEquals(UnsupportedReason.UnsupportedOrAmbiguousRuleChain, discovered.unsupportedReason())
     }
 
     fun testClassPredicatesRequireExplicitThatSelector() {
@@ -622,7 +709,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             exactRule("classes().areNotEnums().should().beEnums()", "classes"),
         )
         assertNull(selectorless.liveRule)
-        assertTrue(selectorless.descriptor.supportStatus is SupportStatus.Unsupported)
+        assertEquals(UnsupportedReason.UnsupportedOrAmbiguousRuleChain, selectorless.unsupportedReason())
     }
 
     fun testParsesQueryMapperInterfaceNamingSubset() {
@@ -649,12 +736,12 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(discovered.liveRule is InterfaceNamingRule)
-        assertEquals(PredicateExpr.Leaf("haveSimpleNameEndingWith(QueryMapper)"), discovered.descriptor.predicate)
+        assertTrue(discovered.liveRule is ClassConventionRule)
+        assertEquals(PredicateExpr.HaveSimpleNameEndingWith("QueryMapper"), discovered.descriptor.predicate)
         assertEquals(
             ConditionExpr.And(
-                ConditionExpr.Leaf("beInterfaces"),
-                ConditionExpr.Leaf("beAssignableTo(com.example.QueryMapper)"),
+                ConditionExpr.BeInterfaces(required = true),
+                ConditionExpr.BeAssignableTo("com.example.QueryMapper", required = true),
             ),
             discovered.descriptor.condition,
         )
@@ -662,6 +749,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
     }
 
     fun testParsesLiteralClassAndMethodMetaAnnotationSubsets() {
+        myFixture.addFileToProject("com/example/Proxy.java", "package com.example; public @interface Proxy {}")
         val classRule = discoverSingleRule(
             """
                 import com.tngtech.archunit.junit.ArchTest;
@@ -679,11 +767,11 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertTrue(classRule.liveRule is ClassMetaAnnotationRule)
+        assertTrue(classRule.liveRule is ClassConventionRule)
         assertEquals(SubjectKind.Classes, classRule.descriptor.subject)
-        assertEquals(PredicateExpr.Leaf("areInterfaces"), classRule.descriptor.predicate)
+        assertEquals(PredicateExpr.AreInterfaces(expected = true), classRule.descriptor.predicate)
         assertEquals(
-            ConditionExpr.Leaf("notBeMetaAnnotatedWith(com.example.Proxy)"),
+            ConditionExpr.BeMetaAnnotatedWith("com.example.Proxy", required = false),
             classRule.descriptor.condition,
         )
 
@@ -705,16 +793,46 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertTrue(methodRule.liveRule is MethodMetaAnnotationRule)
+        assertEquals(
+            MemberConditionExpr.BeAnnotatedWith("com.example.Proxy", metaAnnotated = true, required = false),
+            (methodRule.liveRule as MemberConventionRule).condition,
+        )
         assertEquals(SubjectKind.Methods, methodRule.descriptor.subject)
         assertEquals(
-            PredicateExpr.Leaf("areDeclaredInClassesThat.areInterfaces"),
+            PredicateExpr.Leaf("areDeclaredInClassesThat(areInterfaces)"),
             methodRule.descriptor.predicate,
         )
         assertEquals(
             ConditionExpr.Leaf("notBeMetaAnnotatedWith(com.example.Proxy)"),
             methodRule.descriptor.condition,
         )
+    }
+
+    fun testPositiveNotBeMetaAnnotatedWithIsLiveForMethodsOnly() {
+        myFixture.addFileToProject("com/example/Proxy.java", "package com.example; public @interface Proxy {}")
+        val selectors = listOf(
+            "methods()",
+            "methods().that().areDeclaredInClassesThat().resideInAPackage(\"..service..\")",
+            "methods().that().areMetaAnnotatedWith(com.example.Proxy.class)",
+        )
+        selectors.forEach { selector ->
+            val rule = parseSingleRule(exactRule("$selector.should().notBeMetaAnnotatedWith(com.example.Proxy.class)", "methods"))
+            assertEquals(
+                selector,
+                MemberConditionExpr.BeAnnotatedWith("com.example.Proxy", metaAnnotated = true, required = false),
+                (rule as MemberConventionRule).condition,
+            )
+            assertEquals(selector, RulePolarity.POSITIVE, rule.polarity)
+        }
+
+        mapOf(
+            "fields" to UnsupportedReason.CustomOrMetaAnnotationPredicates,
+            "constructors" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+        ).forEach { (entryPoint, reason) ->
+            val discovery = discoverSingleRule(exactRule("$entryPoint().should().notBeMetaAnnotatedWith(com.example.Proxy.class)", entryPoint))
+            assertNull(entryPoint, discovery.liveRule)
+            assertEquals(entryPoint, SupportStatus.Unsupported(reason), discovery.descriptor.supportStatus)
+        }
     }
 
     fun testCustomPredicateHelperIsUnsupportedForFirstSlice() {
@@ -739,7 +857,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertNull(ArchRuleParser.discover(source)?.liveRule)
         val discovered = ArchRuleParser.discover(source) ?: error("Expected unsupported rule metadata")
         assertNull(discovered.liveRule)
-        assertTrue(discovered.descriptor.supportStatus is SupportStatus.Unsupported)
+        assertEquals(UnsupportedReason.UnsupportedArgument("notBeMetaAnnotatedWith", 0, "helper call"), discovered.unsupportedReason())
     }
 
     fun testHelperBackedCustomConditionsHaveStableMetadataAcrossSubjects() {
@@ -769,6 +887,37 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         }
     }
 
+    fun testNoClassesIsLiveOnlyWithASingleBeAnnotatedWithCondition() {
+        listOf(
+            "noClasses().should().beAnnotatedWith(com.example.Service.class)",
+            "noClasses().that().areNotEnums().should().beAnnotatedWith(com.example.Service.class)",
+            "noClasses().that().areAnnotatedWith(org.springframework.stereotype.Service.class).should().beAnnotatedWith(\"com.example.Service\")",
+        ).forEach { chain ->
+            val rule = parseSingleRule(exactRule(chain, "noClasses")) as ClassConventionRule
+            assertEquals(chain, ConditionExpr.BeAnnotatedWith("com.example.Service", required = true), rule.condition)
+            assertEquals(chain, RulePolarity.NEGATIVE, rule.polarity)
+        }
+
+        listOf(
+            "beAssignableTo(com.example.QueryMapper.class)",
+            "resideInAPackage(\"..domain..\")",
+            "haveSimpleNameEndingWith(\"Service\")",
+            "beInterfaces()",
+            "implement(com.example.QueryMapper.class)",
+            "notBeAnnotatedWith(com.example.Service.class)",
+            "beMetaAnnotatedWith(com.example.Service.class)",
+            "beAnnotatedWith(com.example.Service.class).andShould().beInterfaces()",
+            "beAnnotatedWith(com.example.Service.class).orShould().beAnnotatedWith(org.springframework.stereotype.Service.class)",
+        ).forEach { condition ->
+            listOf("noClasses()", "noClasses().that().areNotEnums()").forEach { selector ->
+                val chain = "$selector.should().$condition"
+                val discovery = discoverSingleRule(exactRule(chain, "noClasses"))
+                assertNull(chain, discovery.liveRule)
+                assertEquals(chain, UnsupportedReason.UnsupportedOrAmbiguousRuleChain, discovery.unsupportedReason())
+            }
+        }
+    }
+
     fun testUnqualifiedForbiddenAnnotationWithoutImportIsUnsupported() {
         val source = findSingleSource(
             """
@@ -791,7 +940,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertNull(ArchRuleParser.discover(source)?.liveRule)
     }
 
-    fun testUnsupportedMethodStyleArchTestIsIgnored() {
+    fun testMethodStyleArchTestIsListedAsMetadataOnlyWhenTheAnnotationResolvesToArchUnit() {
         val file = configureJava(
             """
                 import com.tngtech.archunit.junit.ArchTest;
@@ -806,6 +955,16 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertTrue(ArchRuleSourceFinder.findInFile(file).isEmpty())
+
+        addArchTestAnnotation()
+        val source = ArchRuleSourceFinder.findInFile(file).single() as UnsupportedArchTestSource
+        assertEquals(UnsupportedDeclarationShape.ARCH_TEST_METHOD, source.shape)
+        val discovered = ArchRuleParser.discover(source) ?: error("Expected metadata for the method")
+        assertNull(discovered.liveRule)
+        assertEquals(
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_TEST_METHOD)),
+            discovered.descriptor.supportStatus,
+        )
     }
 
     fun testAmbiguousSimpleArchTestAndArchRuleWithoutImportsAreIgnored() {
@@ -821,7 +980,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertTrue(ArchRuleSourceFinder.findInFile(file).isEmpty())
     }
 
-    fun testNonStaticOrNonFinalArchRuleFieldsAreIgnored() {
+    fun testNonStaticOrNonFinalArchRuleFieldsAreMetadataOnlyWhenTheAnnotationResolvesToArchUnit() {
         val file = configureJava(
             """
                 import com.tngtech.archunit.junit.ArchTest;
@@ -843,6 +1002,27 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertTrue(ArchRuleSourceFinder.findInFile(file).isEmpty())
+
+        addArchTestAnnotation()
+        val discoveries = ArchRuleSourceFinder.findInFile(file).mapNotNull(ArchRuleParser::discover)
+        assertEquals(
+            mapOf(
+                "non_static_rule" to UnsupportedDeclarationShape.NOT_STATIC,
+                "non_final_rule" to UnsupportedDeclarationShape.NOT_FINAL,
+            ),
+            discoveries.associate { discovery ->
+                assertNull(discovery.liveRule)
+                val reason = (discovery.descriptor.supportStatus as SupportStatus.Unsupported).reason
+                discovery.ruleName to (reason as UnsupportedReason.UnsupportedDeclaration).shape
+            },
+        )
+    }
+
+    private fun addArchTestAnnotation() {
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+        )
     }
 
     fun testSupportsClassConventionWithResideInAnyPackage() {
@@ -912,67 +1092,151 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         }
     }
 
-    fun testClassPackagePatternsAcceptOnlyTheProvenMatcherSubset() {
-        listOf("com.example.service", "..service..", "..service", "com.example..").forEach { pattern ->
+    fun testClassPackagePatternsFollowArchUnitPackageIdentifierValidation() {
+        listOf(
+            "com.example.service",
+            "..service..",
+            "..service",
+            "com.example..",
+            "..service.*",
+            "com.example.(*)..",
+            "..[api|web]..",
+            "com..service",
+            "com.*.service",
+        ).forEach { pattern ->
             val discovered = discoverSingleRule(
                 classConventionRule("resideInAPackage(\"$pattern\")", "beEnums()"),
             )
             assertTrue("$pattern should be supported", discovered.liveRule is ClassConventionRule)
         }
 
-        val unsupportedRules = listOf(
-            classConventionRule("resideInAPackage(\"com.*.service\")", "beEnums()"),
-            classConventionRule("resideInAnyPackage(\"..service..\", \"com..service\")", "beEnums()"),
-            classConventionRule("areNotEnums()", "resideInAPackage(\"com.*.service\")"),
-            classConventionRule("areNotEnums()", "resideInAnyPackage(\"..service..\", \"com..service\")"),
+        val invalidRules = listOf(
+            classConventionRule("resideInAPackage(\"com...service\")", "beEnums()") to
+                invalidPackageIdentifier("resideInAPackage", 0, "com...service"),
+            classConventionRule("resideInAnyPackage(\"..service..\", \"com.**.service\")", "beEnums()") to
+                invalidPackageIdentifier("resideInAnyPackage", 1, "com.**.service"),
+            classConventionRule("areNotEnums()", "resideInAPackage(\"com.(..)\")") to
+                invalidPackageIdentifier("resideInAPackage", 0, "com.(..)"),
+            classConventionRule("areNotEnums()", "resideInAnyPackage(\"..service..\", \"com.[service]\")") to
+                invalidPackageIdentifier("resideInAnyPackage", 1, "com.[service]"),
         )
-        unsupportedRules.forEach { code ->
+        invalidRules.forEach { (code, reason) ->
             val discovered = discoverSingleRule(code)
             assertNull(discovered.liveRule)
-            assertTrue(discovered.descriptor.supportStatus is SupportStatus.Unsupported)
+            assertEquals(SupportStatus.Unsupported(reason), discovered.descriptor.supportStatus)
         }
     }
 
-    fun testExactHandlersKeepUnsupportedPackagePatternsMetadataOnly() {
+    fun testExactHandlersKeepInvalidPackageIdentifiersMetadataOnly() {
         val cases = listOf(
-            "dependency source mixed list" to exactRule(
-                "noClasses().that().resideInAnyPackage(\"..domain..\", \"com..service\").should()" +
-                    ".dependOnClassesThat().resideInAPackage(\"..infrastructure..\")",
-                "noClasses",
+            Triple(
+                "dependency source mixed list",
+                exactRule(
+                    "noClasses().that().resideInAnyPackage(\"..domain..\", \"com...service\").should()" +
+                        ".dependOnClassesThat().resideInAPackage(\"..infrastructure..\")",
+                    "noClasses",
+                ),
+                invalidPackageIdentifier("resideInAnyPackage", 1, "com...service"),
             ),
-            "dependency target mixed list" to exactRule(
-                "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat()" +
-                    ".resideInAnyPackage(\"..infrastructure..\", \"com.*.adapter\")",
-                "noClasses",
+            Triple(
+                "dependency target mixed list",
+                exactRule(
+                    "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat()" +
+                        ".resideInAnyPackage(\"..infrastructure..\", \"com.**.adapter\")",
+                    "noClasses",
+                ),
+                invalidPackageIdentifier("resideInAnyPackage", 1, "com.**.adapter"),
             ),
-            "suffix internal double dot" to exactRule(
-                "classes().that().resideInAPackage(\"com..service\").should().haveSimpleNameEndingWith(\"Service\")",
-                "classes",
+            Triple(
+                "suffix double-dot capture",
+                exactRule(
+                    "classes().that().resideInAPackage(\"com.(..).service\").should().haveSimpleNameEndingWith(\"Service\")",
+                    "classes",
+                ),
+                invalidPackageIdentifier("resideInAPackage", 0, "com.(..).service"),
             ),
-            "suffix wildcard" to exactRule(
-                "classes().that().resideInAPackage(\"com.*.service\").should().haveSimpleNameEndingWith(\"Service\")",
-                "classes",
+            Triple(
+                "suffix brackets without alternative",
+                exactRule(
+                    "classes().that().resideInAPackage(\"com.[service]\").should().haveSimpleNameEndingWith(\"Service\")",
+                    "classes",
+                ),
+                invalidPackageIdentifier("resideInAPackage", 0, "com.[service]"),
             ),
-            "forbidden annotation internal double dot" to exactRule(
-                "noClasses().that().resideInAPackage(\"com..domain\").should()" +
-                    ".beAnnotatedWith(com.example.Service.class)",
-                "noClasses",
+            Triple(
+                "forbidden annotation triple dot",
+                exactRule(
+                    "noClasses().that().resideInAPackage(\"com...domain\").should()" +
+                        ".beAnnotatedWith(com.example.Service.class)",
+                    "noClasses",
+                ),
+                invalidPackageIdentifier("resideInAPackage", 0, "com...domain"),
             ),
-            "forbidden annotation wildcard" to exactRule(
-                "noClasses().that().resideInAPackage(\"com.*.domain\").should()" +
-                    ".beAnnotatedWith(com.example.Service.class)",
-                "noClasses",
+            Triple(
+                "forbidden annotation top-level alternation",
+                exactRule(
+                    "noClasses().that().resideInAPackage(\"com.domain|service\").should()" +
+                        ".beAnnotatedWith(com.example.Service.class)",
+                    "noClasses",
+                ),
+                invalidPackageIdentifier("resideInAPackage", 0, "com.domain|service"),
             ),
         )
 
-        cases.forEach { (name, code) ->
+        cases.forEach { (name, code, reason) ->
             val discovered = discoverSingleRule(code)
             assertNull("$name must stay metadata-only", discovered.liveRule)
-            val reason = (discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason
-            assertTrue("$name must explain its unsupported package pattern", reason is UnsupportedReason.UnsupportedArgument)
-            reason as UnsupportedReason.UnsupportedArgument
-            assertTrue(reason.kind, reason.kind.startsWith("unsupported package pattern"))
+            assertEquals(name, SupportStatus.Unsupported(reason), discovered.descriptor.supportStatus)
         }
+    }
+
+    fun testInvalidPackageIdentifiersExplainMemberAndPackageArrayRules() {
+        val memberRule = discoverSingleRule(
+            exactRule(
+                "methods().that().areDeclaredInClassesThat().resideInAPackage(\"com...util\").should().beStatic()",
+                "methods",
+            ),
+        )
+        val packageArrayRule = discoverSingleRule(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                class ArchitectureRules {
+                    private static final String[] PACKAGES = {"..util..", "com.**.util"};
+                    @ArchTest static final ArchRule rule = classes().that().resideInAnyPackage(PACKAGES).should().beRecords();
+                }
+            """.trimIndent(),
+        )
+
+        assertNull(memberRule.liveRule)
+        assertEquals(
+            SupportStatus.Unsupported(invalidPackageIdentifier("resideInAPackage", 0, "com...util")),
+            memberRule.descriptor.supportStatus,
+        )
+        assertNull(packageArrayRule.liveRule)
+        assertEquals(
+            SupportStatus.Unsupported(invalidPackageIdentifier("resideInAnyPackage", 0, "com.**.util")),
+            packageArrayRule.descriptor.supportStatus,
+        )
+    }
+
+    fun testResolvedPackageArrayAcceptsArchUnitPackagePatterns() {
+        val discovered = discoverSingleRule(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                class ArchitectureRules {
+                    private static final String[] PACKAGES = {"..util..", "..service.*"};
+                    @ArchTest static final ArchRule rule = classes().that().resideInAnyPackage(PACKAGES).should().beInterfaces();
+                }
+            """.trimIndent(),
+        )
+
+        assertTrue(discovered.liveRule is ClassConventionRule)
+        assertEquals(SupportStatus.Supported, discovered.descriptor.supportStatus)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..util..", "..service.*")), discovered.descriptor.predicate)
     }
 
     fun testExactHandlersKeepSupportedPackagePatternFormsLive() {
@@ -998,8 +1262,90 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertTrue(packageDependency.liveRule is PackageDependencyBanRule)
-        assertTrue(suffix.liveRule is ClassNameSuffixRule)
-        assertTrue(forbiddenAnnotation.liveRule is ForbiddenAnnotationRule)
+        assertTrue(suffix.liveRule is ClassConventionRule)
+        assertTrue(forbiddenAnnotation.liveRule is ClassConventionRule)
+    }
+
+    fun testArchUnitPackagePatternsMakeDependencySuffixAndConventionRulesLive() {
+        listOf("..service.*", "com.example.(*)..", "..[api|web]..").forEach { pattern ->
+            val cases = listOf(
+                LivePackagePatternCase(
+                    "dependency source",
+                    exactRule(
+                        "noClasses().that().resideInAPackage(\"$pattern\").should()" +
+                            ".dependOnClassesThat().resideInAPackage(\"..infrastructure..\")",
+                        "noClasses",
+                    ),
+                ) { (it as? PackageDependencyBanRule)?.sourcePackagePatterns },
+                LivePackagePatternCase(
+                    "dependency target",
+                    exactRule(
+                        "noClasses().that().resideInAPackage(\"..domain..\").should()" +
+                            ".dependOnClassesThat().resideInAnyPackage(\"..infrastructure..\", \"$pattern\")",
+                        "noClasses",
+                    ),
+                ) { (it as? PackageDependencyBanRule)?.forbiddenPackagePatterns },
+                LivePackagePatternCase(
+                    "class suffix",
+                    exactRule(
+                        "classes().that().resideInAPackage(\"$pattern\").should().haveSimpleNameEndingWith(\"Service\")",
+                        "classes",
+                    ),
+                ) { it.selectorPackagePatterns },
+                LivePackagePatternCase(
+                    "forbidden annotation",
+                    exactRule(
+                        "noClasses().that().resideInAPackage(\"$pattern\").should()" +
+                            ".beAnnotatedWith(com.example.Service.class)",
+                        "noClasses",
+                    ),
+                ) { it.selectorPackagePatterns },
+                LivePackagePatternCase(
+                    "class convention predicate",
+                    classConventionRule("resideInAnyPackage(\"..util..\", \"$pattern\")", "beInterfaces()"),
+                ) { ((it as? ClassConventionRule)?.predicate as? PredicateExpr.ResideInPackages)?.patterns },
+                LivePackagePatternCase(
+                    "class convention condition",
+                    classConventionRule("areInterfaces()", "resideInAPackage(\"$pattern\")"),
+                ) { ((it as? ClassConventionRule)?.condition as? ConditionExpr.ResideInPackages)?.patterns },
+                LivePackagePatternCase(
+                    "member declaring class",
+                    exactRule(
+                        "methods().that().areDeclaredInClassesThat().resideInAPackage(\"$pattern\").should().beStatic()",
+                        "methods",
+                    ),
+                ) { rule ->
+                    val declaredIn = (rule as? MemberConventionRule)?.predicate as? MemberPredicateExpr.DeclaredInClasses
+                    (declaredIn?.predicate as? PredicateExpr.ResideInPackages)?.patterns
+                },
+            )
+
+            cases.forEach { case ->
+                val discovered = discoverSingleRule(case.code)
+                assertEquals("$pattern in ${case.shape}", SupportStatus.Supported, discovered.descriptor.supportStatus)
+                assertTrue("$pattern in ${case.shape}", case.retainedPatterns(discovered.liveRule)?.contains(pattern) == true)
+            }
+        }
+    }
+
+    fun testClassLiteralsOfDefaultPackageAnnotationsKeepClassConventionsLive() {
+        listOf("DefaultMarker", "DefaultTransient").forEach { name ->
+            myFixture.addFileToProject("$name.java", "public @interface $name {}")
+        }
+
+        val annotationRule = parseSingleRule(
+            classConventionRule("areAnnotatedWith(DefaultMarker.class)", "beAnnotatedWith(DefaultTransient.class)"),
+        ) as ClassConventionRule
+        assertEquals(PredicateExpr.AreAnnotatedWith("DefaultMarker"), annotationRule.predicate)
+        assertEquals(ConditionExpr.BeAnnotatedWith("DefaultTransient", required = true), annotationRule.condition)
+        val metaAnnotationRule = parseSingleRule(
+            classConventionRule("areNotInterfaces()", "notBeMetaAnnotatedWith(DefaultMarker.class)"),
+        ) as ClassConventionRule
+        assertEquals(ConditionExpr.BeMetaAnnotatedWith("DefaultMarker", required = false), metaAnnotationRule.condition)
+
+        val unresolved = discoverSingleRule(classConventionRule("areInterfaces()", "notBeAnnotatedWith(MissingMarker.class)"))
+        assertNull(unresolved.liveRule)
+        assertEquals(UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "MissingMarker"), unresolved.unsupportedReason())
     }
 
     fun testDanglingClassPredicateTokensStayMetadataOnly() {
@@ -1012,7 +1358,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         malformedRules.forEach { initializer ->
             val discovered = discoverSingleRule(exactRule(initializer, "classes"))
             assertNull(discovered.liveRule)
-            assertTrue(discovered.descriptor.supportStatus is SupportStatus.Unsupported)
+            assertEquals(initializer, UnsupportedReason.UnsupportedOrAmbiguousRuleChain, discovered.unsupportedReason())
         }
     }
 
@@ -1033,7 +1379,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             "notBeInterfaces()" to ConditionExpr.BeInterfaces(required = false),
             "beEnums()" to ConditionExpr.BeEnums(required = true),
             "notBeEnums()" to ConditionExpr.BeEnums(required = false),
-            "beAssignableTo(\"com.example.Base\")" to ConditionExpr.BeAssignableTo("com.example.Base"),
+            "beAssignableTo(\"com.example.Base\")" to ConditionExpr.BeAssignableTo("com.example.Base", required = true),
         )
 
         cases.forEach { (condition, expected) ->
@@ -1069,7 +1415,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertNull(discovered.liveRule)
-        assertTrue((discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason is UnsupportedReason.UnsupportedArgument)
+        assertEquals(UnsupportedReason.UnsupportedArgument("beAnnotatedWith", 0, "helper call"), discovered.unsupportedReason())
     }
 
     fun testUnresolvedClassLiteralMakesWholeFallbackMetadataOnly() {
@@ -1081,7 +1427,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertNull(discovered.liveRule)
-        assertTrue((discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason is UnsupportedReason.UnresolvedSymbol)
+        assertEquals(UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "com.example.Missing"), discovered.unsupportedReason())
     }
 
     fun testUnresolvedAssignableTargetMakesWholeFallbackMetadataOnly() {
@@ -1093,30 +1439,31 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertNull(discovered.liveRule)
-        assertTrue((discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason is UnsupportedReason.UnresolvedSymbol)
+        assertEquals(UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.Missing"), discovered.unsupportedReason())
     }
 
+    /** A shape that no exact handler owns any more has no family; discovery still pins its reason. */
     fun testUnresolvedClassLiteralsKeepEveryTypeBearingExactHandlerMetadataOnly() {
         val file = configureJava(testData("archrules/exactUnresolvedClassLiterals.java"))
-        val expectedCases = mapOf(
+        val expectedCases = mapOf<String, Pair<ExactHandlerFamily?, UnsupportedReason>>(
             "unresolved_forbidden_annotation" to Pair(
-                ExactHandlerFamily.FORBIDDEN_ANNOTATION,
+                null,
                 UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "com.example.missing.Forbidden"),
             ),
             "unresolved_annotation_exclusivity" to Pair(
-                ExactHandlerFamily.ANNOTATION_EXCLUSIVITY,
+                null,
                 UnsupportedReason.UnresolvedSymbol("areAnnotatedWith", "com.example.missing.Required"),
             ),
             "unresolved_interface_assignability" to Pair(
-                ExactHandlerFamily.INTERFACE_NAMING,
+                null,
                 UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.missing.Base"),
             ),
             "unresolved_class_meta_annotation" to Pair(
-                ExactHandlerFamily.CLASS_META_ANNOTATION,
+                null,
                 UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
             ),
             "unresolved_method_meta_annotation" to Pair(
-                ExactHandlerFamily.METHOD_META_ANNOTATION,
+                null,
                 UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
             ),
         )
@@ -1125,11 +1472,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(expectedCases.keys, sources.keys)
         expectedCases.forEach { (ruleName, expectedCase) ->
             val (family, expectedReason) = expectedCase
-            val source = sources.getValue(ruleName)
-            assertEquals(
-                ExactHandlerDecision.Unsupported(expectedReason),
-                ArchRuleParser.classifyExactHandler(family, source, RawCallExtractor.from(source.initializer)),
-            )
+            val source = sources.getValue(ruleName) as ArchRuleSource
+            if (family != null) {
+                assertEquals(
+                    ExactHandlerDecision.Unsupported(expectedReason),
+                    ArchRuleParser.classifyExactHandler(family, source, RawCallExtractor.callsWithSource(source.initializer).map { it.first }),
+                )
+            }
             val discovered = ArchRuleParser.discover(source) ?: error("Expected discovered rule")
             assertNull(discovered.liveRule)
             assertEquals(expectedReason, (discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason)
@@ -1153,8 +1502,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertNull(discovered.liveRule)
-        val status = discovered.descriptor.supportStatus as SupportStatus.Unsupported
-        assertTrue(status.reason is UnsupportedReason.UnsupportedArgument)
+        assertEquals(UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 0, "package list must be the only argument"), discovered.unsupportedReason())
     }
 
     fun testParsesExactNoClassesCodeAccessRules() {
@@ -1255,27 +1603,23 @@ class ArchRuleParserTest : BasePlatformTestCase() {
 
     fun testSignatureAwareCodeAccessRequiresCompleteClassLiteralSchemas() {
         addSignatureCodeAccessTypeStubs()
-        val rules = listOf(
-            "noClasses().should().callMethod(org.slf4j.Logger.class)",
-            "noClasses().should().callMethod(org.slf4j.Logger.class, dynamicName, java.lang.String.class)",
-            "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\", dynamicType)",
-            "noClasses().should().callMethod(\"org.slf4j.Logger\", \"error\", \"java.lang.String\")",
-            "noClasses().should().callConstructor()",
-            "noClasses().should().callConstructor(org.springframework.data.domain.PageImpl.class, dynamicType)",
-            "noClasses().should().callConstructor(\"org.springframework.data.domain.PageImpl\", \"java.util.List\")",
-            "noClasses().should().callMethod(long.class, \"valueOf\")",
-            "noClasses().should().callConstructor(java.lang.Object[].class)",
-            "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\", com.example.Missing.class)",
-            "noClasses().should().callConstructor(com.example.Missing.class, java.util.List.class)",
-            "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\").orShould(customCondition())",
-            "noClasses().should().callConstructorWhere(customPredicate())",
+        assertReasons(
+            listOf(
+                ReasonCase("schema-0", "noClasses().should().callMethod(org.slf4j.Logger.class)", "noClasses", UnsupportedReason.InvalidArity("callMethod", "at least 2", 1)),
+                ReasonCase("schema-1", "noClasses().should().callMethod(org.slf4j.Logger.class, dynamicName, java.lang.String.class)", "noClasses", UnsupportedReason.UnsupportedArgument("callMethod", 1, "dynamic reference")),
+                ReasonCase("schema-2", "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\", dynamicType)", "noClasses", UnsupportedReason.UnsupportedArgument("callMethod", 2, "dynamic reference")),
+                ReasonCase("schema-3", "noClasses().should().callMethod(\"org.slf4j.Logger\", \"error\", \"java.lang.String\")", "noClasses", UnsupportedReason.UnsupportedArgument("callMethod", 0, "string literal")),
+                ReasonCase("schema-4", "noClasses().should().callConstructor()", "noClasses", UnsupportedReason.InvalidArity("callConstructor", "at least 1", 0)),
+                ReasonCase("schema-5", "noClasses().should().callConstructor(org.springframework.data.domain.PageImpl.class, dynamicType)", "noClasses", UnsupportedReason.UnsupportedArgument("callConstructor", 1, "dynamic reference")),
+                ReasonCase("schema-6", "noClasses().should().callConstructor(\"org.springframework.data.domain.PageImpl\", \"java.util.List\")", "noClasses", UnsupportedReason.UnsupportedArgument("callConstructor", 0, "string literal")),
+                ReasonCase("schema-7", "noClasses().should().callMethod(long.class, \"valueOf\")", "noClasses", UnsupportedReason.UnsupportedArgument("callMethod", 0, "non-class owner")),
+                ReasonCase("schema-8", "noClasses().should().callConstructor(java.lang.Object[].class)", "noClasses", UnsupportedReason.UnsupportedArgument("callConstructor", 0, "non-class owner")),
+                ReasonCase("schema-9", "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\", com.example.Missing.class)", "noClasses", UnsupportedReason.UnresolvedSymbol("callMethod", "com.example.Missing")),
+                ReasonCase("schema-10", "noClasses().should().callConstructor(com.example.Missing.class, java.util.List.class)", "noClasses", UnsupportedReason.UnresolvedSymbol("callConstructor", "com.example.Missing")),
+                ReasonCase("schema-11", "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\").orShould(customCondition())", "noClasses", UnsupportedReason.InvalidArity("orShould", "0", 1)),
+                ReasonCase("schema-12", "noClasses().should().callConstructorWhere(customPredicate())", "noClasses", UnsupportedReason.UnsupportedOrAmbiguousRuleChain),
+            ),
         )
-
-        rules.forEach { initializer ->
-            val discovered = discoverSingleRule(exactRule(initializer, "noClasses"))
-            assertNull(initializer, discovered.liveRule)
-            assertTrue(initializer, discovered.descriptor.supportStatus is SupportStatus.Unsupported)
-        }
     }
 
     fun testParsesBoundedStaticClassFacts() {
@@ -1344,7 +1688,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 @ArchTest static final ArchRule rule = classes().should().haveModifier(com.example.JavaModifier.FINAL);
             """,
             "unsupportedModifier" to """
-                @ArchTest static final ArchRule rule = classes().should().haveModifier(com.tngtech.archunit.core.domain.JavaModifier.STATIC);
+                @ArchTest static final ArchRule rule = classes().should().haveModifier(com.tngtech.archunit.core.domain.JavaModifier.VOLATILE);
             """,
         )
         myFixture.addFileToProject(
@@ -1369,6 +1713,8 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 """.trimIndent(),
             )
             assertNull("$name must stay metadata-only", discovered.liveRule)
+            // Type-level on purpose: the detail text of each static-fact rejection is not part of this contract
+            // and these rows never reach the exact-handler fallback.
             assertTrue(
                 "$name reason must identify the unsupported argument",
                 (discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason is UnsupportedReason.UnsupportedArgument,
@@ -1413,6 +1759,8 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             )
 
             assertNull("$name nest mutation must stay metadata-only", discovered.liveRule)
+            // Type-level on purpose: the detail text of the static-fact rejection is not part of this contract
+            // and these rows never reach the exact-handler fallback.
             assertTrue(
                 "$name nest mutation must identify the unsupported argument",
                 (discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason is UnsupportedReason.UnsupportedArgument,
@@ -1470,50 +1818,121 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
     }
 
-    fun testCodeAccessRequiresNoClassesAndEverySiblingToBeSupported() {
-        val rules = listOf(
-            exactRule(
+    fun testUnsupportedReasonsNameTheActualCauseByValue() {
+        myFixture.addFileToProject(
+            "com/example/acc/Base.java",
+            "package com.example.acc; public class Base { public void sm() {} }",
+        )
+        val unsupportedShape = UnsupportedReason.UnsupportedOrAmbiguousRuleChain
+        val cases = listOf(
+            ReasonCase(
+                "selector-with-resolved-owner",
+                "noClasses().that().resideInAPackage(\"..domain..\").should().callMethod(com.example.acc.Base.class, \"sm\")",
+                "noClasses",
+                unsupportedShape,
+            ),
+            ReasonCase(
+                "positive-form-with-resolved-owner",
+                "classes().should().callMethod(com.example.acc.Base.class, \"sm\")",
+                "classes",
+                unsupportedShape,
+            ),
+            ReasonCase(
+                "unresolved-owner-control",
+                "noClasses().should().callMethod(com.example.Missing.class, \"sm\")",
+                "noClasses",
+                UnsupportedReason.UnresolvedSymbol("callMethod", "com.example.Missing"),
+            ),
+            ReasonCase(
+                "selector-with-unresolved-owner-control",
+                "noClasses().that().resideInAPackage(\"..domain..\").should().callMethod(com.example.Missing.class, \"sm\")",
+                "noClasses",
+                UnsupportedReason.UnresolvedSymbol("callMethod", "com.example.Missing"),
+            ),
+            ReasonCase(
+                "unresolved-literal-reaches-fallback",
+                "noClasses().that().belongToAnyOf(com.example.Missing.class).should()" +
+                    ".callMethod(com.example.acc.Base.class, \"sm\")",
+                "noClasses",
+                UnsupportedReason.UnresolvedSymbol("belongToAnyOf", "com.example.Missing"),
+            ),
+            ReasonCase(
+                "unresolved-literal-after-resolved-literal",
+                "noClasses().should().callMethod(com.example.acc.Base.class, \"sm\")" +
+                    ".orShould().dependOnClassesThat().belongToAnyOf(com.example.Missing.class)",
+                "noClasses",
+                UnsupportedReason.UnresolvedSymbol("belongToAnyOf", "com.example.Missing"),
+            ),
+            ReasonCase(
+                "positive-form-jdk-owner",
                 "classes().should().callMethod(java.lang.Throwable.class, \"printStackTrace\")",
                 "classes",
+                unsupportedShape,
             ),
-            exactRule(
-                "noClasses().that().resideInAPackage(\"..service..\").should()" +
-                    ".accessField(java.lang.System.class, \"out\")",
+            ReasonCase(
+                "selector-field-access",
+                "noClasses().that().resideInAPackage(\"..service..\").should().accessField(java.lang.System.class, \"out\")",
                 "noClasses",
+                unsupportedShape,
             ),
-            exactRule(
+            ReasonCase(
+                "foreign-sibling-condition",
                 "noClasses().should().accessField(java.lang.System.class, \"out\").orShould().bePublic()",
                 "noClasses",
+                unsupportedShape,
             ),
-            exactRule(
-                "noClasses().should().accessField(java.lang.System.class, \"out\")" +
-                    ".orShould((item, events) -> {})",
+            ReasonCase(
+                "lambda-sibling-condition",
+                "noClasses().should().accessField(java.lang.System.class, \"out\").orShould((item, events) -> {})",
                 "noClasses",
+                UnsupportedReason.InvalidArity("orShould", "0", 1),
             ),
-            exactRule(
+            ReasonCase(
+                "unresolved-parameter-type",
                 "noClasses().should().callMethod(java.lang.Throwable.class, \"printStackTrace\", String.class)",
                 "noClasses",
+                UnsupportedReason.UnresolvedSymbol("callMethod", "String"),
             ),
-            exactRule(
+            ReasonCase(
+                "unresolved-field-owner",
                 "noClasses().should().accessField(com.example.Missing.class, \"out\")",
                 "noClasses",
+                UnsupportedReason.UnresolvedSymbol("accessField", "com.example.Missing"),
             ),
-            exactRule("methods().should().bePublic()", "methods"),
-            exactRule("constructors().should().bePublic()", "constructors"),
+            ReasonCase("methods-subject", "methods().should().bePublic()", "methods", unsupportedShape),
+            ReasonCase("constructors-subject", "constructors().should().bePublic()", "constructors", unsupportedShape),
         )
 
-        rules.forEach { ruleSource ->
-            val discovered = discoverSingleRule(ruleSource)
-            assertNull(discovered.liveRule)
-            assertTrue(discovered.descriptor.supportStatus is SupportStatus.Unsupported)
-        }
+        assertReasons(cases)
     }
+
+    private fun DiscoveredArchRule.unsupportedReason(): UnsupportedReason = (descriptor.supportStatus as SupportStatus.Unsupported).reason
+
+    private fun assertReasons(cases: List<ReasonCase>) {
+        val mismatches = cases.mapNotNull { case ->
+            val discovered = discoverSingleRule(exactRule(case.initializer, case.entryPoint))
+            val actual = (discovered.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason
+            if (discovered.liveRule == null && actual == case.expected) {
+                null
+            } else {
+                "${case.id}: expected ${case.expected} but was $actual (liveRule=${discovered.liveRule})"
+            }
+        }
+        assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
+    }
+
+    private class ReasonCase(
+        val id: String,
+        val initializer: String,
+        val entryPoint: String,
+        val expected: UnsupportedReason,
+    )
 
     fun testEveryExactHandlerClassifiesOwnedForeignAndMalformedShapes() {
         val cases = exactHandlerCases()
         cases.forEachIndexed { index, (family, code) ->
             val source = findSingleSource(code)
-            val calls = RawCallExtractor.from(source.initializer)
+            val calls = RawCallExtractor.callsWithSource(source.initializer).map { it.first }
 
             assertTrue(
                 "$family should match its valid shape",
@@ -1530,7 +1949,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             val invalidArity = UnsupportedReason.InvalidArity(calls[0].name, "0", 1)
             assertEquals(
                 "$family should preserve its exact invalid-arity reason",
-                ExactHandlerDecision.Unsupported(family.expectedExactReason(invalidArity)),
+                ExactHandlerDecision.Unsupported(invalidArity),
                 ArchRuleParser.classifyExactHandler(family, source, malformedCalls),
             )
             val argumentCallIndex = calls.indexOfFirst { it.arguments.isNotEmpty() }
@@ -1545,7 +1964,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             val unsupportedArgument = UnsupportedReason.UnsupportedArgument(calls[argumentCallIndex].name, 0, "lambda")
             assertEquals(
                 "$family should preserve its exact unsupported-argument reason",
-                ExactHandlerDecision.Unsupported(family.expectedExactReason(unsupportedArgument)),
+                ExactHandlerDecision.Unsupported(unsupportedArgument),
                 ArchRuleParser.classifyExactHandler(family, source, wrongKindCalls),
             )
         }
@@ -1553,7 +1972,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
 
     fun testAggregateRouteRunsFallbackOnlyAfterAllExactHandlersDecline() {
         val exactSource = findSingleSource(exactHandlerCases().first().second)
-        val exactCalls = RawCallExtractor.from(exactSource.initializer)
+        val exactCalls = RawCallExtractor.callsWithSource(exactSource.initializer).map { it.first }
         var fallbackCalls = 0
 
         assertTrue(
@@ -1593,7 +2012,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
         assertEquals(
             ExactHandlerDecision.NotApplicable,
-            ArchRuleParser.routeExactHandlers(fallbackSource, RawCallExtractor.from(fallbackSource.initializer)) {
+            ArchRuleParser.routeExactHandlers(fallbackSource, RawCallExtractor.callsWithSource(fallbackSource.initializer).map { it.first }) {
                 fallbackCalls++
                 ExactHandlerDecision.NotApplicable
             },
@@ -1617,8 +2036,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertNull(discovered.liveRule)
-        val status = discovered.descriptor.supportStatus as SupportStatus.Unsupported
-        assertTrue(status.reason is UnsupportedReason.UnsupportedArgument)
+        assertEquals(UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 1, "dynamic reference"), discovered.unsupportedReason())
     }
 
     fun testParsesPositiveMethodAndConstructorDeclarationConventions() {
@@ -1697,54 +2115,58 @@ class ArchRuleParserTest : BasePlatformTestCase() {
 
     fun testPositiveMemberConventionRejectsUnresolvedAndUnsupportedSiblingsAsWholeRule() {
         addMemberConventionStubs()
-        val unsupportedRules = listOf(
-            "methods().that().areMetaAnnotatedWith(com.example.Missing.class).should().beStatic()",
-            "methods().that().areDeclaredInClassesThat().resideInAPackage(utilityPackage).should().beStatic()",
-            "methods().that().areDeclaredInClassesThat().resideInAPackage(\"..util..\")" +
-                ".and().areAnnotatedWith(com.example.RequestMapping.class).should().beStatic()",
-            "methods().that().areDeclaredInClassesThat().resideInAPackage(\"..util..\")" +
-                ".should().beStatic().orShould().haveRawReturnType(com.example.ResponseEntity.class)",
-            "methods().that().should().beStatic()",
-            "constructors().that().areAnnotatedWith(com.example.RequestMapping.class).should().bePrivate()",
-            "constructors().that().areDeclaredInClassesThat().resideInAPackage(\"..util..\")" +
-                ".should().bePrivate(helper())",
+        assertReasons(
+            listOf(
+                ReasonCase(
+                    "member-0",
+                    "methods().that().areMetaAnnotatedWith(com.example.Missing.class).should().beStatic()",
+                    "methods",
+                    UnsupportedReason.UnresolvedSymbol("areMetaAnnotatedWith", "com.example.Missing"),
+                ),
+                ReasonCase(
+                    "member-1",
+                    "methods().that().areDeclaredInClassesThat().resideInAPackage(utilityPackage).should().beStatic()",
+                    "methods",
+                    UnsupportedReason.UnsupportedArgument("resideInAPackage", 0, "dynamic reference"),
+                ),
+                ReasonCase(
+                    "member-2",
+                    "methods().that().areDeclaredInClassesThat().resideInAPackage(\"..util..\")" + ".and().areAnnotatedWith(com.example.RequestMapping.class).should().beStatic()",
+                    "methods",
+                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                ),
+                ReasonCase(
+                    "member-3",
+                    "methods().that().areDeclaredInClassesThat().resideInAPackage(\"..util..\")" + ".should().beStatic().orShould().haveRawReturnType(com.example.ResponseEntity.class)",
+                    "methods",
+                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                ),
+                ReasonCase(
+                    "member-4",
+                    "methods().that().should().beStatic()",
+                    "methods",
+                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                ),
+                ReasonCase(
+                    "member-5",
+                    "constructors().that().areAnnotatedWith(com.example.RequestMapping.class).should().bePrivate()",
+                    "constructors",
+                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                ),
+                ReasonCase(
+                    "member-6",
+                    "constructors().that().areDeclaredInClassesThat().resideInAPackage(\"..util..\")" + ".should().bePrivate(helper())",
+                    "constructors",
+                    UnsupportedReason.InvalidArity("bePrivate", "0", 1),
+                ),
+            ),
         )
-
-        unsupportedRules.forEachIndexed { index, initializer ->
-            val discovered = discoverSingleRule(exactRule(initializer, initializer.substringBefore('(')))
-            assertNull("case $index", discovered.liveRule)
-            assertTrue("case $index", discovered.descriptor.supportStatus is SupportStatus.Unsupported)
-        }
     }
 
     private fun exactHandlerCases(): List<Pair<ExactHandlerFamily, String>> = listOf(
         ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN to exactRule(
             "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().resideInAPackage(\"..adapter..\")",
             "noClasses",
-        ),
-        ExactHandlerFamily.CLASS_NAME_SUFFIX to exactRule(
-            "classes().that().resideInAPackage(\"..service..\").should().haveSimpleNameEndingWith(\"Service\")",
-            "classes",
-        ),
-        ExactHandlerFamily.FORBIDDEN_ANNOTATION to exactRule(
-            "noClasses().that().resideInAPackage(\"..domain..\").should().beAnnotatedWith(com.example.Service.class)",
-            "noClasses",
-        ),
-        ExactHandlerFamily.ANNOTATION_EXCLUSIVITY to exactRule(
-            "classes().that().areAnnotatedWith(\"com.example.Mapper\").should().notBeAnnotatedWith(\"com.example.Secondary\")",
-            "classes",
-        ),
-        ExactHandlerFamily.INTERFACE_NAMING to exactRule(
-            "classes().that().haveSimpleNameEndingWith(\"Mapper\").should().beInterfaces().andShould().beAssignableTo(\"com.example.Mapper\")",
-            "classes",
-        ),
-        ExactHandlerFamily.CLASS_META_ANNOTATION to exactRule(
-            "classes().that().areInterfaces().should().notBeMetaAnnotatedWith(\"com.example.Proxy\")",
-            "classes",
-        ),
-        ExactHandlerFamily.METHOD_META_ANNOTATION to exactRule(
-            "methods().that().areDeclaredInClassesThat().areInterfaces().should().notBeMetaAnnotatedWith(\"com.example.Proxy\")",
-            "methods",
         ),
         ExactHandlerFamily.CODE_ACCESS to exactRule(
             "noClasses().should().callMethod(java.lang.Throwable.class, \"printStackTrace\")",
@@ -1784,15 +2206,30 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(RulePolarity.NEGATIVE, discovery.descriptor.polarity)
     }
 
-    private fun ExactHandlerFamily.expectedExactReason(reason: UnsupportedReason): UnsupportedReason {
-        val metaAnnotationFamily = this == ExactHandlerFamily.CLASS_META_ANNOTATION ||
-            this == ExactHandlerFamily.METHOD_META_ANNOTATION
-        return if (metaAnnotationFamily && reason !is UnsupportedReason.UnresolvedSymbol) {
-            UnsupportedReason.CustomOrMetaAnnotationPredicates
-        } else {
-            reason
-        }
+    fun testNotHaveNameMatchingIsNotAMemberCondition() {
+        val matching = parseSingleRule(exactRule("noMethods().should().haveNameMatching(\"^set.*\")", "noMethods")) as MemberConventionRule
+        assertEquals(MemberConditionExpr.HaveNameMatching("^set.*", required = true), matching.condition)
+
+        val discovery = discoverSingleRule(exactRule("noMethods().should().notHaveNameMatching(\"^set.*\")", "noMethods"))
+        assertNull(discovery.liveRule)
+        assertEquals(SupportStatus.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain), discovery.descriptor.supportStatus)
     }
+
+    private class LivePackagePatternCase(
+        val shape: String,
+        val code: String,
+        val retainedPatterns: (LiveArchRule?) -> List<String>?,
+    )
+
+    private fun invalidPackageIdentifier(
+        methodName: String,
+        position: Int,
+        identifier: String,
+    ): UnsupportedReason = UnsupportedReason.UnsupportedArgument(
+        methodName,
+        position,
+        "invalid package identifier '$identifier': ${PackagePattern.invalidReason(identifier)}",
+    )
 
     private fun exactRule(
         initializer: String,
@@ -1844,7 +2281,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         val file = configureJava(code)
         val sources = ArchRuleSourceFinder.findInFile(file)
         assertEquals(1, sources.size)
-        return sources.single()
+        return sources.single() as ArchRuleSource
     }
 
     private fun configureJava(code: String): PsiFile = myFixture.configureByText("ArchitectureRules.java", code)

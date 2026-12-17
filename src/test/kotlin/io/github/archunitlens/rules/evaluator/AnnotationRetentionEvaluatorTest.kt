@@ -7,14 +7,14 @@ import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.SmartPointerManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import java.nio.file.Path
 
@@ -69,16 +69,13 @@ class AnnotationRetentionEvaluatorTest : BasePlatformTestCase() {
         for (required in listOf(true, false)) {
             val predicate = PredicateExpr.AreMetaAnnotatedWith(qualifiedName, required)
             assertEquals(target.name, expected?.let { it == required }, ClassSubjectEvaluator.matchesPredicate(target, "com.example", predicate))
-            val rule = ClassConventionRule("retention", predicate, ConditionExpr.BeMetaAnnotatedWith(qualifiedName, required), pointer)
+            val rule = ClassConventionRule(RuleId(null, RuleMemberKind.FIELD, "retention"), predicate, ConditionExpr.BeMetaAnnotatedWith(qualifiedName, required), pointer)
             assertEquals(target.name, expected != null && expected == required, ClassSubjectEvaluator.matches(rule, target, "com.example"))
             val violations = ClassSubjectEvaluator.violations(rule, target, "com.example")
             assertEquals(target.name, if (expected == null || expected == required) 0 else 1, violations.size)
         }
-        val classRule = ClassMetaAnnotationRule("retention", qualifiedName, pointer)
-        assertEquals(target.name, expected == true, ClassSubjectEvaluator.isForbiddenMetaAnnotation(target.modifierList!!.annotations.single(), classRule))
-        val methodRule = MethodMetaAnnotationRule("retention", qualifiedName, pointer)
+        assertEquals(target.name, expected == true, MetaAnnotationFacts.matches(target.modifierList!!.annotations.single(), qualifiedName) == true)
         val method = target.methods.single { !it.isConstructor }
-        assertEquals(target.name, expected == true, ClassSubjectEvaluator.isForbiddenMetaAnnotation(method.modifierList.annotations.single(), methodRule))
         assertMemberFacts(target.fields.single(), MemberSubjectKind.Fields, expected, qualifiedName)
         assertMemberFacts(method, MemberSubjectKind.Methods, expected, qualifiedName)
         assertMemberFacts(target.constructors.single(), MemberSubjectKind.Constructors, expected, qualifiedName)
@@ -87,7 +84,7 @@ class AnnotationRetentionEvaluatorTest : BasePlatformTestCase() {
     private fun assertMemberFacts(member: PsiMember, subject: MemberSubjectKind, expected: Boolean?, qualifiedName: String) {
         val pointer = SmartPointerManager.createPointer(member)
         val predicate = MemberPredicateExpr.IsAnnotatedWith(qualifiedName, metaAnnotated = true)
-        val selected = MemberConventionRule("retention", subject, predicate, MemberConditionExpr.BePrivate, sourcePointer = pointer)
+        val selected = MemberConventionRule(RuleId(null, RuleMemberKind.FIELD, "retention"), subject, predicate, MemberConditionExpr.BePrivate, sourcePointer = pointer)
         assertEquals(member.name, expected == true, MemberSubjectEvaluator.matches(selected, member, "com.example"))
         val declaredIn = selected.copy(predicate = MemberPredicateExpr.DeclaredInClasses(PredicateExpr.AreMetaAnnotatedWith(qualifiedName, true)))
         assertEquals(member.name, expected == true, MemberSubjectEvaluator.matches(declaredIn, member, "com.example"))

@@ -1,8 +1,27 @@
 <idea-plugin>
     <id>io.github.archunitlens</id>
     <name>ArchUnit Lens</name>
-    <vendor>ArchUnit Lens Contributors</vendor>
-    <description><![CDATA[<p><b>ArchUnit Lens</b> shows supported ArchUnit rule violations as IntelliJ IDEA inspections while coding.</p><p>ArchUnit tests remain the source of truth; this plugin provides early IDE feedback and a rule overview tool window for a conservative subset of static Java DSL rule patterns.</p>]]></description>
+    <vendor url="https://github.com/SeongHo5/archunit-lens">ArchUnit Lens Contributors</vendor>
+    <description><![CDATA[<p>ArchUnit Lens shows violations of supported ArchUnit rules as inspections in IntelliJ IDEA while you edit Java code, before the ArchUnit tests run in the build.</p>
+<ul>
+<li><b>Inspections</b> mark the code that breaks a supported <b>@ArchTest</b> rule.</li>
+<li>The <b>Rule Overview</b> tool window lists the discovered rules, shows whether each one is evaluated, and gives the reason when it is not.</li>
+<li>The <b>rule lint</b> reports defects in the rules themselves, such as package identifiers that ArchUnit rejects or annotations that do not reach the class files.</li>
+<li><b>Quick fixes</b> navigate to the rule, add a missing class name suffix, remove a forbidden annotation, or write the binary name of a nested type in a rule.</li>
+</ul>
+<p><b>Supported rule families</b> (Java rules):</p>
+<ul>
+<li>package dependency bans</li>
+<li>class name rules: suffixes, simple names, and fully qualified names</li>
+<li>annotation rules: forbidden annotations, annotation exclusivity, and meta-annotations</li>
+<li>class conventions on package, type kind, visibility, modifiers, declaration position, and inheritance</li>
+<li>exact field, method, and constructor access bans</li>
+<li>field, method, and constructor declaration conventions</li>
+<li>package scopes from <b>@AnalyzeClasses</b></li>
+</ul>
+<p><b>Limitations:</b> ArchUnit Lens evaluates only the part of the Java DSL that it can prove statically from source, and it never runs ArchUnit or project code. When a fact cannot be proven, no warning is shown. Rules and target code written in Kotlin are not analyzed. Java rules outside the supported forms are listed in the Rule Overview as unsupported and are not evaluated. Your ArchUnit tests remain the final authority and must still run in the build.</p>
+<p>Read more in the <a href="https://github.com/SeongHo5/archunit-lens">repository</a> and in the <a href="https://github.com/SeongHo5/archunit-lens/blob/main/docs/rule-support-matrix.md">rule support matrix</a>, which also lists the known differences from ArchUnit.</p>
+]]></description>
     <resource-bundle>messages.ArchUnitLensBundle</resource-bundle>
 
     <depends>com.intellij.modules.platform</depends>
@@ -12,18 +31,50 @@
         <localInspection
                 language="JAVA"
                 shortName="ArchUnitLens"
-                displayName="%inspection.display.name"
-                groupName="%inspection.group.name"
+                key="inspection.display.name"
+                groupKey="inspection.group.name"
                 enabledByDefault="true"
                 level="WARNING"
                 implementationClass="io.github.archunitlens.inspections.ArchUnitLensInspection"/>
+        <localInspection
+                language="JAVA"
+                shortName="ArchUnitLensRuleLint"
+                key="ruleLint.display.name"
+                groupKey="inspection.group.name"
+                enabledByDefault="true"
+                level="WARNING"
+                implementationClass="io.github.archunitlens.inspections.ArchUnitLensRuleLintInspection"/>
+        <localInspection
+                language="JAVA"
+                shortName="ArchUnitLensSuppression"
+                key="suppression.display.name"
+                groupKey="inspection.group.name"
+                enabledByDefault="true"
+                level="WEAK WARNING"
+                implementationClass="io.github.archunitlens.inspections.ArchUnitLensSuppressionInspection"/>
+        <lang.inspectionSuppressor
+                language="JAVA"
+                implementationClass="io.github.archunitlens.inspections.PackageStatementSuppressor"/>
         <toolWindow
                 id="ArchUnit Lens"
                 anchor="right"
                 factoryClass="io.github.archunitlens.ui.ArchUnitLensToolWindowFactory"/>
-        <applicationConfigurable
+        <codeInsight.lineMarkerProvider
+                language="JAVA"
+                implementationClass="io.github.archunitlens.ui.ArchRuleStatusLineMarkerProvider"/>
+        <annotator
+                language="JAVA"
+                implementationClass="io.github.archunitlens.ui.ArchRuleUnevaluatedCallAnnotator"/>
+        <projectConfigurable
                 id="io.github.archunitlens.settings"
-                displayName="%settings.display.name"
+                parentId="tools"
+                key="settings.display.name"
                 instance="io.github.archunitlens.settings.ArchUnitLensConfigurable"/>
     </extensions>
+
+    <projectListeners>
+        <listener
+                class="io.github.archunitlens.rules.ArchUnitLensModuleListener"
+                topic="com.intellij.openapi.project.ModuleListener"/>
+    </projectListeners>
 </idea-plugin>

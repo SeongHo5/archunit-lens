@@ -1,0 +1,159 @@
+package io.github.archunitlens.ui
+
+import com.intellij.openapi.components.service
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ProjectFileIndex
+import com.intellij.openapi.roots.ProjectRootModificationTracker
+import com.intellij.openapi.util.Key
+import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.wm.ToolWindowManager
+import com.intellij.psi.PsiField
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.util.CachedValue
+import com.intellij.psi.util.CachedValueProvider
+import com.intellij.psi.util.CachedValuesManager
+import com.intellij.psi.util.PsiModificationTracker
+import com.intellij.util.concurrency.annotations.RequiresEdt
+import com.intellij.util.concurrency.annotations.RequiresReadLock
+import io.github.archunitlens.rules.ArchRuleParser
+import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ArchRuleSourceFinder
+import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.RawArgument
+import io.github.archunitlens.rules.RawCall
+import io.github.archunitlens.rules.RawCallExtractor
+import io.github.archunitlens.rules.ScanExclusions
+import io.github.archunitlens.rules.UnsupportedReason
+import io.github.archunitlens.rules.isInJavaSourceRoot
+import io.github.archunitlens.settings.archUnitLensSettingsFor
+
+/**
+ * Evaluation status of the `@ArchTest` fields and methods in one Java rule file, for the rule-file gutter icons and
+ * call highlights. Files that discovery skips (outside Java source roots, in a library, or matched by a scan
+ * exclusion) show no status, and nothing is computed while the setting is off.
+ */
+internal object RuleFileStatus {
+    /**
+     * Returns the rule declared by [member] as the project scan that the inspection and the Rule Overview use lists it,
+     * with the status and scope that the test classes running it give, or null when the member shows no rule-file
+     * status. It shares that scan, collecting when the cached one is not current; with the setting off it collects
+     * nothing.
+     */
+    @RequiresReadLock
+    fun projectDiscoveryFor(member: PsiMember): DiscoveredArchRule? {
+        if (!member.showsRuleFileStatus()) return null
+        return member.project.service<ArchRuleProjectService>().discoveryOf(member)
+    }
+
+    /**
+     * Returns the discovered rule declared by [member], or null when the member shows no rule-file status. It runs the
+     * source finder and parser on the member's file only, so it gives the support status of the rule call chain without
+     * the scope or status that the test classes running the rule give.
+     */
+    @RequiresReadLock
+    fun discoveryFor(member: PsiMember): DiscoveredArchRule? {
+        if (!member.showsRuleFileStatus()) return null
+        return discoveriesByMember(member.containingFile as PsiJavaFile)[member]
+    }
+
+    private fun PsiMember.showsRuleFileStatus(): Boolean {
+        val state = archUnitLensSettingsFor(project)
+        if (!state.showRuleStatusInRuleFiles || !mayDeclareRule()) return false
+        val file = containingFile as? PsiJavaFile ?: return false
+        val virtualFile = file.virtualFile ?: return false
+        val fileIndex = ProjectFileIndex.getInstance(file.project)
+        if (!fileIndex.isInJavaSourceRoot(virtualFile) || fileIndex.isInLibrary(virtualFile)) return false
+        return ScanExclusions.parse(state.excludedPathFragments).exclusionReason(virtualFile, fileIndex) == null
+    }
+
+    /**
+     * Returns the call in [field]'s rule chain that caused [reason], or null when the reason names no call (for example
+     * the catch-all [UnsupportedReason.UnsupportedOrAmbiguousRuleChain]) or no single call can be identified.
+     *
+     * Candidates are the chain calls whose method name is the reason's method name. A candidate that reproduces the
+     * reason by itself ([ArchRuleParser.callOwnReasons]) is preferred, so an earlier valid call with the same name is
+     * never chosen. Reasons that the parser derives from resolved constants are matched by the argument they name
+     * instead: a non-literal argument, or an argument that spells the unresolved symbol.
+     * When more than one candidate matches, nothing is returned.
+     */
+    @RequiresReadLock
+    fun unevaluatedCall(
+        field: PsiField,
+        reason: UnsupportedReason,
+    ): PsiMethodCallExpression? {
+        val methodName = when (reason) {
+            is UnsupportedReason.InvalidArity -> reason.methodName
+            is UnsupportedReason.UnsupportedArgument -> reason.methodName
+            is UnsupportedReason.UnresolvedSymbol -> reason.methodName
+            else -> return null
+        }
+        val initializer = field.initializer ?: return null
+        val candidates = RawCallExtractor.callsWithSource(initializer).filter { (call, _) -> call.name == methodName }
+        val reproducing = candidates.filter { (call, _) -> reason in ArchRuleParser.callOwnReasons(call) }
+        val matching = reproducing.ifEmpty { candidates.filter { (call, _) -> call.namesArgumentOf(reason) } }
+        return matching.singleOrNull()?.second
+    }
+
+    private fun RawCall.namesArgumentOf(reason: UnsupportedReason): Boolean = when (reason) {
+        is UnsupportedReason.InvalidArity -> arguments.size == reason.actual
+        // Constant-resolving parser paths report argument 0 whatever argument failed, so any non-literal argument counts.
+        is UnsupportedReason.UnsupportedArgument -> arguments.any { it !is RawArgument.StringLiteral && it !is RawArgument.ClassLiteral }
+        is UnsupportedReason.UnresolvedSymbol -> arguments.any { argument ->
+            when (argument) {
+                is RawArgument.ClassLiteral -> argument.resolvedQualifiedName == null && argument.canonicalName == reason.symbol
+                is RawArgument.StringLiteral -> argument.value == reason.symbol
+                is RawArgument.Reference -> argument.text == reason.symbol || argument.text.endsWith(".${reason.symbol}")
+                else -> false
+            }
+        }
+        else -> false
+    }
+
+    private fun discoveriesByMember(file: PsiJavaFile): Map<PsiMember, DiscoveredArchRule> = CachedValuesManager.getCachedValue(file, RULE_FILE_DISCOVERIES) {
+        val discoveries = if (ArchRuleSourceFinder.mayContainArchRuleSources(file)) {
+            ArchRuleSourceFinder.findInFile(file).filterNot { it.declaringClassIgnored }.mapNotNull { source ->
+                val member = source.memberPointer.element ?: return@mapNotNull null
+                ArchRuleParser.discover(source)?.let { member to it }
+            }.toMap()
+        } else {
+            emptyMap()
+        }
+        // The parser resolves declarations in other files, so any PSI or project root change can change the result.
+        CachedValueProvider.Result.create(
+            discoveries,
+            PsiModificationTracker.getInstance(file.project),
+            ProjectRootModificationTracker.getInstance(file.project),
+        )
+    }
+
+    private fun PsiMember.mayDeclareRule(): Boolean = modifierList?.annotations?.any { it.nameReferenceElement?.referenceName == ARCH_TEST_NAME } == true
+}
+
+/** Range of [this] call from its method name to its closing parenthesis, leaving out the qualifier chain. */
+internal fun PsiMethodCallExpression.nameAndArgumentsRange(): TextRange = TextRange(
+    methodExpression.referenceNameElement?.textRange?.startOffset ?: textRange.startOffset,
+    argumentList.textRange.endOffset,
+)
+
+/** Activates the Rule Overview tool window and selects the rule identified by [key] once the overview lists it. */
+@RequiresEdt
+internal fun showRuleInOverview(
+    project: Project,
+    key: RuleOverviewSelectionKey,
+) {
+    val toolWindow = ToolWindowManager.getInstance(project).getToolWindow(ARCH_UNIT_LENS_TOOL_WINDOW_ID) ?: return
+    toolWindow.activate {
+        toolWindow.contentManager.contents
+            .firstNotNullOfOrNull { it.component as? ArchUnitLensRuleOverviewPanel }
+            ?.selectRule(key)
+    }
+}
+
+/** Tool window id registered in `plugin.xml`. */
+internal const val ARCH_UNIT_LENS_TOOL_WINDOW_ID = "ArchUnit Lens"
+
+private const val ARCH_TEST_NAME = "ArchTest"
+
+private val RULE_FILE_DISCOVERIES = Key.create<CachedValue<Map<PsiMember, DiscoveredArchRule>>>("archUnitLens.ruleFileDiscoveries")

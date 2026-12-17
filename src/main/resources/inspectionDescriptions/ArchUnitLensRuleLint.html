@@ -1,0 +1,56 @@
+<html lang="en">
+<body>
+<p>
+Reports defects in ArchUnit rules themselves, in the initializers of the <code>@ArchTest</code> fields that the Rule Overview lists.
+It never evaluates the classes that the rules check and does not change what the <b>ArchUnit Lens</b> inspection reports;
+each of the two inspections can be turned off on its own. A call is checked only when it resolves to an ArchUnit method
+and the argument is a literal or a compile-time constant; calls inside lambdas and anonymous classes are skipped.
+When a type, a constant, or a retention does not resolve, nothing is reported.
+An error means that ArchUnit rejects the rule when it creates or evaluates it; a warning means that the rule runs but
+cannot match what it names.
+</p>
+<ul>
+<li><b>Error</b>: a package identifier that ArchUnit 1.4.1 <code>PackageMatcher</code> rejects, such as <code>"com...service"</code>,
+<code>"..(..).."</code>, <code>"[a]"</code>, or an unbalanced bracket, in <code>resideInAPackage</code>, <code>resideInAnyPackage</code>,
+<code>resideOutsideOfPackage(s)</code>, <code>accessClassesThatResideIn(AnyPackage)</code>, <code>onlyBeAccessedByAnyPackage</code>,
+<code>onlyBeAccessed().byAnyPackage</code>, <code>onlyHaveDependentsInAnyPackage</code>, <code>onlyHaveDependenciesInAnyPackage</code>,
+layer <code>definedBy</code>, <code>consideringOnlyDependenciesInAnyPackage</code>, <code>ensureAllClassesAreContainedInArchitectureIgnoring</code>,
+the onion architecture parts (for <code>adapter</code>, the identifiers after the name), <code>slices().matching</code>,
+<code>Slices.matching</code>, <code>defineByPackages</code>, and <code>definedByPackages</code>. The check uses the port of the
+<code>PackageMatcher</code> validation that the <b>ArchUnit Lens</b> inspection uses, so an identifier reported here is one that keeps a
+rule metadata-only there.</li>
+<li><b>Error</b>: an annotation with <code>@Retention(SOURCE)</code> given as a class literal to <code>areAnnotatedWith</code>,
+<code>beAnnotatedWith</code>, their negations, their meta-annotation forms, or <code>annotatedWith</code>/<code>metaAnnotatedWith</code>;
+ArchUnit rejects it when the rule is created. <b>Warning</b>: the same annotation given by its type name; the rule runs, and
+class files never contain the annotation. Nothing is reported when the annotation or its <code>@Retention</code> does not resolve.</li>
+<li><b>Warning</b>: a type name string in dot notation that names a nested type, such as <code>"com.example.Outer.Nested"</code>,
+where ArchUnit compares the binary name <code>com.example.Outer$Nested</code>: the annotation leaves above,
+<code>(not)HaveFullyQualifiedName</code>, <code>(are/be)(Not)AssignableTo/From</code>, <code>implement</code>, <code>doNotImplement</code>,
+<code>notImplement</code>, <code>be</code>, <code>notBe</code>, <code>theClass</code>, <code>noClass</code>, <code>(are/be)(Not)DeclaredIn</code>,
+<code>(not)HaveRawType</code>, <code>(not)HaveRawReturnType</code>, <code>(not)HaveRawParameterTypes</code>,
+<code>(not)DeclareThrowableOfType</code>, <code>doNotDeclareThrowableOfType</code>, the matching <code>Predicates</code> factories, and the
+owner and parameter types of <code>callMethod</code>, <code>callConstructor</code>, <code>accessField</code>, <code>getField</code>, and
+<code>setField</code> with string arguments. Reported only when the dotted name resolves to a nested class and no class has it as its
+binary name. The quick fix replaces the string with the binary name.</li>
+<li><b>Weak warning</b>: an exact owner in <code>callMethod</code>, <code>accessField</code>, <code>getField</code>, or <code>setField</code>
+that is not final and has a subtype. ArchUnit records the static type of the receiver as the owner, so calls and accesses through a
+subtype are not matched. The message shows a form that widens only the owner and keeps the name and, for a method, the parameter types:
+<code>callMethodWhere(target(rawParameterTypes(...)).and(target(owner(assignableTo(...)))).and(target(name(...))))</code>, with
+<code>JavaCall.Predicates.target</code>, or <code>accessFieldWhere(target(owner(assignableTo(...))).and(target(name(...))))</code> and the
+other field forms.
+A method that only <code>java.lang.Object</code> declares is not reported: javac records <code>Object</code> as the owner of such a
+call, so neither form matches it. <code>callConstructor</code> is not reported, because a constructor call names the class it creates.
+The subtypes of a JDK or library class are looked up once until the project roots change.</li>
+</ul>
+<p>
+An <code>@ArchTest</code> field that is not <code>static final</code> is valid ArchUnit and is not reported here; the gutter icon of the
+rule file shows that ArchUnit Lens does not evaluate it.
+The severity of each check is fixed and does not follow the severity chosen for the inspection in the settings.
+</p>
+<p>
+IDE suppression does not affect the ArchUnit test result. Suppressing <code>ArchUnitLensRuleLint</code> hides only the editor warning;
+the rule stays as written, so ArchUnit still rejects it or runs it without matching what it names. The separate
+<b>Suppressed ArchUnit Lens warning</b> inspection (<code>ArchUnitLensSuppression</code>) marks each place where the id is suppressed.
+</p>
+</body>
+</html>

@@ -1,7 +1,5 @@
 package io.github.archunitlens.rules.evaluator
 
-import com.intellij.psi.JavaPsiFacade
-import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiField
@@ -15,6 +13,7 @@ import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.jvmBinaryName
 import java.util.IdentityHashMap
 
 internal sealed interface MemberConditionViolation {
@@ -23,6 +22,7 @@ internal sealed interface MemberConditionViolation {
     data class WrongRawReturnType(val qualifiedName: String) : MemberConditionViolation
     data class MissingAnnotation(val qualifiedName: String) : MemberConditionViolation
     data class ForbiddenAnnotation(val qualifiedName: String) : MemberConditionViolation
+    data class ForbiddenMetaAnnotation(val qualifiedName: String) : MemberConditionViolation
     data class RequiredModifier(val modifier: String) : MemberConditionViolation
     data class ForbiddenModifier(val modifier: String) : MemberConditionViolation
     data class RequiredName(val name: String) : MemberConditionViolation
@@ -79,27 +79,6 @@ internal object MemberSubjectEvaluator {
         }
     }
 
-    fun matchesImplicitConstructor(
-        rule: MemberConventionRule,
-        aClass: PsiClass,
-        packageName: String,
-    ): Boolean = matchesImplicitConstructor(rule, aClass, packageName, ClassSubjectEvaluator::matchesPredicate)
-
-    fun matchesImplicitConstructor(
-        rule: MemberConventionRule,
-        aClass: PsiClass,
-        packageName: String,
-        classPredicateEvaluator: ClassPredicateEvaluator,
-    ): Boolean = rule.subject == MemberSubjectKind.Constructors &&
-        rule.analyzeScope.includes(packageName) &&
-        evaluateImplicitConstructorPredicate(aClass, packageName, rule.predicate, classPredicateEvaluator) == true
-
-    fun implicitConstructorViolations(rule: MemberConventionRule, aClass: PsiClass): List<MemberConditionViolation> = if (rule.polarity == RulePolarity.POSITIVE && !aClass.hasModifierProperty(PsiModifier.PRIVATE)) {
-        listOf(MemberConditionViolation.MustBePrivate)
-    } else {
-        emptyList()
-    }
-
     private fun subjectMatches(subject: MemberSubjectKind, member: PsiMember): Boolean = when (subject) {
         MemberSubjectKind.Fields -> member is PsiField
         MemberSubjectKind.Methods -> member is PsiMethod && !member.isConstructor
@@ -113,9 +92,7 @@ internal object MemberSubjectEvaluator {
         classPredicateEvaluator: ClassPredicateEvaluator,
     ): Boolean? = when (predicate) {
         MemberPredicateExpr.All -> true
-        is MemberPredicateExpr.IsAnnotatedWith -> (member as? PsiModifierListOwner)?.modifierList?.annotations
-            ?.map { it.matches(predicate.qualifiedName, predicate.metaAnnotated) }
-            .orEmpty().combinedAnnotationMatch()
+        is MemberPredicateExpr.IsAnnotatedWith -> member.annotationMatch(predicate.qualifiedName, predicate.metaAnnotated)
         is MemberPredicateExpr.DeclaredInClasses -> member.containingClass?.let {
             classPredicateEvaluator(it, packageName, predicate.predicate)
         }
@@ -129,42 +106,25 @@ internal object MemberSubjectEvaluator {
         ) { left, right -> left || right }
     }
 
-    private fun evaluateImplicitConstructorPredicate(
-        aClass: PsiClass,
-        packageName: String,
-        predicate: MemberPredicateExpr,
-        classPredicateEvaluator: ClassPredicateEvaluator,
-    ): Boolean? = when (predicate) {
-        MemberPredicateExpr.All -> true
-        is MemberPredicateExpr.IsAnnotatedWith -> false
-        is MemberPredicateExpr.DeclaredInClasses -> classPredicateEvaluator(aClass, packageName, predicate.predicate)
-        is MemberPredicateExpr.And -> combineBoolean(
-            evaluateImplicitConstructorPredicate(aClass, packageName, predicate.left, classPredicateEvaluator),
-            evaluateImplicitConstructorPredicate(aClass, packageName, predicate.right, classPredicateEvaluator),
-        ) { left, right -> left && right }
-        is MemberPredicateExpr.Or -> combineBoolean(
-            evaluateImplicitConstructorPredicate(aClass, packageName, predicate.left, classPredicateEvaluator),
-            evaluateImplicitConstructorPredicate(aClass, packageName, predicate.right, classPredicateEvaluator),
-        ) { left, right -> left || right }
-    }
-
     private fun evaluateCondition(member: PsiMember, condition: MemberConditionExpr): ConditionResult? {
         return when (condition) {
             MemberConditionExpr.BePrivate -> modifierResult(member, PsiModifier.PRIVATE, true, MemberConditionViolation.MustBePrivate)
             MemberConditionExpr.BeStatic -> modifierResult(member, PsiModifier.STATIC, true, MemberConditionViolation.MustBeStatic)
             is MemberConditionExpr.HaveRawReturnType -> {
                 val returnType = (member as? PsiMethod)?.returnType ?: return null
-                val resolved = (returnType as? PsiClassType)?.rawType()?.resolve()?.qualifiedName
+                val resolved = (returnType as? PsiClassType)?.rawType()?.resolve()?.jvmBinaryName
                 if (returnType is PsiClassType && resolved == null) return null
                 conditionResult(resolved == condition.qualifiedName, MemberConditionViolation.WrongRawReturnType(condition.qualifiedName))
             }
             is MemberConditionExpr.BeAnnotatedWith -> {
-                val matches = (member as? PsiModifierListOwner)?.modifierList?.annotations
-                    ?.map { it.matches(condition.qualifiedName, condition.metaAnnotated) }
-                    .orEmpty().combinedAnnotationMatch() ?: return null
+                val matches = member.annotationMatch(condition.qualifiedName, condition.metaAnnotated) ?: return null
                 conditionResult(
                     matches == condition.required,
-                    if (condition.required) MemberConditionViolation.MissingAnnotation(condition.qualifiedName) else MemberConditionViolation.ForbiddenAnnotation(condition.qualifiedName),
+                    when {
+                        condition.required -> MemberConditionViolation.MissingAnnotation(condition.qualifiedName)
+                        condition.metaAnnotated -> MemberConditionViolation.ForbiddenMetaAnnotation(condition.qualifiedName)
+                        else -> MemberConditionViolation.ForbiddenAnnotation(condition.qualifiedName)
+                    },
                 )
             }
             is MemberConditionExpr.HaveModifier -> {
@@ -189,12 +149,8 @@ internal object MemberSubjectEvaluator {
                     if (condition.required) MemberConditionViolation.RequiredNamePattern(condition.pattern) else MemberConditionViolation.ForbiddenNamePattern(condition.pattern),
                 )
             }
-            is MemberConditionExpr.And -> combineConditions(evaluateCondition(member, condition.left), evaluateCondition(member, condition.right)) { left, right ->
-                ConditionResult(left.satisfied && right.satisfied, left.violations + right.violations)
-            }
-            is MemberConditionExpr.Or -> combineConditions(evaluateCondition(member, condition.left), evaluateCondition(member, condition.right)) { left, right ->
-                ConditionResult(left.satisfied || right.satisfied, left.violations + right.violations)
-            }
+            is MemberConditionExpr.And -> conjunction(evaluateCondition(member, condition.left), evaluateCondition(member, condition.right))
+            is MemberConditionExpr.Or -> disjunction(evaluateCondition(member, condition.left), evaluateCondition(member, condition.right))
         }
     }
 
@@ -202,21 +158,29 @@ internal object MemberSubjectEvaluator {
 
     private fun conditionResult(satisfied: Boolean, violation: MemberConditionViolation): ConditionResult = ConditionResult(satisfied, if (satisfied) emptyList() else listOf(violation))
 
-    private fun PsiAnnotation.matches(qualifiedName: String, metaAnnotated: Boolean): Boolean? {
-        if (metaAnnotated) return MetaAnnotationFacts.matches(this, qualifiedName)
-        val annotationClass = resolveAnnotationType()
-            ?: this.qualifiedName?.let { JavaPsiFacade.getInstance(project).findClass(it, resolveScope) }
-            ?: return null
-        return annotationClass.qualifiedName == qualifiedName
+    private fun PsiModifierListOwner.annotationMatch(qualifiedName: String, metaAnnotated: Boolean): Boolean? = if (metaAnnotated) {
+        MetaAnnotationFacts.matches(this, qualifiedName)
+    } else {
+        DeclarationAnnotationFacts.isAnnotatedWith(this, qualifiedName)
     }
 
-    private fun List<Boolean?>.combinedAnnotationMatch(): Boolean? = when {
-        any { it == true } -> true
-        any { it == null } -> null
-        else -> false
+    /** Three-valued `and`: violated when either side is definitely violated, with the violations of those sides. */
+    private fun conjunction(left: ConditionResult?, right: ConditionResult?): ConditionResult? {
+        val violated = listOfNotNull(left, right).filterNot { it.satisfied }
+        return when {
+            violated.isNotEmpty() -> ConditionResult(false, violated.flatMap { it.violations })
+            left == null || right == null -> null
+            else -> ConditionResult(true, emptyList())
+        }
     }
 
-    private fun <T> combineConditions(left: T?, right: T?, combine: (T, T) -> T): T? = if (left == null || right == null) null else combine(left, right)
+    /** Three-valued `or`: satisfied when either side is definitely satisfied, violated only when both are violated. */
+    private fun disjunction(left: ConditionResult?, right: ConditionResult?): ConditionResult? = when {
+        left?.satisfied == true || right?.satisfied == true -> ConditionResult(true, emptyList())
+        left == null || right == null -> null
+        else -> ConditionResult(false, left.violations + right.violations)
+    }
+
     private fun combineBoolean(left: Boolean?, right: Boolean?, combine: (Boolean, Boolean) -> Boolean): Boolean? = if (left == null || right == null) null else combine(left, right)
 
     private data class ConditionResult(val satisfied: Boolean, val violations: List<MemberConditionViolation>)
@@ -226,9 +190,9 @@ internal object MemberSubjectEvaluator {
         MemberConditionExpr.BeStatic -> "beStatic"
         is MemberConditionExpr.HaveRawReturnType -> "haveRawReturnType($qualifiedName)"
         is MemberConditionExpr.BeAnnotatedWith -> "${if (required) "be" else "notBe"}${if (metaAnnotated) "Meta" else ""}AnnotatedWith($qualifiedName)"
-        is MemberConditionExpr.HaveModifier -> "${if (required) "be" else "notBe"} $modifier"
+        is MemberConditionExpr.HaveModifier -> dslMethodName
         is MemberConditionExpr.HaveName -> "${if (required) "haveName" else "notHaveName"}($name)"
-        is MemberConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "notHaveNameMatching"}($pattern)"
+        is MemberConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
         is MemberConditionExpr.And -> "(${left.display()} AND ${right.display()})"
         is MemberConditionExpr.Or -> "(${left.display()} OR ${right.display()})"
     }

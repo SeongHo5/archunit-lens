@@ -1,20 +1,26 @@
 package io.github.archunitlens.rules.evaluator
 
+import com.intellij.openapi.components.service
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ArchRuleParser
+import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSource
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ClassConventionRule
-import io.github.archunitlens.rules.ClassMetaAnnotationRule
-import io.github.archunitlens.rules.ClassNameSuffixRule
-import io.github.archunitlens.rules.InterfaceNamingRule
+import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
-import io.github.archunitlens.rules.MethodMetaAnnotationRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
+import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
+import io.github.archunitlens.unresolvedSourcePointer
 
 class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -29,7 +35,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule application_should_not_depend_on_adapters =
                             noClasses().that().resideInAnyPackage("..application..", "..domain..")
@@ -38,9 +44,10 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(ClassSubjectEvaluator.appliesToPackage(rule, "com.example.application.order"))
-        assertTrue(ClassSubjectEvaluator.appliesToPackage(rule, "com.example.domain.order"))
-        assertFalse(ClassSubjectEvaluator.appliesToPackage(rule, "com.example.presentation"))
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(listOf(rule.ruleName), service.rulesForPackage("com.example.application.order").map { it.ruleName })
+        assertEquals(listOf(rule.ruleName), service.rulesForPackage("com.example.domain.order").map { it.ruleName })
+        assertTrue(service.rulesForPackage("com.example.presentation").isEmpty())
         assertEquals("..adapter..", ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, "com.example.adapter"))
         assertEquals("..infrastructure..", ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, "com.example.infrastructure"))
         assertNull(ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, "com.example.domain"))
@@ -56,27 +63,27 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        val suffixRule = parseRule<ClassNameSuffixRule>(
+        val suffixRule = parseRule<ClassConventionRule>(
             """
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule services_should_end_with_service =
                             classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
                 }
             """.trimIndent(),
         )
-        val interfaceRule = parseRule<InterfaceNamingRule>(
+        val interfaceRule = parseRule<ClassConventionRule>(
             """
                 import com.example.QueryMapper;
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule query_mappers_should_be_interfaces =
                             classes().that().haveSimpleNameEndingWith("QueryMapper")
@@ -98,21 +105,27 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             "package com.example; interface OtherQueryMapper {}",
         )
 
-        assertTrue(ClassSubjectEvaluator.isMissingRequiredSuffix(badService, suffixRule))
-        assertFalse(ClassSubjectEvaluator.isMissingInterface(goodMapper))
-        assertFalse(ClassSubjectEvaluator.isMissingAssignableType(goodMapper, interfaceRule))
-        assertTrue(ClassSubjectEvaluator.isMissingAssignableType(badMapper, interfaceRule))
+        assertTrue(ClassSubjectEvaluator.matches(suffixRule, badService, "com.example.service"))
+        assertEquals(
+            listOf(ClassConditionViolation.MissingSuffix("Service")),
+            ClassSubjectEvaluator.violations(suffixRule, badService, "com.example.service"),
+        )
+        assertEquals(emptyList<ClassConditionViolation>(), ClassSubjectEvaluator.violations(interfaceRule, goodMapper, "com.example"))
+        assertEquals(
+            listOf(ClassConditionViolation.MissingAssignableType("com.example.QueryMapper")),
+            ClassSubjectEvaluator.violations(interfaceRule, badMapper, "com.example"),
+        )
     }
 
     fun testEvaluatesClassMetaAnnotationConditionRecursively() {
         addMetaAnnotationGraph()
-        val rule = parseRule<ClassMetaAnnotationRule>(
+        val rule = parseRule<ClassConventionRule>(
             """
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule interface_proxy_annotations_are_forbidden =
                             classes().that().areInterfaces().should().notBeMetaAnnotatedWith("com.example.Proxy");
@@ -137,20 +150,26 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
+        assertEquals(ConditionExpr.BeMetaAnnotatedWith("com.example.Proxy", required = false), rule.condition)
+        assertEquals(
+            listOf(ClassConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")),
+            ClassSubjectEvaluator.violations(rule, gateway, "com.example"),
+        )
+        // The convention reporter anchors the warning on each annotation that this fact proves.
         assertMetaAnnotationResults(gateway.modifierList!!.annotations) { annotation ->
-            ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule)
+            MetaAnnotationFacts.matches(annotation, "com.example.Proxy") == true
         }
     }
 
     fun testEvaluatesMethodMetaAnnotationConditionRecursively() {
         addMetaAnnotationGraph()
-        val rule = parseRule<MethodMetaAnnotationRule>(
+        val rule = parseRule<MemberConventionRule>(
             """
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule interface_method_proxy_annotations_are_forbidden =
                             methods().that().areDeclaredInClassesThat().areInterfaces()
@@ -177,8 +196,14 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
+        assertEquals(MemberConditionExpr.BeAnnotatedWith("com.example.Proxy", metaAnnotated = true, required = false), rule.condition)
+        assertEquals(
+            listOf(MemberConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")),
+            MemberSubjectEvaluator.violations(rule, gateway.methods.single()),
+        )
+        // The convention reporter anchors the warning on each annotation that this fact proves.
         assertMetaAnnotationResults(gateway.methods.single().modifierList.annotations) { annotation ->
-            ClassSubjectEvaluator.isForbiddenMetaAnnotation(annotation, rule)
+            MetaAnnotationFacts.matches(annotation, "com.example.Proxy") == true
         }
     }
 
@@ -267,7 +292,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_query_methods = noMethods().that()
                             .areDeclaredInClassesThat().implement(com.example.QueryModel.class)
                             .should().bePublic();
@@ -433,10 +458,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         addAnnotation("Transactional")
         addAnnotation("ComposedTransactional", "@com.example.Transactional")
         addAnnotation("DeepComposedTransactional", "@com.example.ComposedTransactional")
-        myFixture.addFileToProject(
-            "src/test/java/com/tngtech/archunit/core/domain/JavaModifier.java",
-            "package com.tngtech.archunit.core.domain; public enum JavaModifier { FINAL }",
-        )
+        myFixture.addArchUnitJavaModifierDeclaration()
         val directlyAnnotatedClass = addJavaClass(
             "src/test/java/com/example/DirectlyAnnotatedClass.java",
             "package com.example; @com.example.Transactional public class DirectlyAnnotatedClass {}",
@@ -498,6 +520,95 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         )
     }
 
+    fun testNegativeRuleReportsTheClassesThatSatisfyItsCondition() {
+        addAnnotation("Forbidden")
+        val annotatedService = addJavaClass(
+            "src/test/java/com/example/negative/AnnotatedService.java",
+            "package com.example.negative; @com.example.Forbidden class AnnotatedService {}",
+        )
+        val annotatedHandler = addJavaClass(
+            "src/test/java/com/example/negative/AnnotatedHandler.java",
+            "package com.example.negative; @com.example.Forbidden class AnnotatedHandler {}",
+        )
+        val plainService = addJavaClass(
+            "src/test/java/com/example/negative/PlainService.java",
+            "package com.example.negative; class PlainService {}",
+        )
+        val annotated = ConditionExpr.BeAnnotatedWith("com.example.Forbidden", required = true)
+        val service = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true)
+        val forbiddenAnnotation = ClassConditionViolation.ForbiddenAnnotation("com.example.Forbidden")
+        val forbiddenSuffix = ClassConditionViolation.ForbiddenSuffix("Service")
+
+        val single = negativeRule(annotated)
+        assertEquals(listOf(forbiddenAnnotation), negativeViolations(single, annotatedService))
+        assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(single, plainService))
+
+        // noClasses().should().a().orShould().b() forbids every class that satisfies either condition.
+        val either = negativeRule(ConditionExpr.Or(annotated, service))
+        assertEquals(listOf(forbiddenAnnotation, forbiddenSuffix), negativeViolations(either, annotatedService))
+        assertEquals(listOf(forbiddenAnnotation), negativeViolations(either, annotatedHandler))
+        assertEquals(listOf(forbiddenSuffix), negativeViolations(either, plainService))
+
+        // noClasses().should().a().andShould().b() forbids only the classes that satisfy both conditions.
+        val both = negativeRule(ConditionExpr.And(annotated, service))
+        assertEquals(listOf(forbiddenAnnotation, forbiddenSuffix), negativeViolations(both, annotatedService))
+        assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(both, annotatedHandler))
+        assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(both, plainService))
+
+        // An access leaf is evaluated per access, so the class evaluator has nothing to report for it.
+        val access = negativeRule(ConditionExpr.Or(annotated, ConditionExpr.CallMethod("com.example.Util", "reset", emptyList())))
+        assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(access, annotatedService))
+    }
+
+    /**
+     * `@Missing` does not resolve but may be `com.example.Missing`, so whether a class is annotated with it is unknown.
+     * A conjunction is still violated by a conjunct that is definitely violated, and a disjunction is satisfied by a
+     * disjunct that is definitely satisfied; otherwise an unknown conjunct or disjunct leaves the class without verdict.
+     */
+    fun testUnknownConjunctOrDisjunctKeepsTheDefiniteVerdictOfTheOtherSide() {
+        val order = addJavaClass(
+            "src/test/java/com/example/unknown/Order.java",
+            "package com.example.unknown; @Missing class Order {}",
+        )
+        val orderService = addJavaClass(
+            "src/test/java/com/example/unknown/OrderService.java",
+            "package com.example.unknown; @Missing class OrderService {}",
+        )
+        val unknownAnnotation = ConditionExpr.BeAnnotatedWith("com.example.Missing", required = false)
+        val service = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true)
+        val missingSuffix = ClassConditionViolation.MissingSuffix("Service")
+
+        val conjunction = positiveRule(ConditionExpr.And(unknownAnnotation, service))
+        assertEquals(listOf(missingSuffix), ClassSubjectEvaluator.violations(conjunction, order, "com.example.unknown"))
+        assertEquals(emptyList<ClassConditionViolation>(), ClassSubjectEvaluator.violations(conjunction, orderService, "com.example.unknown"))
+
+        val disjunction = positiveRule(ConditionExpr.Or(unknownAnnotation, service))
+        assertEquals(emptyList<ClassConditionViolation>(), ClassSubjectEvaluator.violations(disjunction, order, "com.example.unknown"))
+        assertEquals(emptyList<ClassConditionViolation>(), ClassSubjectEvaluator.violations(disjunction, orderService, "com.example.unknown"))
+        val definite = positiveRule(ConditionExpr.Or(ConditionExpr.BeInterfaces(required = true), service))
+        assertEquals(
+            listOf(ClassConditionViolation.MustBeInterface, missingSuffix),
+            ClassSubjectEvaluator.violations(definite, order, "com.example.unknown"),
+        )
+    }
+
+    private fun positiveRule(condition: ConditionExpr) = ClassConventionRule(
+        id = RuleId(null, RuleMemberKind.FIELD, "classes"),
+        predicate = PredicateExpr.All,
+        condition = condition,
+        sourcePointer = unresolvedSourcePointer(),
+    )
+
+    private fun negativeRule(condition: ConditionExpr) = ClassConventionRule(
+        id = RuleId(null, RuleMemberKind.FIELD, "no_classes"),
+        predicate = PredicateExpr.All,
+        condition = condition,
+        sourcePointer = unresolvedSourcePointer(),
+        polarity = RulePolarity.NEGATIVE,
+    )
+
+    private fun negativeViolations(rule: ClassConventionRule, aClass: PsiClass): List<ClassConditionViolation> = ClassSubjectEvaluator.violations(rule, aClass, "com.example.negative")
+
     private fun assertCondition(
         condition: String,
         compliant: com.intellij.psi.PsiClass,
@@ -532,7 +643,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         import com.tngtech.archunit.junit.ArchTest;
         import com.tngtech.archunit.lang.ArchRule;
         import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-        class ArchitectureRules {
+        @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
             @ArchTest static final ArchRule rule = classes().that().$predicate.should().$condition;
         }
     """.trimIndent()
@@ -546,7 +657,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         val file = configureJava(code)
         val sources = ArchRuleSourceFinder.findInFile(file)
         assertEquals(1, sources.size)
-        return sources.single()
+        return sources.single() as ArchRuleSource
     }
 
     private fun configureJava(code: String): PsiFile = myFixture.configureByText("ArchitectureRules.java", code)
