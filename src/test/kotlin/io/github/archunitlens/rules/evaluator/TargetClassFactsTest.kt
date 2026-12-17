@@ -301,6 +301,8 @@ class TargetClassFactsTest : BasePlatformTestCase() {
         override fun methodTarget(): DslRead<CodeAccessTarget> = error("no class predicate reads an access target")
 
         override fun constructorTarget(): DslRead<CodeAccessTarget> = error("no class predicate reads an access target")
+
+        override fun parameterTypes(): DslRead<List<String>> = error("no class predicate reads parameter types")
     }
 }
 

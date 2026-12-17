@@ -258,22 +258,64 @@ internal val ConditionExpr.isCodeAccessLeaf: Boolean
     get() = this is ConditionExpr.AccessField || this is ConditionExpr.CallMethod || this is ConditionExpr.CallConstructor
 
 /**
- * Statically evaluable selector facts for positive method and constructor subjects.
+ * Statically evaluable selector facts of a member rule: facts of the declaration of the member itself, and the class
+ * predicates of its declaring class. A flag named `required` is `false` for the negated DSL method, such as
+ * `areNotPublic()` or `doNotHaveName(...)`. Type names are JVM binary names; a raw type is the erasure of the declared
+ * type, as ArchUnit reads it from the class file.
  */
 sealed interface MemberPredicateExpr {
     data object All : MemberPredicateExpr
     data class IsAnnotatedWith(
         val qualifiedName: String,
         val metaAnnotated: Boolean,
+        val required: Boolean = true,
     ) : MemberPredicateExpr
 
     data class DeclaredInClasses(val predicate: PredicateExpr) : MemberPredicateExpr
+
+    /** `areDeclaredIn(...)`: the declaring class of the member is [qualifiedName]. */
+    data class DeclaredIn(val qualifiedName: String, val required: Boolean) : MemberPredicateExpr
+
+    /**
+     * `arePublic()`, `areStatic()`, `areNotFinal()`, and the like: [modifier] is a Java keyword or `package-private`, the
+     * absence of `public`, `protected`, and `private`.
+     */
+    data class HaveModifier(val modifier: String, val required: Boolean) : MemberPredicateExpr {
+        /** The DSL method, such as `arePackagePrivate` or `areNotStatic`. */
+        val dslMethodName: String
+            get() = (if (required) "are" else "areNot") + modifier.split('-').joinToString("") { it.replaceFirstChar(Char::uppercase) }
+    }
+
+    /** `haveName(...)`: the name ArchUnit reads, which is `<init>` for every constructor. */
+    data class HaveName(val name: String, val required: Boolean) : MemberPredicateExpr
+
+    data class HaveNameMatching(val pattern: String, val required: Boolean) : MemberPredicateExpr {
+        internal val compiledPattern = Regex(pattern)
+    }
+
+    data class HaveNameStartingWith(val prefix: String, val required: Boolean) : MemberPredicateExpr
+
+    data class HaveNameContaining(val infix: String, val required: Boolean) : MemberPredicateExpr
+
+    data class HaveNameEndingWith(val suffix: String, val required: Boolean) : MemberPredicateExpr
+
+    /** `haveRawReturnType(...)` of a method or constructor; the raw return type of a constructor is `void`. */
+    data class HaveRawReturnType(val qualifiedName: String, val required: Boolean) : MemberPredicateExpr
+
+    /**
+     * `haveRawParameterTypes(...)` of a method or constructor, as the JVM descriptor lists them; [qualifiedNames] are
+     * primitive keywords, binary names, or an element name followed by `[]` per array dimension.
+     */
+    data class HaveRawParameterTypes(val qualifiedNames: List<String>, val required: Boolean) : MemberPredicateExpr
+
+    /** `haveRawType(...)` of a field. */
+    data class HaveRawType(val qualifiedName: String, val required: Boolean) : MemberPredicateExpr
     data class And(val left: MemberPredicateExpr, val right: MemberPredicateExpr) : MemberPredicateExpr
     data class Or(val left: MemberPredicateExpr, val right: MemberPredicateExpr) : MemberPredicateExpr
 }
 
 /**
- * Statically evaluable declaration conditions for positive member subjects.
+ * Statically evaluable declaration conditions of a member rule. [MemberPredicateExpr] reads the same declaration facts.
  */
 sealed interface MemberConditionExpr {
     data object BePrivate : MemberConditionExpr

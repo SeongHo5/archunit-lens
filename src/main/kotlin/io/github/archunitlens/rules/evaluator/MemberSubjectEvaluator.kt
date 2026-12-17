@@ -1,7 +1,6 @@
 package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.PsiClass
-import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
@@ -13,7 +12,6 @@ import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
-import io.github.archunitlens.rules.jvmBinaryName
 import java.util.IdentityHashMap
 
 internal sealed interface MemberConditionViolation {
@@ -165,10 +163,27 @@ internal object MemberSubjectEvaluator {
         trace: EvaluationTrace?,
     ): Boolean? = when (predicate) {
         MemberPredicateExpr.All -> true
-        is MemberPredicateExpr.IsAnnotatedWith -> member.annotationMatch(predicate.qualifiedName, predicate.metaAnnotated, annotations)
+        is MemberPredicateExpr.IsAnnotatedWith ->
+            member.annotationMatch(predicate.qualifiedName, predicate.metaAnnotated, annotations).holds(predicate.required)
         is MemberPredicateExpr.DeclaredInClasses -> member.containingClass?.let {
             classPredicateEvaluator(it, packageName, predicate.predicate)
         }
+        is MemberPredicateExpr.DeclaredIn ->
+            MemberDeclarationFacts.declaringClassName(member)?.let { it == predicate.qualifiedName }.holds(predicate.required)
+        is MemberPredicateExpr.HaveModifier -> MemberDeclarationFacts.hasModifier(member, predicate.modifier) == predicate.required
+        is MemberPredicateExpr.HaveName -> MemberDeclarationFacts.name(member)?.let { it == predicate.name }.holds(predicate.required)
+        is MemberPredicateExpr.HaveNameMatching ->
+            MemberDeclarationFacts.name(member)?.let(predicate.compiledPattern::matches).holds(predicate.required)
+        is MemberPredicateExpr.HaveNameStartingWith ->
+            MemberDeclarationFacts.name(member)?.startsWith(predicate.prefix).holds(predicate.required)
+        is MemberPredicateExpr.HaveNameContaining -> MemberDeclarationFacts.name(member)?.contains(predicate.infix).holds(predicate.required)
+        is MemberPredicateExpr.HaveNameEndingWith -> MemberDeclarationFacts.name(member)?.endsWith(predicate.suffix).holds(predicate.required)
+        is MemberPredicateExpr.HaveRawReturnType ->
+            MemberDeclarationFacts.hasRawReturnType(member, predicate.qualifiedName).holds(predicate.required)
+        is MemberPredicateExpr.HaveRawParameterTypes ->
+            rawParameterTypesEqual(member, predicate.qualifiedNames).holds(predicate.required)
+        is MemberPredicateExpr.HaveRawType ->
+            MemberDeclarationFacts.rawFieldType(member)?.let { it == predicate.qualifiedName }.holds(predicate.required)
         is MemberPredicateExpr.And -> combineBoolean(
             evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator, annotations, trace),
             evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator, annotations, trace),
@@ -201,13 +216,13 @@ internal object MemberSubjectEvaluator {
         trace: EvaluationTrace?,
     ): ConditionResult? {
         return when (condition) {
-            MemberConditionExpr.BePrivate -> modifierResult(member, PsiModifier.PRIVATE, true, MemberConditionViolation.MustBePrivate)
-            MemberConditionExpr.BeStatic -> modifierResult(member, PsiModifier.STATIC, true, MemberConditionViolation.MustBeStatic)
+            MemberConditionExpr.BePrivate -> modifierResult(member, PsiModifier.PRIVATE, MemberConditionViolation.MustBePrivate)
+            MemberConditionExpr.BeStatic -> modifierResult(member, PsiModifier.STATIC, MemberConditionViolation.MustBeStatic)
             is MemberConditionExpr.HaveRawReturnType -> {
-                val returnType = (member as? PsiMethod)?.returnType ?: return null
-                val resolved = (returnType as? PsiClassType)?.rawType()?.resolve()?.jvmBinaryName
-                if (returnType is PsiClassType && resolved == null) return null
-                conditionResult(resolved == condition.qualifiedName, MemberConditionViolation.WrongRawReturnType(condition.qualifiedName))
+                // Only method rows take this condition; a field or a constructor leaves it undecided.
+                if (member !is PsiMethod || member.isConstructor) return null
+                val matches = MemberDeclarationFacts.hasRawReturnType(member, condition.qualifiedName) ?: return null
+                conditionResult(matches, MemberConditionViolation.WrongRawReturnType(condition.qualifiedName))
             }
             is MemberConditionExpr.BeAnnotatedWith -> {
                 val matches = member.annotationMatch(condition.qualifiedName, condition.metaAnnotated, annotations) ?: return null
@@ -221,22 +236,18 @@ internal object MemberSubjectEvaluator {
                 )
             }
             is MemberConditionExpr.HaveModifier -> {
-                val present = if (condition.modifier == "package-private") {
-                    listOf(PsiModifier.PUBLIC, PsiModifier.PROTECTED, PsiModifier.PRIVATE).none(member::hasModifierProperty)
-                } else {
-                    member.hasModifierProperty(condition.modifier)
-                }
+                val present = MemberDeclarationFacts.hasModifier(member, condition.modifier)
                 conditionResult(
                     present == condition.required,
                     if (condition.required) MemberConditionViolation.RequiredModifier(condition.modifier) else MemberConditionViolation.ForbiddenModifier(condition.modifier),
                 )
             }
             is MemberConditionExpr.HaveName -> conditionResult(
-                (member.name == condition.name) == condition.required,
+                (MemberDeclarationFacts.name(member) == condition.name) == condition.required,
                 if (condition.required) MemberConditionViolation.RequiredName(condition.name) else MemberConditionViolation.ForbiddenName(condition.name),
             )
             is MemberConditionExpr.HaveNameMatching -> {
-                val matches = condition.compiledPattern.matches(member.name ?: return null)
+                val matches = condition.compiledPattern.matches(MemberDeclarationFacts.name(member) ?: return null)
                 conditionResult(
                     matches == condition.required,
                     if (condition.required) MemberConditionViolation.RequiredNamePattern(condition.pattern) else MemberConditionViolation.ForbiddenNamePattern(condition.pattern),
@@ -253,7 +264,21 @@ internal object MemberSubjectEvaluator {
         }
     }
 
-    private fun modifierResult(member: PsiMember, modifier: String, required: Boolean, violation: MemberConditionViolation) = conditionResult(member.hasModifierProperty(modifier) == required, violation)
+    private fun modifierResult(member: PsiMember, modifier: String, violation: MemberConditionViolation) = conditionResult(MemberDeclarationFacts.hasModifier(member, modifier), violation)
+
+    /** Whether this three-valued fact is [required]; `null` stays `null`. */
+    private fun Boolean?.holds(required: Boolean): Boolean? = this?.let { it == required }
+
+    /**
+     * Whether the raw parameter types of [member] are [expected]: `false` as soon as the count or a resolved type differs,
+     * `null` when a type does not resolve or the descriptor has parameters that the source does not show.
+     */
+    private fun rawParameterTypesEqual(member: PsiMember, expected: List<String>): Boolean? {
+        val actual = MemberDeclarationFacts.rawParameterTypes(member) ?: return null
+        if (actual.size != expected.size) return false
+        if (actual.zip(expected).any { (type, name) -> type != null && type != name }) return false
+        return if (actual.any { it == null }) null else true
+    }
 
     private fun conditionResult(satisfied: Boolean, violation: MemberConditionViolation): ConditionResult = ConditionResult(satisfied, if (satisfied) emptyList() else listOf(violation))
 

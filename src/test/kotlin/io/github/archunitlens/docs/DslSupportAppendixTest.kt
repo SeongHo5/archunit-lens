@@ -12,6 +12,7 @@ import io.github.archunitlens.rules.MEMBER_DECLARING_CLASS_PREDICATE_LEAVES
 import io.github.archunitlens.rules.MEMBER_ENTRY_POINTS
 import io.github.archunitlens.rules.MEMBER_PREDICATE_LEAVES
 import io.github.archunitlens.rules.MEMBER_SUBJECTS
+import io.github.archunitlens.rules.MemberEntryPoint
 import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SubjectForm
@@ -173,6 +174,9 @@ class DslSupportAppendixTest {
             val description: String,
         )
 
+        /** Initialized before [POSITIONS], whose declaring-class description lists the entry points in this order. */
+        private val ENTRY_POINT_ORDER = compareBy<MemberEntryPoint>({ MEMBER_SUBJECTS.indexOf(it.subject) }, { it.polarity.ordinal })
+
         internal val POSITIONS: List<AppendixPosition> = listOf(
             AppendixPosition(
                 CLASS_PREDICATE_LEAVES,
@@ -202,7 +206,8 @@ class DslSupportAppendixTest {
                 MEMBER_DECLARING_CLASS_PREDICATE_LEAVES,
                 "Class predicates after `areDeclaredInClassesThat()`",
                 "Predicates on the declaring class in a member rule such as `methods().that().areDeclaredInClassesThat()`. " +
-                    "A positive rule starts with a subject such as `methods()` or `fields()`, a negative rule with `noMethods()` or `noFields()`.",
+                    "The rules of every subject of the member tables below take them: ${entryPointList()}; a member rule " +
+                    "with another subject, such as `fields()`, stays metadata only.",
             ),
             AppendixPosition(
                 MEMBER_PREDICATE_LEAVES,
@@ -252,7 +257,10 @@ class DslSupportAppendixTest {
         /** The member entry points that take [leaf], by subject in the order of [MEMBER_SUBJECTS], positive first. */
         private fun entryPointsOf(leaf: DslLeaf<*, *>) = MEMBER_ENTRY_POINTS
             .filter { it.takes(leaf) }
-            .sortedWith(compareBy({ MEMBER_SUBJECTS.indexOf(it.subject) }, { it.polarity.ordinal }))
+            .sortedWith(ENTRY_POINT_ORDER)
+
+        /** Every member entry point, as the Subjects column writes them, in its order. */
+        private fun entryPointList(): String = MEMBER_ENTRY_POINTS.sortedWith(ENTRY_POINT_ORDER).joinToString(", ") { "`${it.name}()`" }
 
         /** The argument kind in words. The `when` is exhaustive, so a new kind of [DslArguments] fails to compile here. */
         private fun arguments(arguments: DslArguments<*>): String = when (arguments) {
@@ -265,6 +273,7 @@ class DslSupportAppendixTest {
             DslArguments.OwnerAndName -> "owner class, field name"
             DslArguments.MethodTarget -> "owner class, method name, parameter classes"
             DslArguments.ConstructorTarget -> "owner class, parameter classes"
+            DslArguments.ParameterTypes -> "parameter classes (one class literal per parameter)"
         }
 
         private fun mustResolve(arguments: DslArguments<*>): String = when (arguments) {
@@ -274,6 +283,7 @@ class DslSupportAppendixTest {
                 TypeLookup.RESOLVED_INTERFACE -> "yes (an interface on the class path)"
             }
             DslArguments.OwnerAndName, DslArguments.MethodTarget, DslArguments.ConstructorTarget -> "yes (the owner must be a class)"
+            DslArguments.ParameterTypes -> "yes (each class literal)"
             else -> "n/a"
         }
 

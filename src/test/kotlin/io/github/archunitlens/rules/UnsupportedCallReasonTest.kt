@@ -66,7 +66,7 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
                 "classes().should().dependOnClassesThat().resideInAPackage(\"..infra..\")" to call("dependOnClassesThat", 2, UNSUPPORTED_POLARITY)
                 ),
             "class_predicate_in_member_rule" to (
-                "methods().that().haveNameMatching(\"get.*\").should().beStatic()" to call("haveNameMatching", 2, UNSUPPORTED_AT_POSITION)
+                "methods().that().areInterfaces().should().beStatic()" to call("areInterfaces", 2, UNSUPPORTED_AT_POSITION)
                 ),
             "no_should" to ("classes().that().areInterfaces()" to call("areInterfaces", 2, INCOMPLETE_CHAIN)),
             "no_classes_two_conditions" to (
@@ -74,9 +74,8 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
                     call("andShould", 3, UNSUPPORTED_COMBINATION)
                 ),
             "constructors_be_static" to ("constructors().should().beStatic()" to call("beStatic", 2, UNSUPPORTED_FOR_SUBJECT)),
-            "declaring_class_twice" to (
-                "methods().that().areDeclaredInClassesThat().areInterfaces().and().areDeclaredInClassesThat().areEnums().should().beStatic()" to
-                    call("areDeclaredInClassesThat", 5, UNSUPPORTED_COMBINATION)
+            "member_selector_two_connectives" to (
+                "methods().that().arePublic().and().or().areStatic().should().beStatic()" to call("or", 4, UNSUPPORTED_COMBINATION)
                 ),
             "positive_code_access" to ("classes().should().accessField(Base.class, \"x\")" to call("accessField", 2, UNSUPPORTED_POLARITY)),
             "no_classes_meta_annotation" to ("noClasses().should().notBeMetaAnnotatedWith(Marker.class)" to call("notBeMetaAnnotatedWith", 2, UNSUPPORTED_POLARITY)),

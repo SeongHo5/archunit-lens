@@ -98,8 +98,20 @@ internal fun ConditionExpr.CallConstructor.dslTarget(): String = "$ownerQualifie
 /** The DSL notation of this member predicate. */
 internal fun MemberPredicateExpr.dslText(): String = when (this) {
     MemberPredicateExpr.All -> "all"
-    is MemberPredicateExpr.IsAnnotatedWith -> dslCall(if (metaAnnotated) "areMetaAnnotatedWith" else "areAnnotatedWith", qualifiedName)
+    is MemberPredicateExpr.IsAnnotatedWith ->
+        dslCall((if (required) "are" else "areNot") + (if (metaAnnotated) "MetaAnnotatedWith" else "AnnotatedWith"), qualifiedName)
     is MemberPredicateExpr.DeclaredInClasses -> dslCall("areDeclaredInClassesThat", predicate.dslText())
+    is MemberPredicateExpr.DeclaredIn -> dslCall(if (required) "areDeclaredIn" else "areNotDeclaredIn", qualifiedName)
+    is MemberPredicateExpr.HaveModifier -> dslMethodName
+    is MemberPredicateExpr.HaveName -> dslCall(if (required) "haveName" else "doNotHaveName", name)
+    is MemberPredicateExpr.HaveNameMatching -> dslCall(if (required) "haveNameMatching" else "haveNameNotMatching", pattern)
+    is MemberPredicateExpr.HaveNameStartingWith -> dslCall(if (required) "haveNameStartingWith" else "haveNameNotStartingWith", prefix)
+    is MemberPredicateExpr.HaveNameContaining -> dslCall(if (required) "haveNameContaining" else "haveNameNotContaining", infix)
+    is MemberPredicateExpr.HaveNameEndingWith -> dslCall(if (required) "haveNameEndingWith" else "haveNameNotEndingWith", suffix)
+    is MemberPredicateExpr.HaveRawReturnType -> dslCall(if (required) "haveRawReturnType" else "doNotHaveRawReturnType", qualifiedName)
+    is MemberPredicateExpr.HaveRawParameterTypes ->
+        dslCall(if (required) "haveRawParameterTypes" else "doNotHaveRawParameterTypes", qualifiedNames)
+    is MemberPredicateExpr.HaveRawType -> dslCall(if (required) "haveRawType" else "doNotHaveRawType", qualifiedName)
     is MemberPredicateExpr.And -> joined(left.dslText(), DSL_AND, right.dslText())
     is MemberPredicateExpr.Or -> joined(left.dslText(), DSL_OR, right.dslText())
 }
@@ -258,8 +270,24 @@ internal fun ConditionExpr.archUnitText(): String? = when (this) {
 /** ArchUnit's wording of this member predicate, as it follows `methods that`; `null` when the oracle does not pin it. */
 internal fun MemberPredicateExpr.archUnitText(): String? = when (this) {
     MemberPredicateExpr.All -> null
-    is MemberPredicateExpr.IsAnnotatedWith -> "are ${if (metaAnnotated) "meta-annotated" else "annotated"} with ${annotationName(qualifiedName)}"
+    is MemberPredicateExpr.IsAnnotatedWith ->
+        "are ${not(required)}${if (metaAnnotated) "meta-annotated" else "annotated"} with ${annotationName(qualifiedName)}"
     is MemberPredicateExpr.DeclaredInClasses -> predicate.archUnitText()?.let { "are declared in classes that $it" }
+    is MemberPredicateExpr.DeclaredIn -> "are ${not(required)}declared in $qualifiedName"
+    is MemberPredicateExpr.HaveModifier -> "are ${not(required)}${modifier.replace('-', ' ')}"
+    is MemberPredicateExpr.HaveName -> "${doNot(required)}have name ${quoted(name)}"
+    is MemberPredicateExpr.HaveNameMatching -> "have name ${not(required)}matching ${quoted(pattern)}"
+    is MemberPredicateExpr.HaveNameStartingWith -> "have name ${not(required)}starting with ${quoted(prefix)}"
+    is MemberPredicateExpr.HaveNameContaining -> "have name ${not(required)}containing ${quoted(infix)}"
+    is MemberPredicateExpr.HaveNameEndingWith -> "have name ${not(required)}ending with ${quoted(suffix)}"
+    is MemberPredicateExpr.HaveRawReturnType -> "${doNot(required)}have raw return type $qualifiedName"
+    // ArchUnit writes the class literal of an array type by its JVM name, such as `[Ljava.lang.String;`.
+    is MemberPredicateExpr.HaveRawParameterTypes -> if (qualifiedNames.any { it.endsWith("[]") }) {
+        null
+    } else {
+        "${doNot(required)}have raw parameter types [${qualifiedNames.joinToString()}]"
+    }
+    is MemberPredicateExpr.HaveRawType -> "${doNot(required)}have raw type $qualifiedName"
     is MemberPredicateExpr.And -> archUnitJoined(left.archUnitText(), "and", right.archUnitText())
     is MemberPredicateExpr.Or -> archUnitJoined(left.archUnitText(), "or", right.archUnitText())
 }

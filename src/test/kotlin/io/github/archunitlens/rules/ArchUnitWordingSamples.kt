@@ -82,7 +82,19 @@ internal object ArchUnitWordingSamples {
 
     val memberPredicates: List<MemberPredicateExpr> = buildList {
         add(MemberPredicateExpr.All)
-        listOf(true, false).forEach { add(MemberPredicateExpr.IsAnnotatedWith(TYPE, metaAnnotated = it)) }
+        listOf(true, false).forEach { required ->
+            listOf(true, false).forEach { add(MemberPredicateExpr.IsAnnotatedWith(TYPE, metaAnnotated = it, required = required)) }
+            listOf("public", "protected", "package-private", "private", "static", "final").forEach { add(MemberPredicateExpr.HaveModifier(it, required)) }
+            add(MemberPredicateExpr.HaveName("id", required))
+            add(MemberPredicateExpr.HaveNameMatching("get.*", required))
+            add(MemberPredicateExpr.HaveNameStartingWith("get", required))
+            add(MemberPredicateExpr.HaveNameContaining("et", required))
+            add(MemberPredicateExpr.HaveNameEndingWith("Id", required))
+            add(MemberPredicateExpr.HaveRawReturnType(TYPE, required))
+            add(MemberPredicateExpr.HaveRawParameterTypes(listOf(TYPE, "int"), required))
+            add(MemberPredicateExpr.HaveRawType(TYPE, required))
+            add(MemberPredicateExpr.DeclaredIn(TYPE, required))
+        }
         add(MemberPredicateExpr.DeclaredInClasses(PredicateExpr.AreInterfaces(true)))
         add(MemberPredicateExpr.And(MemberPredicateExpr.IsAnnotatedWith(TYPE, false), MemberPredicateExpr.IsAnnotatedWith(TYPE, true)))
         add(MemberPredicateExpr.Or(MemberPredicateExpr.IsAnnotatedWith(TYPE, false), MemberPredicateExpr.IsAnnotatedWith(TYPE, true)))
@@ -98,7 +110,7 @@ internal object ArchUnitWordingSamples {
             add(MemberConditionExpr.HaveName("id", required))
         }
         // The parser builds no `haveNameNotMatching` member condition.
-        add(MemberConditionExpr.HaveNameMatching("get.*", required = true))
+        listOf(true, false).forEach { add(MemberConditionExpr.HaveNameMatching("get.*", required = it)) }
         add(MemberConditionExpr.And(MemberConditionExpr.BePrivate, MemberConditionExpr.BeStatic))
         add(MemberConditionExpr.Or(MemberConditionExpr.BePrivate, MemberConditionExpr.BeStatic))
     }
@@ -162,7 +174,8 @@ internal object ArchUnitWordingSamples {
                     field.type == ClassVisibility::class.java ||
                     field.type == DependencyKind::class.java ||
                     field.type == DependencyMode::class.java ||
-                    (node is MemberConditionExpr.HaveModifier && field.name == "modifier")
+                    (node is MemberConditionExpr.HaveModifier && field.name == "modifier") ||
+                    (node is MemberPredicateExpr.HaveModifier && field.name == "modifier")
             }
             .sortedBy { it.name }
             .joinToString { field ->

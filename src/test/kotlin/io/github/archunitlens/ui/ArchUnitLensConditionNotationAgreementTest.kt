@@ -301,6 +301,17 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
             MemberPredicateExpr.DeclaredInClasses(PredicateExpr.ResideInPackages(listOf("..a.."))),
             MemberPredicateExpr.And(MemberPredicateExpr.All, MemberPredicateExpr.IsAnnotatedWith("com.example.Marker", metaAnnotated = false)),
             MemberPredicateExpr.Or(MemberPredicateExpr.DeclaredInClasses(PredicateExpr.AreInterfaces(true)), MemberPredicateExpr.All),
+            MemberPredicateExpr.IsAnnotatedWith("com.example.Marker", metaAnnotated = true, required = false),
+            MemberPredicateExpr.DeclaredIn("com.example.Dto", required = true),
+            MemberPredicateExpr.HaveModifier("package-private", required = false),
+            MemberPredicateExpr.HaveName("x", required = false),
+            MemberPredicateExpr.HaveNameMatching("x.*", required = true),
+            MemberPredicateExpr.HaveNameStartingWith("x", required = false),
+            MemberPredicateExpr.HaveNameContaining("x", required = true),
+            MemberPredicateExpr.HaveNameEndingWith("x", required = false),
+            MemberPredicateExpr.HaveRawReturnType("com.example.Dto", required = true),
+            MemberPredicateExpr.HaveRawParameterTypes(listOf("int", "java.lang.String[]"), required = false),
+            MemberPredicateExpr.HaveRawType("com.example.Dto", required = true),
         )
 
         /**
