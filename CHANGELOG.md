@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Kept the warnings of `noClasses()` code access rules that combine conditions with `andShould()` correct after an edit that makes the editor re-inspect only one method, such as commenting out the only access in a method body. The warning of an access in another member of the class no longer stays after the combination is broken, and no longer disappears while the remaining accesses still violate the rule; before, both were corrected only by the next edit that re-inspected the whole file. The warnings of such a rule are now registered while the inspection visits the class that makes the accesses, also an anonymous class or an enum constant body, so each pass that re-inspects code of the class replaces all of them ([#287](https://github.com/SeongHo5/archunit-lens/issues/287)).
+
 ## [0.5.0] - 2026-12-16
 
 Minor release focused on warnings that follow the project: rules of test classes that use ArchUnit's built-in import options are now evaluated, verdicts that differ between ArchUnit and javac versions follow the versions of the project, and code that javac removes for a constant condition no longer gets warnings.
