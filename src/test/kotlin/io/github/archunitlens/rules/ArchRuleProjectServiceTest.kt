@@ -3,8 +3,18 @@ package io.github.archunitlens.rules
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
+import com.intellij.openapi.progress.EmptyProgressIndicator
+import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.openapi.progress.ProgressIndicator
+import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiField
 import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethod
+import com.intellij.psi.SmartPsiElementPointer
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.settings.ArchUnitLensSettings
@@ -14,9 +24,13 @@ import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
 import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class ArchRuleProjectServiceTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -173,6 +187,307 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
             startReaders.countDown()
             executor.shutdownNowAndAwaitTermination()
         }
+    }
+
+    fun testConcurrentLookupsOfAStaleSnapshotShareOneCollection() {
+        addArchitectureRules("ArchitectureRules.java", classSuffixRule("Controller"))
+        val service = project.service<ArchRuleProjectService>()
+        val readers = 4
+        val otherReadersWaiting = CountDownLatch(readers - 1)
+        val collections = AtomicInteger()
+        service.observeCollectionsUntilDisposed(
+            object : CollectionObserver {
+                override fun collectionStarted() {
+                    collections.incrementAndGet()
+                    // The collection goes on only once every other reader waits for it, so none of them collected first.
+                    check(otherReadersWaiting.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "The other readers did not wait for the collection" }
+                }
+
+                override fun waitingForCollection() {
+                    otherReadersWaiting.countDown()
+                }
+            },
+            testRootDisposable,
+        )
+        val executor = Executors.newFixedThreadPool(readers)
+        try {
+            val results = (1..readers)
+                .map { executor.submit<List<DiscoveredArchRule>> { readAction { service.discoveries() } } }
+                .map { it.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+
+            assertEquals(1, collections.get())
+            results.forEach { assertSame(results.first(), it) }
+            assertEquals(listOf("controller_classes_should_end_with_controller"), results.first().map { it.ruleName })
+            service.discoveries()
+            assertEquals("the shared collection was published", 1, collections.get())
+        } finally {
+            executor.shutdownNowAndAwaitTermination()
+        }
+    }
+
+    fun testCancelledCollectionLeavesWaitingLookupToCollectItself() {
+        assertWaitingLookupCollectsAfterCollectingThreadFails(ProcessCanceledException::class.java) { indicator ->
+            // What the platform does to the read action of a highlighting pass when a write action is pending.
+            indicator.cancel()
+            ProgressManager.checkCanceled()
+        }
+    }
+
+    fun testFailedCollectionLeavesWaitingLookupToCollectItself() {
+        assertWaitingLookupCollectsAfterCollectingThreadFails(IllegalStateException::class.java) {
+            throw IllegalStateException("collection failed")
+        }
+    }
+
+    /**
+     * Runs a collection on a thread with its own progress indicator and makes [fail] end it once another lookup waits for
+     * it. The failure must reach the collecting thread only, and the waiting lookup must collect and publish on its own.
+     */
+    private fun assertWaitingLookupCollectsAfterCollectingThreadFails(
+        expectedFailure: Class<out Throwable>,
+        fail: (ProgressIndicator) -> Unit,
+    ) {
+        addArchitectureRules("ArchitectureRules.java", classSuffixRule("Controller"))
+        val service = project.service<ArchRuleProjectService>()
+        val collectorIndicator = EmptyProgressIndicator()
+        val firstCollectionStarted = CountDownLatch(1)
+        val lookupWaiting = CountDownLatch(1)
+        val collections = AtomicInteger()
+        service.observeCollectionsUntilDisposed(
+            object : CollectionObserver {
+                override fun collectionStarted() {
+                    if (collections.incrementAndGet() == 1) {
+                        firstCollectionStarted.countDown()
+                        check(lookupWaiting.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "The other lookup did not wait for the collection" }
+                        fail(collectorIndicator)
+                    }
+                }
+
+                override fun waitingForCollection() {
+                    lookupWaiting.countDown()
+                }
+            },
+            testRootDisposable,
+        )
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val collector = executor.submit<List<DiscoveredArchRule>> {
+                ProgressManager.getInstance().runProcess<List<DiscoveredArchRule>>({ readAction { service.discoveries() } }, collectorIndicator)
+            }
+            assertTrue(firstCollectionStarted.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            val waiter = executor.submit<List<DiscoveredArchRule>> { readAction { service.discoveries() } }
+
+            assertEquals(listOf("controller_classes_should_end_with_controller"), waiter.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS).map { it.ruleName })
+            assertInstanceOf(collector.failure(), expectedFailure)
+            assertEquals(2, collections.get())
+            service.discoveries()
+            assertEquals("the waiting lookup published its collection", 2, collections.get())
+        } finally {
+            executor.shutdownNowAndAwaitTermination()
+        }
+    }
+
+    fun testWaitingLookupLeavesWhenItsReadActionIsCancelled() {
+        addArchitectureRules("ArchitectureRules.java", classSuffixRule("Controller"))
+        val service = project.service<ArchRuleProjectService>()
+        val collectionStarted = CountDownLatch(1)
+        val releaseCollection = CountDownLatch(1)
+        val lookupWaiting = CountDownLatch(1)
+        val collections = AtomicInteger()
+        service.observeCollectionsUntilDisposed(
+            object : CollectionObserver {
+                override fun collectionStarted() {
+                    collections.incrementAndGet()
+                    collectionStarted.countDown()
+                    check(releaseCollection.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "The collection was not released" }
+                }
+
+                override fun waitingForCollection() {
+                    lookupWaiting.countDown()
+                }
+            },
+            testRootDisposable,
+        )
+        val waiterIndicator = EmptyProgressIndicator()
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val collector = executor.submit<List<DiscoveredArchRule>> { readAction { service.discoveries() } }
+            assertTrue(collectionStarted.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            val waiter = executor.submit<List<DiscoveredArchRule>> {
+                ProgressManager.getInstance().runProcess<List<DiscoveredArchRule>>({ readAction { service.discoveries() } }, waiterIndicator)
+            }
+            assertTrue(lookupWaiting.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+
+            // A pending write action cancels the read action of a highlighting pass this way; the wait must end with it.
+            waiterIndicator.cancel()
+            assertInstanceOf(waiter.failure(), ProcessCanceledException::class.java)
+            assertFalse("the collection goes on without the cancelled lookup", collector.isDone)
+
+            releaseCollection.countDown()
+            assertEquals(listOf("controller_classes_should_end_with_controller"), collector.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS).map { it.ruleName })
+            assertEquals(1, collections.get())
+        } finally {
+            releaseCollection.countDown()
+            executor.shutdownNowAndAwaitTermination()
+        }
+    }
+
+    fun testLookupWithChangedScanExclusionsNeitherWaitsForNorKeepsTheStaleCollection() {
+        addArchitectureRules("ArchitectureRules.java", classSuffixRule("Controller"))
+        val service = project.service<ArchRuleProjectService>()
+        val settings = service<ArchUnitLensSettings>().state
+        val originalExclusions = settings.excludedPathFragments
+        val firstCollectionStarted = CountDownLatch(1)
+        val releaseFirstCollection = CountDownLatch(1)
+        val collections = AtomicInteger()
+        service.observeCollectionsUntilDisposed(
+            object : CollectionObserver {
+                override fun collectionStarted() {
+                    if (collections.incrementAndGet() == 1) {
+                        firstCollectionStarted.countDown()
+                        check(releaseFirstCollection.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)) { "The first collection was not released" }
+                    }
+                }
+
+                override fun waitingForCollection() {
+                    error("A lookup with other scan exclusions waited for the collection of the old ones")
+                }
+            },
+            testRootDisposable,
+        )
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val staleLookup = executor.submit<List<DiscoveredArchRule>> { readAction { service.discoveries() } }
+            assertTrue(firstCollectionStarted.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+
+            settings.excludedPathFragments = "$originalExclusions,com/example"
+            val currentLookup = executor.submit<List<DiscoveredArchRule>> { readAction { service.discoveries() } }
+
+            assertEquals(emptyList<String>(), currentLookup.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS).map { it.ruleName })
+            assertFalse("the current lookup did not wait for the stale collection", staleLookup.isDone)
+            releaseFirstCollection.countDown()
+            assertEquals(listOf("controller_classes_should_end_with_controller"), staleLookup.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS).map { it.ruleName })
+
+            assertEquals(emptyList<String>(), service.discoveries().map { it.ruleName })
+            assertEquals("the stale collection did not replace the current one", 2, collections.get())
+        } finally {
+            releaseFirstCollection.countDown()
+            executor.shutdownNowAndAwaitTermination()
+            settings.excludedPathFragments = originalExclusions
+        }
+    }
+
+    fun testLookupFromTheCollectingThreadDoesNotWaitForItself() {
+        addArchitectureRules("ArchitectureRules.java", classSuffixRule("Controller"))
+        val service = project.service<ArchRuleProjectService>()
+        val nestedLookup = AtomicReference<List<DiscoveredArchRule>>()
+        val collections = AtomicInteger()
+        service.observeCollectionsUntilDisposed(
+            object : CollectionObserver {
+                override fun collectionStarted() {
+                    if (collections.incrementAndGet() == 1) nestedLookup.set(service.discoveries())
+                }
+            },
+            testRootDisposable,
+        )
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val outerLookup = executor.submit<List<DiscoveredArchRule>> { readAction { service.discoveries() } }
+
+            assertEquals(listOf("controller_classes_should_end_with_controller"), outerLookup.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS).map { it.ruleName })
+            assertEquals(listOf("controller_classes_should_end_with_controller"), nestedLookup.get().map { it.ruleName })
+            assertEquals(2, collections.get())
+        } finally {
+            executor.shutdownNowAndAwaitTermination()
+        }
+    }
+
+    fun testConcurrentFirstLookupsOfDistinctPackagesFilterEachPackageOnce() {
+        addArchitectureRules("ArchitectureRules.java", classSuffixRule("Controller"))
+        val service = project.service<ArchRuleProjectService>()
+        service.discoveries()
+        val readers = 4
+        val packagesPerReader = 25
+        val startReaders = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(readers)
+        try {
+            val lookups = (0 until readers).map { reader ->
+                executor.submit {
+                    readAction {
+                        check(startReaders.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                        repeat(packagesPerReader) { index ->
+                            val packageName = "com.example.controller.r$reader.p$index"
+                            val first = service.discoverySnapshot(packageName).discoveries
+                            assertSame(first, service.discoverySnapshot(packageName).discoveries)
+                            assertEquals(listOf("controller_classes_should_end_with_controller"), first.map { it.ruleName })
+                        }
+                    }
+                }
+            }
+            startReaders.countDown()
+            lookups.forEach { it.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+
+            val metrics = service.scanMetrics()
+            assertEquals(readers * packagesPerReader, metrics.packageLookupCacheEntries)
+            assertEquals(readers * packagesPerReader, metrics.packageLookupCacheMisses)
+            assertEquals(readers * packagesPerReader, metrics.packageLookupCacheHits)
+            assertSame("unchanged figures keep the metrics instance", metrics, service.scanMetrics())
+        } finally {
+            startReaders.countDown()
+            executor.shutdownNowAndAwaitTermination()
+        }
+    }
+
+    fun testDeclaredRulesRestoreOnlyThePointersOfMembersWithTheLookedUpName() {
+        addArchTestAnnotation()
+        val file = addArchitectureRules("NamedRules.java", testData("archrules/membersWithSharedNames.java"))
+        val service = project.service<ArchRuleProjectService>()
+        val restores = AtomicInteger()
+        val declaredRules = DeclaredRules(service.declaredRulesOf(file).map { it.countingPointerRestores(restores) })
+        val members = PsiTreeUtil.findChildrenOfAnyType(file, PsiField::class.java, PsiMethod::class.java).toList()
+
+        val found = members.associate { member -> member.memberLabel() to declaredRules.discoveryOf(member)?.id }
+
+        assertEquals(
+            mapOf(
+                "NamedRules.first" to RuleId("NamedRules", RuleMemberKind.FIELD, "first"),
+                "NamedRules.second" to RuleId("NamedRules", RuleMemberKind.FIELD, "second"),
+                "NamedRules.third" to RuleId("NamedRules", RuleMemberKind.FIELD, "third"),
+                "NamedRules.rule" to RuleId("NamedRules", RuleMemberKind.FIELD, "rule"),
+                "NamedRules.rule()" to RuleId("NamedRules", RuleMemberKind.METHOD, "rule"),
+                "Nested.rule" to RuleId("NamedRules\$Nested", RuleMemberKind.FIELD, "rule"),
+            ),
+            found,
+        )
+        // One restore per member with a unique name; Nested.rule also restores the field of the same name before it.
+        // A scan over the file's discoveries in order would restore 1 + 2 + ... + 6 = 21 pointers.
+        assertEquals(7, restores.get())
+    }
+
+    private fun ArchRuleProjectService.declaredRulesOf(file: PsiFile): List<DiscoveredArchRule> = discoveries().filter { it.descriptor.sourcePointer.virtualFile == file.virtualFile }
+
+    private fun DiscoveredArchRule.countingPointerRestores(restores: AtomicInteger): DiscoveredArchRule {
+        @Suppress("UNCHECKED_CAST")
+        val pointer = descriptor.sourcePointer as SmartPsiElementPointer<PsiElement>
+        val counting = object : SmartPsiElementPointer<PsiElement> by pointer {
+            override fun getElement(): PsiElement? {
+                restores.incrementAndGet()
+                return pointer.element
+            }
+        }
+        return copy(descriptor = descriptor.copy(sourcePointer = counting))
+    }
+
+    private fun PsiMember.memberLabel(): String = "${containingClass?.name}.$name" + if (this is PsiMethod) "()" else ""
+
+    private fun <T> readAction(action: () -> T): T = ApplicationManager.getApplication().runReadAction<T>(action)
+
+    /** What the task of this future threw, or `null` when it completed. */
+    private fun Future<*>.failure(): Throwable? = try {
+        get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        null
+    } catch (e: ExecutionException) {
+        e.cause
     }
 
     private fun ExecutorService.shutdownNowAndAwaitTermination() {

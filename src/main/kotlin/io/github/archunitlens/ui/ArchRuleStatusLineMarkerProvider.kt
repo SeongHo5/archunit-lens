@@ -40,6 +40,7 @@ class ArchRuleStatusLineMarkerProvider : LineMarkerProviderDescriptor() {
         result: MutableCollection<in LineMarkerInfo<*>>,
     ) {
         val showModules by lazy { elements.first().project.hasSeveralModules() }
+        val ruleFileStatus = RuleFileStatus.Lookups()
         for (element in elements) {
             val identifier = element as? PsiIdentifier ?: continue
             val member: PsiMember = when (val parent = identifier.parent) {
@@ -48,7 +49,7 @@ class ArchRuleStatusLineMarkerProvider : LineMarkerProviderDescriptor() {
                 else -> null
             } ?: continue
             ProgressManager.checkCanceled()
-            val discovery = RuleFileStatus.projectDiscoveryFor(member) ?: continue
+            val discovery = ruleFileStatus.projectDiscoveryFor(member) ?: continue
             val fileUrl = member.containingFile.virtualFile?.url ?: continue
             result += statusMarker(identifier, discovery, RuleOverviewSelectionKey(fileUrl, discovery.id), showModules)
         }
