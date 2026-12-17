@@ -14,6 +14,7 @@ import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.archUnitLensWarnings
 import io.github.archunitlens.inspections.goToRuleTargets
+import io.github.archunitlens.inspections.violationLine
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.settings.ArchUnitLensSettings
@@ -247,7 +248,7 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
                 if (targets.size > 1) sharedWarnings++
                 targets.forEach { target ->
                     val name = namesByDeclaration.getValue(target)
-                    byRule.getValue(name) += Warning(myFixture.file.virtualFile.path, info.startOffset, info.description!!.lines()[1])
+                    byRule.getValue(name) += Warning(myFixture.file.virtualFile.path, info.startOffset, violationLine(info.description)!!)
                 }
             }
         }
@@ -264,7 +265,7 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 
-    /** A warning by the path of its file, the offset of its element, and the requirement it names. */
+    /** A warning by the path of its file, the offset of its element, and the violation it states. */
     private data class Warning(
         val path: String,
         val offset: Int,

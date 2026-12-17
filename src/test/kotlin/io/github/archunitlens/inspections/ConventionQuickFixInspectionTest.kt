@@ -163,7 +163,7 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
                 Warning(
                     text = myFixture.file.text.substring(info.startOffset, info.endOffset),
                     rule = violatedRuleNames(info.description).orEmpty().joinToString(),
-                    detail = info.description.orEmpty().lines()[1],
+                    detail = violationLine(info.description).orEmpty(),
                     fixes = fixes.toSet(),
                 )
             }

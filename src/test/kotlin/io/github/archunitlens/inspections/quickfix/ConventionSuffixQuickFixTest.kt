@@ -19,6 +19,7 @@ import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.ArchUnitViolation
 import io.github.archunitlens.inspections.ViolationTarget
 import io.github.archunitlens.inspections.quickFixes
+import io.github.archunitlens.inspections.violationLine
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
@@ -276,7 +277,7 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
     /** Detail lines of the warnings in the configured file, without the rule line and the reason line. */
     private fun targetWarningDetails(): List<String> = myFixture.doHighlighting()
         .filter { it.severity == HighlightSeverity.WARNING }
-        .mapNotNull { it.description?.lines()?.getOrNull(1) }
+        .mapNotNull { violationLine(it.description) }
 
     private fun missingServiceSuffix(): String = ArchUnitLensBundle.message("inspection.problem.class.missingSuffix", "Service")
 
