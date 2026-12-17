@@ -17,11 +17,13 @@ import com.intellij.psi.PsiDeclarationStatement
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiField
+import com.intellij.psi.PsiJavaDocumentedElement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiLiteralExpression
 import com.intellij.psi.PsiLocalVariable
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiModifierList
+import com.intellij.psi.PsiPackageStatement
 import com.intellij.psi.PsiParameter
 import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiReferenceExpression
@@ -41,8 +43,9 @@ import io.github.archunitlens.rules.isInJavaSourceRoot
  * It is a separate inspection so that suppressing `ArchUnitLens` or `ArchUnitLensRuleLint` cannot hide it and it can
  * be turned off on its own. It reports only the forms that the Java suppressor of the platform honors: the id in the
  * first attribute of `java.lang.SuppressWarnings` on a class, method, field, local variable, parameter, or record
- * component, in a `//noinspection` line comment right before a statement, and in the first `@noinspection` tag of a
- * class, method, or field doc comment. It reads only the inspected file.
+ * component, in a `//noinspection` line comment right before a statement or the package statement (which
+ * [PackageStatementSuppressor] reads), and in the first `@noinspection` tag of a class, method, or field doc comment, or of
+ * the doc comment of a package statement from IntelliJ IDEA 2026.2. It reads only the inspected file.
  */
 class ArchUnitLensSuppressionInspection : LocalInspectionTool() {
     override fun getShortName() = SHORT_NAME
@@ -77,7 +80,9 @@ class ArchUnitLensSuppressionInspection : LocalInspectionTool() {
                 if (comment is PsiDocComment) return
                 val chars = comment.node.chars
                 if (!StringUtil.contains(chars, NOINSPECTION_TAG) || !StringUtil.contains(chars, ID_PREFIX)) return
-                if (PsiTreeUtil.skipWhitespacesForward(comment) !is PsiStatement) return
+                // The package statement is no PsiStatement; PackageStatementSuppressor reads the comment before it.
+                val next = PsiTreeUtil.skipWhitespacesForward(comment)
+                if (next !is PsiStatement && next !is PsiPackageStatement) return
                 val matcher = SuppressionUtil.SUPPRESS_IN_LINE_COMMENT_PATTERN.matcher(chars)
                 if (!matcher.matches()) return
                 reportIdTokens(comment, matcher.group(1), matcher.start(1))
@@ -88,7 +93,7 @@ class ArchUnitLensSuppressionInspection : LocalInspectionTool() {
                 val docComment = tag.parent as? PsiDocComment ?: return
                 // The platform reads only the first such tag of a class, method, or field.
                 val owner = docComment.documentedDeclaration()
-                if (owner !is PsiClass && owner !is PsiMethod && owner !is PsiField) return
+                if (owner !is PsiClass && owner !is PsiMethod && owner !is PsiField && !docComment.isReadFromPackageStatement()) return
                 if (docComment.findTagByName(NOINSPECTION_TAG) != tag) return
                 val tagStart = tag.textRange.startOffset
                 tag.dataElements.forEach { value -> reportIdTokens(tag, value.text, value.textRange.startOffset - tagStart) }
@@ -161,6 +166,13 @@ private fun PsiAnnotation.annotatesASuppressionScope(): Boolean = when ((parent 
  */
 private fun PsiDocComment.documentedDeclaration(): PsiElement? = owner
     ?: (PsiTreeUtil.skipWhitespacesForward(this) as? PsiDeclarationStatement)?.declaredElements?.singleOrNull() as? PsiClass
+
+/**
+ * Whether the platform reads this doc comment for the package statement that follows it. That is so from IntelliJ IDEA 2026.2,
+ * where `PsiPackageStatement` is a `PsiJavaDocumentedElement` whose doc comment is the element before it; earlier, the comment
+ * suppresses nothing.
+ */
+private fun PsiDocComment.isReadFromPackageStatement(): Boolean = (PsiTreeUtil.skipWhitespacesForward(this) as? PsiPackageStatement).let { it is PsiJavaDocumentedElement && it.docComment == this }
 
 /** The values of an annotation attribute, one per element of an array initializer. */
 private fun PsiAnnotationMemberValue.ids(): List<PsiAnnotationMemberValue> = if (this is PsiArrayInitializerMemberValue) initializers.toList() else listOf(this)
