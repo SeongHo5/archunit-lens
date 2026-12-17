@@ -1,17 +1,15 @@
 package io.github.archunitlens.ui
 
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleScanMetrics
-import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
-import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.VersionBehaviorTable
+import io.github.archunitlens.rules.dslText
 import io.github.archunitlens.rules.shownRuleNames
 
 /**
@@ -387,8 +385,8 @@ internal object ArchUnitLensRuleOverviewFormatter {
         discovery.executionPathLines(item.showPathModules).forEach { appendLine("   $it") }
         discovery.verdictBaselineLine()?.let(::appendLine)
         if (discovery.hasRuleCallChain()) {
-            appendLine(indented("overview.predicate", descriptor.predicate.display()))
-            appendLine(indented("overview.condition", descriptor.condition.display()))
+            appendLine(indented("overview.predicate", descriptor.predicate.dslText()))
+            appendLine(indented("overview.condition", descriptor.condition.dslText()))
         }
         descriptor.reason?.let { appendLine(indented("overview.reason", it)) }
         appendLine(indented("overview.source", item.sourceFileName ?: item.shownName))
@@ -422,7 +420,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
         if (query.isEmpty()) return true
         val descriptor = discovery.descriptor
         val callChainLines = if (discovery.hasRuleCallChain()) {
-            listOf(descriptor.polarity.label(), descriptor.predicate.display(), descriptor.condition.display())
+            listOf(descriptor.polarity.label(), descriptor.predicate.dslText(), descriptor.condition.dslText())
         } else {
             emptyList()
         }
@@ -480,87 +478,6 @@ internal object ArchUnitLensRuleOverviewFormatter {
         ArchUnitLensBundle.message("overview.boolean.yes")
     } else {
         ArchUnitLensBundle.message("overview.boolean.no")
-    }
-
-    private fun PredicateExpr.display(): String = when (this) {
-        PredicateExpr.All -> "all"
-        is PredicateExpr.Leaf -> predicate
-        is PredicateExpr.AreAnnotatedWith -> "areAnnotatedWith($qualifiedName)"
-        is PredicateExpr.AreNotAnnotatedWith -> "areNotAnnotatedWith($qualifiedName)"
-        is PredicateExpr.AreMetaAnnotatedWith -> "${if (expected) "are" else "areNot"}MetaAnnotatedWith($qualifiedName)"
-        is PredicateExpr.AreAssignableTo -> "${if (expected) "are" else "areNot"}AssignableTo($qualifiedName)"
-        is PredicateExpr.Implement -> "${if (expected) "implement" else "doNotImplement"}($qualifiedName)"
-        is PredicateExpr.ResideInPackages -> "resideInPackages(${patterns.joinToString()})"
-        is PredicateExpr.ResideOutsideOfPackages -> "resideOutsideOfPackages(${patterns.joinToString()})"
-        is PredicateExpr.HaveSimpleNameEndingWith -> "haveSimpleNameEndingWith($suffix)"
-        is PredicateExpr.HaveSimpleNameNotEndingWith -> "haveSimpleNameNotEndingWith($suffix)"
-        is PredicateExpr.HaveSimpleName -> "${if (expected) "haveSimpleName" else "doNotHaveSimpleName"}($name)"
-        is PredicateExpr.HaveSimpleNameStartingWith ->
-            "${if (expected) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
-        is PredicateExpr.HaveSimpleNameContaining ->
-            "${if (expected) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
-        is PredicateExpr.HaveFullyQualifiedName ->
-            "${if (expected) "haveFullyQualifiedName" else "doNotHaveFullyQualifiedName"}($name)"
-        is PredicateExpr.HaveNameMatching -> "${if (expected) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
-        is PredicateExpr.HavePosition -> ArchRuleParser.positionPredicateName(position, expected)
-        is PredicateExpr.HaveVisibility -> ArchRuleParser.visibilityPredicateName(visibility, expected)
-        is PredicateExpr.HaveModifier -> "${if (expected) "haveModifier" else "doNotHaveModifier"}(${modifier.name})"
-        is PredicateExpr.AreAnnotations -> if (expected) "areAnnotations" else "areNotAnnotations"
-        is PredicateExpr.AreAssignableFrom -> "${if (expected) "are" else "areNot"}AssignableFrom($qualifiedName)"
-        is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
-        is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
-        is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"
-        is PredicateExpr.And -> "(${left.display()} AND ${right.display()})"
-        is PredicateExpr.Or -> "(${left.display()} OR ${right.display()})"
-    }
-
-    private fun ConditionExpr.display(): String = when (this) {
-        is ConditionExpr.Leaf -> condition
-        is ConditionExpr.BeAnnotatedWith -> if (required) {
-            "beAnnotatedWith($qualifiedName)"
-        } else {
-            "notBeAnnotatedWith($qualifiedName)"
-        }
-        is ConditionExpr.ResideInPackages -> "resideInPackages(${patterns.joinToString()})"
-        is ConditionExpr.ResideOutsideOfPackages -> "resideOutsideOfPackages(${patterns.joinToString()})"
-        is ConditionExpr.HaveSimpleNameEndingWith -> if (required) {
-            "haveSimpleNameEndingWith($suffix)"
-        } else {
-            "haveSimpleNameNotEndingWith($suffix)"
-        }
-        is ConditionExpr.HaveSimpleName -> "${if (required) "haveSimpleName" else "notHaveSimpleName"}($name)"
-        is ConditionExpr.HaveSimpleNameStartingWith ->
-            "${if (required) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
-        is ConditionExpr.HaveSimpleNameContaining ->
-            "${if (required) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
-        is ConditionExpr.HaveFullyQualifiedName ->
-            "${if (required) "haveFullyQualifiedName" else "notHaveFullyQualifiedName"}($name)"
-        is ConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
-        is ConditionExpr.HavePosition -> ArchRuleParser.positionConditionName(position, required)
-        is ConditionExpr.HaveVisibility -> ArchRuleParser.visibilityConditionName(visibility, required)
-        is ConditionExpr.BeInterfaces -> if (required) "beInterfaces" else "notBeInterfaces"
-        is ConditionExpr.BeEnums -> if (required) "beEnums" else "notBeEnums"
-        is ConditionExpr.BeRecords -> if (required) "beRecords" else "notBeRecords"
-        is ConditionExpr.HaveModifier -> if (required) {
-            "haveModifier(${modifier.name})"
-        } else {
-            "notHaveModifier(${modifier.name})"
-        }
-        is ConditionExpr.BeMetaAnnotatedWith -> if (required) {
-            "beMetaAnnotatedWith($qualifiedName)"
-        } else {
-            "notBeMetaAnnotatedWith($qualifiedName)"
-        }
-        is ConditionExpr.BeAssignableTo -> "${if (required) "beAssignableTo" else "notBeAssignableTo"}($qualifiedName)"
-        is ConditionExpr.BeAssignableFrom -> "${if (required) "beAssignableFrom" else "notBeAssignableFrom"}($qualifiedName)"
-        is ConditionExpr.Implement -> "${if (required) "implement" else "notImplement"}($qualifiedName)"
-        is ConditionExpr.AccessField -> "accessField($ownerQualifiedName.$fieldName)"
-        is ConditionExpr.CallMethod -> "callMethod($ownerQualifiedName.$methodName(${parameterTypeQualifiedNames.joinToString()}))"
-        is ConditionExpr.CallConstructor -> "callConstructor($ownerQualifiedName(${parameterTypeQualifiedNames.joinToString()}))"
-        // The text of the former exact rule shape, kept so the Rule Overview shows a package dependency ban as before.
-        is ConditionExpr.Dependency -> "$dslMethodName.resideInPackages(${targetPackagePatterns.joinToString()})"
-        is ConditionExpr.And -> "(${left.display()} AND ${right.display()})"
-        is ConditionExpr.Or -> "(${left.display()} OR ${right.display()})"
     }
 
     private fun indented(

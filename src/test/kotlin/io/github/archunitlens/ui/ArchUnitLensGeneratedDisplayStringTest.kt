@@ -19,6 +19,7 @@ import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.rules.asCodeAccessRule
+import io.github.archunitlens.rules.dslText
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.testing.CaseRandom
@@ -279,10 +280,11 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
             .firstOrNull() ?: return null
         condition.leaves.singleOrNull()?.let { evaluatorReached += it.name }
         val expected = render("evaluator", condition)
+        val named = violation.condition.dslText()
         val message = ArchUnitViolation.MemberConvention(rule, violation).problemMessage()
         return when {
-            violation.description != expected -> "evaluator condition '${violation.description}', expected '$expected'"
-            !message.contains(violation.description) -> "warning '$message' does not name '${violation.description}'"
+            named != expected -> "evaluator condition '$named', expected '$expected'"
+            !message.contains(named) -> "warning '$message' does not name '$named'"
             else -> null
         }
     }

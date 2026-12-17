@@ -14,6 +14,7 @@ import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.LiveArchRule
+import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
@@ -107,7 +108,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             MemberConditionViolation.ForbiddenName("name"),
             MemberConditionViolation.RequiredNamePattern("n.*"),
             MemberConditionViolation.ForbiddenNamePattern("n.*"),
-            MemberConditionViolation.ForbiddenCondition("description"),
+            MemberConditionViolation.ForbiddenCondition(MemberConditionExpr.BeStatic),
         )
         assertSamplesCoverSealedLeaves(MemberConditionViolation::class.java, violations)
 

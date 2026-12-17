@@ -90,7 +90,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertTrue(
             negativeRuleOutput,
             negativeRuleOutput.contains(
-                ArchUnitLensBundle.message("overview.condition", "dependOnClassesThat.resideInPackages(..adapter.., ..infrastructure..)"),
+                ArchUnitLensBundle.message("overview.condition", "dependOnClassesThat(resideInPackages(..adapter.., ..infrastructure..))"),
             ),
         )
         assertTrue(

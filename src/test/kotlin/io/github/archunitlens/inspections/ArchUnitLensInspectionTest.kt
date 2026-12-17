@@ -1842,16 +1842,11 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(
             listOf(
                 problemMessage("no_system_streams") + "\n" +
-                    ArchUnitLensBundle.message("inspection.problem.fieldAccess", "java.lang.System", "out"),
+                    ArchUnitLensBundle.message("inspection.problem.fieldAccess", "java.lang.System.out"),
                 problemMessage("no_system_streams") + "\n" +
-                    ArchUnitLensBundle.message("inspection.problem.fieldAccess", "java.lang.System", "err"),
+                    ArchUnitLensBundle.message("inspection.problem.fieldAccess", "java.lang.System.err"),
                 problemMessage("no_print_stack_trace") + "\n" +
-                    ArchUnitLensBundle.message(
-                        "inspection.problem.methodCall",
-                        "java.lang.Throwable",
-                        "printStackTrace",
-                        "",
-                    ),
+                    ArchUnitLensBundle.message("inspection.problem.methodCall", "java.lang.Throwable.printStackTrace()"),
             ),
             warnings.map { it.description },
         )
@@ -2054,9 +2049,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 problemMessageOf("SignatureCodeAccessRules", "no_logger_failures") + "\n" +
                     ArchUnitLensBundle.message(
                         "inspection.problem.methodCall",
-                        "org.slf4j.Logger",
-                        methodName,
-                        "java.lang.String, java.lang.Throwable",
+                        "org.slf4j.Logger.$methodName(java.lang.String, java.lang.Throwable)",
                     )
             },
             warnings.map { it.description },
@@ -2150,11 +2143,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 "java.util.List, org.springframework.data.domain.Pageable, long",
             ).map { parameters ->
                 problemMessageOf("SignatureCodeAccessRules", "no_page_impl_constructors") + "\n" +
-                    ArchUnitLensBundle.message(
-                        "inspection.problem.constructorCall",
-                        "org.springframework.data.domain.PageImpl",
-                        parameters,
-                    )
+                    ArchUnitLensBundle.message("inspection.problem.constructorCall", "org.springframework.data.domain.PageImpl($parameters)")
             },
             warnings.map { it.description },
         )
