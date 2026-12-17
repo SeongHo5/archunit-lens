@@ -1,0 +1,333 @@
+package io.github.archunitlens.rules
+
+/**
+ * What the parser checks of the arguments of a DSL method before it reads the structure of the chain. The check runs
+ * by method name over the whole chain, so every row of one name, at any position, must have the same check.
+ */
+internal enum class DslArgumentCheck {
+    /** No argument. */
+    NONE,
+
+    /** Exactly one String. */
+    TEXT,
+
+    /** Exactly one String; ArchUnit compiles it as a regular expression when the rule is created. */
+    REGEX,
+
+    /** Exactly one String or class literal that names a type; a class literal must resolve. */
+    TYPE_NAME,
+
+    /** Exactly one String package identifier. */
+    PACKAGE_IDENTIFIER,
+
+    /** One or more String package identifiers; in a class rule also one same-class constant `String[]`. */
+    PACKAGE_IDENTIFIERS,
+
+    /** One `JavaModifier` constant, which only the static fact resolver of a class rule reads. */
+    JAVA_MODIFIER,
+
+    /** A class literal owner that is a class, then a String field name. */
+    OWNER_AND_NAME,
+
+    /** A class literal owner that is a class, a String method name, then class literal parameter types. */
+    METHOD_TARGET,
+
+    /** A class literal owner that is a class, then class literal parameter types. */
+    CONSTRUCTOR_TARGET,
+}
+
+/** How the argument of a [DslArguments.TypeName] becomes the qualified name that the IR node stores. */
+internal enum class TypeLookup {
+    /** A String as written when it contains a dot, or the binary name of a resolved class literal; nothing is looked up. */
+    QUALIFIED_NAME,
+
+    /** The binary name of a class that is found on the class path of the rule. */
+    RESOLVED_CLASS,
+
+    /** As [RESOLVED_CLASS], and a class literal must name an interface, since ArchUnit's `implement(Class)` rejects any other. */
+    RESOLVED_INTERFACE,
+}
+
+/** The owner, name, and parameter types of a code access target; a constructor is named `<init>`. */
+internal data class CodeAccessTarget(
+    val owner: String,
+    val name: String,
+    val parameterTypes: List<String>,
+)
+
+/**
+ * Reads the arguments of one call as a [DslArguments] kind describes them. Each function returns `null` when the value
+ * is not statically known or not supported at that position, which keeps the rule metadata-only.
+ */
+internal interface DslArgumentReader {
+    fun text(): String?
+
+    fun regex(): String?
+
+    fun typeName(lookup: TypeLookup): String?
+
+    fun packageIdentifiers(single: Boolean): List<String>?
+
+    fun javaModifier(): ClassModifier?
+
+    fun ownerAndName(): CodeAccessTarget?
+
+    fun methodTarget(): CodeAccessTarget?
+
+    fun constructorTarget(): CodeAccessTarget?
+}
+
+/**
+ * The arguments of a DSL method: the [check] that validates them by name, and how a [DslArgumentReader] reads them
+ * into the value [V] that a row converts into its IR node.
+ */
+internal sealed class DslArguments<V : Any>(val check: DslArgumentCheck) {
+    abstract fun read(reader: DslArgumentReader): V?
+
+    data object None : DslArguments<Unit>(DslArgumentCheck.NONE) {
+        override fun read(reader: DslArgumentReader) = Unit
+    }
+
+    data object Text : DslArguments<String>(DslArgumentCheck.TEXT) {
+        override fun read(reader: DslArgumentReader) = reader.text()
+    }
+
+    data object RegularExpression : DslArguments<String>(DslArgumentCheck.REGEX) {
+        override fun read(reader: DslArgumentReader) = reader.regex()
+    }
+
+    /** A type argument; the [lookup] may differ between positions of one name, the check does not. */
+    data class TypeName(val lookup: TypeLookup) : DslArguments<String>(DslArgumentCheck.TYPE_NAME) {
+        override fun read(reader: DslArgumentReader) = reader.typeName(lookup)
+    }
+
+    /** [single] takes exactly one package identifier, otherwise one or more. */
+    data class PackageIdentifiers(
+        val single: Boolean,
+    ) : DslArguments<List<String>>(if (single) DslArgumentCheck.PACKAGE_IDENTIFIER else DslArgumentCheck.PACKAGE_IDENTIFIERS) {
+        override fun read(reader: DslArgumentReader) = reader.packageIdentifiers(single)
+    }
+
+    data object JavaModifier : DslArguments<ClassModifier>(DslArgumentCheck.JAVA_MODIFIER) {
+        override fun read(reader: DslArgumentReader) = reader.javaModifier()
+    }
+
+    data object OwnerAndName : DslArguments<CodeAccessTarget>(DslArgumentCheck.OWNER_AND_NAME) {
+        override fun read(reader: DslArgumentReader) = reader.ownerAndName()
+    }
+
+    data object MethodTarget : DslArguments<CodeAccessTarget>(DslArgumentCheck.METHOD_TARGET) {
+        override fun read(reader: DslArgumentReader) = reader.methodTarget()
+    }
+
+    data object ConstructorTarget : DslArguments<CodeAccessTarget>(DslArgumentCheck.CONSTRUCTOR_TARGET) {
+        override fun read(reader: DslArgumentReader) = reader.constructorTarget()
+    }
+}
+
+/**
+ * One row of a DSL specification table: the ArchUnit DSL method [name] as the parser accepts it at one position of a
+ * rule chain, the [arguments] it takes, the rule [polarities] in which it is accepted, and the IR node [T] it becomes.
+ */
+internal class DslLeaf<V : Any, out T>(
+    val name: String,
+    val arguments: DslArguments<V>,
+    val polarities: Set<RulePolarity>,
+    private val build: (V) -> T,
+) {
+    /** The IR node of a call of this method, or `null` when [reader] cannot read its arguments. */
+    fun convert(reader: DslArgumentReader): T? = arguments.read(reader)?.let(build)
+}
+
+/** Collects the rows of one table; a row takes the [polarities] of the table unless it names its own. */
+internal class DslTable<T>(private val polarities: Set<RulePolarity>) {
+    val rows = mutableListOf<DslLeaf<*, T>>()
+
+    fun <V : Any> leaf(
+        name: String,
+        arguments: DslArguments<V>,
+        polarities: Set<RulePolarity> = this.polarities,
+        build: (V) -> T,
+    ) {
+        rows += DslLeaf(name, arguments, polarities, build)
+    }
+
+    fun flag(
+        name: String,
+        node: T,
+        polarities: Set<RulePolarity> = this.polarities,
+    ) = leaf(name, DslArguments.None, polarities) { node }
+}
+
+private fun <T> dslTable(
+    polarities: Set<RulePolarity>,
+    rows: DslTable<T>.() -> Unit,
+): List<DslLeaf<*, T>> = DslTable<T>(polarities).apply(rows).rows.toList()
+
+private val ANY_POLARITY = RulePolarity.entries.toSet()
+private val POSITIVE_ONLY = setOf(RulePolarity.POSITIVE)
+private val NEGATIVE_ONLY = setOf(RulePolarity.NEGATIVE)
+
+internal fun classPositionPredicateName(
+    position: ClassPosition,
+    expected: Boolean,
+): String = "${if (expected) "are" else "areNot"}${position.dslName}Classes"
+
+internal fun classPositionConditionName(
+    position: ClassPosition,
+    required: Boolean,
+): String = "${if (required) "be" else "notBe"}${position.dslName}Classes"
+
+internal fun classVisibilityPredicateName(
+    visibility: ClassVisibility,
+    expected: Boolean,
+): String = "${if (expected) "are" else "areNot"}${visibility.dslName}"
+
+internal fun classVisibilityConditionName(
+    visibility: ClassVisibility,
+    required: Boolean,
+): String = "${if (required) "be" else "notBe"}${visibility.dslName}"
+
+private val QUALIFIED_NAME = DslArguments.TypeName(TypeLookup.QUALIFIED_NAME)
+private val RESOLVED_CLASS = DslArguments.TypeName(TypeLookup.RESOLVED_CLASS)
+private val RESOLVED_INTERFACE = DslArguments.TypeName(TypeLookup.RESOLVED_INTERFACE)
+private val PACKAGE = DslArguments.PackageIdentifiers(single = true)
+private val PACKAGES = DslArguments.PackageIdentifiers(single = false)
+
+/**
+ * Class predicates after `classes().that()` and `noClasses().that()`, one row per DSL method. A selector serves rules
+ * of either polarity.
+ */
+internal val CLASS_PREDICATE_LEAVES: List<DslLeaf<*, PredicateExpr>> = dslTable(ANY_POLARITY) {
+    leaf("areAnnotatedWith", QUALIFIED_NAME) { PredicateExpr.AreAnnotatedWith(it) }
+    leaf("areNotAnnotatedWith", QUALIFIED_NAME) { PredicateExpr.AreNotAnnotatedWith(it) }
+    leaf("areMetaAnnotatedWith", RESOLVED_CLASS) { PredicateExpr.AreMetaAnnotatedWith(it, expected = true) }
+    leaf("areNotMetaAnnotatedWith", RESOLVED_CLASS) { PredicateExpr.AreMetaAnnotatedWith(it, expected = false) }
+    leaf("resideInAPackage", PACKAGE) { PredicateExpr.ResideInPackages(it) }
+    leaf("resideInAnyPackage", PACKAGES) { PredicateExpr.ResideInPackages(it) }
+    leaf("resideOutsideOfPackage", PACKAGE) { PredicateExpr.ResideOutsideOfPackages(it) }
+    leaf("resideOutsideOfPackages", PACKAGES) { PredicateExpr.ResideOutsideOfPackages(it) }
+    leaf("haveSimpleNameEndingWith", DslArguments.Text) { PredicateExpr.HaveSimpleNameEndingWith(it) }
+    leaf("haveSimpleNameNotEndingWith", DslArguments.Text) { PredicateExpr.HaveSimpleNameNotEndingWith(it) }
+    leaf("haveSimpleName", DslArguments.Text) { PredicateExpr.HaveSimpleName(it, expected = true) }
+    leaf("doNotHaveSimpleName", DslArguments.Text) { PredicateExpr.HaveSimpleName(it, expected = false) }
+    leaf("haveSimpleNameStartingWith", DslArguments.Text) { PredicateExpr.HaveSimpleNameStartingWith(it, expected = true) }
+    leaf("haveSimpleNameNotStartingWith", DslArguments.Text) { PredicateExpr.HaveSimpleNameStartingWith(it, expected = false) }
+    leaf("haveSimpleNameContaining", DslArguments.Text) { PredicateExpr.HaveSimpleNameContaining(it, expected = true) }
+    leaf("haveSimpleNameNotContaining", DslArguments.Text) { PredicateExpr.HaveSimpleNameContaining(it, expected = false) }
+    leaf("haveFullyQualifiedName", DslArguments.Text) { PredicateExpr.HaveFullyQualifiedName(it, expected = true) }
+    leaf("doNotHaveFullyQualifiedName", DslArguments.Text) { PredicateExpr.HaveFullyQualifiedName(it, expected = false) }
+    leaf("haveNameMatching", DslArguments.RegularExpression) { PredicateExpr.HaveNameMatching(it, expected = true) }
+    leaf("haveNameNotMatching", DslArguments.RegularExpression) { PredicateExpr.HaveNameMatching(it, expected = false) }
+    ClassPosition.entries.forEach { position ->
+        flag(classPositionPredicateName(position, expected = true), PredicateExpr.HavePosition(position, expected = true))
+        flag(classPositionPredicateName(position, expected = false), PredicateExpr.HavePosition(position, expected = false))
+    }
+    ClassVisibility.entries.forEach { visibility ->
+        flag(classVisibilityPredicateName(visibility, expected = true), PredicateExpr.HaveVisibility(visibility, expected = true))
+        flag(classVisibilityPredicateName(visibility, expected = false), PredicateExpr.HaveVisibility(visibility, expected = false))
+    }
+    leaf("haveModifier", DslArguments.JavaModifier) { PredicateExpr.HaveModifier(it, expected = true) }
+    leaf("doNotHaveModifier", DslArguments.JavaModifier) { PredicateExpr.HaveModifier(it, expected = false) }
+    flag("areAnnotations", PredicateExpr.AreAnnotations(expected = true))
+    flag("areNotAnnotations", PredicateExpr.AreAnnotations(expected = false))
+    leaf("areAssignableTo", RESOLVED_CLASS) { PredicateExpr.AreAssignableTo(it, expected = true) }
+    leaf("areNotAssignableTo", RESOLVED_CLASS) { PredicateExpr.AreAssignableTo(it, expected = false) }
+    leaf("areAssignableFrom", RESOLVED_CLASS) { PredicateExpr.AreAssignableFrom(it, expected = true) }
+    leaf("areNotAssignableFrom", RESOLVED_CLASS) { PredicateExpr.AreAssignableFrom(it, expected = false) }
+    leaf("implement", RESOLVED_INTERFACE) { PredicateExpr.Implement(it, expected = true) }
+    leaf("doNotImplement", RESOLVED_INTERFACE) { PredicateExpr.Implement(it, expected = false) }
+    flag("areInterfaces", PredicateExpr.AreInterfaces(expected = true))
+    flag("areNotInterfaces", PredicateExpr.AreInterfaces(expected = false))
+    flag("areEnums", PredicateExpr.AreEnums(expected = true))
+    flag("areNotEnums", PredicateExpr.AreEnums(expected = false))
+    flag("areRecords", PredicateExpr.AreRecords(expected = true))
+    flag("areNotRecords", PredicateExpr.AreRecords(expected = false))
+}
+
+/**
+ * Class conditions after `should()` that the class convention path evaluates, one row per DSL method. Only a positive
+ * rule takes them, except a single `beAnnotatedWith(...)` as the whole condition of a `noClasses()` rule.
+ */
+internal val CLASS_CONDITION_LEAVES: List<DslLeaf<*, ConditionExpr>> = dslTable(POSITIVE_ONLY) {
+    leaf("beAnnotatedWith", QUALIFIED_NAME, ANY_POLARITY) { ConditionExpr.BeAnnotatedWith(it, required = true) }
+    leaf("notBeAnnotatedWith", QUALIFIED_NAME) { ConditionExpr.BeAnnotatedWith(it, required = false) }
+    leaf("beMetaAnnotatedWith", RESOLVED_CLASS) { ConditionExpr.BeMetaAnnotatedWith(it, required = true) }
+    leaf("notBeMetaAnnotatedWith", RESOLVED_CLASS) { ConditionExpr.BeMetaAnnotatedWith(it, required = false) }
+    leaf("resideInAPackage", PACKAGE) { ConditionExpr.ResideInPackages(it) }
+    leaf("resideInAnyPackage", PACKAGES) { ConditionExpr.ResideInPackages(it) }
+    leaf("resideOutsideOfPackage", PACKAGE) { ConditionExpr.ResideOutsideOfPackages(it) }
+    leaf("resideOutsideOfPackages", PACKAGES) { ConditionExpr.ResideOutsideOfPackages(it) }
+    leaf("haveSimpleNameEndingWith", DslArguments.Text) { ConditionExpr.HaveSimpleNameEndingWith(it, required = true) }
+    leaf("haveSimpleNameNotEndingWith", DslArguments.Text) { ConditionExpr.HaveSimpleNameEndingWith(it, required = false) }
+    leaf("haveSimpleName", DslArguments.Text) { ConditionExpr.HaveSimpleName(it, required = true) }
+    leaf("notHaveSimpleName", DslArguments.Text) { ConditionExpr.HaveSimpleName(it, required = false) }
+    leaf("haveSimpleNameStartingWith", DslArguments.Text) { ConditionExpr.HaveSimpleNameStartingWith(it, required = true) }
+    leaf("haveSimpleNameNotStartingWith", DslArguments.Text) { ConditionExpr.HaveSimpleNameStartingWith(it, required = false) }
+    leaf("haveSimpleNameContaining", DslArguments.Text) { ConditionExpr.HaveSimpleNameContaining(it, required = true) }
+    leaf("haveSimpleNameNotContaining", DslArguments.Text) { ConditionExpr.HaveSimpleNameContaining(it, required = false) }
+    leaf("haveFullyQualifiedName", DslArguments.Text) { ConditionExpr.HaveFullyQualifiedName(it, required = true) }
+    leaf("notHaveFullyQualifiedName", DslArguments.Text) { ConditionExpr.HaveFullyQualifiedName(it, required = false) }
+    leaf("haveNameMatching", DslArguments.RegularExpression) { ConditionExpr.HaveNameMatching(it, required = true) }
+    leaf("haveNameNotMatching", DslArguments.RegularExpression) { ConditionExpr.HaveNameMatching(it, required = false) }
+    flag("beInterfaces", ConditionExpr.BeInterfaces(required = true))
+    flag("notBeInterfaces", ConditionExpr.BeInterfaces(required = false))
+    flag("beEnums", ConditionExpr.BeEnums(required = true))
+    flag("notBeEnums", ConditionExpr.BeEnums(required = false))
+    ClassPosition.entries.forEach { position ->
+        flag(classPositionConditionName(position, required = true), ConditionExpr.HavePosition(position, required = true))
+        flag(classPositionConditionName(position, required = false), ConditionExpr.HavePosition(position, required = false))
+    }
+    ClassVisibility.entries.forEach { visibility ->
+        flag(classVisibilityConditionName(visibility, required = true), ConditionExpr.HaveVisibility(visibility, required = true))
+        flag(classVisibilityConditionName(visibility, required = false), ConditionExpr.HaveVisibility(visibility, required = false))
+    }
+    flag("beRecords", ConditionExpr.BeRecords(required = true))
+    flag("notBeRecords", ConditionExpr.BeRecords(required = false))
+    leaf("haveModifier", DslArguments.JavaModifier) { ConditionExpr.HaveModifier(it, required = true) }
+    leaf("notHaveModifier", DslArguments.JavaModifier) { ConditionExpr.HaveModifier(it, required = false) }
+    leaf("beAssignableTo", RESOLVED_CLASS) { ConditionExpr.BeAssignableTo(it, required = true) }
+    leaf("notBeAssignableTo", RESOLVED_CLASS) { ConditionExpr.BeAssignableTo(it, required = false) }
+    leaf("beAssignableFrom", RESOLVED_CLASS) { ConditionExpr.BeAssignableFrom(it, required = true) }
+    leaf("notBeAssignableFrom", RESOLVED_CLASS) { ConditionExpr.BeAssignableFrom(it, required = false) }
+    leaf("implement", RESOLVED_INTERFACE) { ConditionExpr.Implement(it, required = true) }
+    leaf("notImplement", RESOLVED_INTERFACE) { ConditionExpr.Implement(it, required = false) }
+}
+
+/**
+ * Class conditions after `should()` that the inspection matches access by access, one row per DSL method. Only a
+ * `noClasses()` rule takes them, joined by `andShould()` and `orShould()`, and never with other class conditions.
+ */
+internal val CODE_ACCESS_CONDITION_LEAVES: List<DslLeaf<*, ConditionExpr>> = dslTable(NEGATIVE_ONLY) {
+    leaf("accessField", DslArguments.OwnerAndName) { ConditionExpr.AccessField(it.owner, it.name) }
+    leaf("callMethod", DslArguments.MethodTarget) { ConditionExpr.CallMethod(it.owner, it.name, it.parameterTypes) }
+    leaf("callConstructor", DslArguments.ConstructorTarget) { ConditionExpr.CallConstructor(it.owner, it.parameterTypes) }
+}
+
+/**
+ * Class predicates after `areDeclaredInClassesThat()` of a member rule, one row per DSL method. A member rule has no
+ * static fact resolver, so a type must resolve and package identifiers must be String literals.
+ */
+internal val MEMBER_DECLARING_CLASS_PREDICATE_LEAVES: List<DslLeaf<*, PredicateExpr>> = dslTable(ANY_POLARITY) {
+    leaf("areAnnotatedWith", RESOLVED_CLASS) { PredicateExpr.AreAnnotatedWith(it) }
+    leaf("areNotAnnotatedWith", RESOLVED_CLASS) { PredicateExpr.AreNotAnnotatedWith(it) }
+    leaf("areMetaAnnotatedWith", RESOLVED_CLASS) { PredicateExpr.AreMetaAnnotatedWith(it, expected = true) }
+    leaf("areAssignableTo", RESOLVED_CLASS) { PredicateExpr.AreAssignableTo(it, expected = true) }
+    leaf("implement", RESOLVED_CLASS) { PredicateExpr.Implement(it, expected = true) }
+    leaf("resideInAPackage", PACKAGE) { PredicateExpr.ResideInPackages(it) }
+    leaf("resideInAnyPackage", PACKAGES) { PredicateExpr.ResideInPackages(it) }
+    leaf("haveSimpleNameEndingWith", DslArguments.Text) { PredicateExpr.HaveSimpleNameEndingWith(it) }
+    leaf("haveSimpleNameNotEndingWith", DslArguments.Text) { PredicateExpr.HaveSimpleNameNotEndingWith(it) }
+    flag("areInterfaces", PredicateExpr.AreInterfaces(expected = true))
+    flag("areNotInterfaces", PredicateExpr.AreInterfaces(expected = false))
+    flag("areEnums", PredicateExpr.AreEnums(expected = true))
+    flag("areNotEnums", PredicateExpr.AreEnums(expected = false))
+}
+
+/** Every specification table; the parser derives its name checks over all of them. */
+internal val DSL_LEAF_TABLES: List<List<DslLeaf<*, *>>> = listOf(
+    CLASS_PREDICATE_LEAVES,
+    CLASS_CONDITION_LEAVES,
+    CODE_ACCESS_CONDITION_LEAVES,
+    MEMBER_DECLARING_CLASS_PREDICATE_LEAVES,
+)

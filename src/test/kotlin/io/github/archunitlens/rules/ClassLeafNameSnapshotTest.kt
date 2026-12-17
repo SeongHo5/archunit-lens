@@ -65,7 +65,9 @@ class ClassLeafNameSnapshotTest {
     fun codeAccessConditionLeafNames() {
         assertEquals(
             setOf(
-                "accessField", "callConstructor", "callMethod",
+                "accessField",
+                "callConstructor",
+                "callMethod",
             ),
             ArchRuleParser.CODE_ACCESS_CONDITION_LEAF_NAMES,
         )
@@ -82,5 +84,18 @@ class ClassLeafNameSnapshotTest {
             ),
             ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES,
         )
+    }
+
+    /** `classFallbackReason` on `main`: 4 names look the type up as a qualified name, 15 on the class path. */
+    @Test
+    fun classFallbackTypeLookups() {
+        val qualifiedName = setOf("areAnnotatedWith", "areNotAnnotatedWith", "beAnnotatedWith", "notBeAnnotatedWith")
+        val classPath = setOf(
+            "beAssignableTo", "areMetaAnnotatedWith", "areNotMetaAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
+            "areAssignableTo", "areNotAssignableTo", "areAssignableFrom", "areNotAssignableFrom", "implement", "doNotImplement",
+            "notBeAssignableTo", "beAssignableFrom", "notBeAssignableFrom", "notImplement",
+        )
+        assertEquals(qualifiedName + classPath, ArchRuleParser.CLASS_FALLBACK_TYPE_LOOKUPS.keys)
+        assertEquals(qualifiedName, ArchRuleParser.CLASS_FALLBACK_TYPE_LOOKUPS.filterValues { it == TypeLookup.QUALIFIED_NAME }.keys)
     }
 }
