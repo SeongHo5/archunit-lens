@@ -68,4 +68,10 @@
                 key="settings.display.name"
                 instance="io.github.archunitlens.settings.ArchUnitLensConfigurable"/>
     </extensions>
+
+    <projectListeners>
+        <listener
+                class="io.github.archunitlens.rules.ArchUnitLensModuleListener"
+                topic="com.intellij.openapi.project.ModuleListener"/>
+    </projectListeners>
 </idea-plugin>
