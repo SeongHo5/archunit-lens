@@ -60,24 +60,33 @@ internal class ClassPredicateEvaluationCache(
 internal object MemberSubjectEvaluator {
     fun matches(rule: MemberConventionRule, member: PsiMember, packageName: String): Boolean = matches(rule, member, packageName, ClassSubjectEvaluator::matchesPredicate)
 
-    /** [annotations] must not outlive the inspection visitor that passes it; see [DeclarationAnnotationCache]. */
+    /**
+     * [annotations] must not outlive the inspection visitor that passes it; see [DeclarationAnnotationCache]. [trace],
+     * which only an explanation passes, records the scope, subject, and selector steps; the steps of a declaring-class
+     * selector are recorded when [classPredicateEvaluator] passes the same trace to [ClassSubjectEvaluator.matchesPredicate].
+     */
     fun matches(
         rule: MemberConventionRule,
         member: PsiMember,
         packageName: String,
         classPredicateEvaluator: ClassPredicateEvaluator,
         annotations: DeclarationAnnotationCache = DeclarationAnnotationCache(),
-    ): Boolean = rule.analyzeScope.includes(packageName) &&
-        subjectMatches(rule.subject, member) &&
-        evaluatePredicate(member, packageName, rule.predicate, classPredicateEvaluator, annotations) == true
+        trace: EvaluationTrace? = null,
+    ): Boolean = scopeIncludes(rule.analyzeScope, packageName, trace) &&
+        subjectMatches(rule.subject, member, trace) &&
+        evaluatePredicate(member, packageName, rule.predicate, classPredicateEvaluator, annotations, trace) == true
 
-    /** [annotations] must not outlive the inspection visitor that passes it; see [DeclarationAnnotationCache]. */
+    /**
+     * [annotations] must not outlive the inspection visitor that passes it; see [DeclarationAnnotationCache]. [trace],
+     * which only an explanation passes, records the steps of the condition as written, before the polarity applies.
+     */
     fun violations(
         rule: MemberConventionRule,
         member: PsiMember,
         annotations: DeclarationAnnotationCache = DeclarationAnnotationCache(),
+        trace: EvaluationTrace? = null,
     ): List<MemberConditionViolation> {
-        val result = evaluateCondition(member, rule.condition, annotations) ?: return emptyList()
+        val result = evaluateCondition(member, rule.condition, annotations, trace) ?: return emptyList()
         return when (rule.polarity) {
             RulePolarity.POSITIVE -> if (result.satisfied) emptyList() else result.violations
             RulePolarity.NEGATIVE -> if (result.satisfied) {
@@ -88,18 +97,41 @@ internal object MemberSubjectEvaluator {
         }
     }
 
+    private fun subjectMatches(subject: MemberSubjectKind, member: PsiMember, trace: EvaluationTrace?): Boolean {
+        if (trace == null) return subjectMatches(subject, member)
+        return trace.record(EvaluationStepKind.Subject(subject), StepVerdict::of, { null }) { subjectMatches(subject, member) }
+    }
+
     private fun subjectMatches(subject: MemberSubjectKind, member: PsiMember): Boolean = when (subject) {
         MemberSubjectKind.Fields -> member is PsiField
         MemberSubjectKind.Methods -> member is PsiMethod && !member.isConstructor
         MemberSubjectKind.Constructors -> member is PsiMethod && member.isConstructor
     }
 
+    /** Without a [trace] this is [predicateValue] itself; with one, it also records the result as a step. */
     private fun evaluatePredicate(
         member: PsiMember,
         packageName: String,
         predicate: MemberPredicateExpr,
         classPredicateEvaluator: ClassPredicateEvaluator,
         annotations: DeclarationAnnotationCache,
+        trace: EvaluationTrace?,
+    ): Boolean? {
+        if (trace == null) return predicateValue(member, packageName, predicate, classPredicateEvaluator, annotations, null)
+        return trace.record(
+            EvaluationStepKind.MemberPredicate(predicate),
+            StepVerdict::of,
+            { memberPredicateReason(member, predicate, it) },
+        ) { predicateValue(member, packageName, predicate, classPredicateEvaluator, annotations, trace) }
+    }
+
+    private fun predicateValue(
+        member: PsiMember,
+        packageName: String,
+        predicate: MemberPredicateExpr,
+        classPredicateEvaluator: ClassPredicateEvaluator,
+        annotations: DeclarationAnnotationCache,
+        trace: EvaluationTrace?,
     ): Boolean? = when (predicate) {
         MemberPredicateExpr.All -> true
         is MemberPredicateExpr.IsAnnotatedWith -> member.annotationMatch(predicate.qualifiedName, predicate.metaAnnotated, annotations)
@@ -107,16 +139,36 @@ internal object MemberSubjectEvaluator {
             classPredicateEvaluator(it, packageName, predicate.predicate)
         }
         is MemberPredicateExpr.And -> combineBoolean(
-            evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator, annotations),
-            evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator, annotations),
+            evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator, annotations, trace),
+            evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator, annotations, trace),
         ) { left, right -> left && right }
         is MemberPredicateExpr.Or -> combineBoolean(
-            evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator, annotations),
-            evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator, annotations),
+            evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator, annotations, trace),
+            evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator, annotations, trace),
         ) { left, right -> left || right }
     }
 
-    private fun evaluateCondition(member: PsiMember, condition: MemberConditionExpr, annotations: DeclarationAnnotationCache): ConditionResult? {
+    /** Without a [trace] this is [conditionValue] itself; with one, it also records the result as a step. */
+    private fun evaluateCondition(
+        member: PsiMember,
+        condition: MemberConditionExpr,
+        annotations: DeclarationAnnotationCache,
+        trace: EvaluationTrace?,
+    ): ConditionResult? {
+        if (trace == null) return conditionValue(member, condition, annotations, null)
+        return trace.record(
+            EvaluationStepKind.MemberCondition(condition),
+            { result: ConditionResult? -> if (result == null) StepVerdict.UNKNOWN else StepVerdict.of(result.satisfied) },
+            { memberConditionReason(member, condition, it) },
+        ) { conditionValue(member, condition, annotations, trace) }
+    }
+
+    private fun conditionValue(
+        member: PsiMember,
+        condition: MemberConditionExpr,
+        annotations: DeclarationAnnotationCache,
+        trace: EvaluationTrace?,
+    ): ConditionResult? {
         return when (condition) {
             MemberConditionExpr.BePrivate -> modifierResult(member, PsiModifier.PRIVATE, true, MemberConditionViolation.MustBePrivate)
             MemberConditionExpr.BeStatic -> modifierResult(member, PsiModifier.STATIC, true, MemberConditionViolation.MustBeStatic)
@@ -159,8 +211,14 @@ internal object MemberSubjectEvaluator {
                     if (condition.required) MemberConditionViolation.RequiredNamePattern(condition.pattern) else MemberConditionViolation.ForbiddenNamePattern(condition.pattern),
                 )
             }
-            is MemberConditionExpr.And -> conjunction(evaluateCondition(member, condition.left, annotations), evaluateCondition(member, condition.right, annotations))
-            is MemberConditionExpr.Or -> disjunction(evaluateCondition(member, condition.left, annotations), evaluateCondition(member, condition.right, annotations))
+            is MemberConditionExpr.And -> conjunction(
+                evaluateCondition(member, condition.left, annotations, trace),
+                evaluateCondition(member, condition.right, annotations, trace),
+            )
+            is MemberConditionExpr.Or -> disjunction(
+                evaluateCondition(member, condition.left, annotations, trace),
+                evaluateCondition(member, condition.right, annotations, trace),
+            )
         }
     }
 

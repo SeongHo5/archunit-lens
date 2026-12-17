@@ -89,7 +89,8 @@ internal fun disjunction(
 object ClassSubjectEvaluator {
     /**
      * [session] memoizes hierarchy facts across the rules and classes of one inspection pass. [imports] are the classes
-     * the rule imports together with [aClass]; by default every class of a package in its scope.
+     * the rule imports together with [aClass]; by default every class of a package in its scope. [trace], which only
+     * an explanation passes, records the scope step and the selector steps.
      */
     internal fun matches(
         rule: ClassConventionRule,
@@ -97,24 +98,29 @@ object ClassSubjectEvaluator {
         packageName: String,
         session: ClassHierarchySession = ClassHierarchySession(),
         imports: ImportedClasses = ImportedClasses.byPackage(rule.analyzeScope),
-    ): Boolean = rule.analyzeScope.includes(packageName) &&
-        evaluatePredicate(aClass, packageName, rule.predicate, imports, session) == true
+        trace: EvaluationTrace? = null,
+    ): Boolean = scopeIncludes(rule.analyzeScope, packageName, trace) &&
+        evaluatePredicate(aClass, packageName, rule.predicate, imports, session, trace) == true
 
+    /** [trace], which only an explanation passes, records the steps of [predicate]. */
     internal fun matchesPredicate(
         aClass: PsiClass,
         packageName: String,
         predicate: PredicateExpr,
         session: ClassHierarchySession = ClassHierarchySession(),
-    ): Boolean? = evaluatePredicate(aClass, packageName, predicate, NO_IMPORTS, session)
+        trace: EvaluationTrace? = null,
+    ): Boolean? = evaluatePredicate(aClass, packageName, predicate, NO_IMPORTS, session, trace)
 
+    /** [trace], which only an explanation passes, records the steps of the condition a selected class must satisfy. */
     internal fun violations(
         rule: ClassConventionRule,
         aClass: PsiClass,
         packageName: String,
         session: ClassHierarchySession = ClassHierarchySession(),
         imports: ImportedClasses = ImportedClasses.byPackage(rule.analyzeScope),
+        trace: EvaluationTrace? = null,
     ): List<ClassConditionViolation> = rule.effectiveCondition
-        ?.let { evaluateCondition(aClass, packageName, it, imports, session) }
+        ?.let { evaluateCondition(aClass, packageName, it, imports, session, trace) }
         .orEmpty()
 
     /**
@@ -232,13 +238,33 @@ object ClassSubjectEvaluator {
 
     private fun PsiClass.metaAnnotationState(qualifiedName: String): Boolean? = MetaAnnotationFacts.matches(this, qualifiedName)
 
-    /** [imports] are the classes the rule imports together with [aClass]; they decide what `areAssignableFrom` sees. */
+    /**
+     * [imports] are the classes the rule imports together with [aClass]; they decide what `areAssignableFrom` sees.
+     * Without a [trace] this is [predicateValue] itself; with one, it also records the result as a step.
+     */
     private fun evaluatePredicate(
         aClass: PsiClass,
         packageName: String,
         predicate: PredicateExpr,
         imports: ImportedClasses,
         session: ClassHierarchySession,
+        trace: EvaluationTrace?,
+    ): Boolean? {
+        if (trace == null) return predicateValue(aClass, packageName, predicate, imports, session, null)
+        return trace.record(
+            EvaluationStepKind.ClassPredicate(predicate),
+            StepVerdict::of,
+            { classPredicateReason(aClass, packageName, predicate, it) },
+        ) { predicateValue(aClass, packageName, predicate, imports, session, trace) }
+    }
+
+    private fun predicateValue(
+        aClass: PsiClass,
+        packageName: String,
+        predicate: PredicateExpr,
+        imports: ImportedClasses,
+        session: ClassHierarchySession,
+        trace: EvaluationTrace?,
     ): Boolean? = when (predicate) {
         PredicateExpr.All -> true
         is PredicateExpr.Leaf -> null
@@ -279,25 +305,43 @@ object ClassSubjectEvaluator {
         is PredicateExpr.AreMetaAnnotatedWith -> aClass.metaAnnotationState(predicate.qualifiedName)
             ?.let { isMetaAnnotated -> isMetaAnnotated == predicate.expected }
         is PredicateExpr.And -> {
-            val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session) ?: return null
-            val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session) ?: return null
+            val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session, trace) ?: return null
+            val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session, trace) ?: return null
             left && right
         }
         is PredicateExpr.Or -> {
-            val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session) ?: return null
-            val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session) ?: return null
+            val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session, trace) ?: return null
+            val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session, trace) ?: return null
             left || right
         }
     }
 
     private fun PsiClass.annotationMatch(qualifiedName: String): Boolean? = DeclarationAnnotationFacts.isAnnotatedWith(this, qualifiedName)
 
+    /** Without a [trace] this is [conditionValue] itself; with one, it also records the result as a step. */
     private fun evaluateCondition(
         aClass: PsiClass,
         packageName: String,
         condition: ConditionExpr,
         imports: ImportedClasses,
         session: ClassHierarchySession,
+        trace: EvaluationTrace?,
+    ): List<ClassConditionViolation>? {
+        if (trace == null) return conditionValue(aClass, packageName, condition, imports, session, null)
+        return trace.record(
+            EvaluationStepKind.ClassCondition(condition),
+            ::classConditionVerdict,
+            { classConditionReason(aClass, packageName, condition, it) },
+        ) { conditionValue(aClass, packageName, condition, imports, session, trace) }
+    }
+
+    private fun conditionValue(
+        aClass: PsiClass,
+        packageName: String,
+        condition: ConditionExpr,
+        imports: ImportedClasses,
+        session: ClassHierarchySession,
+        trace: EvaluationTrace?,
     ): List<ClassConditionViolation>? = when (condition) {
         is ConditionExpr.Leaf -> null
         is ConditionExpr.BeAnnotatedWith -> {
@@ -428,12 +472,12 @@ object ClassSubjectEvaluator {
             ClassConditionViolation.ForbiddenImplementation(condition.qualifiedName),
         )
         is ConditionExpr.And -> conjunction(
-            evaluateCondition(aClass, packageName, condition.left, imports, session),
-            evaluateCondition(aClass, packageName, condition.right, imports, session),
+            evaluateCondition(aClass, packageName, condition.left, imports, session, trace),
+            evaluateCondition(aClass, packageName, condition.right, imports, session, trace),
         )
         is ConditionExpr.Or -> disjunction(
-            evaluateCondition(aClass, packageName, condition.left, imports, session),
-            evaluateCondition(aClass, packageName, condition.right, imports, session),
+            evaluateCondition(aClass, packageName, condition.left, imports, session, trace),
+            evaluateCondition(aClass, packageName, condition.right, imports, session, trace),
         )
         is ConditionExpr.AccessField,
         is ConditionExpr.CallMethod,

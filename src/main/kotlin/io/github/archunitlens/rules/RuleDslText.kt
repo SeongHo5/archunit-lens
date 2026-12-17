@@ -48,8 +48,8 @@ internal fun PredicateExpr.dslText(): String = when (this) {
     is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
     is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
     is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"
-    is PredicateExpr.And -> joined(left.dslText(), AND, right.dslText())
-    is PredicateExpr.Or -> joined(left.dslText(), OR, right.dslText())
+    is PredicateExpr.And -> joined(left.dslText(), DSL_AND, right.dslText())
+    is PredicateExpr.Or -> joined(left.dslText(), DSL_OR, right.dslText())
 }
 
 /** The DSL notation of this class condition. A [ConditionExpr.Leaf] is the text the parser stored for it. */
@@ -82,8 +82,8 @@ internal fun ConditionExpr.dslText(): String = when (this) {
     is ConditionExpr.CallMethod -> dslCall("callMethod", dslTarget())
     is ConditionExpr.CallConstructor -> dslCall("callConstructor", dslTarget())
     is ConditionExpr.Dependency -> dslCall(dslMethodName, dslCall("resideInPackages", targetPackagePatterns))
-    is ConditionExpr.And -> joined(left.dslText(), AND, right.dslText())
-    is ConditionExpr.Or -> joined(left.dslText(), OR, right.dslText())
+    is ConditionExpr.And -> joined(left.dslText(), DSL_AND, right.dslText())
+    is ConditionExpr.Or -> joined(left.dslText(), DSL_OR, right.dslText())
 }
 
 /** The field that this leaf names, the argument of its notation: `Owner.field`. */
@@ -100,8 +100,8 @@ internal fun MemberPredicateExpr.dslText(): String = when (this) {
     MemberPredicateExpr.All -> "all"
     is MemberPredicateExpr.IsAnnotatedWith -> dslCall(if (metaAnnotated) "areMetaAnnotatedWith" else "areAnnotatedWith", qualifiedName)
     is MemberPredicateExpr.DeclaredInClasses -> dslCall("areDeclaredInClassesThat", predicate.dslText())
-    is MemberPredicateExpr.And -> joined(left.dslText(), AND, right.dslText())
-    is MemberPredicateExpr.Or -> joined(left.dslText(), OR, right.dslText())
+    is MemberPredicateExpr.And -> joined(left.dslText(), DSL_AND, right.dslText())
+    is MemberPredicateExpr.Or -> joined(left.dslText(), DSL_OR, right.dslText())
 }
 
 /** The DSL notation of this member condition. */
@@ -114,8 +114,8 @@ internal fun MemberConditionExpr.dslText(): String = when (this) {
     is MemberConditionExpr.HaveModifier -> dslMethodName
     is MemberConditionExpr.HaveName -> dslCall(if (required) "haveName" else "notHaveName", name)
     is MemberConditionExpr.HaveNameMatching -> dslCall(if (required) "haveNameMatching" else "haveNameNotMatching", pattern)
-    is MemberConditionExpr.And -> joined(left.dslText(), AND, right.dslText())
-    is MemberConditionExpr.Or -> joined(left.dslText(), OR, right.dslText())
+    is MemberConditionExpr.And -> joined(left.dslText(), DSL_AND, right.dslText())
+    is MemberConditionExpr.Or -> joined(left.dslText(), DSL_OR, right.dslText())
 }
 
 /**
@@ -138,8 +138,11 @@ private fun joined(
     right: String,
 ): String = "($left $operator $right)"
 
-private const val AND = "AND"
-private const val OR = "OR"
+/** The operator that joins the two sides of an `and` node of the rule IR in its DSL notation. */
+internal const val DSL_AND = "AND"
+
+/** The operator that joins the two sides of an `or` node of the rule IR in its DSL notation. */
+internal const val DSL_OR = "OR"
 
 /**
  * ArchUnit's rule description of this rule without the `, because <reason>` that `because(...)` appends, as ArchUnit

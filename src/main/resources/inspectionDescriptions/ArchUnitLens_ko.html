@@ -158,6 +158,12 @@ Spring <code>@Autowired</code>·<code>@Value</code>, Guice·<code>javax</code>·
 Rule Overview에 형태를 알려 주는 reason과 함께 표시되지만, 평가하지 않으며 warning을 만들지 않습니다.
 </p>
 <p>
+클래스에 warning이 표시되거나 표시되지 않는 이유를 보려면 캐럿을 클래스 안에 두고 <b>Code | ArchUnit Rule 평가 설명</b>을 실행합니다.
+이 inspection이 파일에서 평가하는 rule마다 그 클래스에 대한 scope, selector, condition 단계를 참, 거짓, 판정 불가와 그 이유로 보여 주고,
+inspection이 rule을 어떻게 처리하는지 알려 줍니다. code access rule과 dependency rule은 클래스 자체 코드의 warning 수를 보여 줍니다.
+나머지 rule은 이 파일에서 평가하지 않는 이유와 함께 나열합니다. 설명은 요청할 때만 같은 평가를 실행하며, IDE가 인덱싱하는 동안에는 실행하지 않습니다.
+</p>
+<p>
 IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. <code>@SuppressWarnings("ArchUnitLens")</code> 등으로
 <code>ArchUnitLens</code>를 억제하면 에디터의 warning만 숨겨지고, ArchUnit 테스트는 여전히 위반을 보고합니다. ArchUnit Lens는
 freeze store, <code>archunit_ignore_patterns.txt</code>, 모든 위치의 <code>@ArchIgnore</code>를 읽지 않아 ArchUnit 테스트가 받아들이는
