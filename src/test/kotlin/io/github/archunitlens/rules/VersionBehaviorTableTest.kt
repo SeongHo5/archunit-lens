@@ -1,6 +1,7 @@
 package io.github.archunitlens.rules
 
 import io.github.archunitlens.rules.VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY
+import io.github.archunitlens.rules.VersionBehaviorTable.ArchUnitBehavior.TEST_LOCATION_PATTERNS_BY_SOURCE_SET
 import io.github.archunitlens.rules.VersionBehaviorTable.JavacBehavior.INTERFACE_OWNS_OBJECT_METHOD
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,6 +38,15 @@ class VersionBehaviorTableTest {
         val present = listOf("0.23.1", "1.4.1", "1.4.2", "1.5.0", "1.5.1").associateWith { CATCH_CLAUSE_DEPENDENCY.isPresentIn(ArchUnitVersion.parse(it)) }
 
         assertEquals(mapOf("0.23.1" to false, "1.4.1" to false, "1.4.2" to false, "1.5.0" to true, "1.5.1" to true), present)
+    }
+
+    @Test
+    fun testLocationPatternsBySourceSetFromArchUnit150OnUpToTheNewestKnownArchUnit() {
+        val present = listOf("0.23.1", "1.4.1", "1.4.2", "1.5.0", "1.5.1").associateWith { TEST_LOCATION_PATTERNS_BY_SOURCE_SET.isPresentIn(ArchUnitVersion.parse(it)) }
+
+        assertEquals(mapOf("0.23.1" to false, "1.4.1" to false, "1.4.2" to false, "1.5.0" to true, "1.5.1" to true), present)
+        assertNull(TEST_LOCATION_PATTERNS_BY_SOURCE_SET.isPresentIn(null))
+        assertNull(TEST_LOCATION_PATTERNS_BY_SOURCE_SET.isPresentIn(ArchUnitVersion(1, 5, 2)))
     }
 
     @Test

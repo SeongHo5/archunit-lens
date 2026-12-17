@@ -92,6 +92,12 @@ internal object VersionBehaviorTable {
     ) {
         /** ArchUnit reads the type of a `catch` clause as a dependency of the class whose code holds it. */
         CATCH_CLAUSE_DEPENDENCY(since = ArchUnitVersion(1, 5, 0), reference = "https://github.com/TNG/ArchUnit/pull/1555"),
+
+        /**
+         * `ImportOption.DoNotIncludeTests` and `OnlyIncludeTests` also count the Gradle source sets named `tests`,
+         * `<name>Test`, and `<name>Tests` as test locations, see [TestLocationPatterns.ARCHUNIT_1_5].
+         */
+        TEST_LOCATION_PATTERNS_BY_SOURCE_SET(since = ArchUnitVersion(1, 5, 0), reference = "https://github.com/TNG/ArchUnit/pull/1660"),
         ;
 
         /** Whether ArchUnit [version] has this behavior; `null` when that ArchUnit is unknown or newer than the known versions. */
