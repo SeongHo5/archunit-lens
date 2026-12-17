@@ -10,6 +10,7 @@ import io.github.archunitlens.rules.ExecutionPath
 import io.github.archunitlens.rules.ExecutionVia
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedCallKind
 import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
 import javax.swing.Icon
@@ -101,12 +102,6 @@ internal fun DiscoveredArchRule.moduleLabel(): String = executionPaths
 
 /** Unsupported reason text shown by the Rule Overview and by rule-file tooltips and call highlights. */
 internal fun UnsupportedReason.label(): String = when (this) {
-    UnsupportedReason.UnsupportedMultiPackageRuleShape -> ArchUnitLensBundle.message(
-        "overview.unsupported.multiPackageRuleShape",
-    )
-    UnsupportedReason.CustomOrMetaAnnotationPredicates -> ArchUnitLensBundle.message(
-        "overview.unsupported.customOrMetaAnnotationPredicates",
-    )
     UnsupportedReason.HelperBackedCustomCondition -> ArchUnitLensBundle.message(
         "overview.unsupported.helperBackedCustomCondition",
     )
@@ -128,6 +123,7 @@ internal fun UnsupportedReason.label(): String = when (this) {
         methodName,
         symbol,
     )
+    is UnsupportedReason.UnsupportedCall -> ArchUnitLensBundle.message(kind.labelKey(), methodName)
     UnsupportedReason.UnsupportedOrAmbiguousRuleChain -> ArchUnitLensBundle.message("overview.unsupported.ambiguous")
     is UnsupportedReason.UnsupportedDeclaration -> ArchUnitLensBundle.message(shape.labelKey())
     is UnsupportedReason.PredefinedRule -> when (val version = unknownDefinitionIn) {
@@ -140,6 +136,17 @@ internal fun UnsupportedReason.label(): String = when (this) {
 internal fun UnsupportedReason.hint(): String? = when (this) {
     is UnsupportedReason.UnsupportedDeclaration -> ArchUnitLensBundle.message(shape.hintKey())
     else -> null
+}
+
+private fun UnsupportedCallKind.labelKey(): String = when (this) {
+    UnsupportedCallKind.UNKNOWN_METHOD -> "overview.unsupported.call.unknownMethod"
+    UnsupportedCallKind.UNSUPPORTED_METHOD -> "overview.unsupported.call.unsupportedMethod"
+    UnsupportedCallKind.UNSUPPORTED_AT_POSITION -> "overview.unsupported.call.position"
+    UnsupportedCallKind.UNSUPPORTED_FOR_SUBJECT -> "overview.unsupported.call.subject"
+    UnsupportedCallKind.UNSUPPORTED_POLARITY -> "overview.unsupported.call.polarity"
+    UnsupportedCallKind.UNSUPPORTED_COMBINATION -> "overview.unsupported.call.combination"
+    UnsupportedCallKind.MISPLACED_RULE_MODIFIER -> "overview.unsupported.call.misplacedRuleModifier"
+    UnsupportedCallKind.INCOMPLETE_CHAIN -> "overview.unsupported.call.incompleteChain"
 }
 
 private fun UnsupportedDeclarationShape.labelKey(): String = when (this) {

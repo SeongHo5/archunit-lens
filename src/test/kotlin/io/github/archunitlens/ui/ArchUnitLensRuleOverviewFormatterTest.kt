@@ -165,7 +165,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
 
         assertTrue(output.contains("services_should_have_suffix"))
         assertTrue(output.contains(statusLine(ArchUnitLensBundle.message("overview.status.supported"))))
-        assertFalse(output.contains(ArchUnitLensBundle.message("overview.unsupported.multiPackageRuleShape")))
+        assertFalse(output.contains(ArchUnitLensBundle.message("overview.status.unsupported", "")))
     }
 
     fun testFormatsOrderedMethodAndConstructorSignatures() {

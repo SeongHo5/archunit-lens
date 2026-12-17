@@ -20,6 +20,7 @@ import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedCallKind
 import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.unresolvedSourcePointer
@@ -50,8 +51,6 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
 
     fun testEveryUnsupportedReasonHasADistinctBundleBackedLabel() {
         val reasons = listOf(
-            UnsupportedReason.UnsupportedMultiPackageRuleShape,
-            UnsupportedReason.CustomOrMetaAnnotationPredicates,
             UnsupportedReason.HelperBackedCustomCondition,
             UnsupportedReason.UnsupportedEntryPoint("entry"),
             UnsupportedReason.InvalidArity("method", "1", 2),
@@ -60,7 +59,8 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
             UnsupportedReason.PredefinedRule("com.example.Rules.RULE"),
             UnsupportedReason.PredefinedRule("com.example.Rules.RULE", ArchUnitVersion(1, 2, 0)),
-        ) + UnsupportedDeclarationShape.entries.map(UnsupportedReason::UnsupportedDeclaration)
+        ) + UnsupportedDeclarationShape.entries.map(UnsupportedReason::UnsupportedDeclaration) +
+            UnsupportedCallKind.entries.map { UnsupportedReason.UnsupportedCall("method", 1, it) }
         assertSamplesCoverSealedLeaves(UnsupportedReason::class.java, reasons)
 
         assertDistinctDisplayedLines(reasons, "status") { descriptor(supportStatus = SupportStatus.Unsupported(it)) }
