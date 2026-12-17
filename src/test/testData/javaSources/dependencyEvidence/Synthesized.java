@@ -9,6 +9,8 @@ import com.example.shared.Bridging.SubInfraSink;
 import com.example.shared.Holder;
 
 class Synthesized {
+    static final boolean DEBUG = false;
+
     // The constructor of the anonymous class takes Infra, the parameter type of InfraTaking(Infra).
     Object superParameter() {
         return new InfraTaking(Holder.get()) {
@@ -71,6 +73,32 @@ class Synthesized {
             }
         }
         return new Reader().read().equals(new LocalHolder().read());
+    }
+
+    // javac captures a variable that only code removed for a constant condition reads, so the warning is on the
+    // first read that remains, or on the base type when javac removes every read.
+    Runnable removedRead() {
+        var removed = Holder.get();
+        return new Runnable() {
+            @Override
+            public void run() {
+                if (DEBUG) {
+                    Object dead = removed;
+                }
+                Object live = removed;
+            }
+        };
+    }
+
+    Object onlyRemovedRead() {
+        var onlyRemoved = Holder.get();
+        return new Cloneable() {
+            void use() {
+                if (DEBUG) {
+                    Object dead = onlyRemoved;
+                }
+            }
+        };
     }
 
     // SubInfraSink.accept(SubInfra) implements Sink.accept(T), so javac writes the bridge method accept(Infra) here.

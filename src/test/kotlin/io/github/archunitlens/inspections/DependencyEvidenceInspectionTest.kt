@@ -195,7 +195,25 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
                 "return new Thread()" to dependency("fieldType", INFRA),
                 "return local;" to dependency("fieldType", INFRA),
                 "class LocalHolder" to dependency("fieldType", INFRA),
+                "Object live = removed" to dependency("fieldType", INFRA),
+                "new Cloneable()" to dependency("fieldType", INFRA),
                 "class InheritedBridge" to dependency("parameterType", INFRA),
+            ).map { (context, message) -> highlightIn(context) to message },
+            warnings(),
+        )
+    }
+
+    fun testInheritedBridgeMethodsWithTheSameDescriptorKeepTheirOwnThrowsClauses() {
+        configure("InheritedBridges.java")
+
+        // The bridge first(Object) throws Exception, which the rule does not ban; only second(Object) warns on Bridged.
+        val failure = "com.example.selfcontained.InheritedBridges\$SelfFailure"
+        assertEquals(
+            listOf(
+                "throws SelfFailure;" to dependency("throwsClause", failure, SELF_RULE, SELF_PATTERN),
+                "class Bridged" to dependency("throwsClause", failure, SELF_RULE, SELF_PATTERN),
+                "extends Implementations" to dependency("inheritance", "com.example.selfcontained.InheritedBridges\$Implementations", SELF_RULE, SELF_PATTERN),
+                "implements Throwing<String>" to dependency("inheritance", "com.example.selfcontained.InheritedBridges\$Throwing", SELF_RULE, SELF_PATTERN),
             ).map { (context, message) -> highlightIn(context) to message },
             warnings(),
         )
@@ -429,6 +447,12 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "return local;" to "local",
             "class LocalHolder" to "LocalHolder",
             "class InheritedBridge" to "InheritedBridge",
+            "Object live = removed" to "removed",
+            "new Cloneable()" to "Cloneable",
+            "throws SelfFailure;" to "SelfFailure",
+            "extends Implementations" to "Implementations",
+            "implements Throwing<String>" to "Throwing<String>",
+            "class Bridged" to "Bridged",
         )
     }
 }

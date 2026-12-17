@@ -92,10 +92,12 @@ private const val ITERATOR = "java.util.Iterator"
  *
  * A dependency of a class on itself is dropped, as ArchUnit does, and so is every target without a stable binary
  * name or that does not resolve. Each element is resolved at most once per visit, except that the variable references
- * in a local or anonymous class are read again for its captured variables, from the resolve cache.
+ * in a local or anonymous class are read again for its captured variables, from the resolve cache. [isRemoved] tells
+ * which code javac removes for a constant condition, so that a captured variable is reported on a read that remains.
  */
 internal class DependencyEvidenceCollector(
     private val sink: (DependencyEvidence) -> Unit,
+    private val isRemoved: (PsiElement) -> Boolean = { false },
 ) : JavaElementVisitor() {
     private val originNames = HashMap<PsiClass, String?>()
 
@@ -362,7 +364,8 @@ internal class DependencyEvidenceCollector(
         if (aClass.isInterface || aClass.extendsList?.referenceElements.isNullOrEmpty() || aClass.implementsList?.referenceElements.isNullOrEmpty()) return
         val anchor = aClass.nameIdentifier ?: return
         val superClass = aClass.superClass ?: return
-        val descriptors = HashSet<List<String>>()
+        // One bridge per name and erased descriptor: bridges of methods with other names can differ in their throws clauses.
+        val bridges = HashSet<Pair<String, List<String>>>()
         aClass.allMethods.forEach { method ->
             val owner = method.containingClass?.takeIf { it.isInterface } ?: return@forEach
             if (method.hasModifierProperty(PsiModifier.STATIC) || method.hasModifierProperty(PsiModifier.PRIVATE)) return@forEach
@@ -370,7 +373,7 @@ internal class DependencyEvidenceCollector(
             if (superClass.isInheritor(owner, true)) return@forEach
             val implementation = inheritedImplementation(aClass, method) ?: return@forEach
             val descriptor = method.erasedDescriptor() ?: return@forEach
-            if (descriptor == (implementation.erasedDescriptor() ?: return@forEach) || !descriptors.add(descriptor)) return@forEach
+            if (descriptor == (implementation.erasedDescriptor() ?: return@forEach) || !bridges.add(method.name to descriptor)) return@forEach
             val sameName = aClass.findMethodsByName(method.name, false).asSequence() + superClass.findMethodsByName(method.name, true).asSequence()
             // A method whose erased signature does not resolve might be the same; javac would then write no bridge.
             if (sameName.any { candidate -> candidate.erasedDescriptor()?.equals(descriptor) ?: true }) return@forEach
@@ -431,8 +434,9 @@ internal class DependencyEvidenceCollector(
      * and that is declared outside [aClass] in the code of the class around it, so that no other class lies between the
      * declaration and [aClass]. The arguments of `new Base(args) { }` are code of the class around the anonymous class.
      *
-     * Each variable is reported once, as a field type, on its first read in the code of [aClass] itself, or on the
-     * class name or the base type reference when only a nested class reads it. A class nested in [aClass] that reads
+     * Each variable is reported once, as a field type, on its first read in the code of [aClass] itself that javac does
+     * not remove for a constant condition ([isRemoved]), or on the class name or the base type reference when only a
+     * nested class or removed code reads it: javac captures a variable that only removed code reads as well. A class nested in [aClass] that reads
      * the variable reads it from [aClass] up to javac 21 and captures it as well in javac 25; it is not reported. A
      * capture that only the creation of another local class causes is not reported either.
      */
@@ -460,7 +464,7 @@ internal class DependencyEvidenceCollector(
                         }
                         captured[variable] = null
                     }
-                    if (captured[variable] == null && readingClass == aClass) captured[variable] = expression
+                    if (captured[variable] == null && readingClass == aClass && !isRemoved(expression)) captured[variable] = expression
                 }
             },
         )
