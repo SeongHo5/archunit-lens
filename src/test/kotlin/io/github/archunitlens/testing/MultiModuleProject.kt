@@ -1,6 +1,8 @@
 package io.github.archunitlens.testing
 
 import com.intellij.openapi.application.WriteAction
+import com.intellij.openapi.externalSystem.ExternalSystemModulePropertyManager
+import com.intellij.openapi.externalSystem.model.ProjectSystemId
 import com.intellij.openapi.module.Module
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.project.Project
@@ -118,6 +120,25 @@ fun <T> Project.withModuleDependency(
                 .filter { it.moduleName == dependency.moduleName }
                 .forEach(model::removeOrderEntry)
         }
+    }
+}
+
+/**
+ * Marks [module] as created by the import of the external build system [systemId] (`GRADLE`, `Maven`), as the import
+ * of such a project does, runs [action], and removes the mark again.
+ */
+fun <T> Project.withExternalSystem(
+    module: FixtureModule,
+    systemId: String,
+    action: () -> T,
+): T {
+    val manager = ExternalSystemModulePropertyManager.getInstance(module.module(this))
+    check(manager.getExternalSystemId() == null) { "${module.moduleName} already belongs to ${manager.getExternalSystemId()}" }
+    manager.setExternalId(ProjectSystemId(systemId))
+    try {
+        return action()
+    } finally {
+        manager.unlinkExternalOptions()
     }
 }
 
