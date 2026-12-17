@@ -263,6 +263,10 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * The arguments of `new Thread(args) { }` belong to the class around the anonymous class (#139), so the call of
+     * `create()` there is no dependency, while the same call in the body of the anonymous class is one.
+     */
     fun testAClassDoesNotDependOnItselfButOnItsArrayTypeAndFromItsNestedClasses() {
         configure("SelfReference.java")
 
@@ -272,6 +276,8 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
                 highlightIn("SelfReference[] others") to
                     dependency("fieldType", "com.example.selfcontained.SelfReference[]", SELF_RULE, SELF_PATTERN),
                 highlightIn("return create()") to dependency("methodCall", "com.example.selfcontained.SelfReference", SELF_RULE, SELF_PATTERN),
+                highlightIn("SelfReference.create()") to
+                    dependency("methodCall", "com.example.selfcontained.SelfReference", SELF_RULE, SELF_PATTERN),
             ),
             warnings(),
         )
@@ -373,6 +379,7 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "Neighbor neighbor" to "Neighbor",
             "SelfReference[] others" to "SelfReference",
             "return create()" to "create",
+            "SelfReference.create()" to "create",
             "@Looping" to "Looping",
             "@First" to "First",
             "@Mark\n    @Mark" to "Mark",

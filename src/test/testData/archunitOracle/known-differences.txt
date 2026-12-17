@@ -31,20 +31,21 @@ codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.ReturnLa
 codeAccessOwner/intersectionReceiver | no_SubApi_call | com.example.access.SwitchRuleDeclaredCastCall | archunit-only | #324: the parameter of a lambda in the result of a switch expression is not proven in a file with an intersection cast, so the owner stays unknown
 dependencyBan/intersectionReceiver | domain_must_not_depend_on_infrastructure | com.example.domain.UnboundVarargsReferenceSubCall | archunit-only | #324: javac infers the receiver of the method reference from the cast in its context, which the PSI does not prove, so the owner stays unknown
 
-# Implicit members (#138, #139)
-implicitMember/implicitSuperConstructorCall | no_Base_constructor | com.example.access.Child | archunit-only | #139: the implicit default constructor calls the superclass constructor
-implicitMember/anonymousClassConstructorCall | no_Thread_constructor | com.example.access.AnonymousSubclass$1 | archunit-only | #139: the anonymous class constructor calls the superclass constructor
+# Compiler-generated accesses that depend on the javac version (policy of #139)
+compilerGeneratedAccess/enumSwitchCaseLabel | app_must_not_read_RED | com.example.app.ColorSwitch$1 | archunit-only | #139 policy: javac reads the constant of a case label in the switch map class, a form that depends on the javac version, so case labels are not evaluated
 
 # Implicit constructors of anonymous and local classes, annotation facts of package-info (#150)
 
-# Constant field access (#88, #139)
-constantFieldAccess/enumConstantRead | no_Level_DEBUG | com.example.constants.Level | archunit-only | #139: the enum initializes and copies its constants in compiler-generated code
-constantFieldAccess/primitiveAndStringConstants | no_INSTANCE | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
-constantFieldAccess/primitiveAndStringConstants | no_MUTABLE | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
-constantFieldAccess/primitiveAndStringConstants | no_OBJECT | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
-constantFieldAccess/primitiveAndStringConstants | no_RUNTIME | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
-constantFieldAccess/primitiveAndStringConstants | no_RUNTIME_TEXT | com.example.constants.Constants | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
-codeAccessOwner/intersectionReceiver | no_Port_NAMES | com.example.access.Port | archunit-only | #139: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
+# Constant field access (#88). Limitations: compiler-generated accesses that are not synthesized, documented in the
+# "Exact `accessField`: enum constants inside the enum" and "declaration initializer writes" rows of
+# docs/rule-support-matrix.md
+constantFieldAccess/enumConstantRead | no_Level_DEBUG | com.example.constants.Level | archunit-only | Limitation: the enum initializes and copies its constants in compiler-generated code, which is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
+constantFieldAccess/primitiveAndStringConstants | no_INSTANCE | com.example.constants.Constants | archunit-only | Limitation: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
+constantFieldAccess/primitiveAndStringConstants | no_MUTABLE | com.example.constants.Constants | archunit-only | Limitation: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
+constantFieldAccess/primitiveAndStringConstants | no_OBJECT | com.example.constants.Constants | archunit-only | Limitation: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
+constantFieldAccess/primitiveAndStringConstants | no_RUNTIME | com.example.constants.Constants | archunit-only | Limitation: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
+constantFieldAccess/primitiveAndStringConstants | no_RUNTIME_TEXT | com.example.constants.Constants | archunit-only | Limitation: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
+codeAccessOwner/intersectionReceiver | no_Port_NAMES | com.example.access.Port | archunit-only | Limitation: a declaration initializer write is not synthesized from PSI (documented limitation, docs/rule-support-matrix.md)
 
 # Class name leaves (#165)
 simpleName/topLevelDollarName | legacy_names_start_with_Order | com.example.legacy.Order$Legacy | archunit-only | #165: ArchUnit cuts the simple name of a top-level class at the last '$' of its binary name, so Lens leaves it unknown
