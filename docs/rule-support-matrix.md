@@ -278,7 +278,7 @@ Oracle scenarios that `known-differences.txt` does not name agree with ArchUnit 
 
 ## Appendix: supported DSL methods
 
-The tables below list, for each position of a rule chain, the ArchUnit DSL methods that ArchUnit Lens accepts there: the arguments of the method, whether the target of a type argument must resolve, and the rule polarity that takes it. A method that is missing from a position is not supported at that position, and a rule that uses it stays metadata only. Whether a rule that uses only listed methods gets live warnings still depends on the rows above.
+The tables below list, for each position of a rule chain, the ArchUnit DSL methods that ArchUnit Lens accepts there: the arguments of the method, whether the target of a type argument must resolve, and the rule polarity that takes it; at a member position, also the rule subjects that take it, such as `methods()` or `noFields()`. A method that is missing from a position is not supported at that position, and a rule that uses it stays metadata only. Whether a rule that uses only listed methods gets live warnings still depends on the rows above.
 
 The tables are generated from the rows of `src/main/kotlin/io/github/archunitlens/rules/DslSpec.kt`, one table per position in the order of the specification and one row per method sorted by name. `DslSupportAppendixTest` fails when the block between the two marker comments differs from the rows, and its message prints the expected block; replace the block, markers included, with it instead of editing the tables by hand.
 
@@ -436,4 +436,40 @@ Predicates on the declaring class in a member rule such as `methods().that().are
 | `implement` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
 | `resideInAPackage` | package identifier | n/a | positive, negative |
 | `resideInAnyPackage` | package identifiers (one or more) | n/a | positive, negative |
+
+### Member predicates after `that()`
+
+Predicates on the member itself after `that()` of a member rule, such as `methods().that()`. The Subjects column lists the subjects of the rules that take the method; a member rule with another subject stays metadata only.
+
+| Method | Subjects | Arguments | Must the target resolve | Polarity |
+| --- | --- | --- | --- | --- |
+| `areAnnotatedWith` | `noFields()`, `methods()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areMetaAnnotatedWith` | `noFields()`, `methods()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+
+### Member conditions after `should()`
+
+Conditions after `should()` of a member rule, such as `noFields().should()`. The Subjects column lists the subjects of the rules that take the method; a member rule with another subject stays metadata only.
+
+| Method | Subjects | Arguments | Must the target resolve | Polarity |
+| --- | --- | --- | --- | --- |
+| `beAnnotatedWith` | `noFields()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | negative |
+| `beFinal` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `beMetaAnnotatedWith` | `noFields()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | negative |
+| `bePackagePrivate` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `bePrivate` | `noFields()`, `noMethods()`, `constructors()` | none | n/a | positive, negative |
+| `beProtected` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `bePublic` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `beStatic` | `noFields()`, `methods()`, `noMethods()` | none | n/a | positive, negative |
+| `haveName` | `noFields()`, `noMethods()` | text | n/a | negative |
+| `haveNameMatching` | `noFields()`, `noMethods()` | regular expression | n/a | negative |
+| `haveRawReturnType` | `methods()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `notBeAnnotatedWith` | `noFields()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | negative |
+| `notBeFinal` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notBeMetaAnnotatedWith` | `noFields()`, `methods()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `notBePackagePrivate` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notBePrivate` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notBeProtected` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notBePublic` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notBeStatic` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notHaveName` | `noFields()`, `noMethods()` | text | n/a | negative |
 <!-- dsl-appendix:end -->

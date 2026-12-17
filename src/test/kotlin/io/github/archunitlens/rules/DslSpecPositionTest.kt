@@ -3,8 +3,9 @@ package io.github.archunitlens.rules
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 
 /**
- * Every row of a class position table is accepted at its position, and a name is accepted at no class position whose
- * table has no row of that name. The conversion functions look rows up by name, so no per-name branch can exist
+ * Every row of a specification table is accepted at its position, and a name is accepted at no position whose table has
+ * no row of that name. At a member position a row is accepted in a rule of exactly the subjects and polarities that its
+ * subject and polarity columns list. The conversion functions look rows up by name, so no per-name branch can exist
  * without a row.
  */
 class DslSpecPositionTest : BasePlatformTestCase() {
@@ -17,18 +18,21 @@ class DslSpecPositionTest : BasePlatformTestCase() {
     }
 
     fun testEveryRowIsAcceptedAtItsPositionOnly() {
-        val cases = Position.entries.flatMap { position ->
-            Position.entries.flatMap { rowPosition ->
-                rowPosition.table.filter { row -> rowPosition == position || row.name !in position.names }
-                    .map { row -> Case(position, row, accepted = rowPosition == position) }
+        val cases = POSITIONS.flatMap { position ->
+            DSL_LEAF_TABLES.flatMap { table ->
+                table.filter { row -> table === position.table || row.name !in position.names }
+                    .map { row -> Case(position, table, row, accepted = table === position.table && position.takes(row)) }
             }
-        }.distinctBy { Triple(it.position, it.row.name, it.accepted) }
+        }.distinctBy { Triple(it.position.chain(it.row), it.table === it.position.table, it.accepted) }
         val outcomes = live(cases.map { it.position.chain(it.row) })
         val mismatches = cases.zip(outcomes).filter { (case, live) -> live != case.accepted }
             .map { (case, live) -> "${case.position.chain(case.row)}: expected live=${case.accepted}, was live=$live" }
         assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
-        assertTrue(cases.count { it.accepted } == DSL_LEAF_TABLES.sumOf { it.size })
-        assertTrue(cases.any { !it.accepted })
+        val acceptedRows = cases.filter { it.accepted }.map { DSL_LEAF_TABLES.indexOfFirst { table -> table === it.table } to it.row.name }.toSet()
+        val allRows = DSL_LEAF_TABLES.flatMapIndexed { index, table -> table.map { index to it.name } }.toSet()
+        assertEquals("Rows that no position accepts", emptySet<Pair<Int, String>>(), allRows - acceptedRows)
+        assertTrue(cases.any { !it.accepted && it.table === it.position.table })
+        assertTrue(cases.any { !it.accepted && it.table !== it.position.table })
     }
 
     /** `noClasses()` evaluates a single class condition as a convention only when its row takes a negative rule. */
@@ -39,22 +43,40 @@ class DslSpecPositionTest : BasePlatformTestCase() {
         assertEquals(listOf("beAnnotatedWith"), accepted)
     }
 
+    /** The subject column lists only member subjects, and only member positions have one. */
+    fun testOnlyMemberRowsHaveASubjectColumn() {
+        val memberTables = listOf(MEMBER_PREDICATE_LEAVES, MEMBER_CONDITION_LEAVES)
+        DSL_LEAF_TABLES.forEach { table ->
+            val withSubjects = table.filter { it.subjects.isNotEmpty() }.map { it.name }
+            if (memberTables.any { it === table }) {
+                assertEquals("Member rows without subjects", table.map { it.name }, withSubjects)
+            } else {
+                assertEquals("Class rows with subjects", emptyList<String>(), withSubjects)
+            }
+        }
+        assertEquals(MEMBER_SUBJECTS.toSet(), memberTables.flatten().flatMap { it.subjects }.toSet())
+    }
+
     private class Case(
         val position: Position,
+        val table: List<DslLeaf<*, *>>,
         val row: DslLeaf<*, *>,
         val accepted: Boolean,
     )
 
-    private enum class Position(val table: List<DslLeaf<*, *>>, private val template: String) {
-        CLASS_PREDICATE(CLASS_PREDICATE_LEAVES, "classes().that().%s.should().beInterfaces()"),
-        CLASS_CONDITION(CLASS_CONDITION_LEAVES, "classes().should().%s"),
+    /**
+     * A position of a rule chain in a rule of one entry point; [template] puts a call there. [subject] is the member subject
+     * of the rule, or `null` for a class position, where every row of [table] is accepted in a rule of [polarity].
+     */
+    private class Position(
+        val table: List<DslLeaf<*, *>>,
+        val template: String,
+        val polarity: RulePolarity,
+        val subject: MemberSubjectKind? = null,
+    ) {
+        val names: Set<String> = table.map { it.name }.toSet()
 
-        // After another code access condition, since a single condition of noClasses() may also be a class condition.
-        CODE_ACCESS_CONDITION(CODE_ACCESS_CONDITION_LEAVES, "noClasses().should().accessField(Base.class, \"field\").andShould().%s"),
-        MEMBER_DECLARING_CLASS_PREDICATE(MEMBER_DECLARING_CLASS_PREDICATE_LEAVES, "methods().that().areDeclaredInClassesThat().%s.should().beStatic()"),
-        ;
-
-        val names: Set<String> get() = table.map { it.name }.toSet()
+        fun takes(row: DslLeaf<*, *>): Boolean = if (subject == null) polarity in row.polarities else polarity in row.polaritiesOf(subject)
 
         fun chain(row: DslLeaf<*, *>): String = template.format(call(row))
     }
@@ -95,5 +117,41 @@ class DslSpecPositionTest : BasePlatformTestCase() {
             DslArgumentCheck.METHOD_TARGET to "Base.class, \"run\"",
             DslArgumentCheck.CONSTRUCTOR_TARGET to "Base.class",
         )
+
+        val POSITIONS: List<Position> = listOf(
+            Position(CLASS_PREDICATE_LEAVES, "classes().that().%s.should().beInterfaces()", RulePolarity.POSITIVE),
+            Position(CLASS_CONDITION_LEAVES, "classes().should().%s", RulePolarity.POSITIVE),
+            // After another code access condition, since a single condition of noClasses() may also be a class condition.
+            Position(CODE_ACCESS_CONDITION_LEAVES, "noClasses().should().accessField(Base.class, \"field\").andShould().%s", RulePolarity.NEGATIVE),
+            Position(MEMBER_DECLARING_CLASS_PREDICATE_LEAVES, "methods().that().areDeclaredInClassesThat().%s.should().beStatic()", RulePolarity.POSITIVE),
+        ) + MEMBER_ENTRY_POINTS.flatMap { entry ->
+            listOf(
+                Position(MEMBER_PREDICATE_LEAVES, "${entry.name}().that().%s.should().${entry.condition}", entry.polarity, entry.subject),
+                Position(MEMBER_CONDITION_LEAVES, "${entry.name}().should().%s", entry.polarity, entry.subject),
+            )
+        }
     }
+}
+
+/**
+ * The member entry points that the parser takes, with their subject, their polarity, and a condition that a rule of them
+ * takes, which completes a chain whose selector is tested. [DslSpecPositionTest] proves that each member row is accepted
+ * at exactly the entry points whose polarity its subject and polarity columns list, and the DSL appendix of the support
+ * matrix lists those entry points as the subjects of the row. Add an entry point here when the parser takes a new one.
+ */
+internal val MEMBER_ENTRY_POINTS: List<MemberEntryPoint> = listOf(
+    MemberEntryPoint("noFields", MemberSubjectKind.Fields, RulePolarity.NEGATIVE, "bePublic()"),
+    MemberEntryPoint("methods", MemberSubjectKind.Methods, RulePolarity.POSITIVE, "beStatic()"),
+    MemberEntryPoint("noMethods", MemberSubjectKind.Methods, RulePolarity.NEGATIVE, "bePublic()"),
+    MemberEntryPoint("constructors", MemberSubjectKind.Constructors, RulePolarity.POSITIVE, "bePrivate()"),
+)
+
+internal class MemberEntryPoint(
+    val name: String,
+    val subject: MemberSubjectKind,
+    val polarity: RulePolarity,
+    val condition: String,
+) {
+    /** Whether a rule of this entry point takes [row], by the subject and polarity columns of the row. */
+    fun takes(row: DslLeaf<*, *>): Boolean = polarity in row.polaritiesOf(subject)
 }

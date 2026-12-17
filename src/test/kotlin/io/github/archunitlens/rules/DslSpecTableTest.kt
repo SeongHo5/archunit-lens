@@ -46,30 +46,55 @@ class DslSpecTableTest {
         assertEquals(setOf("haveModifier", "doNotHaveModifier", "notHaveModifier"), modifierRows)
         assertTrue("$modifierRows must stay out of the name-keyed expectations", modifierRows.intersect(ArchRuleParser.ARGUMENT_EXPECTATION_NAMES).isEmpty())
         // Member rules have no static fact resolver, so a JavaModifier row there would take any argument.
-        assertTrue(MEMBER_DECLARING_CLASS_PREDICATE_LEAVES.none { it.arguments.check == DslArgumentCheck.JAVA_MODIFIER })
+        assertTrue((MEMBER_TABLES + listOf(MEMBER_DECLARING_CLASS_PREDICATE_LEAVES)).flatten().none { it.arguments.check == DslArgumentCheck.JAVA_MODIFIER })
     }
 
-    /** The member positions and the dependency ban have no rows yet; their names still need an argument expectation. */
+    /** The dependency ban has no rows yet; its names still need an argument expectation. */
     @Test
     fun everyLeafNameWithoutARowHasAnArgumentExpectation() {
         val missing = missingExpectations(HAND_KEPT_NAME_SETS, ArchRuleParser.ARGUMENT_EXPECTATION_NAMES)
         assertTrue("Leaf names without an argument expectation: $missing", missing.isEmpty())
 
-        val withFakeLeaf = HAND_KEPT_NAME_SETS + ("MEMBER_CONDITION_LEAF_NAMES" to (ArchRuleParser.MEMBER_CONDITION_LEAF_NAMES + "haveModifier"))
+        val withFakeLeaf = HAND_KEPT_NAME_SETS + ("DEPENDENCY_CONDITION_LEAF_NAMES" to (ArchRuleParser.DEPENDENCY_CONDITION_LEAF_NAMES + "haveModifier"))
         assertEquals(
-            mapOf("MEMBER_CONDITION_LEAF_NAMES" to setOf("haveModifier")),
+            mapOf("DEPENDENCY_CONDITION_LEAF_NAMES" to setOf("haveModifier")),
             missingExpectations(withFakeLeaf, ArchRuleParser.ARGUMENT_EXPECTATION_NAMES),
         )
     }
 
     /**
      * `ArchRuleFileDependencies` tracks the class that a String argument of these methods names, so a rule is evaluated
-     * again when that class appears or disappears: every type-name row, and the member leaf without a row.
+     * again when that class appears or disappears: every type-name row.
      */
     @Test
     fun typeNameArgumentNamesFollowTheTypeNameRows() {
         val typeNameRows = DSL_LEAF_TABLES.flatten().filter { it.arguments.check == DslArgumentCheck.TYPE_NAME }.map { it.name }.toSet()
-        assertEquals(typeNameRows + "haveRawReturnType", ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES)
+        assertEquals(typeNameRows, ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES)
+    }
+
+    /** `memberFallbackReason` names an unresolved type of every member row that takes one. */
+    @Test
+    fun memberFallbackTypeNamesCoverTheTypeNameRowsOfTheMemberPositions() {
+        val typeNameRows = (MEMBER_TABLES + listOf(MEMBER_DECLARING_CLASS_PREDICATE_LEAVES)).flatten()
+            .filter { it.arguments.check == DslArgumentCheck.TYPE_NAME }
+            .map { it.name }
+            .toSet()
+        assertEquals(emptySet<String>(), typeNameRows - ArchRuleParser.MEMBER_FALLBACK_TYPE_NAMES)
+    }
+
+    /** A subject form changes the polarities or the node of a subject that the row lists, never adds a subject. */
+    @Test
+    fun rejectsASubjectFormForASubjectThatTheRowDoesNotList() {
+        val error = runCatching {
+            DslLeaf(
+                "beStatic",
+                DslArguments.None,
+                setOf(RulePolarity.NEGATIVE),
+                setOf(MemberSubjectKind.Fields),
+                mapOf(MemberSubjectKind.Constructors to SubjectForm(setOf(RulePolarity.POSITIVE))),
+            ) { "flag" }
+        }.exceptionOrNull()
+        assertTrue("$error", error is IllegalArgumentException)
     }
 
     /** `classFallbackReason` takes one lookup per name from the class predicate and condition rows. */
@@ -98,8 +123,8 @@ class DslSpecTableTest {
         val HAND_KEPT_NAME_SETS = mapOf(
             "DEPENDENCY_CONDITION_LEAF_NAMES" to ArchRuleParser.DEPENDENCY_CONDITION_LEAF_NAMES,
             "DEPENDENCY_TARGET_LEAF_NAMES" to ArchRuleParser.DEPENDENCY_TARGET_LEAF_NAMES,
-            "MEMBER_PREDICATE_LEAF_NAMES" to ArchRuleParser.MEMBER_PREDICATE_LEAF_NAMES,
-            "MEMBER_CONDITION_LEAF_NAMES" to ArchRuleParser.MEMBER_CONDITION_LEAF_NAMES,
         )
+
+        val MEMBER_TABLES = listOf(MEMBER_PREDICATE_LEAVES, MEMBER_CONDITION_LEAVES)
     }
 }
