@@ -619,6 +619,55 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
     }
 
     /**
+     * Issue #167: a selector without a package leaf excludes no package, so the dependency rule applies to every file in
+     * the scope of its test class, and each element there is resolved once, also in the classes that the selector does
+     * not select; only the selected class warns. A file outside that scope resolves nothing.
+     */
+    fun testSelectorWithoutAPackageLeafResolvesEachElementInScopeOnce() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        myFixture.addFileToProject(
+            "com/example/infra/Dependency.java",
+            "package com.example.infra; public class Dependency { public static int value; public static void run() {} }",
+        )
+        myFixture.addFileToProject(
+            "com/example/rules/DependencyRules.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class DependencyRules {
+                    @ArchTest static final ArchRule services = noClasses().that().haveSimpleNameEndingWith("Service").should()
+                            .dependOnClassesThat().resideInAPackage("..infra..");
+                }
+            """.trimIndent(),
+        )
+        val uses = "{ void run() { Dependency.run(); new Dependency(); int value = Dependency.value; } }"
+        fun users(packageName: String) = myFixture.addFileToProject(
+            "${packageName.replace('.', '/')}/Users.java",
+            "package $packageName;\nimport com.example.infra.Dependency;\n" +
+                (1..WORK_CLASSES).joinToString("\n") { "class Work$it $uses" } + "\nclass OrderService $uses",
+        ) as PsiJavaFile
+        val inScope = users("com.example.anywhere")
+        val outOfScope = users("org.elsewhere")
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(1, service.rulesForPackage(inScope.packageName).count { it.asDependencyRule != null })
+        assertEquals(0, service.rulesForPackage(outOfScope.packageName).count { it.asDependencyRule != null })
+
+        val withheld = WithheldVerdictCollector()
+        val counts = countInspectionResolutions(inScope, withheld)
+
+        val references = PsiTreeUtil.findChildrenOfType(inScope, PsiReferenceExpression::class.java).filter { it.parent !is PsiMethodCallExpression }
+        assertEquals(PsiTreeUtil.findChildrenOfType(inScope, PsiMethodCallExpression::class.java).size, counts.methodResolves)
+        assertEquals(PsiTreeUtil.findChildrenOfType(inScope, PsiNewExpression::class.java).size, counts.constructorResolves)
+        assertEquals(references.size, counts.fieldResolves)
+        assertEquals("a call, a construction, and a field read of the selected class", 3, counts.problems)
+        assertSame("the selector decides every class", emptyList<Any>(), withheld.found)
+        assertEquals(ResolutionCounts(0, 0, 0, 0, 0, 0), countInspectionResolutions(outOfScope))
+    }
+
+    /**
      * Issue #263: the constructors of anonymous and local classes are evaluated where the implicit members of named
      * classes are, with the same declaring-class predicate cache, so one pass still looks each named type up once.
      */
