@@ -241,11 +241,13 @@ class ArchUnitLensConfigurableTest : BasePlatformTestCase() {
             page.checkBoxOrNull(ArchUnitLensBundle.message("settings.overview.showUnsupported"))!!.isSelected = false
             page.checkBoxOrNull(ArchUnitLensBundle.message("settings.overview.showUnconfirmed"))!!.isSelected = false
             page.checkBoxOrNull(ArchUnitLensBundle.message("settings.ruleFiles.showStatus"))!!.isSelected = false
+            page.checkBoxOrNull(ArchUnitLensBundle.message("settings.javaFiles.showEvaluationStatus"))!!.isSelected = false
             configurable.apply()
 
             assertFalse(applicationState.showUnsupportedRulesInOverview)
             assertFalse(applicationState.showUnconfirmedRulesInOverview)
             assertFalse(applicationState.showRuleStatusInRuleFiles)
+            assertFalse(applicationState.showEvaluationStatusBanner)
             assertTrue(projectState.useProjectSettings)
         } finally {
             configurable.disposeUIResources()

@@ -165,6 +165,13 @@ inspection이 rule을 어떻게 처리하는지 알려 줍니다. code access ru
 나머지 rule은 이 파일에서 평가하지 않는 이유와 함께 나열합니다. 설명은 요청할 때만 같은 평가를 실행하며, IDE가 인덱싱하는 동안에는 실행하지 않습니다.
 </p>
 <p>
+warning이 없다고 해서 언제나 파일이 rule을 지킨 것은 아닙니다. 파일에 적용되는 rule을 평가하지 못하면 Java 파일 위쪽 배너가 알려 줍니다.
+적용되는 rule이 모두 또는 일부 metadata-only인 경우, type이나 annotation이 해석되지 않아 이 inspection이 rule의 판정을 보류한 경우,
+파일이 Java source root 아래에 있지 않은 경우, inspection profile이나 highlighting level이 이 파일에서 inspection을 끈 경우, IDE가 인덱싱 중인 경우입니다.
+적용되는 rule을 모두 평가했거나 적용되는 rule이 없으면 아무것도 표시하지 않습니다. 배너에는 평가 설명, Rule Overview의 이 파일 rule, 배너를 끄는 설정으로 가는 링크가 있습니다.
+live rule의 Rule Overview 상세에는 알려진 사각지대도 나옵니다. enhanced <code>for</code>나 boxing의 호출처럼 javac가 생성해 ArchUnit은 검사하지만 이 inspection은 검사하지 않는 코드입니다.
+</p>
+<p>
 IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. <code>@SuppressWarnings("ArchUnitLens")</code> 등으로
 <code>ArchUnitLens</code>를 억제하면 에디터의 warning만 숨겨지고, ArchUnit 테스트는 여전히 위반을 보고합니다. ArchUnit Lens는
 freeze store, <code>archunit_ignore_patterns.txt</code>, 모든 위치의 <code>@ArchIgnore</code>를 읽지 않아 ArchUnit 테스트가 받아들이는

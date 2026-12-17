@@ -10,6 +10,7 @@ import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
 import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.project.ProjectManager
+import com.intellij.ui.EditorNotifications
 import com.intellij.util.messages.Topic
 
 /**
@@ -86,6 +87,7 @@ class ArchUnitLensSettings : PersistentStateComponent<ArchUnitLensSettingsState>
         val discoveryChanged = previous.excludedPathFragments != updated.excludedPathFragments
         val ruleFileStatusChanged = previous.showRuleStatusInRuleFiles != updated.showRuleStatusInRuleFiles
         val overviewChanged = previous.overviewPreferences() != updated.overviewPreferences()
+        val bannerChanged = previous.showEvaluationStatusBanner != updated.showEvaluationStatusBanner
         if (inspectionsChanged || discoveryChanged || ruleFileStatusChanged) {
             ProjectManager.getInstance().openProjects.filterNot { it.isDisposed }
                 .filter { project ->
@@ -97,6 +99,11 @@ class ArchUnitLensSettings : PersistentStateComponent<ArchUnitLensSettingsState>
         }
         if (inspectionsChanged || discoveryChanged || overviewChanged) {
             ApplicationManager.getApplication().messageBus.syncPublisher(ARCH_UNIT_LENS_SETTINGS_CHANGED).settingsChanged()
+        }
+        // The banner reads the settings itself; the inspection passes that a restart runs update it for the other values.
+        if (bannerChanged) {
+            ProjectManager.getInstance().openProjects.filterNot { it.isDisposed }
+                .forEach { EditorNotifications.getInstance(it).updateAllNotifications() }
         }
     }
 }
@@ -116,6 +123,9 @@ class ArchUnitLensSettingsState {
     var showDiagnosticsInOverview: Boolean = true
     var excludedPathFragments: String = DEFAULT_EXCLUDED_PATH_FRAGMENTS
     var showRuleStatusInRuleFiles: Boolean = true
+
+    /** Shows the evaluation status banner of #182 at the top of a Java file when rules that apply to it are not evaluated. */
+    var showEvaluationStatusBanner: Boolean = true
 }
 
 internal const val DEFAULT_EXCLUDED_PATH_FRAGMENTS = "generated"
@@ -163,4 +173,5 @@ internal fun ArchUnitLensSettingsState.copy(): ArchUnitLensSettingsState = ArchU
     it.showDiagnosticsInOverview = showDiagnosticsInOverview
     it.excludedPathFragments = excludedPathFragments
     it.showRuleStatusInRuleFiles = showRuleStatusInRuleFiles
+    it.showEvaluationStatusBanner = showEvaluationStatusBanner
 }

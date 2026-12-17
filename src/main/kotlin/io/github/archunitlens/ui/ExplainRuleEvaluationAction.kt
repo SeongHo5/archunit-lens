@@ -80,20 +80,22 @@ internal sealed interface ExplanationRequestResult {
  * reports [ExplanationRequestResult.IndexingInProgress] at once without evaluating and returns `null`; otherwise it
  * returns the pending computation, which waits for smart mode and for the documents to be committed, so [offset], read
  * from the document, points into the PSI it reads, and is cancelled when [expired] holds, as when the editor closes, or
- * when the project closes or the plugin unloads.
+ * when the project closes or the plugin unloads. With [firstClassOutsideClasses], an [offset] outside every class
+ * explains the first class of the file instead, as the evaluation status banner asks for the file as a whole.
  */
 internal fun requestEvaluationExplanation(
     project: Project,
     file: VirtualFile,
     offset: Int,
     expired: () -> Boolean = { false },
+    firstClassOutsideClasses: Boolean = false,
     onResult: (ExplanationRequestResult) -> Unit,
 ): CancellablePromise<ExplanationRequestResult>? {
     if (DumbService.isDumb(project)) {
         onResult(ExplanationRequestResult.IndexingInProgress)
         return null
     }
-    return ReadAction.nonBlocking<ExplanationRequestResult> { explainAt(project, file, offset) }
+    return ReadAction.nonBlocking<ExplanationRequestResult> { explainAt(project, file, offset, firstClassOutsideClasses) }
         .inSmartMode(project)
         .withDocumentsCommitted(project)
         .expireWhen(expired)
@@ -102,18 +104,23 @@ internal fun requestEvaluationExplanation(
         .submit(AppExecutorUtil.getAppExecutorService())
 }
 
-/** The explanation of the innermost class around [offset] of [file]; type parameters do not count as classes. */
+/**
+ * The explanation of the innermost class around [offset] of [file]; type parameters do not count as classes. With
+ * [firstClassOutsideClasses], an offset outside every class explains the first top-level class of the file.
+ */
 @RequiresReadLock
 internal fun explainAt(
     project: Project,
     file: VirtualFile,
     offset: Int,
+    firstClassOutsideClasses: Boolean = false,
 ): ExplanationRequestResult {
     if (!file.isValid) return ExplanationRequestResult.NoClass
     val javaFile = PsiManager.getInstance(project).findFile(file) as? PsiJavaFile ?: return ExplanationRequestResult.NoClass
     val element = javaFile.findElementAt(offset.coerceIn(0, maxOf(0, javaFile.textLength - 1))) ?: return ExplanationRequestResult.NoClass
     var aClass = PsiTreeUtil.getParentOfType(element, PsiClass::class.java, false)
     while (aClass is PsiTypeParameter) aClass = PsiTreeUtil.getParentOfType(aClass, PsiClass::class.java, true)
+    if (aClass == null && firstClassOutsideClasses) aClass = javaFile.classes.firstOrNull()
     if (aClass == null) return ExplanationRequestResult.NoClass
     val explanation = EvaluationExplainer.explainClass(project, aClass)
     return ExplanationRequestResult.Explained(explanation, EvaluationExplanationFormatter.render(explanation))
@@ -125,7 +132,8 @@ internal class EvaluationExplanationRequests : Disposable {
     override fun dispose() = Unit
 }
 
-private fun showExplanation(editor: Editor, result: ExplanationRequestResult) {
+/** Shows [result] in a popup or a hint at the caret of [editor]. */
+internal fun showExplanation(editor: Editor, result: ExplanationRequestResult) {
     if (editor.isDisposed) return
     when (result) {
         ExplanationRequestResult.IndexingInProgress ->

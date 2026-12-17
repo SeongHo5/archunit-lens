@@ -1,11 +1,13 @@
 package io.github.archunitlens.inspections
 
 import com.intellij.codeInspection.LocalInspectionTool
+import com.intellij.codeInspection.LocalInspectionToolSession
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.codeInspection.SuppressQuickFix
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.roots.ProjectFileIndex
+import com.intellij.openapi.util.Key
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.JavaRecursiveElementWalkingVisitor
 import com.intellij.psi.PsiAnnotation
@@ -22,6 +24,7 @@ import com.intellij.psi.PsiForeachStatement
 import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiInstanceOfExpression
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiMethodReferenceExpression
@@ -103,18 +106,48 @@ class ArchUnitLensInspection : LocalInspectionTool() {
     override fun buildVisitor(holder: ProblemsHolder, isOnTheFly: Boolean): PsiElementVisitor = buildVisitor(holder, ClassHierarchySession())
 
     /**
+     * An editor pass collects the verdicts it withholds for the evaluation status of the file (#182), which
+     * [inspectionFinished] hands to [EvaluationStatusStore]. A batch run, such as Inspect Code, collects nothing.
+     */
+    override fun buildVisitor(
+        holder: ProblemsHolder,
+        isOnTheFly: Boolean,
+        session: LocalInspectionToolSession,
+    ): PsiElementVisitor {
+        if (!isOnTheFly) return buildVisitor(holder, isOnTheFly)
+        val withheld = WithheldVerdictCollector()
+        val visitor = buildVisitor(holder, ClassHierarchySession(), withheld = withheld)
+        if (visitor !== PsiElementVisitor.EMPTY_VISITOR) session.putUserData(WITHHELD_VERDICTS, withheld)
+        return visitor
+    }
+
+    /** Called after the pass visited every element of its range; a cancelled pass never gets here and records nothing. */
+    override fun inspectionFinished(
+        session: LocalInspectionToolSession,
+        problemsHolder: ProblemsHolder,
+    ) {
+        val withheld = session.getUserData(WITHHELD_VERDICTS) ?: return
+        session.putUserData(WITHHELD_VERDICTS, null)
+        problemsHolder.project.service<EvaluationStatusStore>().recordPass(session.file, session.restrictRange, withheld)
+    }
+
+    /**
      * [hierarchySession] memoizes class hierarchy facts and [removedCode] the constant conditions for this visitor only;
      * both hold PSI and must not outlive it.
      *
      * [ruleFilter] restricts the visitor to the rules it accepts among those the editor evaluates on the file, so the
      * Rule Overview lists the warnings of one rule exactly as the editor reports them. With a filter that accepts none of
      * them, the visitor is [PsiElementVisitor.EMPTY_VISITOR].
+     *
+     * [withheld], which only an editor pass passes, collects the verdicts that the visitor cannot decide; the verdicts
+     * and the warnings are the same with or without it.
      */
     internal fun buildVisitor(
         holder: ProblemsHolder,
         hierarchySession: ClassHierarchySession,
         removedCode: ConstantConditionBranches = ConstantConditionBranches(),
         ruleFilter: ((LiveArchRule) -> Boolean)? = null,
+        withheld: WithheldVerdictCollector? = null,
     ): PsiElementVisitor {
         // The offline inspection results viewer re-runs local inspections without waiting for smart mode.
         if (DumbService.isDumb(holder.project)) return PsiElementVisitor.EMPTY_VISITOR
@@ -131,6 +164,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             .filter { it.isEnabledBy(settings) }
             .filter { ruleFilter?.invoke(it) ?: true }
         if (ruleFilter != null && rules.isEmpty()) return PsiElementVisitor.EMPTY_VISITOR
+        withheld?.appliedRules = AppliedRules.of(fileRules.discoveries, rules)
         val importsByRule = IdentityHashMap<LiveArchRule, ImportedClasses>()
         fun importsOf(rule: LiveArchRule): ImportedClasses = importsByRule.getOrPut(rule) { fileRules.importedClasses(rule) }
 
@@ -147,7 +181,22 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val accessLocalCodeAccess = CodeAccessMatcher(accessLocalCodeAccessRules, removedCode)
         val aggregateCodeAccess = CodeAccessMatcher(aggregateCodeAccessRules, removedCode)
         val codeAccessSelection = CodeAccessSelection { rule, aClass ->
-            ClassSubjectEvaluator.matches(rule, aClass, packageName, hierarchySession, importsOf(rule))
+            ClassSubjectEvaluator.selection(rule, aClass, packageName, hierarchySession, importsOf(rule))
+        }
+
+        /**
+         * The violations of the declaration [rule] on [aClass]: none when the rule does not select the class, and none,
+         * collected as withheld, when the selector or the condition cannot be decided.
+         */
+        fun classViolations(rule: ClassConventionRule, aClass: PsiClass): List<ClassConditionViolation> {
+            val imports = importsOf(rule)
+            val selected = ClassSubjectEvaluator.selection(rule, aClass, packageName, hierarchySession, imports)
+            if (selected != true) {
+                if (selected == null) withheld?.withhold(rule, aClass)
+                return emptyList()
+            }
+            return ClassSubjectEvaluator.conditionViolations(rule, aClass, packageName, hierarchySession, imports)
+                ?: emptyList<ClassConditionViolation>().also { withheld?.withhold(rule, aClass) }
         }
         val reporter = ViolationReporter(holder)
         // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
@@ -161,6 +210,20 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         }
         // The member rules and the warnings of one declaration resolve its annotations once (#328).
         val declarationAnnotations = DeclarationAnnotationCache()
+
+        /**
+         * The violations of the member [rule] on [member], visited as [owner]: none when the rule does not select the
+         * member, and none, collected as withheld, when the selector or the condition cannot be decided.
+         */
+        fun memberViolations(rule: MemberConventionRule, member: PsiMember, owner: PsiElement): List<MemberConditionViolation> {
+            val selected = MemberSubjectEvaluator.selection(rule, member, packageName, memberClassPredicateCache::evaluate, declarationAnnotations)
+            if (selected != true) {
+                if (selected == null) withheld?.withhold(rule, owner)
+                return emptyList()
+            }
+            return MemberSubjectEvaluator.conditionViolations(rule, member, declarationAnnotations)
+                ?: emptyList<MemberConditionViolation>().also { withheld?.withhold(rule, owner) }
+        }
 
         return object : JavaElementVisitor() {
             override fun visitReferenceExpression(expression: PsiReferenceExpression) {
@@ -195,15 +258,25 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 if (matches.isEmpty()) return
                 val accessingClass by lazy(LazyThreadSafetyMode.NONE) { access.codeOrigin() }
                 matches
-                    .filter { codeAccessSelection.selects(it.rule) { accessingClass } }
+                    .filter { selects(it.rule, access) { accessingClass } }
                     .forEach(::reportCodeAccess)
             }
 
-            /** Registers the [matches] of the accesses that javac generates into [aClass] whose rule selects [aClass]. */
-            private fun reportAccessLocalCodeAccess(aClass: PsiClass, matches: List<CodeAccessMatch>) {
+            /**
+             * Registers the [matches] of the accesses that javac generates into [aClass] whose rule selects [aClass],
+             * found while visiting [owner].
+             */
+            private fun reportAccessLocalCodeAccess(aClass: PsiClass, owner: PsiElement, matches: List<CodeAccessMatch>) {
                 matches
-                    .filter { codeAccessSelection.selects(it.rule) { aClass } }
+                    .filter { selects(it.rule, owner) { aClass } }
                     .forEach(::reportCodeAccess)
+            }
+
+            /** Whether [rule] selects the class whose code holds an access found while visiting [owner]. */
+            private fun selects(rule: ClassConventionRule, owner: PsiElement, accessingClass: () -> PsiClass?): Boolean {
+                val selected = codeAccessSelection.selection(rule, accessingClass)
+                if (selected == null) withheld?.withhold(rule, owner)
+                return selected == true
             }
 
             private fun reportCodeAccess(match: CodeAccessMatch) {
@@ -218,7 +291,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             private fun reportAggregateCodeAccess(aClass: PsiClass) {
                 if (aggregateCodeAccess.isEmpty) return
                 val matches = aggregateCodeAccess.ownCodeMatches(aClass)
-                    .filter { codeAccessSelection.selects(it.rule) { aClass } }
+                    .filter { selects(it.rule, aClass) { aClass } }
                 if (matches.isEmpty()) return
                 val contributingByRule = matches.groupBy(CodeAccessMatch::rule).mapValues { (rule, ruleMatches) ->
                     rule.condition.contributingCodeAccessConditions(ruleMatches.mapTo(HashSet(), CodeAccessMatch::condition)).orEmpty()
@@ -297,7 +370,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             private fun reportClass(aClass: PsiClass) {
                 if (aClass is PsiTypeParameter) return
                 dependencies?.visitClass(aClass)
-                reportAccessLocalCodeAccess(aClass, accessLocalCodeAccess.implicitSuperCall(aClass))
+                reportAccessLocalCodeAccess(aClass, aClass, accessLocalCodeAccess.implicitSuperCall(aClass))
                 reportAggregateCodeAccess(aClass)
                 if (aClass is PsiAnonymousClass) {
                     reportAnonymousClass(aClass)
@@ -305,13 +378,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     return
                 }
                 val nameIdentifier = aClass.nameIdentifier ?: return
-                classConventionRules
-                    .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession, importsOf(it)) }
-                    .forEach { rule ->
-                        ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession, importsOf(rule)).forEach { detail ->
-                            reportClassConvention(aClass, nameIdentifier, rule, detail)
-                        }
+                classConventionRules.forEach { rule ->
+                    classViolations(rule, aClass).forEach { detail ->
+                        reportClassConvention(aClass, nameIdentifier, rule, detail)
                     }
+                }
                 reportImplicitMembers(aClass)
             }
 
@@ -321,25 +392,31 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 if (!PackageInfoFacts.isCompiledToClass(statement)) return
                 val anchor = statement.packageReference ?: return
                 val target = ViolationTarget.PackageInfo(packageName)
-                classConventionRules
-                    .filter { PackageInfoFacts.matches(it, statement, packageName) }
-                    .forEach { rule ->
-                        PackageInfoFacts.violations(rule, statement, packageName).forEach { detail ->
-                            reportUndeclared(anchor, ArchUnitViolation.ClassConvention(rule, detail), target)
-                        }
+                classConventionRules.forEach { rule ->
+                    packageInfoViolations(rule, statement).forEach { detail ->
+                        reportUndeclared(anchor, ArchUnitViolation.ClassConvention(rule, detail), target)
                     }
+                }
+            }
+
+            /** [classViolations] of `package-info`, which [statement] declares. */
+            private fun packageInfoViolations(rule: ClassConventionRule, statement: PsiPackageStatement): List<ClassConditionViolation> {
+                val selected = PackageInfoFacts.selection(rule, statement, packageName)
+                if (selected != true) {
+                    if (selected == null) withheld?.withhold(rule, statement)
+                    return emptyList()
+                }
+                return PackageInfoFacts.conditionViolations(rule, statement, packageName)
+                    ?: emptyList<ClassConditionViolation>().also { withheld?.withhold(rule, statement) }
             }
 
             /** ArchUnit checks an anonymous class like a named one; its simple name is empty. */
             private fun reportAnonymousClass(aClass: PsiAnonymousClass) {
                 if (classConventionRules.isEmpty()) return
                 val violations = buildList<ArchUnitViolation> {
-                    classConventionRules
-                        .filter { ClassSubjectEvaluator.matches(it, aClass, packageName, hierarchySession, importsOf(it)) }
-                        .forEach { rule ->
-                            ClassSubjectEvaluator.violations(rule, aClass, packageName, hierarchySession, importsOf(rule))
-                                .mapTo(this) { detail -> ArchUnitViolation.ClassConvention(rule, detail) }
-                        }
+                    classConventionRules.forEach { rule ->
+                        classViolations(rule, aClass).mapTo(this) { detail -> ArchUnitViolation.ClassConvention(rule, detail) }
+                    }
                 }
                 if (violations.isEmpty()) return
                 val anchor = ImplicitMembers.anonymousClassAnchor(aClass) ?: return
@@ -364,17 +441,15 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                     ViolationTarget.AnonymousClassConstructor(it.baseClassType.presentableText, anonymousClassEnclosingName(it))
                 }
                 implicitMembers.forEach { implicit ->
-                    memberConventionRules
-                        .filter { MemberSubjectEvaluator.matches(it, implicit.member, packageName, memberClassPredicateCache::evaluate, declarationAnnotations) }
-                        .forEach { rule ->
-                            MemberSubjectEvaluator.violations(rule, implicit.member, declarationAnnotations).forEach { detail ->
-                                reportUndeclared(
-                                    implicit.anchor,
-                                    ArchUnitViolation.MemberConvention(rule, detail),
-                                    anonymousTarget ?: ViolationTarget.ImplicitMember(implicit.signature),
-                                )
-                            }
+                    memberConventionRules.forEach { rule ->
+                        memberViolations(rule, implicit.member, aClass).forEach { detail ->
+                            reportUndeclared(
+                                implicit.anchor,
+                                ArchUnitViolation.MemberConvention(rule, detail),
+                                anonymousTarget ?: ViolationTarget.ImplicitMember(implicit.signature),
+                            )
                         }
+                    }
                 }
             }
 
@@ -453,61 +528,25 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 dependencies?.visitMethod(method)
                 if (method.isConstructor) {
                     method.containingClass?.let { aClass ->
-                        reportAccessLocalCodeAccess(aClass, accessLocalCodeAccess.implicitSuperCall(method))
+                        reportAccessLocalCodeAccess(aClass, method, accessLocalCodeAccess.implicitSuperCall(method))
                     }
                 }
-                if (!method.isConstructor) {
-                    memberConventionRules
-                        .filter { it.subject == MemberSubjectKind.Methods }
-                        .filter {
-                            MemberSubjectEvaluator.matches(
-                                it,
-                                method,
-                                packageName,
-                                memberClassPredicateCache::evaluate,
-                                declarationAnnotations,
-                            )
+                val subject = if (method.isConstructor) MemberSubjectKind.Constructors else MemberSubjectKind.Methods
+                memberConventionRules
+                    .filter { it.subject == subject }
+                    .forEach { rule ->
+                        memberViolations(rule, method, method).forEach { detail ->
+                            reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
                         }
-                        .forEach { rule ->
-                            MemberSubjectEvaluator.violations(rule, method, declarationAnnotations).forEach { detail ->
-                                reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
-                            }
-                        }
-                } else {
-                    memberConventionRules
-                        .filter { it.subject == MemberSubjectKind.Constructors }
-                        .filter {
-                            MemberSubjectEvaluator.matches(
-                                it,
-                                method,
-                                packageName,
-                                memberClassPredicateCache::evaluate,
-                                declarationAnnotations,
-                            )
-                        }
-                        .forEach { rule ->
-                            MemberSubjectEvaluator.violations(rule, method, declarationAnnotations).forEach { detail ->
-                                reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
-                            }
-                        }
-                }
+                    }
             }
 
             private fun reportField(field: PsiField) {
                 dependencies?.visitField(field)
                 memberConventionRules
                     .filter { it.subject == MemberSubjectKind.Fields }
-                    .filter {
-                        MemberSubjectEvaluator.matches(
-                            it,
-                            field,
-                            packageName,
-                            memberClassPredicateCache::evaluate,
-                            declarationAnnotations,
-                        )
-                    }
                     .forEach { rule ->
-                        MemberSubjectEvaluator.violations(rule, field, declarationAnnotations).forEach { detail ->
+                        memberViolations(rule, field, field).forEach { detail ->
                             reportMemberConvention(field, field.nameIdentifier ?: field, rule, detail)
                         }
                     }
@@ -775,6 +814,9 @@ private class CodeAccessMatcher(
 
 private const val OBJECT_SIMPLE_NAME = "Object"
 
+/** The verdicts that an editor pass withholds, from [ArchUnitLensInspection.buildVisitor] to its `inspectionFinished`. */
+private val WITHHELD_VERDICTS = Key.create<WithheldVerdictCollector>("ArchUnitLens.withheldVerdicts")
+
 /** An access that matches the code access leaf [condition] of [rule], with the warning to register on [anchor]. */
 private data class CodeAccessMatch(
     val rule: ClassConventionRule,
@@ -785,18 +827,22 @@ private data class CodeAccessMatch(
 
 /**
  * Decides, once per class and rule, whether the selector of a code access rule selects the class whose code holds an
- * access that already matched a leaf of the rule. A selector that [evaluate] cannot decide selects nothing. Without a
+ * access that already matched a leaf of the rule. A selector that [evaluate] cannot decide selects nothing; the caller
+ * collects it as withheld. Without a
  * selector, the class is not looked up. Keys are raw PSI, so an instance must not outlive its inspection visitor.
  */
 private class CodeAccessSelection(
-    private val evaluate: (ClassConventionRule, PsiClass) -> Boolean,
+    private val evaluate: (ClassConventionRule, PsiClass) -> Boolean?,
 ) {
-    private val results = IdentityHashMap<PsiClass, IdentityHashMap<ClassConventionRule, Boolean>>()
+    private val results = IdentityHashMap<PsiClass, IdentityHashMap<ClassConventionRule, Boolean?>>()
 
-    fun selects(rule: ClassConventionRule, accessingClass: () -> PsiClass?): Boolean {
+    /** Whether [rule] selects the class; `null` when its selector cannot be decided, which selects nothing. */
+    fun selection(rule: ClassConventionRule, accessingClass: () -> PsiClass?): Boolean? {
         if (rule.predicate == PredicateExpr.All) return true
         val aClass = accessingClass() ?: return false
-        return results.getOrPut(aClass, ::IdentityHashMap).getOrPut(rule) { evaluate(rule, aClass) }
+        val byRule = results.getOrPut(aClass, ::IdentityHashMap)
+        if (byRule.containsKey(rule)) return byRule[rule]
+        return evaluate(rule, aClass).also { byRule[rule] = it }
     }
 }
 

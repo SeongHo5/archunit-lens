@@ -87,13 +87,44 @@ internal object MemberSubjectEvaluator {
         trace: EvaluationTrace? = null,
     ): List<MemberConditionViolation> {
         val result = evaluateCondition(member, rule.condition, annotations, trace) ?: return emptyList()
-        return when (rule.polarity) {
-            RulePolarity.POSITIVE -> if (result.satisfied) emptyList() else result.violations
-            RulePolarity.NEGATIVE -> if (result.satisfied) {
-                listOf(MemberConditionViolation.ForbiddenCondition(rule.condition))
-            } else {
-                emptyList()
-            }
+        return violationsOf(rule, result)
+    }
+
+    /**
+     * [matches] without folding an undecided selector: `true` or `false` as [matches] decides, and `null` when the scope
+     * and the subject hold but the selector cannot be decided, where [matches] returns `false`.
+     */
+    fun selection(
+        rule: MemberConventionRule,
+        member: PsiMember,
+        packageName: String,
+        classPredicateEvaluator: ClassPredicateEvaluator,
+        annotations: DeclarationAnnotationCache,
+    ): Boolean? = if (rule.analyzeScope.includes(packageName) && subjectMatches(rule.subject, member)) {
+        evaluatePredicate(member, packageName, rule.predicate, classPredicateEvaluator, annotations, null)
+    } else {
+        false
+    }
+
+    /**
+     * [violations] without folding an undecided condition: the violations [violations] returns, and `null` where it
+     * returns none because the condition cannot be decided.
+     */
+    fun conditionViolations(
+        rule: MemberConventionRule,
+        member: PsiMember,
+        annotations: DeclarationAnnotationCache,
+    ): List<MemberConditionViolation>? = evaluateCondition(member, rule.condition, annotations, null)?.let { violationsOf(rule, it) }
+
+    private fun violationsOf(
+        rule: MemberConventionRule,
+        result: ConditionResult,
+    ): List<MemberConditionViolation> = when (rule.polarity) {
+        RulePolarity.POSITIVE -> if (result.satisfied) emptyList() else result.violations
+        RulePolarity.NEGATIVE -> if (result.satisfied) {
+            listOf(MemberConditionViolation.ForbiddenCondition(rule.condition))
+        } else {
+            emptyList()
         }
     }
 

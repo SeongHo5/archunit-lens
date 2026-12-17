@@ -73,10 +73,14 @@ internal sealed interface RuleApplicability {
     data object FamilyDisabled : RuleApplicability
 }
 
-/** A discovered rule with its [applicability] to one file. */
+/**
+ * A discovered rule with its [applicability] to one file. [importedWithFile] tells that a test class that runs the rule
+ * imports the file, so ArchUnit checks the file against it.
+ */
 internal class RuleApplicabilityEntry(
     val discovery: DiscoveredArchRule,
     val applicability: RuleApplicability,
+    val importedWithFile: Boolean = false,
 )
 
 /** Whether the inspection runs on a file at all. */
@@ -252,7 +256,7 @@ internal object EvaluationExplainer {
             }
         }
         val entries = (fileRules.discoveries + service.discoveries().filterNot { it in imported })
-            .map { RuleApplicabilityEntry(it, applicabilityOf(it)) }
+            .map { RuleApplicabilityEntry(it, applicabilityOf(it), importedWithFile = it in imported) }
         val (evaluated, skipped) = entries.partition { it.applicability is RuleApplicability.Evaluated }
         return FileRuleApplicability(packageName, FileEvaluationStatus.EVALUATED, evaluated + skipped) to fileRules
     }

@@ -124,6 +124,38 @@ object ClassSubjectEvaluator {
         .orEmpty()
 
     /**
+     * [matches] without folding an undecided selector: `true` or `false` as [matches] decides, and `null` when the scope
+     * includes [packageName] but the selector cannot be decided, where [matches] returns `false`.
+     */
+    internal fun selection(
+        rule: ClassConventionRule,
+        aClass: PsiClass,
+        packageName: String,
+        session: ClassHierarchySession,
+        imports: ImportedClasses,
+    ): Boolean? = if (rule.analyzeScope.includes(packageName)) {
+        evaluatePredicate(aClass, packageName, rule.predicate, imports, session, null)
+    } else {
+        false
+    }
+
+    /**
+     * [violations] without folding an undecided condition: the violations [violations] returns, and `null` where it
+     * returns none because the condition cannot be decided. A condition without a class-fact negation, which is not
+     * judged per class, has no violation here, as in [violations].
+     */
+    internal fun conditionViolations(
+        rule: ClassConventionRule,
+        aClass: PsiClass,
+        packageName: String,
+        session: ClassHierarchySession,
+        imports: ImportedClasses,
+    ): List<ClassConditionViolation>? {
+        val condition = rule.effectiveCondition ?: return emptyList()
+        return evaluateCondition(aClass, packageName, condition, imports, session, null)
+    }
+
+    /**
      * The first target package pattern of [condition] that a dependency on a class in [targetPackageName] matches, or
      * `null` when the dependency does not count for [condition].
      */
