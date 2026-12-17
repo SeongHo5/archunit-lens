@@ -5,9 +5,14 @@ import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiAnnotation
+import com.intellij.psi.PsiAnnotationOwner
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.PsiModifierList
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiReferenceList
@@ -50,6 +55,8 @@ import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
  * - Constant condition evaluations ([ConstantConditionBranches]): conditions evaluated to tell whether javac removes a
  *   reported element. Only elements that a rule reports are walked, each condition is evaluated once per pass, and
  *   more dependency rules add none.
+ * - `annotationResolves` (`countMethodAnnotationWork`): resolutions of the annotation types written on the methods of
+ *   one file during one inspection pass, the first step of every annotation fact of a method.
  *
  * A low reparse count is only correct if reuse was safe, so after each re-collection the tests also compare the cached
  * discoveries with those of a freshly constructed service (`assertCachedDiscoveriesMatchFreshCollection`).
@@ -625,8 +632,112 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
 
     private class HierarchyWork(var problems: Int = 0, var inheritorChecks: Int = 0, var hierarchyWalks: Int = 0)
 
+    fun testMethodMetaAnnotationRulesResolveTheAnnotationsOfAMethodPerRuleAndAgainForTheWarning() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        myFixture.addFileToProject(
+            "com/example/meta/Internal.java",
+            "package com.example.meta; public @interface Internal {}",
+        )
+        myFixture.addFileToProject(
+            "com/example/meta/Legacy.java",
+            "package com.example.meta; @Internal public @interface Legacy {}",
+        )
+        val work = myFixture.addFileToProject(
+            "com/example/work/Methods.java",
+            "package com.example.work;\nclass Methods {\n" +
+                (1..WORK_METHODS).joinToString("\n") { "    ${if (it % 2 == 0) "@com.example.meta.Legacy " else ""}void m$it() {}" } +
+                "\n}",
+        ) as PsiJavaFile
+
+        addMethodMetaAnnotationRules("FirstMethodRules", listOf("a"))
+        val oneRule = countMethodAnnotationWork(work, liveRules = 1)
+        addMethodMetaAnnotationRules("MoreMethodRules", listOf("b", "c"))
+        val threeRules = countMethodAnnotationWork(work, liveRules = 3)
+
+        val violating = WORK_METHODS / 2
+        // Every rule reports each @Legacy method; the rules share one warning on the annotation.
+        assertEquals(violating, oneRule.problems)
+        assertEquals(3 * violating, threeRules.problems)
+        // The condition resolves each annotation once per rule, and the warning of each rule resolves it again.
+        assertEquals(2 * violating, oneRule.annotationResolves)
+        assertEquals(6 * violating, threeRules.annotationResolves)
+    }
+
+    private fun addMethodMetaAnnotationRules(className: String, names: List<String>) {
+        myFixture.addFileToProject(
+            "com/example/rules/$className.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class $className {
+            """.trimIndent() + names.joinToString("") { name ->
+                "\n    @ArchTest static final ArchRule methods_are_not_Internal_$name = methods()" +
+                    ".should().notBeMetaAnnotatedWith(com.example.meta.Internal.class);"
+            } + "\n}",
+        )
+    }
+
+    /**
+     * Runs the inspection visitor over each method of [work] through wrappers of the method, its modifier list, and its
+     * annotations, whose parents lead back to the wrappers, and counts how often the annotation types are resolved.
+     */
+    private fun countMethodAnnotationWork(work: PsiJavaFile, liveRules: Int): MethodAnnotationWork {
+        assertEquals(liveRules, project.service<ArchRuleProjectService>().discoveries().count { it.liveRule != null })
+        val counts = MethodAnnotationWork()
+        val holder = ProblemsHolder(InspectionManager.getInstance(project), work, false)
+        val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
+        work.classes.flatMap { it.methods.asList() }.forEach { method ->
+            visitor.visitMethod(CountingMethod(method, counts))
+        }
+        counts.problems = holder.results.sumOf { violatedRuleNames(it.descriptionTemplate).orEmpty().size }
+        return counts
+    }
+
+    private class MethodAnnotationWork(var problems: Int = 0, var annotationResolves: Int = 0)
+
+    private class CountingMethod(method: PsiMethod, counts: MethodAnnotationWork) : PsiMethod by method {
+        private val modifiers = CountingModifierList(method.modifierList, this, counts)
+
+        override fun getModifierList(): PsiModifierList = modifiers
+
+        override fun getAnnotations(): Array<PsiAnnotation> = modifiers.annotations
+    }
+
+    private class CountingModifierList(
+        modifierList: PsiModifierList,
+        private val owner: PsiElement,
+        counts: MethodAnnotationWork,
+    ) : PsiModifierList by modifierList {
+        private val wrapped: Array<PsiAnnotation> = modifierList.annotations
+            .map<PsiAnnotation, PsiAnnotation> { CountingAnnotation(it, this, counts) }
+            .toTypedArray()
+
+        override fun getAnnotations(): Array<PsiAnnotation> = wrapped
+
+        override fun getParent(): PsiElement = owner
+    }
+
+    private class CountingAnnotation(
+        private val annotation: PsiAnnotation,
+        private val modifierList: PsiModifierList,
+        private val counts: MethodAnnotationWork,
+    ) : PsiAnnotation by annotation {
+        override fun resolveAnnotationType(): PsiClass? {
+            counts.annotationResolves++
+            return annotation.resolveAnnotationType()
+        }
+
+        override fun getOwner(): PsiAnnotationOwner = modifierList
+
+        override fun getParent(): PsiElement = modifierList
+    }
+
     private companion object {
         const val WORK_CLASSES = 12
+        const val WORK_METHODS = 8
         val INHERITANCE_TARGETS = listOf("T1", "T2", "T3", "T4")
 
         const val RULE_FILES = 30
