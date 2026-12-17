@@ -144,7 +144,7 @@ private class CurrentFileOnlyToggleAction(
     }
 }
 
-/** Opens the selected rule or rule file; also bound to Jump to Source and Enter in the tree. */
+/** Opens the selected rule or rule file; also bound to Jump to Source in the tree. */
 internal class OpenRuleSourceAction(
     private val panel: ArchUnitLensRuleOverviewPanel,
 ) : DumbAwareAction(ArchUnitLensBundle.message("toolwindow.openSource"), null, AllIcons.Actions.EditSource) {

@@ -1,12 +1,19 @@
 package io.github.archunitlens.ui
 
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonShortcuts
 import com.intellij.openapi.fileTypes.FileTypeRegistry
+import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.ui.ColoredTreeCellRenderer
+import com.intellij.ui.DoubleClickListener
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.TreeSpeedSearch
 import com.intellij.ui.treeStructure.Tree
 import io.github.archunitlens.ArchUnitLensBundle
+import java.awt.event.MouseEvent
 import javax.swing.JTree
 import javax.swing.ToolTipManager
 import javax.swing.event.TreeExpansionEvent
@@ -59,6 +66,7 @@ internal class RuleOverviewTree {
         selectionModel.selectionMode = TreeSelectionModel.SINGLE_TREE_SELECTION
         cellRenderer = RuleOverviewTreeRenderer()
         emptyText.text = ArchUnitLensBundle.message("toolwindow.tree.empty")
+        accessibleContext.accessibleName = ArchUnitLensBundle.message("toolwindow.tree.accessibleName")
         // The renderer's tooltip gives the whole status when the row clips its reason.
         ToolTipManager.sharedInstance().registerComponent(this)
     }
@@ -204,6 +212,43 @@ private class RuleOverviewTreeRenderer : ColoredTreeCellRenderer() {
             }
         }
     }
+}
+
+/**
+ * Makes Enter and double-click on [tree] do the same: open the selected row with [open], or, on a row for which
+ * [isGroupRow] holds, expand or collapse it. Double-click on such a row is left to the tree, which toggles it.
+ */
+internal fun installRowActivation(
+    tree: JTree,
+    parent: Disposable,
+    isGroupRow: (Any?) -> Boolean,
+    open: () -> Unit,
+) {
+    fun selectedObject(): Any? = (tree.selectionPath?.lastPathComponent as? DefaultMutableTreeNode)?.userObject
+    object : DumbAwareAction() {
+        override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
+
+        override fun update(event: AnActionEvent) {
+            event.presentation.isEnabled = tree.selectionPath != null
+        }
+
+        override fun actionPerformed(event: AnActionEvent) {
+            val path = tree.selectionPath ?: return
+            when {
+                !isGroupRow(selectedObject()) -> open()
+                tree.isExpanded(path) -> tree.collapsePath(path)
+                else -> tree.expandPath(path)
+            }
+        }
+    }.registerCustomShortcutSet(CommonShortcuts.ENTER, tree, parent)
+    object : DoubleClickListener() {
+        override fun onDoubleClick(event: MouseEvent): Boolean {
+            val row = selectedObject() ?: return false
+            if (isGroupRow(row)) return false
+            open()
+            return true
+        }
+    }.installOn(tree)
 }
 
 internal fun RuleOverviewItem.selectionKey(): RuleOverviewSelectionKey = RuleOverviewSelectionKey(

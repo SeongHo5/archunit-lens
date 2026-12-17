@@ -3,7 +3,6 @@ package io.github.archunitlens.ui
 import com.intellij.ide.DefaultTreeExpander
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.CommonShortcuts
-import com.intellij.openapi.actionSystem.CustomShortcutSet
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.application.ReadAction
@@ -22,14 +21,12 @@ import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
-import com.intellij.pom.Navigatable
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiTreeAnyChangeAbstractAdapter
 import com.intellij.psi.search.GlobalSearchScope
-import com.intellij.ui.DoubleClickListener
 import com.intellij.ui.OnePixelSplitter
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.SearchTextField
@@ -55,7 +52,6 @@ import java.awt.datatransfer.StringSelection
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.awt.event.HierarchyEvent
-import java.awt.event.MouseEvent
 import java.util.EnumMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.BoxLayout
@@ -185,24 +181,18 @@ internal class ArchUnitLensRuleOverviewPanel(
             },
         )
 
-        openSourceAction.registerCustomShortcutSet(
-            CustomShortcutSet(*(CommonShortcuts.getEditSource().shortcuts + CommonShortcuts.ENTER.shortcuts)),
-            ruleTree.component,
-            this,
-        )
-        object : DoubleClickListener() {
-            override fun onDoubleClick(event: MouseEvent): Boolean {
-                if (ruleTree.selectedRule == null) return false
-                openSelectedSource()
-                return true
-            }
-        }.installOn(ruleTree.component)
+        // Jump to Source opens a rule or a rule file; Enter and double-click open a rule and expand or collapse a file.
+        openSourceAction.registerCustomShortcutSet(CommonShortcuts.getEditSource(), ruleTree.component, this)
+        installRowActivation(ruleTree.component, this, isGroupRow = { it is RuleOverviewFileRow }, open = ::openSelectedSource)
         searchField.addDocumentListener(object : DocumentListener {
             override fun insertUpdate(event: DocumentEvent) = scheduleSearch()
             override fun removeUpdate(event: DocumentEvent) = scheduleSearch()
             override fun changedUpdate(event: DocumentEvent) = scheduleSearch()
         })
-        ruleTree.onSelectionChanged(::updateDetails)
+        ruleTree.onSelectionChanged {
+            details.showNotice(null)
+            updateDetails()
+        }
         addHierarchyListener { event ->
             if (event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) refreshIfShownWithChangedSources()
         }
@@ -477,19 +467,34 @@ internal class ArchUnitLensRuleOverviewPanel(
     }
 
     /**
-     * Opens [target] once a read action off the EDT has found it. A target that no longer exists means the overview
-     * lists rules that a source change removed, so it reads the rules again instead.
+     * Opens [target] once a read action off the EDT has found it, or says in the details why it opens nothing. A target
+     * that no longer exists means the overview lists rules that a source change removed, so it reads the rules again.
      */
     private fun navigate(target: RuleOverviewNavigationTarget) {
         if (disposed || project.isDisposed) return
-        ReadAction.nonBlocking<Navigatable?> { target.resolve(project) }
+        ReadAction.nonBlocking<RuleOverviewNavigation> { target.resolve(project) }
             .inSmartMode(project)
             .expireWith(this)
             .coalesceBy(navigationCoalesceKey)
-            .finishOnUiThread(ModalityState.defaultModalityState()) { navigatable ->
-                if (navigatable != null && navigatable.canNavigate()) navigatable.navigate(true) else refresh()
-            }
+            .finishOnUiThread(ModalityState.defaultModalityState()) { navigation -> showNavigation(target, navigation) }
             .submit(AppExecutorUtil.getAppExecutorService())
+    }
+
+    private fun showNavigation(
+        target: RuleOverviewNavigationTarget,
+        navigation: RuleOverviewNavigation,
+    ) {
+        when {
+            navigation is RuleOverviewNavigation.Open && navigation.navigatable.canNavigate() -> {
+                details.showNotice(null)
+                navigation.navigatable.navigate(true)
+            }
+            navigation is RuleOverviewNavigation.Gone -> {
+                details.showNotice(ArchUnitLensBundle.message("toolwindow.navigation.gone"))
+                refresh()
+            }
+            else -> details.showNotice(ArchUnitLensBundle.message("toolwindow.navigation.cannotOpen"))
+        }
     }
 
     internal fun copyOverviewDiagnostics() {
