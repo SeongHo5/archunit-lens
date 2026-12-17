@@ -45,10 +45,13 @@ parameter, and <code>throws</code> types with the classes in their type argument
 annotations and their member values; field accesses, calls, and method references with the owner javac records;
 <code>instanceof</code> checks and class literals; and the calls javac generates for try-with-resources, enhanced
 <code>for</code>, enum <code>switch</code>, and record patterns; and the parameter, return, and <code>throws</code> types of the
-bridge methods javac generates for a method that overrides a method with other erased types. With ArchUnit 1.5.0 or later on the classpath of the module
+bridge methods javac generates for a method that overrides a method with other erased types or for an implementation that a
+class inherits; the parameter types of the constructor javac generates for an anonymous class; and the types of the
+variables that a local or anonymous class captures. With ArchUnit 1.5.0 or later on the classpath of the module
 whose test class runs the rule, the type of a <code>catch</code> clause counts as well, for a <code>try</code> statement that
 starts its line and whose body starts with code that javac gives a line number. Accesses are highlighted on the accessed name, bridge
-method types on the name of the overriding method, other dependencies on the type that causes them. Imports, Javadoc, local variable types, casts, type arguments in code, inlined
+method types on the name of the overriding method or of the class, anonymous class constructor parameters on the base
+type, captured variable types on the first read of the variable, other dependencies on the type that causes them. Imports, Javadoc, local variable types, casts, type arguments in code, inlined
 constants, array creation, a class's references to itself, and calls and field accesses whose arguments fit no
 declaration, whose target is not accessible, or that use an instance member from a static context produce no warning,
 because ArchUnit does not see them. Neither does code that javac removes for a constant condition, for package dependency

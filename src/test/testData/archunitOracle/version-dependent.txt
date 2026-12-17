@@ -57,6 +57,20 @@ constantConditionAccess/removedBranches | no_InfraLog_level | com.example.access
 constantConditionAccess/removedBranches | no_InfraLog_constructor | com.example.access.AnonymousClassInRemovedBranch$1 | absent | absent | false | 17,21,25
 constantConditionAccess/removedBranches | no_InfraLog_enabled | com.example.access.AnonymousClassInRemovedBranch | false | false | false | 17,21,25
 
+# A local or anonymous class stores each variable it captures in a synthetic field of the variable's type (#251). When
+# only a class nested in the capturing class reads the variable, javac 17 and 21 read it through the outer instance of
+# the nested class, and javac 25 captures it in the nested class as well. ArchUnit Lens reports the capture of the
+# capturing class only. The rows of the capturing classes, the anonymous class constructor that takes the parameter
+# types of its superclass constructor, and the bridge method of an inherited implementation are controls.
+dependencyBan/capturedVariableType | domain_must_not_depend_on_infrastructure | com.example.domain.CapturedForNestedClass$1$1 | false | false | true | 17,21
+dependencyBan/capturedVariableType | domain_must_not_depend_on_infrastructure | com.example.domain.CapturedForNestedClass$1 | true | true | true | 17,21,25
+dependencyBan/capturedVariableType | domain_must_not_depend_on_infrastructure | com.example.domain.CapturedVariableType$1 | true | true | true | 17,21,25
+dependencyBan/capturedVariableType | domain_must_not_depend_on_infrastructure | com.example.domain.CapturedByLocalClass$1Local | true | true | true | 17,21,25
+dependencyBan/anonymousSuperConstructorParameter | domain_must_not_depend_on_infrastructure | com.example.domain.AnonymousSuperConstructorParameter$1 | true | true | true | 17,21,25
+dependencyBan/anonymousSuperConstructorParameter | domain_must_not_depend_on_infrastructure | com.example.domain.SubstitutedTypeArgument$1 | false | false | false | 17,21,25
+dependencyBan/bridgeMethod | domain_must_not_depend_on_infrastructure | com.example.domain.InheritedBridge | true | true | true | 17,21,25
+dependencyBan/bridgeMethod | domain_must_not_depend_on_infrastructure | com.example.domain.BridgedSuperclass | false | false | false | 17,21,25
+
 # javac 17 and 21 run LambdaToMethod before Lower and still write the synthetic method of a lambda in a removed branch
 # with the call in it, yet ArchUnit reports no violation for the class in any version.
 # (#284)

@@ -181,6 +181,26 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    fun testMembersThatJavacGeneratesWarnOnTheAnonymousBaseTheCapturedReadOrTheClassName() {
+        addShared("Bridging.java")
+        addShared("Bases.java")
+        configure("Synthesized.java")
+
+        // The constructor of the Generic<SubInfra> and ObjectTaking bodies takes no Infra, the argument is no capture,
+        // the second read repeats a captured variable, and the classes nested in the capturing classes capture nothing.
+        assertEquals(
+            listOf(
+                "new InfraTaking(" to dependency("parameterType", INFRA),
+                "Object first = infra" to dependency("fieldType", INFRA),
+                "return new Thread()" to dependency("fieldType", INFRA),
+                "return local;" to dependency("fieldType", INFRA),
+                "class LocalHolder" to dependency("fieldType", INFRA),
+                "class InheritedBridge" to dependency("parameterType", INFRA),
+            ).map { (context, message) -> highlightIn(context) to message },
+            warnings(),
+        )
+    }
+
     fun testNestedPatternsOfMergedSwitchCasesStaySilentUnlikeThoseOfASingleCase() {
         withLanguageLevel(LanguageLevel.JDK_21) {
             configure("MergedCases.java")
@@ -403,6 +423,12 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "accept(SubInfra value)" to "accept",
             "SubInfra make()" to "make",
             "run(String input)" to "run",
+            "new InfraTaking(" to "InfraTaking",
+            "Object first = infra" to "infra",
+            "return new Thread()" to "Thread",
+            "return local;" to "local",
+            "class LocalHolder" to "LocalHolder",
+            "class InheritedBridge" to "InheritedBridge",
         )
     }
 }
