@@ -48,6 +48,7 @@ import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PackageDependencyBanRule
+import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.VersionBehaviorTable
 import io.github.archunitlens.rules.conditionEvidence
@@ -132,6 +133,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             .partition { it.condition.combinesCodeAccesses() }
         val accessLocalCodeAccess = CodeAccessMatcher(accessLocalCodeAccessRules, removedCode)
         val aggregateCodeAccess = CodeAccessMatcher(aggregateCodeAccessRules, removedCode)
+        val codeAccessSelection = CodeAccessSelection { rule, aClass ->
+            ClassSubjectEvaluator.matches(rule, aClass, packageName, hierarchySession, importsOf(rule))
+        }
         val reporter = ViolationReporter(holder)
         // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
         val catchCountingRules = dependencyRules.filterTo(HashSet()) { fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it) }
@@ -158,17 +162,26 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
             private fun reportFieldAccess(expression: PsiReferenceExpression) {
                 if (expression !is PsiMethodReferenceExpression) dependencies?.visitReferenceExpression(expression)
-                accessLocalCodeAccess.fieldAccess(expression).forEach(::reportCodeAccess)
+                reportAccessLocalCodeAccess(expression, accessLocalCodeAccess.fieldAccess(expression))
             }
 
             private fun reportMethodCall(expression: PsiMethodCallExpression) {
                 dependencies?.visitMethodCallExpression(expression)
-                accessLocalCodeAccess.methodCall(expression).forEach(::reportCodeAccess)
+                reportAccessLocalCodeAccess(expression, accessLocalCodeAccess.methodCall(expression))
             }
 
             private fun reportNewExpression(expression: PsiNewExpression) {
                 dependencies?.visitNewExpression(expression)
-                accessLocalCodeAccess.newExpression(expression).forEach(::reportCodeAccess)
+                reportAccessLocalCodeAccess(expression, accessLocalCodeAccess.newExpression(expression))
+            }
+
+            /** Registers the [matches] of [access] whose rule selects the class whose code holds [access]. */
+            private fun reportAccessLocalCodeAccess(access: PsiElement, matches: List<CodeAccessMatch>) {
+                if (matches.isEmpty()) return
+                val accessingClass by lazy(LazyThreadSafetyMode.NONE) { accessingClass(access) }
+                matches
+                    .filter { codeAccessSelection.selects(it.rule) { accessingClass } }
+                    .forEach(::reportCodeAccess)
             }
 
             private fun reportCodeAccess(match: CodeAccessMatch) {
@@ -176,13 +189,14 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             /**
-             * Registers the warnings of the aggregate code access rules that the own code of [aClass] violates, on the
-             * accesses that contribute to the violation. A pass re-inspects every class around the code it re-inspects,
-             * so these warnings never depend on which other elements of [aClass] the pass visits (#287).
+             * Registers the warnings of the aggregate code access rules that select [aClass] and that its own code
+             * violates, on the accesses that contribute to the violation. A pass re-inspects every class around the code
+             * it re-inspects, so these warnings never depend on which other elements of [aClass] the pass visits (#287).
              */
             private fun reportAggregateCodeAccess(aClass: PsiClass) {
                 if (aggregateCodeAccess.isEmpty) return
                 val matches = aggregateCodeAccess.ownCodeMatches(aClass)
+                    .filter { codeAccessSelection.selects(it.rule) { aClass } }
                 if (matches.isEmpty()) return
                 val contributingByRule = matches.groupBy(CodeAccessMatch::rule).mapValues { (rule, ruleMatches) ->
                     rule.condition.contributingCodeAccessConditions(ruleMatches.mapTo(HashSet(), CodeAccessMatch::condition)).orEmpty()
@@ -633,6 +647,36 @@ private data class CodeAccessMatch(
     val anchor: PsiElement,
     val violation: ArchUnitViolation,
 )
+
+/**
+ * Decides, once per class and rule, whether the selector of a code access rule selects the class whose code holds an
+ * access that already matched a leaf of the rule. A selector that [evaluate] cannot decide selects nothing. Without a
+ * selector, the class is not looked up. Keys are raw PSI, so an instance must not outlive its inspection visitor.
+ */
+private class CodeAccessSelection(
+    private val evaluate: (ClassConventionRule, PsiClass) -> Boolean,
+) {
+    private val results = IdentityHashMap<PsiClass, IdentityHashMap<ClassConventionRule, Boolean>>()
+
+    fun selects(rule: ClassConventionRule, accessingClass: () -> PsiClass?): Boolean {
+        if (rule.predicate == PredicateExpr.All) return true
+        val aClass = accessingClass() ?: return false
+        return results.getOrPut(aClass, ::IdentityHashMap).getOrPut(rule) { evaluate(rule, aClass) }
+    }
+}
+
+/**
+ * The class whose code holds [access], as javac compiles it: the innermost class around it, where a nested, local, or
+ * anonymous class is a class of its own, as in ArchUnit, but the arguments of `new Base(args) { }`, which PSI puts in
+ * the anonymous class, are evaluated in the code around it.
+ */
+private fun accessingClass(access: PsiElement): PsiClass? {
+    var aClass = PsiTreeUtil.getParentOfType(access, PsiClass::class.java)
+    while (aClass is PsiTypeParameter || (aClass is PsiAnonymousClass && PsiTreeUtil.isAncestor(aClass.argumentList, access, false))) {
+        aClass = PsiTreeUtil.getParentOfType(aClass, PsiClass::class.java)
+    }
+    return aClass
+}
 
 private fun LiveArchRule.isEnabledBy(
     settings: ArchUnitLensSettingsState,

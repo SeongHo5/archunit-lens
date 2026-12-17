@@ -75,6 +75,11 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
             .should().callMethod(Util.class, "reset");
     @ArchTest static final ArchRule code_access_with_any_package_selector = noClasses().that().resideInAnyPackage("..domain..", "..app..")
             .should().callMethod(Util.class, "reset");
+    @ArchTest static final ArchRule code_access_with_unsupported_selector = noClasses().that().resideInAPackage("..domain..")
+            .and().belongToAnyOf(Util.class)
+            .should().callMethod(Util.class, "reset");
+    @ArchTest static final ArchRule code_access_with_invalid_selector_identifier = noClasses().that().resideInAPackage("..domain...")
+            .should().callMethod(Util.class, "reset");
     @ArchTest static final ArchRule code_access_positive = classes()
             .should().callMethod(Util.class, "reset");
     @ArchTest static final ArchRule code_access_mixed_condition = noClasses()

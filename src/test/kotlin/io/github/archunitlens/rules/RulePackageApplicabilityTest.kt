@@ -49,6 +49,7 @@ class RulePackageApplicabilityTest : BasePlatformTestCase() {
             "exact_class_meta_annotation",
             "exact_method_meta_annotation",
             "exact_code_access",
+            "code_access_annotation_selector",
             "convention_without_package_selector",
             "convention_or_without_package_selector",
             "convention_outside_package_selector",
@@ -57,7 +58,7 @@ class RulePackageApplicabilityTest : BasePlatformTestCase() {
         val expectedLiveRules = mapOf(
             "com.example.svc" to everyPackage + inSvc,
             "com.example.svc.impl" to everyPackage + inSvc + "convention_package_selectors_and",
-            "com.example.domain" to everyPackage + setOf("exact_forbidden_annotation", "exact_dependency_ban"),
+            "com.example.domain" to everyPackage + setOf("exact_forbidden_annotation", "exact_dependency_ban", "code_access_package_selector"),
             "com.example.app" to everyPackage + setOf("exact_dependency_ban", "convention_package_selectors_or"),
             "com.example.other" to everyPackage,
             "" to everyPackage,
