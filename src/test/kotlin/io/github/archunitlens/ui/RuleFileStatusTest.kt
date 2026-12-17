@@ -32,6 +32,7 @@ import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedCallKind
 import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
@@ -90,7 +91,10 @@ class RuleFileStatusTest : BasePlatformTestCase() {
             UnsupportedReason.UnresolvedSymbol("areAnnotatedWith", "com.example.missing.Missing"),
             reasonOf(discoveries.getValue("duplicate_name_unresolved")),
         )
-        assertEquals(UnsupportedReason.UnsupportedOrAmbiguousRuleChain, reasonOf(discoveries.getValue("catch_all")))
+        assertEquals(
+            UnsupportedReason.UnsupportedCall("classes", 0, UnsupportedCallKind.INCOMPLETE_CHAIN),
+            reasonOf(discoveries.getValue("incomplete_chain")),
+        )
         assertFalse(discoveries.containsKey("not_annotated"))
     }
 
@@ -109,7 +113,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
                 "dynamic_second_call",
                 "invalid_identifier_second_call",
                 "duplicate_name_unresolved",
-                "catch_all",
+                "incomplete_chain",
             ),
             markers.keys,
         )
@@ -125,7 +129,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         val discoveries = discoveries()
         val markers = statusMarkers()
 
-        listOf("live_rule", "invalid_arity", "unresolved_symbol", "catch_all").forEach { ruleName ->
+        listOf("live_rule", "invalid_arity", "unresolved_symbol", "incomplete_chain").forEach { ruleName ->
             val discovery = discoveries.getValue(ruleName)
             val overviewLines = ArchUnitLensRuleOverviewFormatter.renderDetails(RuleOverviewItem(discovery, null), null)
                 .lines()
@@ -166,6 +170,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
                 "resideInAPackage(INFRA)",
                 "resideInAPackage(\"infra...structure\")",
                 "areAnnotatedWith(com.example.missing.Missing.class)",
+                "classes()",
             ),
             highlights.keys,
         )
@@ -180,6 +185,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
             "resideInAPackage(INFRA)" to "dynamic_second_call",
             "resideInAPackage(\"infra...structure\")" to "invalid_identifier_second_call",
             "areAnnotatedWith(com.example.missing.Missing.class)" to "duplicate_name_unresolved",
+            "classes()" to "incomplete_chain",
         ).forEach { (call, ruleName) ->
             val highlight = highlights.getValue(call)
             assertEquals(HighlightSeverity.INFORMATION, highlight.severity)
@@ -234,6 +240,10 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         assertNull(callText("rule", UnsupportedReason.UnresolvedSymbol("resideInAPackage", "com.example.missing.T")))
         assertNull(callText("rule", UnsupportedReason.InvalidArity("resideInAPackage", "1", 2)))
         assertNull(callText("rule", UnsupportedReason.UnsupportedOrAmbiguousRuleChain))
+        // A blocking call is named by its index in the chain, which must still have its name.
+        assertEquals("and()", callText("rule", UnsupportedReason.UnsupportedCall("and", 3, UnsupportedCallKind.UNSUPPORTED_COMBINATION)))
+        assertNull(callText("rule", UnsupportedReason.UnsupportedCall("and", 4, UnsupportedCallKind.UNSUPPORTED_COMBINATION)))
+        assertNull(callText("rule", UnsupportedReason.UnsupportedCall("and", 99, UnsupportedCallKind.UNSUPPORTED_COMBINATION)))
         assertNull(callText("rule", UnsupportedReason.UnsupportedEntryPoint("classes")))
         // The constant path reports argument 0 for any failing argument, so both calls with a non-literal match.
         assertNull(callText("mixed", UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 0, "package list must be the only argument")))
@@ -695,7 +705,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
 }
 
 private const val RULE_FIELDS = 9
-private const val CALL_HIGHLIGHTS = 7
+private const val CALL_HIGHLIGHTS = 8
 
 /** Counts the runs of the slow line marker pass, which collects the rule status markers and which the daemon skips for a clean file. */
 private class SlowLineMarkerPassRuns : LineMarkerProvider {

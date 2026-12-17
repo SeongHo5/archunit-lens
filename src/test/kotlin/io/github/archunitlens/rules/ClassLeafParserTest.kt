@@ -51,11 +51,11 @@ class ClassLeafParserTest : BasePlatformTestCase() {
             // ArchUnit names the predicate doNotHaveSimpleName and the condition notHaveSimpleName.
             "conditionNameAsPredicate" to Rejected(
                 "that().notHaveSimpleName(\"A\").should().beInterfaces()",
-                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                UnsupportedReason.UnsupportedCall("notHaveSimpleName", 2, UnsupportedCallKind.UNSUPPORTED_AT_POSITION),
             ),
             "predicateNameAsCondition" to Rejected(
                 "should().doNotHaveSimpleName(\"A\")",
-                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                UnsupportedReason.UnsupportedCall("doNotHaveSimpleName", 2, UnsupportedCallKind.UNSUPPORTED_AT_POSITION),
             ),
         )
     }
@@ -96,15 +96,15 @@ class ClassLeafParserTest : BasePlatformTestCase() {
             ),
             "conditionNameAsPredicate" to Rejected(
                 "that().notHaveFullyQualifiedName(\"a.B\").should().beInterfaces()",
-                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                UnsupportedReason.UnsupportedCall("notHaveFullyQualifiedName", 2, UnsupportedCallKind.UNSUPPORTED_AT_POSITION),
             ),
             "memberNegationName" to Rejected(
                 "should().notHaveNameMatching(\".*\")",
-                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                UnsupportedReason.UnsupportedCall("notHaveNameMatching", 2, UnsupportedCallKind.UNKNOWN_METHOD),
             ),
             "nameStartingWith" to Rejected(
                 "should().haveNameStartingWith(\"a\")",
-                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                UnsupportedReason.UnsupportedCall("haveNameStartingWith", 2, UnsupportedCallKind.UNKNOWN_METHOD),
             ),
         )
     }
@@ -148,11 +148,11 @@ class ClassLeafParserTest : BasePlatformTestCase() {
             ),
             "conditionNameAsPredicate" to Rejected(
                 "that().beInnerClasses().should().beInterfaces()",
-                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                UnsupportedReason.UnsupportedCall("beInnerClasses", 2, UnsupportedCallKind.UNSUPPORTED_AT_POSITION),
             ),
             "predicateNameAsCondition" to Rejected(
                 "should().areLocalClasses()",
-                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                UnsupportedReason.UnsupportedCall("areLocalClasses", 2, UnsupportedCallKind.UNSUPPORTED_AT_POSITION),
             ),
         )
     }
@@ -291,7 +291,7 @@ class ClassLeafParserTest : BasePlatformTestCase() {
             ),
             "beAnnotations" to Rejected(
                 "should().beAnnotations()",
-                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                UnsupportedReason.UnsupportedCall("beAnnotations", 2, UnsupportedCallKind.UNKNOWN_METHOD),
             ),
         )
     }
@@ -344,23 +344,27 @@ class ClassLeafParserTest : BasePlatformTestCase() {
     }
 
     /**
-     * The invalid-pattern reason is a class rule reason. A member rule with an invalid pattern keeps the member fallback
-     * reason; only the rule-file gutter, which asks each call for the reasons it causes by itself, sees the new reason.
+     * A member rule whose row takes the call reads its argument and names the invalid pattern; a member rule of a
+     * polarity that the row does not take names the call instead, because the pattern is never read there.
      */
     fun testMemberRuleWithAnInvalidNamePatternKeepsItsReason() {
-        listOf("methods", "noMethods").forEach { entryPoint ->
+        val invalidPattern = UnsupportedReason.UnsupportedArgument("haveNameMatching", 0, "invalid regular expression: Unclosed character class")
+        mapOf(
+            "methods" to UnsupportedReason.UnsupportedCall("haveNameMatching", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
+            "noMethods" to invalidPattern,
+        ).forEach { (entryPoint, reason) ->
             val discovered = discover("should().haveNameMatching(\"[\")", entryPoint)
             assertNull(entryPoint, discovered.liveRule)
             assertEquals(
                 entryPoint,
-                UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                reason,
                 (discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason,
             )
             val call = RawCallExtractor.callsWithSource((discovered.descriptor.sourcePointer.element as PsiField).initializer!!)
                 .map { it.first }
                 .single { it.name == "haveNameMatching" }
             assertEquals(
-                setOf(UnsupportedReason.UnsupportedArgument("haveNameMatching", 0, "invalid regular expression: Unclosed character class")),
+                setOf(invalidPattern),
                 ArchRuleParser.callOwnReasons(call),
             )
         }
