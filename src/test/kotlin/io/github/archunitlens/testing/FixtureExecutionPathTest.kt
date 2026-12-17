@@ -68,7 +68,7 @@ class FixtureExecutionPathTest {
         val TEST_DATA: Path = Path.of("src/test/testData")
 
         /** Fixtures whose rule classes have no `@AnalyzeClasses` on purpose: the execution path is what they assert. */
-        val PATH_CASES = listOf("executionScope/cases/")
+        val PATH_CASES = listOf("executionScope/cases/", "explainEvaluation/UnconfirmedRules.java")
 
         private val COMMENT_OR_LITERAL = Regex("""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""")
         private val TOKEN = Regex("""\{|}|@ArchTest\b|(?<![.\w$])(?:class|interface|enum|record)\s+([A-Za-z_$][\w$]*)""")

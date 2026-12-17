@@ -835,7 +835,7 @@ private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyz
  * conjunction restricts by each conjunct, a disjunction only when both sides restrict, and every other leaf, including
  * `resideOutsideOfPackage(s)`, selects any package.
  */
-private fun PredicateExpr.mayMatchPackage(packageName: String): Boolean = when (this) {
+internal fun PredicateExpr.mayMatchPackage(packageName: String): Boolean = when (this) {
     is PredicateExpr.ResideInPackages -> compiledPatterns.any { it.matches(packageName) }
     is PredicateExpr.And -> left.mayMatchPackage(packageName) && right.mayMatchPackage(packageName)
     is PredicateExpr.Or -> left.mayMatchPackage(packageName) || right.mayMatchPackage(packageName)

@@ -1,7 +1,5 @@
 package io.github.archunitlens.ui
 
-import com.intellij.codeInsight.daemon.HighlightDisplayKey
-import com.intellij.codeInsight.daemon.impl.analysis.HighlightingLevelManager
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemDescriptor
 import com.intellij.codeInspection.ProblemDescriptorUtil
@@ -16,7 +14,6 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.profile.codeInspection.InspectionProjectProfileManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiElementVisitor
 import com.intellij.psi.PsiJavaFile
@@ -29,6 +26,7 @@ import com.intellij.util.concurrency.annotations.RequiresBackgroundThread
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.ArchUnitLensInspection
+import io.github.archunitlens.inspections.isInspectedByEditor
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.LiveArchRule
@@ -152,20 +150,6 @@ internal fun ruleViolationsIn(
         }
         .sortedBy { it.offset }
     return RuleViolationFile(file.url, file.name, javaFile.packageName, violations)
-}
-
-/**
- * Whether the editor runs the inspection of [shortName] on [file]: the current inspection profile turns it on for the
- * file, whose scope it may restrict, and the highlighting level of the file includes inspections.
- */
-private fun isInspectedByEditor(
-    project: Project,
-    file: PsiJavaFile,
-    shortName: String,
-): Boolean {
-    val key = HighlightDisplayKey.find(shortName) ?: return false
-    if (!InspectionProjectProfileManager.getInstance(project).currentProfile.isToolEnabled(key, file)) return false
-    return HighlightingLevelManager.getInstance(project).shouldInspect(file)
 }
 
 private fun ProblemDescriptor.startOffset(): Int = psiElement.textRange.startOffset + (textRangeInElement?.startOffset ?: 0)
