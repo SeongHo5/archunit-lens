@@ -259,3 +259,165 @@ Baseline: every row compares the live warnings with ArchUnit 1.4.1 (the `archuni
 | Execution scope: a Gradle `compileOnly project(...)` or `testCompileOnly project(...)` dependency | `testCompileOnly project(':lib')` in `app`; a test class of `app` with `@AnalyzeClasses(packages = "com.example")`; a violating class in `lib` | No violation: `lib` is not on the test runtime classpath of `app` | Before the fix, warns: the IDE imports the dependency with the `PROVIDED` scope, which the platform's runtime classpath includes (false positive). After the fix, no warning for a module that the Gradle import created; a `PROVIDED` dependency of a plain IDE module or of a Maven module (`provided`) still warns, because their test runs put it on the classpath. Remaining false negative: the War plugin's `providedCompile` / `providedRuntime` import as `PROVIDED` too, and the Gradle test task does load them | Fixed for the next release ([#332](https://github.com/SeongHo5/archunit-lens/issues/332)) | [#332](https://github.com/SeongHo5/archunit-lens/issues/332) | `ModuleBoundaryInspectionTest` (`testGradleCompileOnlyDependencyGetsNoWarning`, `testProvidedScopeDependencyOfAModuleThatIsNotFromGradleWarns`, `testGradleMarkOfTheModuleChangesTheWarningsOfAnOpenFile`); no oracle scenario |
 
 Oracle scenarios that `known-differences.txt` does not name agree with ArchUnit class by class, for example `dependencyBan/fieldType`, `dependencyBan/staticImportedMethodCall`, `codeAccessOwner/staticMemberViaSubclassQualifier`, `codeAccessOwner/inheritedMemberUnqualified`, and `annotationRetention/sourceRetentionMetaAnnotation`.
+
+## Appendix: supported DSL methods
+
+The tables below list, for each position of a rule chain, the ArchUnit DSL methods that ArchUnit Lens accepts there: the arguments of the method, whether the target of a type argument must resolve, and the rule polarity that takes it. A method that is missing from a position is not supported at that position, and a rule that uses it stays metadata only. Whether a rule that uses only listed methods gets live warnings still depends on the rows above.
+
+The tables are generated from the rows of `src/main/kotlin/io/github/archunitlens/rules/DslSpec.kt`, one table per position in the order of the specification and one row per method sorted by name. `DslSupportAppendixTest` fails when the block between the two marker comments differs from the rows, and its message prints the expected block; replace the block, markers included, with it instead of editing the tables by hand.
+
+<!-- dsl-appendix:start -->
+### Class predicates after `that()`
+
+Selectors after `classes().that()` and `noClasses().that()`. A positive rule starts with `classes()`, a negative rule with `noClasses()`.
+
+| Method | Arguments | Must the target resolve | Polarity |
+| --- | --- | --- | --- |
+| `areAnnotatedWith` | type name (`Class` or name string) | no (a String is used as written) | positive, negative |
+| `areAnnotations` | none | n/a | positive, negative |
+| `areAnonymousClasses` | none | n/a | positive, negative |
+| `areAssignableFrom` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areAssignableTo` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areEnums` | none | n/a | positive, negative |
+| `areInnerClasses` | none | n/a | positive, negative |
+| `areInterfaces` | none | n/a | positive, negative |
+| `areLocalClasses` | none | n/a | positive, negative |
+| `areMemberClasses` | none | n/a | positive, negative |
+| `areMetaAnnotatedWith` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areNestedClasses` | none | n/a | positive, negative |
+| `areNotAnnotatedWith` | type name (`Class` or name string) | no (a String is used as written) | positive, negative |
+| `areNotAnnotations` | none | n/a | positive, negative |
+| `areNotAnonymousClasses` | none | n/a | positive, negative |
+| `areNotAssignableFrom` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areNotAssignableTo` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areNotEnums` | none | n/a | positive, negative |
+| `areNotInnerClasses` | none | n/a | positive, negative |
+| `areNotInterfaces` | none | n/a | positive, negative |
+| `areNotLocalClasses` | none | n/a | positive, negative |
+| `areNotMemberClasses` | none | n/a | positive, negative |
+| `areNotMetaAnnotatedWith` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areNotNestedClasses` | none | n/a | positive, negative |
+| `areNotPackagePrivate` | none | n/a | positive, negative |
+| `areNotPrivate` | none | n/a | positive, negative |
+| `areNotProtected` | none | n/a | positive, negative |
+| `areNotPublic` | none | n/a | positive, negative |
+| `areNotRecords` | none | n/a | positive, negative |
+| `areNotTopLevelClasses` | none | n/a | positive, negative |
+| `arePackagePrivate` | none | n/a | positive, negative |
+| `arePrivate` | none | n/a | positive, negative |
+| `areProtected` | none | n/a | positive, negative |
+| `arePublic` | none | n/a | positive, negative |
+| `areRecords` | none | n/a | positive, negative |
+| `areTopLevelClasses` | none | n/a | positive, negative |
+| `doNotHaveFullyQualifiedName` | text | n/a | positive, negative |
+| `doNotHaveModifier` | `JavaModifier` | n/a | positive, negative |
+| `doNotHaveSimpleName` | text | n/a | positive, negative |
+| `doNotImplement` | type name (`Class` or name string) | yes (an interface on the class path) | positive, negative |
+| `haveFullyQualifiedName` | text | n/a | positive, negative |
+| `haveModifier` | `JavaModifier` | n/a | positive, negative |
+| `haveNameMatching` | regular expression | n/a | positive, negative |
+| `haveNameNotMatching` | regular expression | n/a | positive, negative |
+| `haveSimpleName` | text | n/a | positive, negative |
+| `haveSimpleNameContaining` | text | n/a | positive, negative |
+| `haveSimpleNameEndingWith` | text | n/a | positive, negative |
+| `haveSimpleNameNotContaining` | text | n/a | positive, negative |
+| `haveSimpleNameNotEndingWith` | text | n/a | positive, negative |
+| `haveSimpleNameNotStartingWith` | text | n/a | positive, negative |
+| `haveSimpleNameStartingWith` | text | n/a | positive, negative |
+| `implement` | type name (`Class` or name string) | yes (an interface on the class path) | positive, negative |
+| `resideInAPackage` | package identifier | n/a | positive, negative |
+| `resideInAnyPackage` | package identifiers (one or more) | n/a | positive, negative |
+| `resideOutsideOfPackage` | package identifier | n/a | positive, negative |
+| `resideOutsideOfPackages` | package identifiers (one or more) | n/a | positive, negative |
+
+### Class conditions after `should()`
+
+Conditions after `classes().should()` that the class convention path evaluates. A `noClasses()` rule takes only a single `beAnnotatedWith` as its whole condition, besides the code access conditions below.
+
+| Method | Arguments | Must the target resolve | Polarity |
+| --- | --- | --- | --- |
+| `beAnnotatedWith` | type name (`Class` or name string) | no (a String is used as written) | positive, negative |
+| `beAnonymousClasses` | none | n/a | positive |
+| `beAssignableFrom` | type name (`Class` or name string) | yes (a class on the class path) | positive |
+| `beAssignableTo` | type name (`Class` or name string) | yes (a class on the class path) | positive |
+| `beEnums` | none | n/a | positive |
+| `beInnerClasses` | none | n/a | positive |
+| `beInterfaces` | none | n/a | positive |
+| `beLocalClasses` | none | n/a | positive |
+| `beMemberClasses` | none | n/a | positive |
+| `beMetaAnnotatedWith` | type name (`Class` or name string) | yes (a class on the class path) | positive |
+| `beNestedClasses` | none | n/a | positive |
+| `bePackagePrivate` | none | n/a | positive |
+| `bePrivate` | none | n/a | positive |
+| `beProtected` | none | n/a | positive |
+| `bePublic` | none | n/a | positive |
+| `beRecords` | none | n/a | positive |
+| `beTopLevelClasses` | none | n/a | positive |
+| `haveFullyQualifiedName` | text | n/a | positive |
+| `haveModifier` | `JavaModifier` | n/a | positive |
+| `haveNameMatching` | regular expression | n/a | positive |
+| `haveNameNotMatching` | regular expression | n/a | positive |
+| `haveSimpleName` | text | n/a | positive |
+| `haveSimpleNameContaining` | text | n/a | positive |
+| `haveSimpleNameEndingWith` | text | n/a | positive |
+| `haveSimpleNameNotContaining` | text | n/a | positive |
+| `haveSimpleNameNotEndingWith` | text | n/a | positive |
+| `haveSimpleNameNotStartingWith` | text | n/a | positive |
+| `haveSimpleNameStartingWith` | text | n/a | positive |
+| `implement` | type name (`Class` or name string) | yes (an interface on the class path) | positive |
+| `notBeAnnotatedWith` | type name (`Class` or name string) | no (a String is used as written) | positive |
+| `notBeAnonymousClasses` | none | n/a | positive |
+| `notBeAssignableFrom` | type name (`Class` or name string) | yes (a class on the class path) | positive |
+| `notBeAssignableTo` | type name (`Class` or name string) | yes (a class on the class path) | positive |
+| `notBeEnums` | none | n/a | positive |
+| `notBeInnerClasses` | none | n/a | positive |
+| `notBeInterfaces` | none | n/a | positive |
+| `notBeLocalClasses` | none | n/a | positive |
+| `notBeMemberClasses` | none | n/a | positive |
+| `notBeMetaAnnotatedWith` | type name (`Class` or name string) | yes (a class on the class path) | positive |
+| `notBeNestedClasses` | none | n/a | positive |
+| `notBePackagePrivate` | none | n/a | positive |
+| `notBePrivate` | none | n/a | positive |
+| `notBeProtected` | none | n/a | positive |
+| `notBePublic` | none | n/a | positive |
+| `notBeRecords` | none | n/a | positive |
+| `notBeTopLevelClasses` | none | n/a | positive |
+| `notHaveFullyQualifiedName` | text | n/a | positive |
+| `notHaveModifier` | `JavaModifier` | n/a | positive |
+| `notHaveSimpleName` | text | n/a | positive |
+| `notImplement` | type name (`Class` or name string) | yes (an interface on the class path) | positive |
+| `resideInAPackage` | package identifier | n/a | positive |
+| `resideInAnyPackage` | package identifiers (one or more) | n/a | positive |
+| `resideOutsideOfPackage` | package identifier | n/a | positive |
+| `resideOutsideOfPackages` | package identifiers (one or more) | n/a | positive |
+
+### Code access conditions after `should()`
+
+Conditions that the inspection matches access by access. Only a `noClasses()` rule takes them, joined by `andShould()` and `orShould()`, and never together with other class conditions.
+
+| Method | Arguments | Must the target resolve | Polarity |
+| --- | --- | --- | --- |
+| `accessField` | owner class, field name | yes (the owner must be a class) | negative |
+| `callConstructor` | owner class, parameter classes | yes (the owner must be a class) | negative |
+| `callMethod` | owner class, method name, parameter classes | yes (the owner must be a class) | negative |
+
+### Class predicates after `areDeclaredInClassesThat()`
+
+Predicates on the declaring class in a member rule such as `methods().that().areDeclaredInClassesThat()`. A positive rule starts with a subject such as `methods()` or `fields()`, a negative rule with `noMethods()` or `noFields()`.
+
+| Method | Arguments | Must the target resolve | Polarity |
+| --- | --- | --- | --- |
+| `areAnnotatedWith` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areAssignableTo` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areEnums` | none | n/a | positive, negative |
+| `areInterfaces` | none | n/a | positive, negative |
+| `areMetaAnnotatedWith` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areNotAnnotatedWith` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areNotEnums` | none | n/a | positive, negative |
+| `areNotInterfaces` | none | n/a | positive, negative |
+| `haveSimpleNameEndingWith` | text | n/a | positive, negative |
+| `haveSimpleNameNotEndingWith` | text | n/a | positive, negative |
+| `implement` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `resideInAPackage` | package identifier | n/a | positive, negative |
+| `resideInAnyPackage` | package identifiers (one or more) | n/a | positive, negative |
+<!-- dsl-appendix:end -->
