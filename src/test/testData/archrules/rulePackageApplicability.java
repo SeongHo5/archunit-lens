@@ -28,6 +28,10 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
     @ArchTest static final ArchRule exact_method_meta_annotation = methods().that().areDeclaredInClassesThat().areInterfaces()
             .should().notBeMetaAnnotatedWith(Internal.class);
     @ArchTest static final ArchRule exact_code_access = noClasses().should().callMethod(Util.class, "reset");
+    @ArchTest static final ArchRule code_access_package_selector = noClasses().that().resideInAPackage("..domain..")
+            .should().callMethod(Util.class, "reset");
+    @ArchTest static final ArchRule code_access_annotation_selector = noClasses().that().areAnnotatedWith(Aggregate.class)
+            .should().callMethod(Util.class, "reset");
     @ArchTest static final ArchRule convention_package_selector = classes().that().resideInAPackage("..svc..").and().areNotInterfaces()
             .should().haveSimpleNameEndingWith("Service");
     @ArchTest static final ArchRule convention_without_package_selector = classes().that().areInterfaces()

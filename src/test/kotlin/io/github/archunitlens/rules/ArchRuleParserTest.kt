@@ -1537,6 +1537,117 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(ConditionEvidence.CODE_ACCESS, fieldsRule.conditionEvidence)
     }
 
+    /** Issue #160: the `that()` section of a code access rule is parsed by the class selector parser of the convention path. */
+    fun testParsesCodeAccessRulesWithClassSelectors() {
+        myFixture.addFileToProject("com/example/acc/Base.java", "package com.example.acc; public class Base { public static void sm() {} }")
+        myFixture.addFileToProject("com/example/acc/Aggregate.java", "package com.example.acc; public @interface Aggregate {}")
+        val callBase = "callMethod(com.example.acc.Base.class, \"sm\")"
+        val domain = PredicateExpr.ResideInPackages(listOf("..domain.."))
+        val aggregate = PredicateExpr.AreAnnotatedWith("com.example.acc.Aggregate")
+        val cases = listOf(
+            "noClasses().that().resideInAPackage(\"..domain..\").should().$callBase" to domain,
+            "noClasses().that().areAnnotatedWith(com.example.acc.Aggregate.class).should().$callBase" to aggregate,
+            "noClasses().that().resideInAPackage(\"..domain..\").and().areAnnotatedWith(com.example.acc.Aggregate.class).should().$callBase" to
+                PredicateExpr.And(domain, aggregate),
+            "noClasses().that().resideInAPackage(\"..domain..\").or().haveSimpleNameEndingWith(\"Service\").should().$callBase" to
+                PredicateExpr.Or(domain, PredicateExpr.HaveSimpleNameEndingWith("Service")),
+        )
+
+        cases.forEach { (initializer, expectedPredicate) ->
+            val discovered = discoverSingleRule(exactRule(initializer, "noClasses"))
+            val rule = discovered.liveRule as? ClassConventionRule ?: error("$initializer: ${discovered.descriptor.supportStatus}")
+            assertEquals(initializer, expectedPredicate, rule.predicate)
+            assertEquals(initializer, ConditionExpr.CallMethod("com.example.acc.Base", "sm", emptyList()), rule.condition)
+            assertEquals(initializer, RulePolarity.NEGATIVE, rule.polarity)
+            assertEquals(initializer, ConditionEvidence.CODE_ACCESS, rule.conditionEvidence)
+            assertEquals(initializer, SupportStatus.Supported, discovered.descriptor.supportStatus)
+            assertEquals(initializer, expectedPredicate, discovered.descriptor.predicate)
+        }
+    }
+
+    /** A selector takes the arguments that the convention path takes, and an `andShould()` condition keeps it. */
+    fun testCodeAccessSelectorAcceptsConstantPackagesWithCombinedConditions() {
+        val rule = parseSingleRule(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                class ArchitectureRules {
+                    private static final String[] DOMAIN_PACKAGES = {"..domain..", "..model.."};
+                    @ArchTest static final ArchRule rule = noClasses().that().resideInAnyPackage(DOMAIN_PACKAGES)
+                            .should().callMethod(java.lang.Throwable.class, "printStackTrace")
+                            .andShould().accessField(java.lang.System.class, "out");
+                }
+            """.trimIndent(),
+        ) as ClassConventionRule
+
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..domain..", "..model..")), rule.predicate)
+        assertEquals(
+            ConditionExpr.And(
+                ConditionExpr.CallMethod("java.lang.Throwable", "printStackTrace", emptyList()),
+                ConditionExpr.AccessField("java.lang.System", "out"),
+            ),
+            rule.condition,
+        )
+        assertEquals(ConditionEvidence.CODE_ACCESS, rule.conditionEvidence)
+    }
+
+    /** Any selector leaf that the convention path does not support keeps the whole code access rule metadata-only. */
+    fun testCodeAccessRulesWithUnsupportedSelectorsStayMetadataOnly() {
+        myFixture.addFileToProject("com/example/acc/Base.java", "package com.example.acc; public class Base { public static void sm() {} }")
+        val callBase = "should().callMethod(com.example.acc.Base.class, \"sm\")"
+        assertReasons(
+            listOf(
+                ReasonCase(
+                    "unsupported-leaf-mixed-in",
+                    "noClasses().that().resideInAPackage(\"..domain..\").and().belongToAnyOf(com.example.acc.Base.class).$callBase",
+                    "noClasses",
+                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                ),
+                ReasonCase(
+                    "unsupported-leaf-alone",
+                    "noClasses().that().doNotBelongToAnyOf(com.example.acc.Base.class).$callBase",
+                    "noClasses",
+                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                ),
+                ReasonCase(
+                    "invalid-package-identifier",
+                    "noClasses().that().resideInAPackage(\"..domain...\").$callBase",
+                    "noClasses",
+                    UnsupportedReason.UnsupportedArgument(
+                        "resideInAPackage",
+                        0,
+                        "invalid package identifier '..domain...': ${PackagePattern.invalidReason("..domain...")}",
+                    ),
+                ),
+                ReasonCase(
+                    "unresolved-annotation",
+                    "noClasses().that().areAnnotatedWith(com.example.Missing.class).$callBase",
+                    "noClasses",
+                    UnsupportedReason.UnresolvedSymbol("areAnnotatedWith", "com.example.Missing"),
+                ),
+                ReasonCase(
+                    "dynamic-package",
+                    "noClasses().that().resideInAPackage(dynamicPackage).$callBase",
+                    "noClasses",
+                    UnsupportedReason.UnsupportedArgument("resideInAPackage", 0, "dynamic reference"),
+                ),
+                ReasonCase(
+                    "dangling-operator",
+                    "noClasses().that().resideInAPackage(\"..domain..\").and().$callBase",
+                    "noClasses",
+                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                ),
+                ReasonCase(
+                    "positive-form-with-selector",
+                    "classes().that().resideInAPackage(\"..domain..\").$callBase",
+                    "classes",
+                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                ),
+            ),
+        )
+    }
+
     /** The descriptor that the Rule Overview shows is the one that the code access rules had before they were class conventions. */
     fun testCodeAccessRuleDescriptorShowsTheConditionTreeWithNegativePolarity() {
         val discovered = discoverSingleRule(
@@ -1867,8 +1978,8 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         val unsupportedShape = UnsupportedReason.UnsupportedOrAmbiguousRuleChain
         val cases = listOf(
             ReasonCase(
-                "selector-with-resolved-owner",
-                "noClasses().that().resideInAPackage(\"..domain..\").should().callMethod(com.example.acc.Base.class, \"sm\")",
+                "unsupported-selector-with-resolved-owner",
+                "noClasses().that().belongToAnyOf(com.example.acc.Base.class).should().callMethod(com.example.acc.Base.class, \"sm\")",
                 "noClasses",
                 unsupportedShape,
             ),
@@ -1911,8 +2022,8 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 unsupportedShape,
             ),
             ReasonCase(
-                "selector-field-access",
-                "noClasses().that().resideInAPackage(\"..service..\").should().accessField(java.lang.System.class, \"out\")",
+                "unsupported-selector-field-access",
+                "noClasses().that().doNotBelongToAnyOf(java.lang.System.class).should().accessField(java.lang.System.class, \"out\")",
                 "noClasses",
                 unsupportedShape,
             ),
