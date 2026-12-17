@@ -33,6 +33,7 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.conditionEvidence
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.codeOrigin
 import io.github.archunitlens.rules.evaluator.DeclarationAnnotationCache
 import io.github.archunitlens.rules.evaluator.EvaluationStep
 import io.github.archunitlens.rules.evaluator.EvaluationStepKind
@@ -358,7 +359,7 @@ internal object EvaluationExplainer {
                     },
                 )
             }
-            val anchors = holder.results.mapNotNull { it.psiElement }.filter { accessingClass(it) == aClass }
+            val anchors = holder.results.mapNotNull { it.psiElement }.filter { it.codeOrigin() == aClass }
             val suppressed = anchors.count { inspection.isSuppressedFor(it) }
             return ExplanationOutcome.ReportedPerAccess(evidence, anchors.size - suppressed, suppressed)
         }

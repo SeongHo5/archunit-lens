@@ -10,6 +10,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
+import io.github.archunitlens.rules.evaluator.codeOrigin
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.ui.EvaluationExplanationFormatter
 import java.nio.file.Path
@@ -326,7 +327,7 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
 
     private fun ownerOf(name: String, offset: Int): PsiClass? {
         val file = checkNotNull(PsiManager.getInstance(project).findFile(targets.getValue(name)))
-        return file.findElementAt(offset)?.let(::accessingClass)
+        return file.findElementAt(offset)?.codeOrigin()
     }
 
     private fun testData(name: String): String = Path.of("src/test/testData/explainEvaluation", name).toFile().readText()

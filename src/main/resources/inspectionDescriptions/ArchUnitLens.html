@@ -31,7 +31,8 @@ to the complete supported condition tree. Exact <code>noClasses()</code> field a
 accesses are also supported, with any supported class selector after <code>that()</code> or none. The selector is evaluated on the class
 whose own code holds the access, as in ArchUnit: a nested, local, or anonymous class is a class of its own and does not share the
 annotations of the class around it. Inlined primitive/String constant reads are excluded; enum constant reads, other nonconstant reads and explicit writes remain detectable.
-Declaration initializer writes are not synthesized from PSI. Source non-static member constructors include the immediately enclosing class type as the first JVM parameter.
+Declaration initializer writes are not synthesized from PSI. Of the calls javac inserts, the implicit <code>super()</code> of a constructor or of a class without one, the superclass constructor call of an anonymous class, and <code>close()</code> of a try-with-resources resource are evaluated; other compiler-generated accesses, such as those of an enum <code>switch</code>, an enhanced <code>for</code>, boxing, and <code>assert</code>, are not.
+Source non-static member constructors include the immediately enclosing class type as the first JVM parameter.
 Compiled inner constructor signatures that cannot be proven produce no warning. As in ArchUnit, class and member rules also evaluate what javac generates
 from mandated forms: implicit default constructors (also of local classes), enum <code>values()</code>/<code>valueOf(String)</code>, record canonical constructors, accessors,
 component fields, and <code>equals</code>/<code>hashCode</code>/<code>toString</code>, anonymous classes and their constructors, and the <code>package-info</code> class of an annotated package with its annotations.
