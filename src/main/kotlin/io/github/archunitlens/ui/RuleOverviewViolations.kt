@@ -126,7 +126,7 @@ internal class RuleViolationsView(
         selectionModel.selectionMode = TreeSelectionModel.SINGLE_TREE_SELECTION
         cellRenderer = RuleViolationTreeRenderer()
         accessibleContext.accessibleName = ArchUnitLensBundle.message("toolwindow.violations.accessibleName")
-        // The renderer's tooltip gives the whole message of a warning, which a row shortens to its requirement.
+        // The renderer's tooltip gives the whole message of a warning, which a row shortens to its violation.
         ToolTipManager.sharedInstance().registerComponent(this)
     }
     private val treeScrollPane = ScrollPaneFactory.createScrollPane(tree, true)
@@ -218,7 +218,7 @@ internal class RuleViolationsView(
     }
 }
 
-/** Draws a file row as the Java file icon, the file name, its package, and its number of warnings; a warning row as its line and requirement. */
+/** Draws a file row as the Java file icon, the file name, its package, and its number of warnings; a warning row as its line and violation. */
 private class RuleViolationTreeRenderer : ColoredTreeCellRenderer() {
     override fun customizeCellRenderer(
         tree: JTree,
