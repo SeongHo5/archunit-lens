@@ -3,15 +3,24 @@ package io.github.archunitlens.ui
 import com.intellij.openapi.components.service
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ArchUnitVersion
+import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleDescriptor
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.SubjectKind
+import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.VerdictBaseline
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import io.github.archunitlens.unresolvedSourcePointer
 import java.nio.file.Path
 
 class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
@@ -905,6 +914,41 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                         .should().haveSimpleNameEndingWith("Controller");
             }
         """.trimIndent()
+
+    /**
+     * Files of one name are told apart by their directory, after their module when the modules differ; a file whose name
+     * no other file has shows no location.
+     */
+    fun testGroupByFileNamesTheModuleOfFilesOfOneNameInDifferentModules() {
+        fun item(
+            url: String,
+            module: String?,
+            name: String = "Rules.java",
+        ) = RuleOverviewItem(
+            DiscoveredArchRule(
+                RuleId("com.example.Rules", RuleMemberKind.FIELD, url.substringAfterLast('/')),
+                RuleDescriptor(SubjectKind.Classes, unresolvedSourcePointer(), AnalyzeScope.All, PredicateExpr.All, ConditionExpr.Leaf("condition"), null, SupportStatus.Supported),
+                liveRule = null,
+            ),
+            sourceFileName = name,
+            sourceFileUrl = url,
+            declaringModule = module,
+        )
+        val app = item("file:///work/app/src/test/java/com/example/Rules.java", "app")
+        val lib = item("file:///work/lib/src/test/java/com/example/Rules.java", "lib")
+        val sameModule = item("file:///work/lib/src/test/java/com/other/Rules.java", "lib")
+        val unique = item("file:///work/app/src/test/java/com/example/Other.java", "app", name = "Other.java")
+
+        val modulesDiffer = ArchUnitLensRuleOverviewFormatter.groupByFile(listOf(app, lib, unique)).associate { it.fileUrl to it.location }
+        assertEquals("[app] /work/app/src/test/java/com/example", modulesDiffer.getValue(app.sourceFileUrl))
+        assertEquals("[lib] /work/lib/src/test/java/com/example", modulesDiffer.getValue(lib.sourceFileUrl))
+        assertNull(modulesDiffer.getValue(unique.sourceFileUrl))
+
+        // Positive control of the other branch: files of one name in the same module show their directory only.
+        val oneModule = ArchUnitLensRuleOverviewFormatter.groupByFile(listOf(lib, sameModule)).associate { it.fileUrl to it.location }
+        assertEquals("/work/lib/src/test/java/com/example", oneModule.getValue(lib.sourceFileUrl))
+        assertEquals("/work/lib/src/test/java/com/other", oneModule.getValue(sameModule.sourceFileUrl))
+    }
 
     private fun statusLine(status: String): String = ArchUnitLensBundle.message("overview.status", status)
 

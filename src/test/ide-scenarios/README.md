@@ -215,9 +215,11 @@ A thread copies the access control context of the code that starts it, so a thre
 plugin code is on the stack keeps the class loader of the plugin until the thread ends; a pool of the platform that
 starts a worker when plugin code submits a task does that. The plugin starts no thread and owns no executor: a search
 of `src/main` for `Thread`, `thread {`, `Executors`, `ExecutorService`, `ForkJoin`, `CoroutineScope`, `launch`,
-`executeOnPooledThread`, and `Task.Backgroundable` finds none, and the plugin hands work to the platform only through
-`ReadAction.nonBlocking(...).submit(AppExecutorUtil.getAppExecutorService())` in the Rule Overview, whose two
-`javax.swing.Timer`s run on the EDT. So an update or uninstall of the plugin may now and then ask for a restart on
+`executeOnPooledThread`, and `Task.Backgroundable` finds only the `Task.Backgroundable` of "Find violations of this
+rule" in the Rule Overview, which the platform runs on a thread of its own pool. The plugin hands work to the platform
+only through that task and through `ReadAction.nonBlocking(...)` in the Rule Overview, submitted with
+`submit(AppExecutorUtil.getAppExecutorService())` or run inside that task with `executeSynchronously()`; the two
+`javax.swing.Timer`s of the Rule Overview run on the EDT. So an update or uninstall of the plugin may now and then ask for a restart on
 this platform version.
 
 The scenario therefore allows exactly the path above, the lines from `ROOT: Thread object` to
