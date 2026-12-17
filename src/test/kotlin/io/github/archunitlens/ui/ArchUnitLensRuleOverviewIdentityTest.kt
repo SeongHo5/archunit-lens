@@ -7,20 +7,14 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import com.intellij.ui.components.JBList
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
-import java.awt.Component
-import java.awt.Container
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
-import javax.swing.JButton
-import javax.swing.JTextArea
-import javax.swing.JTextField
 
 /**
  * The Rule Overview shows each rule as `Class.member` and selects a rule by the file that declares it and its
@@ -66,7 +60,7 @@ class ArchUnitLensRuleOverviewIdentityTest : BasePlatformTestCase() {
             assertTrue(detailsText(panel).startsWith(index))
 
             // Positive control for the search below: it hides the rule of package com.a.
-            searchField(panel).text = "com.b.ArchitectureTest"
+            overviewSearchField(panel).text = "com.b.ArchitectureTest"
             awaitCondition { rows(panel).size == 1 }
             assertEquals(listOf("com.b.ArchitectureTest.services_x"), rows(panel))
             assertTrue(detailsText(panel).startsWith(index))
@@ -144,7 +138,7 @@ class ArchUnitLensRuleOverviewIdentityTest : BasePlatformTestCase() {
                 )
                 documentManager.commitDocument(document)
             }
-            refreshButton(panel).doClick()
+            refreshOverview(panel)
             awaitRefresh()
             assertEquals(listOf("ZetaRules.another_rule", "ZetaRules.first_rule", "ZetaRules.second_rule"), rows(panel))
 
@@ -198,22 +192,11 @@ class ArchUnitLensRuleOverviewIdentityTest : BasePlatformTestCase() {
         appendLine("}")
     }
 
-    private fun list(panel: ArchUnitLensRuleOverviewPanel): JBList<*> = descendants(panel).filterIsInstance<JBList<*>>().single()
+    private fun rows(panel: ArchUnitLensRuleOverviewPanel): List<String> = overviewRuleRows(panel)
 
-    private fun rows(panel: ArchUnitLensRuleOverviewPanel): List<String> {
-        val model = list(panel).model
-        return (0 until model.size).map { model.getElementAt(it).toString() }
-    }
+    private fun selectedRow(panel: ArchUnitLensRuleOverviewPanel): String? = selectedOverviewRule(panel)
 
-    private fun refreshButton(panel: ArchUnitLensRuleOverviewPanel): JButton = descendants(panel).filterIsInstance<JButton>().single {
-        it.text == ArchUnitLensBundle.message("toolwindow.refresh")
-    }
-
-    private fun selectedRow(panel: ArchUnitLensRuleOverviewPanel): String? = list(panel).selectedValue?.toString()
-
-    private fun detailsText(panel: ArchUnitLensRuleOverviewPanel): String = descendants(panel).filterIsInstance<JTextArea>().single().text
-
-    private fun searchField(panel: ArchUnitLensRuleOverviewPanel): JTextField = descendants(panel).filterIsInstance<JTextField>().single()
+    private fun detailsText(panel: ArchUnitLensRuleOverviewPanel): String = overviewDetailsText(panel)
 
     private fun awaitRefresh() {
         NonBlockingReadActionImpl.waitForAsyncTaskCompletion()
@@ -230,9 +213,6 @@ class ArchUnitLensRuleOverviewIdentityTest : BasePlatformTestCase() {
             Thread.sleep(20)
         }
     }
-
-    private fun descendants(component: Component): List<Component> = listOf(component) +
-        if (component is Container) component.components.flatMap(::descendants) else emptyList()
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

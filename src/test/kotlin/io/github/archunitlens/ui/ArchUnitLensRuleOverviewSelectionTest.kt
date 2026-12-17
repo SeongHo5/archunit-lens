@@ -4,17 +4,12 @@ import com.intellij.openapi.application.impl.NonBlockingReadActionImpl
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import com.intellij.ui.components.JBList
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
-import java.awt.Component
-import java.awt.Container
 import java.nio.file.Path
-import javax.swing.JCheckBox
-import javax.swing.JTextArea
 
 class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
     private lateinit var ruleFile: VirtualFile
@@ -75,7 +70,7 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
         val panel = ArchUnitLensRuleOverviewPanel(project)
         try {
             awaitRefresh()
-            checkbox(panel, "supported").doClick()
+            clickOverviewFilter(panel, "supported")
             awaitRefresh()
             assertEquals(emptyList<String>(), ruleNames(panel))
 
@@ -84,7 +79,7 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
             assertTrue(detailsText(panel).startsWith(ArchUnitLensBundle.message("toolwindow.selectRule.notListed", label("package_b_rule"))))
             assertNull(pendingRuleSelection(panel))
 
-            checkbox(panel, "supported").doClick()
+            clickOverviewFilter(panel, "supported")
             awaitRefresh()
 
             assertEquals(listOf("package_a_rule", "package_b_rule"), ruleNames(panel))
@@ -94,26 +89,11 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
         }
     }
 
-    private fun checkbox(
-        panel: ArchUnitLensRuleOverviewPanel,
-        name: String,
-    ): JCheckBox = descendants(panel).filterIsInstance<JCheckBox>().single {
-        it.text == ArchUnitLensBundle.message("toolwindow.filter.$name")
-    }
+    private fun detailsText(panel: ArchUnitLensRuleOverviewPanel): String = overviewDetailsText(panel)
 
-    private fun detailsText(panel: ArchUnitLensRuleOverviewPanel): String = descendants(panel).filterIsInstance<JTextArea>().single().text
+    private fun selectedRule(panel: ArchUnitLensRuleOverviewPanel): String? = selectedOverviewRule(panel)?.let(::memberOfRow)
 
-    private fun selectedRule(panel: ArchUnitLensRuleOverviewPanel): String? = descendants(panel)
-        .filterIsInstance<JBList<*>>()
-        .single()
-        .selectedValue
-        ?.toString()
-        ?.let(::memberOfRow)
-
-    private fun ruleNames(panel: ArchUnitLensRuleOverviewPanel): List<String> {
-        val model = descendants(panel).filterIsInstance<JBList<*>>().single().model
-        return (0 until model.size).map { memberOfRow(model.getElementAt(it).toString()) }
-    }
+    private fun ruleNames(panel: ArchUnitLensRuleOverviewPanel): List<String> = overviewRuleRows(panel).map(::memberOfRow)
 
     /** The member name of a row of the fixture's rule class, whose rows are shown as `ArchitectureRules.member`. */
     private fun memberOfRow(row: String): String {
@@ -138,9 +118,6 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
         NonBlockingReadActionImpl.waitForAsyncTaskCompletion()
         UIUtil.dispatchAllInvocationEvents()
     }
-
-    private fun descendants(component: Component): List<Component> = listOf(component) +
-        if (component is Container) component.components.flatMap(::descendants) else emptyList()
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

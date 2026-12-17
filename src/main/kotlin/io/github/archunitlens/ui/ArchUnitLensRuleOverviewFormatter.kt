@@ -6,9 +6,11 @@ import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.VersionBehaviorTable
 import io.github.archunitlens.rules.shownRuleNames
 
@@ -93,6 +95,18 @@ internal data class RuleOverviewSummary(
     val metadataOnly: Int,
     val unconfirmed: Int,
     val reasons: List<RuleOverviewReasonCount>,
+)
+
+/**
+ * One rule file of the overview tree: the rules of [items] that the file of [fileUrl] declares, in the order of the
+ * names the rows show. [fileName] is the name of the file; [location] is set only when another listed file has the
+ * same name, to tell them apart: the directory of the file, after its module when those files are in different modules.
+ */
+internal data class RuleOverviewFileGroup(
+    val fileUrl: String?,
+    val fileName: String,
+    val location: String?,
+    val items: List<RuleOverviewItem>,
 )
 
 /**
@@ -222,15 +236,81 @@ internal object ArchUnitLensRuleOverviewFormatter {
         .filter { it.matchesSearch(filter.searchQuery) }
         .sortedWith(SHOWN_NAME_ORDER)
 
+    /**
+     * [shown], as [filteredDiscoveries] orders it, grouped by the file that declares each rule. The files are in the
+     * alphabetical order of their names, and each keeps the order of [shown].
+     */
+    fun groupByFile(shown: List<RuleOverviewItem>): List<RuleOverviewFileGroup> {
+        val byFile = shown.groupBy { it.sourceFileUrl }
+        val names = byFile.mapValues { (_, items) -> items.first().sourceFileName ?: ArchUnitLensBundle.message("overview.file.unknown") }
+        // The modules of the files of each name; a location names the module only when files of its name differ in it.
+        val modulesByName = byFile.entries.groupBy({ names.getValue(it.key) }, { it.value.first().declaringModule })
+        return byFile
+            .map { (url, items) ->
+                val name = names.getValue(url)
+                val modules = modulesByName.getValue(name)
+                val location = if (modules.size > 1) {
+                    fileLocation(url, items.first().declaringModule.takeIf { modules.distinct().size > 1 })
+                } else {
+                    null
+                }
+                RuleOverviewFileGroup(url, name, location, items)
+            }
+            .sortedWith(
+                compareBy<RuleOverviewFileGroup, String>(String.CASE_INSENSITIVE_ORDER) { it.fileName }
+                    .thenBy { it.location.orEmpty() }
+                    .thenBy { it.fileUrl.orEmpty() },
+            )
+    }
+
     fun renderDetails(
         item: RuleOverviewItem,
         currentPackage: String?,
     ): String = buildString {
         append(renderRule(item, index = 1, includeDiagnostic = true))
+        appendCurrentPackage(currentPackage)
+    }
+
+    /** The details of a rule file: its name and the details of each rule it declares that the filters list. */
+    fun renderFileDetails(
+        group: RuleOverviewFileGroup,
+        currentPackage: String?,
+    ): String = buildString {
+        appendLine(ArchUnitLensBundle.message("overview.file", group.fileName, group.items.size))
+        group.location?.let { appendLine(indented("overview.file.location", it)) }
+        appendLine()
+        group.items.forEachIndexed { index, item -> append(renderRule(item, index + 1, includeDiagnostic = true)) }
+        appendCurrentPackage(currentPackage)
+    }
+
+    /**
+     * The name of the method whose call keeps a rule field from being evaluated, when its unsupported reason names one,
+     * or `null`. The editor highlights that call in the rule file when exactly one call of the chain matches it.
+     */
+    fun unevaluatedCallName(item: RuleOverviewItem): String? {
+        if (item.status() != RuleOverviewStatus.METADATA_ONLY || item.discovery.id.kind != RuleMemberKind.FIELD) return null
+        return when (val reason = (item.discovery.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason) {
+            is UnsupportedReason.InvalidArity -> reason.methodName
+            is UnsupportedReason.UnsupportedArgument -> reason.methodName
+            is UnsupportedReason.UnresolvedSymbol -> reason.methodName
+            else -> null
+        }
+    }
+
+    private fun StringBuilder.appendCurrentPackage(currentPackage: String?) {
         appendLine(
             currentPackage?.let { ArchUnitLensBundle.message("overview.currentPackage", it) }
                 ?: ArchUnitLensBundle.message("overview.currentPackage.none"),
         )
+    }
+
+    /** The module and the directory of a file, from its URL, such as `[app] /src/test/java/com/example`. */
+    private fun fileLocation(
+        url: String?,
+        module: String?,
+    ): String? {
+        val directory = url?.substringAfter("://")?.substringBeforeLast('/', missingDelimiterValue = "")?.takeIf { it.isNotEmpty() }
+        return listOfNotNull(module?.let { "[$it]" }, directory).joinToString(" ").takeIf { it.isNotEmpty() }
     }
 
     private fun StringBuilder.appendNoRulesDiscovered(

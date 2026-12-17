@@ -7,7 +7,6 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.junit.ArchTests;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.syntax.elements.ClassesShouldConjunction;
-import com.tngtech.archunit.library.GeneralCodingRules;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
@@ -20,8 +19,12 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
     static final ArchRule live_rule = classes().that().resideInAPackage("..service..")
             .should().haveSimpleNameEndingWith("Service");
 
+    private static final ArchRule SHARED_RULE = classes().that().resideInAPackage("..service..")
+            .should().haveSimpleNameEndingWith("Service");
+
+    // A predefined rule of ArchUnit is no plain reference; PredefinedRuleDiscoveryTest covers those.
     @ArchTest
-    static final ArchRule reference_initializer = GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
+    static final ArchRule reference_initializer = SHARED_RULE;
 
     @ArchTest
     static ArchRule not_final = classes().that().resideInAPackage("..service..")

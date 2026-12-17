@@ -5,19 +5,14 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.SimpleColoredComponent
-import com.intellij.ui.components.JBList
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
-import java.awt.Component
-import java.awt.Container
 import java.nio.file.Path
-import javax.swing.JCheckBox
 import javax.swing.JLabel
 import javax.swing.JPanel
-import javax.swing.ListCellRenderer
 
 /**
  * The Rule Overview shows the state of each rule in its row (icon and reason), counts the rules by state and reason in
@@ -137,7 +132,7 @@ class ArchUnitLensRuleOverviewStatusRowsTest : BasePlatformTestCase() {
     /** The header counts what the scan found, so a filter changes only how many rules are shown. */
     fun testHeaderKeepsTheCountsWhenAFilterHidesRows() {
         withPanel { panel ->
-            checkbox(panel, ArchUnitLensBundle.message("toolwindow.filter.supported")).doClick()
+            clickOverviewFilter(panel, "supported")
 
             assertEquals(listOf("AlphaRules.helper_one", "AlphaRules.helper_two", "Orphans.orphan", "ZetaRules.check()"), rows(panel))
             assertEquals(
@@ -231,48 +226,40 @@ class ArchUnitLensRuleOverviewStatusRowsTest : BasePlatformTestCase() {
         myFixture.addFileToProject("src/test/java/com/example/rules/$className.java", source)
     }
 
-    private fun list(panel: ArchUnitLensRuleOverviewPanel): JBList<*> = descendants(panel).filterIsInstance<JBList<*>>().single()
+    private fun rows(panel: ArchUnitLensRuleOverviewPanel): List<String> = overviewRuleRows(panel)
 
-    private fun rows(panel: ArchUnitLensRuleOverviewPanel): List<String> {
-        val model = list(panel).model
-        return (0 until model.size).map { model.getElementAt(it).toString() }
-    }
-
-    @Suppress("UNCHECKED_CAST")
     private fun renderedRow(
         panel: ArchUnitLensRuleOverviewPanel,
         name: String,
     ): SimpleColoredComponent {
-        val list = list(panel) as JBList<Any?>
-        val index = rows(panel).indexOf(name)
-        assertTrue("row $name is listed in ${rows(panel)}", index >= 0)
-        val renderer = list.cellRenderer as ListCellRenderer<Any?>
-        return renderer.getListCellRendererComponent(list, list.model.getElementAt(index), index, false, false) as SimpleColoredComponent
+        val node = overviewRuleNodes(panel).singleOrNull { it.userObject.toString() == name }
+        assertNotNull("row $name is listed in ${rows(panel)}", node)
+        return renderedNode(panel, node!!)
+    }
+
+    private fun renderedNode(
+        panel: ArchUnitLensRuleOverviewPanel,
+        node: Any,
+    ): SimpleColoredComponent {
+        val tree = overviewTree(panel)
+        return tree.cellRenderer.getTreeCellRendererComponent(tree, node, false, true, true, 0, false) as SimpleColoredComponent
     }
 
     private fun SimpleColoredComponent.text(): String = getCharSequence(false).toString()
 
-    private fun summaryPanel(panel: ArchUnitLensRuleOverviewPanel): JPanel = descendants(panel).filterIsInstance<JPanel>().single { it.name == RULE_OVERVIEW_SUMMARY_NAME }
+    private fun summaryPanel(panel: ArchUnitLensRuleOverviewPanel): JPanel = overviewDescendants(panel).filterIsInstance<JPanel>().single { it.name == RULE_OVERVIEW_SUMMARY_NAME }
 
-    private fun labels(panel: ArchUnitLensRuleOverviewPanel): List<JLabel> = descendants(summaryPanel(panel)).filterIsInstance<JLabel>()
+    private fun labels(panel: ArchUnitLensRuleOverviewPanel): List<JLabel> = overviewDescendants(summaryPanel(panel)).filterIsInstance<JLabel>()
 
     private fun summaryLabels(
         panel: ArchUnitLensRuleOverviewPanel,
         name: String,
     ): List<String> = labels(panel).filter { it.name == name }.map { it.text }
 
-    private fun checkbox(
-        panel: ArchUnitLensRuleOverviewPanel,
-        text: String,
-    ): JCheckBox = descendants(panel).filterIsInstance<JCheckBox>().single { it.text == text }
-
     private fun awaitRefresh() {
         NonBlockingReadActionImpl.waitForAsyncTaskCompletion()
         UIUtil.dispatchAllInvocationEvents()
     }
-
-    private fun descendants(component: Component): List<Component> = listOf(component) +
-        if (component is Container) component.components.flatMap(::descendants) else emptyList()
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

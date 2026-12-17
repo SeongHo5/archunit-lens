@@ -10,7 +10,6 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import com.intellij.ui.components.JBList
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
@@ -19,20 +18,14 @@ import io.github.archunitlens.settings.ArchUnitLensProjectSettings
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
-import java.awt.Component
-import java.awt.Container
 import java.awt.event.HierarchyEvent
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JPanel
-import javax.swing.JTextArea
 import javax.swing.JTextField
 import javax.swing.Timer
-import javax.swing.event.ListDataEvent
-import javax.swing.event.ListDataListener
 
 class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -64,31 +57,40 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
 
             assertEquals(0, ruleCount(first))
             assertEquals(0, ruleCount(second))
-            assertFalse(checkbox(first, "supported").isSelected)
-            assertFalse(checkbox(second, "diagnostics").isSelected)
+            assertFalse(overviewFilterSelected(first, "supported"))
+            assertFalse(overviewFilterSelected(second, "diagnostics"))
             assertEquals(metrics, project.service<ArchRuleProjectService>().scanMetrics())
 
-            // A stale local control must not restore unrelated preferences when another filter is clicked.
-            checkbox(second, "supported").isSelected = true
-            checkbox(second, "diagnostics").isSelected = true
-            checkbox(second, "unsupported").doClick()
+            // A stale value of a panel must not overwrite unrelated preferences when another filter is clicked: the
+            // stored values change without a published change, so both panels still show them as off.
+            settings.state.showSupportedRulesInOverview = true
+            settings.state.showDiagnosticsInOverview = true
+            clickOverviewFilter(second, "unsupported")
             awaitRefresh()
 
-            assertFalse(settings.state.showSupportedRulesInOverview)
-            assertFalse(settings.state.showDiagnosticsInOverview)
+            assertTrue(settings.state.showSupportedRulesInOverview)
+            assertTrue(settings.state.showDiagnosticsInOverview)
             assertFalse(settings.state.showUnsupportedRulesInOverview)
-            assertFalse(checkbox(first, "unsupported").isSelected)
-            checkbox(second, "unconfirmed").doClick()
+            assertFalse(overviewFilterSelected(first, "unsupported"))
+            assertTrue("the published change updates every panel", overviewFilterSelected(first, "supported"))
+            assertEquals(1, ruleCount(first))
+            clickOverviewFilter(second, "unconfirmed")
             awaitRefresh()
             assertFalse(settings.state.showUnconfirmedRulesInOverview)
-            assertFalse(checkbox(first, "unconfirmed").isSelected)
+            assertFalse(overviewFilterSelected(first, "unconfirmed"))
             assertFalse("another filter keeps its value", settings.state.showUnsupportedRulesInOverview)
 
-            checkbox(first, "supported").doClick()
+            clickOverviewFilter(first, "supported")
+            awaitRefresh()
+            assertEquals(0, ruleCount(first))
+            assertEquals(0, ruleCount(second))
+            assertFalse(overviewFilterSelected(second, "supported"))
+
+            clickOverviewFilter(first, "supported")
             awaitRefresh()
             assertEquals(1, ruleCount(first))
             assertEquals(1, ruleCount(second))
-            assertTrue(checkbox(second, "supported").isSelected)
+            assertTrue(overviewFilterSelected(second, "supported"))
         } finally {
             Disposer.dispose(first)
             Disposer.dispose(second)
@@ -119,7 +121,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             }.isSelected = false
             configurable.apply()
             awaitRefresh()
-            assertTrue(checkbox(panel, "supported").isSelected)
+            assertTrue("a disposed panel keeps its value", overviewFilterSelected(panel, "supported"))
         } finally {
             if (!panelDisposed) Disposer.dispose(panel)
             configurable.disposeUIResources()
@@ -188,7 +190,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
 
     fun testCurrentFileOverviewFollowsSelectedJavaEditorWithoutManualRefresh() {
         withEditorSelectionOverview { panel, first, second ->
-            checkbox(panel, "currentFile").doClick()
+            clickOverviewFilter(panel, "currentFile")
             awaitRefresh()
             assertEquals(listOf("package_a_rule"), ruleNames(panel))
             assertCurrentPackage(panel, "com.example.a")
@@ -205,7 +207,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
 
     fun testRapidJavaEditorSwitchesInvalidateEveryPreviousRefreshIncludingReturnToSameFile() {
         withEditorSelectionOverview { panel, first, second ->
-            checkbox(panel, "currentFile").doClick()
+            clickOverviewFilter(panel, "currentFile")
             awaitRefresh()
             val generation = refreshGeneration(panel)
 
@@ -226,7 +228,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
                 "notes.txt",
                 testData("javaSources/editorSelectionOverview/notes.txt"),
             ).virtualFile
-            checkbox(panel, "currentFile").doClick()
+            clickOverviewFilter(panel, "currentFile")
             awaitRefresh()
             assertEquals(listOf("package_a_rule"), ruleNames(panel))
 
@@ -251,7 +253,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
 
     fun testEditorSwitchDoesNotRefreshWhenCurrentFileFilterIsOff() {
         withEditorSelectionOverview { panel, first, second ->
-            val changes = observeRuleListChanges(panel)
+            val changes = observeOverviewTree(panel, structuralOnly = false)
             val generation = refreshGeneration(panel)
             val metrics = project.service<ArchRuleProjectService>().scanMetrics()
 
@@ -268,11 +270,11 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
 
     fun testDisposedCurrentFileOverviewStopsFollowingEditorSelection() {
         withEditorSelectionOverview { panel, _, second ->
-            checkbox(panel, "currentFile").doClick()
+            clickOverviewFilter(panel, "currentFile")
             awaitRefresh()
             Disposer.dispose(panel)
             val generation = refreshGeneration(panel)
-            val changes = observeRuleListChanges(panel)
+            val changes = observeOverviewTree(panel, structuralOnly = false)
 
             selectEditor(second)
             awaitRefresh()
@@ -288,16 +290,16 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             assertEquals(listOf("package_a_rule", "package_b_rule"), ruleNames(panel))
             assertEquals("package_a_rule", selectedRuleName(panel))
 
-            ruleList(panel).selectedIndex = 1
+            selectOverviewRule(panel, 1)
             assertTrue(detailsText(panel).contains("package_b_rule"))
-            refreshButton(panel).doClick()
+            refreshOverview(panel)
             awaitRefresh()
 
             assertEquals("package_b_rule", selectedRuleName(panel))
             assertTrue(detailsText(panel).contains("package_b_rule"))
 
             editRuleFile { it.replace("package_b_rule", "package_c_rule") }
-            refreshButton(panel).doClick()
+            refreshOverview(panel)
             awaitRefresh()
 
             assertEquals(listOf("package_a_rule", "package_c_rule"), ruleNames(panel))
@@ -311,7 +313,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
         withEditorSelectionOverview(
             createPanel = { ArchUnitLensRuleOverviewPanel(project, isOverviewVisible = { visible }) },
         ) { panel, _, _ ->
-            ruleList(panel).selectedIndex = 1
+            selectOverviewRule(panel, 1)
             assertTrue(detailsText(panel).contains("haveSimpleNameEndingWith(Repository)"))
 
             editRuleFile { it.replace("package_a_rule", "package_x_rule").replace("\"Repository\"", "\"Dao\"") }
@@ -344,9 +346,9 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
         withEditorSelectionOverview(
             createPanel = { ArchUnitLensRuleOverviewPanel(project, isOverviewVisible = { true }) },
         ) { panel, _, _ ->
-            ruleList(panel).selectedIndex = 1
-            details(panel).caretPosition = 10
-            val structuralChanges = observeRuleListStructuralChanges(panel)
+            selectOverviewRule(panel, 1)
+            overviewDetails(panel).caretPosition = 10
+            val structuralChanges = observeOverviewTree(panel, structuralOnly = true)
             val generation = refreshGeneration(panel)
 
             editRuleFile { "$it\n// unrelated comment\n" }
@@ -355,7 +357,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
 
             assertEquals(0, structuralChanges())
             assertEquals("package_b_rule", selectedRuleName(panel))
-            assertEquals(10, details(panel).caretPosition)
+            assertEquals(10, overviewDetails(panel).caretPosition)
 
             val changedGeneration = refreshGeneration(panel)
             editRuleFile { it.replace("\"Repository\"", "\"Dao\"") }
@@ -363,7 +365,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             awaitRefresh()
 
             assertTrue(detailsText(panel).contains("haveSimpleNameEndingWith(Dao)"))
-            assertEquals(0, details(panel).caretPosition)
+            assertEquals(0, overviewDetails(panel).caretPosition)
         }
     }
 
@@ -399,10 +401,10 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
 
     fun testSearchByRuleFileNameUsesDiscoveredSourceFile() {
         withEditorSelectionOverview { panel, _, _ ->
-            searchField(panel).text = "TargetA.java"
+            overviewSearchField(panel).text = "TargetA.java"
             awaitCondition { ruleNames(panel).isEmpty() }
 
-            searchField(panel).text = "architecturerules.java"
+            overviewSearchField(panel).text = "architecturerules.java"
             awaitCondition { ruleNames(panel).isNotEmpty() }
 
             assertEquals(listOf("package_a_rule", "package_b_rule"), ruleNames(panel))
@@ -427,20 +429,20 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             assertEquals(1, reads.get())
             assertEquals(listOf("package_a_rule", "package_b_rule"), ruleNames(panel))
 
-            searchField(panel).text = "resideInPackages(com.example.b..)"
+            overviewSearchField(panel).text = "resideInPackages(com.example.b..)"
             awaitCondition { ruleNames(panel) == listOf("package_b_rule") }
             assertTrue(detailsText(panel).contains("package_b_rule"))
 
-            checkbox(panel, "supported").doClick()
+            clickOverviewFilter(panel, "supported")
             awaitRefresh()
             assertEmpty(ruleNames(panel))
 
-            checkbox(panel, "supported").doClick()
+            clickOverviewFilter(panel, "supported")
             awaitRefresh()
             assertEquals(listOf("package_b_rule"), ruleNames(panel))
             assertEquals(1, reads.get())
 
-            refreshButton(panel).doClick()
+            refreshOverview(panel)
             awaitRefresh()
             assertEquals(2, reads.get())
             assertEquals(listOf("package_b_rule"), ruleNames(panel))
@@ -485,10 +487,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
         FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, file), true)
     }
 
-    private fun ruleNames(panel: JPanel): List<String> {
-        val model = descendants(panel).filterIsInstance<JBList<*>>().single().model
-        return (0 until model.size).map { memberOfRow(model.getElementAt(it).toString()) }
-    }
+    private fun ruleNames(panel: JPanel): List<String> = overviewRuleRows(panel).map(::memberOfRow)
 
     /** The member name of a row of the fixtures' rule class, whose rows are shown as `ArchitectureRules.member`. */
     private fun memberOfRow(row: String): String {
@@ -499,38 +498,12 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
     private fun assertCurrentPackage(panel: JPanel, packageName: String?) {
         val expected = packageName?.let { ArchUnitLensBundle.message("overview.currentPackage", it) }
             ?: ArchUnitLensBundle.message("overview.currentPackage.none")
-        assertTrue(descendants(panel).filterIsInstance<JTextArea>().single().text.contains(expected))
+        assertTrue(overviewDetailsText(panel).contains(expected))
     }
 
-    private fun detailsText(panel: JPanel): String = descendants(panel).filterIsInstance<JTextArea>().single().text
+    private fun detailsText(panel: JPanel): String = overviewDetailsText(panel)
 
-    private fun details(panel: JPanel): JTextArea = descendants(panel).filterIsInstance<JTextArea>().single()
-
-    private fun observeRuleListStructuralChanges(panel: JPanel): () -> Int {
-        var changes = 0
-        ruleList(panel).model.addListDataListener(object : ListDataListener {
-            override fun intervalAdded(event: ListDataEvent) {
-                changes++
-            }
-
-            override fun intervalRemoved(event: ListDataEvent) {
-                changes++
-            }
-
-            override fun contentsChanged(event: ListDataEvent) = Unit
-        })
-        return { changes }
-    }
-
-    private fun ruleList(panel: JPanel): JBList<*> = descendants(panel).filterIsInstance<JBList<*>>().single()
-
-    private fun selectedRuleName(panel: JPanel): String? = ruleList(panel).selectedValue?.toString()?.let(::memberOfRow)
-
-    private fun searchField(panel: JPanel): JTextField = descendants(panel).filterIsInstance<JTextField>().single()
-
-    private fun refreshButton(panel: JPanel): JButton = descendants(panel).filterIsInstance<JButton>().single {
-        it.text == ArchUnitLensBundle.message("toolwindow.refresh")
-    }
+    private fun selectedRuleName(panel: JPanel): String? = selectedOverviewRule(panel)?.let(::memberOfRow)
 
     private fun editRuleFile(transform: (String) -> String) {
         val file = requireNotNull(myFixture.findFileInTempDir("src/test/java/ArchitectureRules.java"))
@@ -563,24 +536,6 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             (it.get(panel) as Timer).isRunning
         }
 
-    private fun observeRuleListChanges(panel: JPanel): () -> Int {
-        var changes = 0
-        descendants(panel).filterIsInstance<JBList<*>>().single().model.addListDataListener(object : ListDataListener {
-            override fun intervalAdded(event: ListDataEvent) {
-                changes++
-            }
-
-            override fun intervalRemoved(event: ListDataEvent) {
-                changes++
-            }
-
-            override fun contentsChanged(event: ListDataEvent) {
-                changes++
-            }
-        })
-        return { changes }
-    }
-
     private fun addOverviewRule() {
         myFixture.addFileToProject(
             "src/test/java/com/tngtech/archunit/lang/syntax/ArchRuleDefinition.java",
@@ -599,14 +554,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
         UIUtil.dispatchAllInvocationEvents()
     }
 
-    private fun ruleCount(panel: JPanel): Int = descendants(panel).filterIsInstance<JBList<*>>().single().model.size
-
-    private fun checkbox(panel: JPanel, name: String): JCheckBox = descendants(panel).filterIsInstance<JCheckBox>().single {
-        it.text == ArchUnitLensBundle.message("toolwindow.filter.$name")
-    }
-
-    private fun descendants(component: Component): List<Component> = listOf(component) +
-        if (component is Container) component.components.flatMap(::descendants) else emptyList()
+    private fun ruleCount(panel: JPanel): Int = overviewRuleCount(panel)
 
     fun testFactoryInheritsPlatformDefaultsWithoutCompatibilityBridges() {
         assertEquals(
@@ -641,7 +589,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
         Disposer.register(panelParent, panel)
         try {
             // The overview reads the package of the selected file in its non-blocking read action on a pooled thread.
-            checkbox(panel, "currentFile").doClick()
+            clickOverviewFilter(panel, "currentFile")
             awaitRefresh()
 
             assertCurrentPackage(panel, "com.example")
