@@ -118,7 +118,7 @@ rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이
 
 클래스에 경고가 표시되거나 표시되지 않는 이유를 보려면 캐럿을 클래스 안에 두고 **Code | ArchUnit Rule 평가 설명**을 실행합니다(에디터 컨텍스트 메뉴와 **Find Action**에도 있습니다). 팝업은 inspection이 이 파일에서 평가하는 rule마다 캐럿 위치 클래스에 대한 단계를 보여 줍니다. rule을 실행하는 테스트 클래스의 범위(`scope`), selector의 각 노드(`that`), condition의 각 노드(`should`)가 `✔`(성립), `✘`(성립하지 않음), `?`(판정 불가)로 표시되고, 읽은 package나 이름, 또는 annotation이나 상위 타입이 해석되지 않는 것처럼 판정할 수 없는 이유가 함께 나옵니다. rule의 마지막 줄은 inspection의 처리 결과입니다. 선택되지 않음, 판정할 수 없는 단계가 있어 판정 보류, 만족, 경고 중 하나입니다. member rule은 클래스의 field, method, constructor마다, 언어가 정한 암묵적 멤버까지 포함해 이 단계를 보여 줍니다. `noFields()`와 `noMethods()` rule은 condition을 쓰인 그대로 `should not` 아래에 보여 주고, `noClasses()` class rule은 선택된 클래스가 만족해야 하는 부정을 보여 줍니다. code access rule과 dependency rule은 접근마다 판정하므로 selector 다음에 inspection이 이 클래스 자체 코드에 보고하는 경고 수와 그중 억제된 수를 보여 줍니다. 평가한 rule 아래에는 프로젝트의 나머지 rule을 이 파일에서 건너뛴 이유와 함께 나열합니다. 범위 밖, package selector가 이 package를 제외함, 이 파일을 import하는 테스트 클래스가 없음, [설정](#설정)에서 꺼진 rule family, reason이 있는 metadata-only rule, execution path 미확인 중 하나입니다.
 
-설명은 inspection과 같은 평가를 UI 스레드 밖에서, 요청할 때만 실행합니다. inspection 자체는 아무것도 기록하지 않습니다. IDE가 인덱싱하는 동안에는 평가하지 않고 인덱싱 중이라고 알려 줍니다([#181](https://github.com/SeongHo5/archunit-lens/issues/181)).
+설명은 inspection과 같은 평가를 UI 스레드 밖에서, 요청할 때만 실행합니다. inspection 자체는 아무것도 기록하지 않습니다. inspection profile이 이 파일에서 **ArchUnit Lens** inspection을 끄거나 파일의 highlighting level이 inspection을 건너뛰면, 에디터가 경고를 표시하지 않으므로 팝업도 그렇다고 알리고 평가하지 않습니다. IDE가 인덱싱하는 동안에는 평가하지 않고 인덱싱 중이라고 알려 줍니다([#181](https://github.com/SeongHo5/archunit-lens/issues/181)).
 
 ### 경고 억제
 

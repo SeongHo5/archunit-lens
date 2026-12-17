@@ -7,6 +7,7 @@ import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
 
@@ -17,6 +18,7 @@ import io.github.archunitlens.rules.evaluator.EvaluationTrace
 class ExplainRuleEvaluationActionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
+        myFixture.enableInspections(ArchUnitLensInspection())
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject(
             "src/test/java/com/example/ArchitectureRules.java",
