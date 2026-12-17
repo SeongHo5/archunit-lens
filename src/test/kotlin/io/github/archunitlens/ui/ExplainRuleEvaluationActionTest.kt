@@ -3,6 +3,8 @@ package io.github.archunitlens.ui
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.IdeActions
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.psi.PsiDocumentManager
 import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -70,6 +72,30 @@ class ExplainRuleEvaluationActionTest : BasePlatformTestCase() {
         assertTrue(explained.text, explained.text.contains("ArchitectureRules.services_are_interfaces"))
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
         assertSame(result, delivered)
+    }
+
+    /** Text typed just before the request is explained as typed: the request waits for the document to be committed. */
+    fun testExplainsTheTextTypedBeforeTheDocumentIsCommitted() {
+        val document = myFixture.editor.document
+        val insertAt = document.text.indexOf("public class OrderService")
+        WriteCommandAction.runWriteCommandAction(project) { document.insertString(insertAt, "class Typed { }\n") }
+        assertTrue(PsiDocumentManager.getInstance(project).isUncommited(document))
+
+        val promise = checkNotNull(requestEvaluationExplanation(project, myFixture.file.virtualFile, insertAt + "class Typed {".length) {})
+        val explained = PlatformTestUtil.waitForPromise(promise) as ExplanationRequestResult.Explained
+
+        assertEquals("com.example.order.Typed", explained.explanation.className)
+    }
+
+    /** A request whose editor is gone ends without a result. */
+    fun testExpiredRequestDeliversNothing() {
+        var delivered: ExplanationRequestResult? = null
+        val promise = checkNotNull(requestEvaluationExplanation(project, myFixture.file.virtualFile, myFixture.caretOffset, expired = { true }) { delivered = it })
+
+        PlatformTestUtil.waitWithEventsDispatching("The request did not end", { promise.isDone }, 10)
+
+        assertTrue(promise.isCancelled)
+        assertNull(delivered)
     }
 
     fun testOutsideOfAClassItAsksForAClass() {

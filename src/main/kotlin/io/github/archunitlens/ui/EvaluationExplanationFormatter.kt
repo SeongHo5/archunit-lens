@@ -11,6 +11,8 @@ import io.github.archunitlens.inspections.RuleExplanation
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionEvidence
 import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.DSL_AND
+import io.github.archunitlens.rules.DSL_OR
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
@@ -126,23 +128,23 @@ internal object EvaluationExplanationFormatter {
         is EvaluationStepKind.Scope -> kind.scope.label()
         is EvaluationStepKind.Subject -> subjectName(kind.subject)
         is EvaluationStepKind.ClassPredicate -> when (val predicate = kind.predicate) {
-            is PredicateExpr.And -> AND
-            is PredicateExpr.Or -> OR
+            is PredicateExpr.And -> DSL_AND
+            is PredicateExpr.Or -> DSL_OR
             else -> predicate.dslText()
         }
         is EvaluationStepKind.ClassCondition -> when (val condition = kind.condition) {
-            is ConditionExpr.And -> AND
-            is ConditionExpr.Or -> OR
+            is ConditionExpr.And -> DSL_AND
+            is ConditionExpr.Or -> DSL_OR
             else -> condition.dslText()
         }
         is EvaluationStepKind.MemberPredicate -> when (val predicate = kind.predicate) {
-            is MemberPredicateExpr.And -> AND
-            is MemberPredicateExpr.Or -> OR
+            is MemberPredicateExpr.And -> DSL_AND
+            is MemberPredicateExpr.Or -> DSL_OR
             else -> predicate.dslText()
         }
         is EvaluationStepKind.MemberCondition -> when (val condition = kind.condition) {
-            is MemberConditionExpr.And -> AND
-            is MemberConditionExpr.Or -> OR
+            is MemberConditionExpr.And -> DSL_AND
+            is MemberConditionExpr.Or -> DSL_OR
             else -> condition.dslText()
         }
     }
@@ -192,6 +194,7 @@ internal object EvaluationExplanationFormatter {
             outcome.warnings,
             outcome.suppressed,
         )
+        is ExplanationOutcome.NoAnchor -> ArchUnitLensBundle.message("explain.outcome.noAnchor", outcome.violations)
         ExplanationOutcome.NotEvaluable -> ArchUnitLensBundle.message("explain.outcome.notEvaluable")
     }
 
@@ -252,6 +255,4 @@ internal object EvaluationExplanationFormatter {
     private const val LABEL_WIDTH = 11
     private const val MAX_VERDICT_COLUMN = 72
     private const val ARROW = "→ "
-    private const val AND = "AND"
-    private const val OR = "OR"
 }

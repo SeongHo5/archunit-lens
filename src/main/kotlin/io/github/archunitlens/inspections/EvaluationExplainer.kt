@@ -133,6 +133,12 @@ internal sealed interface ExplanationOutcome {
         val suppressed: Int,
     ) : ExplanationOutcome
 
+    /**
+     * The condition is violated with [violations] details, but the class has no element to report them on, such as a
+     * class whose name is still missing while it is typed, so the inspection shows no warning.
+     */
+    data class NoAnchor(val violations: Int) : ExplanationOutcome
+
     /** The condition mixes leaves that nothing evaluates together; the inspection skips the rule. */
     data object NotEvaluable : ExplanationOutcome
 }
@@ -224,12 +230,15 @@ internal object EvaluationExplainer {
             return FileRuleApplicability(packageName, FileEvaluationStatus.INSPECTION_OFF, emptyList()) to null
         }
         val service = project.service<ArchRuleProjectService>()
+        // The rules that apply to the file, the instances that FileRules.importedClasses identifies, come from one
+        // snapshot; the other rules of the project are read after it only to list them with the reason they are skipped.
         val fileRules = service.fileRules(virtualFile, packageName)
         val imported = fileRules.discoveries.toHashSet()
         val settings = archUnitLensSettingsFor(project)
-        val entries = service.discoveries().map { discovery ->
+
+        fun applicabilityOf(discovery: DiscoveredArchRule): RuleApplicability {
             val rule = discovery.liveRule
-            val applicability = when {
+            return when {
                 discovery.executionPathUnconfirmed -> RuleApplicability.ExecutionPathUnconfirmed
                 !(rule?.analyzeScope ?: discovery.descriptor.scope).includes(packageName) ->
                     RuleApplicability.OutOfScope(rule?.analyzeScope ?: discovery.descriptor.scope)
@@ -240,8 +249,9 @@ internal object EvaluationExplainer {
                 !rule.isEnabledBy(settings) -> RuleApplicability.FamilyDisabled
                 else -> RuleApplicability.Evaluated(rule)
             }
-            RuleApplicabilityEntry(discovery, applicability)
         }
+        val entries = (fileRules.discoveries + service.discoveries().filterNot { it in imported })
+            .map { RuleApplicabilityEntry(it, applicabilityOf(it)) }
         val (evaluated, skipped) = entries.partition { it.applicability is RuleApplicability.Evaluated }
         return FileRuleApplicability(packageName, FileEvaluationStatus.EVALUATED, evaluated + skipped) to fileRules
     }
@@ -309,19 +319,26 @@ internal object EvaluationExplainer {
             else -> ExplanationOutcome.NotSelected
         }
 
+        /** [anchor] is the element the inspection reports a violation on, or `null` when it has none and reports nothing. */
         private fun conditionOutcome(
             violations: Int,
             conditionVerdict: StepVerdict,
-            anchor: PsiElement,
+            anchor: PsiElement?,
         ): ExplanationOutcome = when {
-            violations > 0 -> ExplanationOutcome.Reported(violations, inspection.isSuppressedFor(anchor))
+            violations > 0 && anchor == null -> ExplanationOutcome.NoAnchor(violations)
+            violations > 0 -> ExplanationOutcome.Reported(violations, anchor != null && inspection.isSuppressedFor(anchor))
             conditionVerdict == StepVerdict.UNKNOWN -> ExplanationOutcome.ConditionUndecided
             else -> ExplanationOutcome.Satisfied
         }
 
-        private fun classAnchor(): PsiElement = (aClass as? PsiAnonymousClass)?.let(ImplicitMembers::anonymousClassAnchor)
-            ?: aClass.nameIdentifier
-            ?: aClass
+        /**
+         * The element the inspection reports a class violation on: the anchor of an anonymous class and the name of any
+         * other class. Without one, as for a class whose name is still missing while it is typed, it reports nothing.
+         */
+        private fun classAnchor(): PsiElement? = when (aClass) {
+            is PsiAnonymousClass -> ImplicitMembers.anonymousClassAnchor(aClass)
+            else -> aClass.nameIdentifier
+        }
 
         /**
          * Runs the inspection visitor on the file for [rule] only and counts the warnings in the own code of the class,

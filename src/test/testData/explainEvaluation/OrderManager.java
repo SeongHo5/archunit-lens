@@ -11,6 +11,7 @@ public class OrderManager {
     void run() {
         Legacy.call();
         Legacy.call();
+        Legacy.open();
     }
 
     class Nested {

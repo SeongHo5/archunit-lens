@@ -36,7 +36,7 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
         add("src/main/java/com/example/app/Service.java", "Service.java")
         add("src/main/java/com/example/app/Base.java", "Base.java")
         add("src/main/java/com/example/legacy/Legacy.java", "Legacy.java")
-        listOf("OrderManager", "OrderHelper", "OrderWidget", "OrderEntity", "CustomerEntity").forEach { name ->
+        listOf("OrderManager", "OrderHelper", "OrderWidget", "OrderEntity", "CustomerEntity", "OrderFacade").forEach { name ->
             targets[name] = add("src/main/java/com/example/order/$name.java", "$name.java")
         }
     }
@@ -189,16 +189,71 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
             val explanation = explanation(name)
             val reported = explanation.rules.filter { rule ->
                 when (val outcome = rule.classRule?.outcome) {
-                    is ExplanationOutcome.Reported -> true
+                    is ExplanationOutcome.Reported -> !outcome.suppressed
                     is ExplanationOutcome.ReportedPerAccess -> outcome.warnings > 0
-                    else -> rule.members.any { it.outcome is ExplanationOutcome.Reported }
+                    else -> rule.members.any { (it.outcome as? ExplanationOutcome.Reported)?.suppressed == false }
                 }
             }.map { it.id.name }.toSet()
             assertEquals(name, ownCodeWarnedRules(name), reported)
         }
     }
 
-    /** The inspection passes no trace, so highlighting creates none; the explanation creates traces. */
+    /**
+     * `OrderFacade` violates a class rule and an access rule under an `@noinspection ArchUnitLens` doc comment: the explanation
+     * shows the violations as suppressed, and the editor shows no warning, while `OrderManager` gets both warnings.
+     */
+    fun testSuppressedWarningsAreShownAsSuppressed() {
+        assertEquals(
+            "  → violated with 1 violation(s), but the warning is suppressed here",
+            ruleBlock("OrderFacade", "ArchitectureRules.services_end_with_Service").last(),
+        )
+        assertEquals(
+            "  → violated with 1 violation(s), but the warning is suppressed here",
+            ruleBlock("OrderFacade", "ArchitectureRules.order_classes_are_not_services").last(),
+        )
+        assertEquals(
+            "  → warnings on accesses in the own code of this class: 0 shown, 1 suppressed",
+            ruleBlock("OrderFacade", "ArchitectureRules.order_must_not_call_legacy").last(),
+        )
+        assertEmpty(warnedRules("OrderFacade"))
+        assertTrue(warnedRules("OrderManager").containsAll(setOf("services_end_with_Service", "order_classes_are_not_services", "order_must_not_call_legacy")))
+    }
+
+    /** An `andShould()` aggregate of code accesses is judged per access too; its count is the editor's. */
+    fun testAggregateCodeAccessRuleCountsTheWarningsOfTheInspection() {
+        val warnings = ownCodeWarnings("OrderManager", "order_must_not_call_and_open_legacy")
+        assertEquals("Two calls of call() and one of open() in the own code of OrderManager", 3, warnings)
+        assertEquals(
+            listOf(
+                "ArchitectureRules.order_must_not_call_and_open_legacy",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  that resideInPackages(..order..) ✔ com.example.order",
+                "  should (callMethod(com.example.legacy.Legacy.call()) AND callMethod(com.example.legacy.Legacy.open())) judged per access, not per class",
+                "  → warnings on accesses in the own code of this class: 3 shown, 0 suppressed",
+            ),
+            ruleBlock("OrderManager", "ArchitectureRules.order_must_not_call_and_open_legacy"),
+        )
+        assertFalse("order_must_not_call_and_open_legacy" in warnedRules("OrderHelper"))
+    }
+
+    /** A `noClasses()` declaration rule shows the negation of its condition, which a selected class must satisfy. */
+    fun testNoClassesDeclarationRuleShowsTheNegatedCondition() {
+        assertEquals(
+            listOf(
+                "ArchitectureRules.order_classes_are_not_services",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  that resideInPackages(..order..) ✔ com.example.order",
+                "  noClasses(): a selected class must satisfy the negation of the condition, which follows",
+                "  should notBeAnnotatedWith(com.example.app.Service) ✘",
+                "  → violated: warning with 1 violation(s)",
+            ),
+            ruleBlock("OrderManager", "ArchitectureRules.order_classes_are_not_services"),
+        )
+        assertEquals("  → satisfied: no warning", ruleBlock("OrderHelper", "ArchitectureRules.order_classes_are_not_services").last())
+        assertTrue("order_classes_are_not_services" in warnedRules("OrderManager"))
+        assertFalse("order_classes_are_not_services" in warnedRules("OrderHelper"))
+    }
+
     /** With the inspection turned off in the profile the editor warns about nothing, and the explanation says so without evaluating. */
     fun testInspectionTurnedOffInTheProfileEvaluatesNothing() {
         myFixture.disableInspections(ArchUnitLensInspection())
@@ -213,6 +268,7 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
         assertEmpty(warnedRules("OrderManager"))
     }
 
+    /** The inspection passes no trace, so highlighting creates none; the explanation creates traces. */
     fun testRegularInspectionCreatesNoTrace() {
         val before = EvaluationTrace.createdCount()
         targets.keys.forEach { warnedRules(it) }

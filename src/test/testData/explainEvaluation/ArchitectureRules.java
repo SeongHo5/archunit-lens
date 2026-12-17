@@ -34,6 +34,15 @@ class ArchitectureRules {
             .should().dependOnClassesThat().resideInAPackage("..legacy..");
 
     @ArchTest
+    static final ArchRule order_must_not_call_and_open_legacy = noClasses().that().resideInAPackage("..order..")
+            .should().callMethod(Legacy.class, "call")
+            .andShould().callMethod(Legacy.class, "open");
+
+    @ArchTest
+    static final ArchRule order_classes_are_not_services = noClasses().that().resideInAPackage("..order..")
+            .should().beAnnotatedWith(Service.class);
+
+    @ArchTest
     static final ArchRule order_fields_are_not_final = noFields().that().areDeclaredInClassesThat().resideInAPackage("..order..")
             .should().beFinal();
 

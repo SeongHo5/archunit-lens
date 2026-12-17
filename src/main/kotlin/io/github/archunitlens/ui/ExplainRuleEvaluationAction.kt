@@ -57,7 +57,9 @@ class ExplainRuleEvaluationAction :
         val project = event.project ?: return
         val editor = event.getData(CommonDataKeys.EDITOR) ?: return
         val file = event.getData(CommonDataKeys.VIRTUAL_FILE) ?: return
-        requestEvaluationExplanation(project, file, editor.caretModel.offset) { result -> showExplanation(editor, result) }
+        requestEvaluationExplanation(project, file, editor.caretModel.offset, expired = editor::isDisposed) { result ->
+            showExplanation(editor, result)
+        }
     }
 }
 
@@ -76,13 +78,15 @@ internal sealed interface ExplanationRequestResult {
 /**
  * Explains the rules of the class at [offset] of [file] and hands the result to [onResult] on the EDT. During indexing it
  * reports [ExplanationRequestResult.IndexingInProgress] at once without evaluating and returns `null`; otherwise it
- * returns the pending computation, which waits for smart mode and is cancelled when the project closes or the plugin
- * unloads.
+ * returns the pending computation, which waits for smart mode and for the documents to be committed, so [offset], read
+ * from the document, points into the PSI it reads, and is cancelled when [expired] holds, as when the editor closes, or
+ * when the project closes or the plugin unloads.
  */
 internal fun requestEvaluationExplanation(
     project: Project,
     file: VirtualFile,
     offset: Int,
+    expired: () -> Boolean = { false },
     onResult: (ExplanationRequestResult) -> Unit,
 ): CancellablePromise<ExplanationRequestResult>? {
     if (DumbService.isDumb(project)) {
@@ -91,6 +95,8 @@ internal fun requestEvaluationExplanation(
     }
     return ReadAction.nonBlocking<ExplanationRequestResult> { explainAt(project, file, offset) }
         .inSmartMode(project)
+        .withDocumentsCommitted(project)
+        .expireWhen(expired)
         .expireWith(project.service<EvaluationExplanationRequests>())
         .finishOnUiThread(ModalityState.defaultModalityState(), onResult)
         .submit(AppExecutorUtil.getAppExecutorService())
