@@ -158,6 +158,7 @@ internal object PackageInfoFacts {
         is ConditionExpr.AccessField,
         is ConditionExpr.CallMethod,
         is ConditionExpr.CallConstructor,
+        is ConditionExpr.Dependency,
         -> null
     }
 

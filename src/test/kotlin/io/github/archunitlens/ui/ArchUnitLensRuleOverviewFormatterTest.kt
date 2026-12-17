@@ -76,6 +76,14 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertTrue(output.contains(ArchUnitLensBundle.message("overview.reason", "Services stay explicit.")))
         assertTrue(output.contains("multi_package_dependency_shape"))
         val negativeRuleOutput = output.substringAfter("multi_package_dependency_shape").substringBefore("\n\n")
+        // A package dependency ban shows its selector like any other package leaf, and its condition as before.
+        assertTrue(negativeRuleOutput, negativeRuleOutput.contains(ArchUnitLensBundle.message("overview.predicate", "resideInPackages(..domain..)")))
+        assertTrue(
+            negativeRuleOutput,
+            negativeRuleOutput.contains(
+                ArchUnitLensBundle.message("overview.condition", "dependOnClassesThat.resideInPackages(..adapter.., ..infrastructure..)"),
+            ),
+        )
         assertTrue(
             negativeRuleOutput.contains(
                 ArchUnitLensBundle.message(

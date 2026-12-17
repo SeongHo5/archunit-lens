@@ -9,6 +9,8 @@ import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.DependencyKind
+import io.github.archunitlens.rules.DependencyMode
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleDescriptor
@@ -203,6 +205,7 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             ConditionExpr.AccessField("com.example.A", "field"),
             ConditionExpr.CallMethod("com.example.A", "method", listOf("java.lang.String")),
             ConditionExpr.CallConstructor("com.example.A", listOf("java.lang.String")),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..p..", "..q..")),
             ConditionExpr.And(leaf, ConditionExpr.BeEnums(true)),
             ConditionExpr.Or(leaf, ConditionExpr.BeEnums(true)),
         )

@@ -189,8 +189,8 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         )
         val oneRule = addDependencyTarget("com.example.domain0x1")
         val threeRules = addDependencyTarget("com.example.domain0x1.domain0x6.domain1x1")
-        assertEquals(1, service.rulesForPackage(oneRule.packageName).count { it is PackageDependencyBanRule })
-        assertEquals(3, service.rulesForPackage(threeRules.packageName).count { it is PackageDependencyBanRule })
+        assertEquals(1, service.rulesForPackage(oneRule.packageName).count { it.asDependencyRule != null })
+        assertEquals(3, service.rulesForPackage(threeRules.packageName).count { it.asDependencyRule != null })
 
         val countsOfOneRule = countInspectionResolutions(oneRule)
         val countsOfThreeRules = countInspectionResolutions(threeRules)
@@ -209,7 +209,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
 
         addDeclarationDependencies(targetPackage)
         val noRule = "com.example.nodependency"
-        assertEquals(0, service.rulesForPackage(noRule).count { it is PackageDependencyBanRule })
+        assertEquals(0, service.rulesForPackage(noRule).count { it.asDependencyRule != null })
         val readsWithoutRule = countDependencyPathQueries(addDeclarationTarget(noRule))
         val readsOfOneRule = countDependencyPathQueries(addDeclarationTarget(oneRule.packageName))
         val readsOfThreeRules = countDependencyPathQueries(addDeclarationTarget(threeRules.packageName))
@@ -240,7 +240,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         val oneRule = addConstantConditionTarget("com.example.domain0x1")
         val threeRules = addConstantConditionTarget("com.example.domain0x1.domain0x6.domain1x1")
         val noRule = addConstantConditionTarget("com.example.nodependency")
-        assertEquals(0, service.rulesForPackage("com.example.nodependency").count { it is PackageDependencyBanRule })
+        assertEquals(0, service.rulesForPackage("com.example.nodependency").count { it.asDependencyRule != null })
 
         val withoutProblems = { counts: ResolutionCounts -> counts.copy(methodCallProblems = 0, methodCallWarnings = 0, problems = 0) }
         assertEquals(withoutProblems(countInspectionResolutions(oneRule)), withoutProblems(countInspectionResolutions(threeRules)))
@@ -439,7 +439,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         val service = project.service<ArchRuleProjectService>()
         synthetic.assertEveryRuleIsLive(service)
         val packageName = "com.example.domain0x1"
-        assertEquals(1, service.rulesForPackage(packageName).count { it is PackageDependencyBanRule })
+        assertEquals(1, service.rulesForPackage(packageName).count { it.asDependencyRule != null })
         assertTrue(service.rulesForPackage(packageName).any { it.asCodeAccessRule != null })
         return myFixture.addFileToProject(
             "${packageName.replace('.', '/')}/InferredReceivers.java",

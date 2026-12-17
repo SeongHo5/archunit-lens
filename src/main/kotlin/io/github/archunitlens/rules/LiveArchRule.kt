@@ -22,8 +22,8 @@ sealed interface LiveArchRule {
  * Statically evaluable class convention composed only from supported typed
  * [predicate] and [condition] nodes. A [RulePolarity.NEGATIVE] rule, as `noClasses()`
  * writes it, is violated by a selected class that satisfies [condition]. A condition
- * reads either the declaration of a class or the code accesses in its own code, never
- * both; see [conditionEvidence].
+ * reads the declaration of a class, the code accesses in its own code, or its
+ * dependencies, never two of them; see [conditionEvidence].
  */
 data class ClassConventionRule(
     override val id: RuleId,
@@ -55,39 +55,33 @@ internal enum class ConditionEvidence {
      * `noClasses()` rule whose condition has only `accessField`, `callMethod`, and `callConstructor` leaves.
      */
     CODE_ACCESS,
+
+    /**
+     * The dependencies of the classes of a file, matched dependency by dependency: a `noClasses()` rule whose condition
+     * is a single [ConditionExpr.Dependency] leaf and whose selector is a single package leaf. The package of the file
+     * decides that selector, which `ArchRuleProjectService` applies before the inspection sees the rule, so the
+     * inspection does not evaluate it per class.
+     */
+    DEPENDENCY,
 }
 
 /**
- * The evidence the condition of this rule reads, or `null` when nothing can evaluate it: code access leaves together
- * with other leaves, or code access leaves in a [RulePolarity.POSITIVE] rule. The parser builds neither.
+ * The evidence the condition of this rule reads, or `null` when nothing can evaluate it: code access or dependency
+ * leaves together with other leaves, such leaves in a [RulePolarity.POSITIVE] rule, or a dependency leaf with a
+ * selector that the package of a file does not decide. The parser builds none of them.
  */
 internal val ClassConventionRule.conditionEvidence: ConditionEvidence?
     get() {
         val leaves = condition.leaves()
         return when {
-            leaves.none { it.isCodeAccessLeaf } -> ConditionEvidence.DECLARATION
-            // A matched access violates the rule, which is what `noClasses()` means.
-            polarity == RulePolarity.NEGATIVE && leaves.all { it.isCodeAccessLeaf } -> ConditionEvidence.CODE_ACCESS
+            leaves.none { it.isCodeAccessLeaf || it is ConditionExpr.Dependency } -> ConditionEvidence.DECLARATION
+            // A matched access or dependency violates the rule, which is what `noClasses()` means.
+            polarity != RulePolarity.NEGATIVE -> null
+            leaves.all { it.isCodeAccessLeaf } -> ConditionEvidence.CODE_ACCESS
+            condition is ConditionExpr.Dependency && predicate is PredicateExpr.ResideInPackages -> ConditionEvidence.DEPENDENCY
             else -> null
         }
     }
-
-/**
- * Rule requiring classes in [sourcePackagePatterns] to avoid dependencies on
- * [forbiddenPackagePatterns]. Both lists must hold package identifiers that
- * [PackagePattern.of] accepts; they are compiled once per rule.
- */
-data class PackageDependencyBanRule(
-    override val id: RuleId,
-    val sourcePackagePatterns: List<String>,
-    val forbiddenPackagePatterns: List<String>,
-    override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
-    override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
-    override val reason: String? = null,
-) : LiveArchRule {
-    internal val compiledSourcePackagePatterns = sourcePackagePatterns.map { PackagePattern.of(it) }
-    internal val compiledForbiddenPackagePatterns = forbiddenPackagePatterns.map { PackagePattern.of(it) }
-}
 
 /**
  * A positive method or constructor declaration convention composed from typed

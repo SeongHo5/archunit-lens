@@ -15,8 +15,8 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.ArchRuleProjectService
-import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.asDependencyRule
 import java.nio.file.Path
 
 class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
@@ -100,7 +100,7 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
         addRuleFixture("dependencyPackageExact")
         val ruleFile = myFixture.configureByText("WithDependencyRule.java", source.format("WithDependencyRule")) as PsiJavaFile
         assertTrue(
-            project.service<ArchRuleProjectService>().rulesForPackage(ruleFile.packageName).any { it is PackageDependencyBanRule },
+            project.service<ArchRuleProjectService>().rulesForPackage(ruleFile.packageName).any { it.asDependencyRule != null },
         )
 
         // Imports are no dependency, so even an applicable rule resolves none of them; the code is resolved instead.

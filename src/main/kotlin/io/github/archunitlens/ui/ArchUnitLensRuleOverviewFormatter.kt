@@ -477,6 +477,8 @@ internal object ArchUnitLensRuleOverviewFormatter {
         is ConditionExpr.AccessField -> "accessField($ownerQualifiedName.$fieldName)"
         is ConditionExpr.CallMethod -> "callMethod($ownerQualifiedName.$methodName(${parameterTypeQualifiedNames.joinToString()}))"
         is ConditionExpr.CallConstructor -> "callConstructor($ownerQualifiedName(${parameterTypeQualifiedNames.joinToString()}))"
+        // The text of the former exact rule shape, kept so the Rule Overview shows a package dependency ban as before.
+        is ConditionExpr.Dependency -> "$dslMethodName.resideInPackages(${targetPackagePatterns.joinToString()})"
         is ConditionExpr.And -> "(${left.display()} AND ${right.display()})"
         is ConditionExpr.Or -> "(${left.display()} OR ${right.display()})"
     }

@@ -7,8 +7,8 @@
 #
 # Format: site | DSL notation | rendered | reason
 # - site: formatter (Rule Overview text of typed class nodes), descriptor-member (strings the parser stores for member
-#   rules), descriptor-exact (strings the parser stores for the fixed rule shapes of the exact handlers), evaluator (the
-#   condition named by the warning for a satisfied noMethods() condition), or * for every site without its own row.
+#   rules), evaluator (the condition named by the warning for a satisfied noMethods() condition), or * for every site
+#   without its own row.
 # - {args} stands for the rendered arguments.
 # A row that is not exercised, or that a site no longer needs, fails the test; delete it in the change that fixes it.
 * | resideInAPackage({args}) | resideInPackages({args}) | on purpose: resideInAPackage and resideInAnyPackage are one node, documented as resideInPackages (CONTRIBUTING.md, Adding a DSL leaf, item 6)
