@@ -71,7 +71,7 @@ A leaf is one supported ArchUnit DSL method, such as `haveSimpleNameEndingWith` 
 9. Violation and message: add the violation type in the evaluator and its message in `inspections/ArchUnitViolation.kt`, with the key in both `messages/ArchUnitLensBundle.properties` and `ArchUnitLensBundle_ko.properties`. Add Rule Overview keys (`overview.*`) in both bundles as well.
 10. Tests: parser tests for accepted and rejected shapes, an inspection fixture with a positive control for every no-warning assertion, and a sample in the contract tests named in item 1 when the node is enumerated there.
 11. ArchUnit oracle: add a scenario under `src/test/testData/archunitOracle/scenarios` (see the oracle section) and remove or add `known-differences.txt` entries as the verdicts change.
-12. Documentation: the files in "Documentation and release contract".
+12. Documentation: the files in "Documentation and release contract". A row at a class position also changes the appendix of `docs/rule-support-matrix.md`: copy the block that `DslSupportAppendixTest` prints when it fails.
 
 `ArchUnitLensDisplayStringAgreementTest`, `ArchUnitLensGeneratedDisplayStringTest`, and `ArchUnitLensConditionNotationAgreementTest` check the display strings of item 6, and `DslSpecTableTest` and `DslSpecPositionTest` check items 2 and 3. `DslReferenceNameTest` checks that every name in the entry-point and leaf sets of items 2 and 3 exists in the ArchUnit reference version at that position (member positions against the union of the member subject types, and each member row against the type that `that()` or `should()` returns for every subject it lists), so a misspelled or invented name, or a subject whose type lacks the method, fails. Tick the "Adding a DSL leaf" line of the pull request template once every item was checked.
 
@@ -159,6 +159,8 @@ When changing rule behavior or user-visible messages, update the same slice:
 - `README.md` and `README.ko.md`
 - inspection descriptions under `src/main/resources/inspectionDescriptions/`
 - `CHANGELOG.md`
+
+`DslSupportAppendixTest` gates the appendix "Appendix: supported DSL methods" of `docs/rule-support-matrix.md`, which lists for each position and each method of the rows in `rules/DslSpec.kt` the arguments, whether a target must resolve, and the rule polarity. The block between the two `dsl-appendix` marker comments is rendered from `DSL_LEAF_TABLES`, never written by hand: when a row is added, changed or removed, `test` fails and prints the expected block, so the update is a copy. A new table needs a title in the test (`POSITIONS`).
 
 `CitedDslNameTest` gates the documents above except `CHANGELOG.md`: a method name that `docs/rule-support-matrix.md`, `README.md`, `README.ko.md` or an inspection description cites in code (an entry-point chain such as `classes().that()...`, or a code span that starts with `name(`) must be an ArchUnit method of the reference version, so a misspelled name fails `test`. An unsupported ArchUnit method such as `areNotAnonymousClasses` passes. The test documents its extraction rule; when a document cites a Java API, fixture or Lens-specific name in a code span that starts with a bare call, add it to `NON_DSL_BARE_CALLS` with its reason.
 
