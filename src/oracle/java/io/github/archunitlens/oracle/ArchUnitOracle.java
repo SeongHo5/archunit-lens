@@ -60,6 +60,17 @@ import java.util.stream.Stream;
  * one {@value #IMPORT_OPTION_MARKER} line per built-in {@link ImportOption} class with the result of
  * {@link ImportOption#includes(Location)}.
  *
+ * <p>Every rule of a scenario also gets one {@value #RULE_DESCRIPTION_MARKER} line with ArchUnit's rule description,
+ * {@link ArchRule#getDescription()}, as the field declares it: with {@code , because <reason>} when the rule calls
+ * {@code because(...)}, and replaced by the text of {@code as(...)}. Every violation event of a rule gets one
+ * {@value #VIOLATION_MESSAGE_MARKER} line with the class it is attributed to and the description of the event, as
+ * {@code EvaluationResult.handleViolations} passes it, sorted. The source location of an event, such as
+ * {@code (Service.java:12)} or {@code (Service.java:0)} for a class, keeps the file name and drops the line number,
+ * which depends on the line layout of the scenario source rather than on ArchUnit's wording; messages of a class that
+ * are then equal are written once. Both texts are quoted;
+ * a backslash, a tab, a line feed, and a carriage return in them are written as {@code \\}, {@code \t},
+ * {@code \n}, and {@code \r}.
+ *
  * <p>A scenario whose {@value #RULES_FILE_NAME} starts a line with {@code // Requires javac <version>} uses
  * language features older compilers reject. A javac below that version skips it and writes one
  * {@value #REQUIRES_JAVAC_MARKER} line instead of its verdicts.
@@ -79,6 +90,10 @@ public final class ArchUnitOracle {
     static final String GENERATED_PACKAGE_MATCH_MARKER = "generated-package-match";
     static final String IMPORT_OPTION_MARKER = "import-option";
     static final String IMPORT_OPTION_LOCATIONS_FILE = "import-option-locations.txt";
+    static final String RULE_DESCRIPTION_MARKER = "rule-description";
+    static final String VIOLATION_MESSAGE_MARKER = "violation-message";
+    /** A source location of a violation event, {@code (File.java:line)}; the line number is dropped. */
+    private static final Pattern SOURCE_LOCATION = Pattern.compile("\\(([^()\\s]+\\.java):\\d+\\)");
     private static final String SCENARIOS_DIRECTORY = "scenarios";
     private static final String SUPPORT_DIRECTORY = "support";
     private static final String ARCH_TEST_ANNOTATION = "com.tngtech.archunit.junit.ArchTest";
@@ -116,7 +131,9 @@ public final class ArchUnitOracle {
                 + PACKAGE_IDENTIFIER_MARKER + "\t\"identifier\"\taccepted, or " + PACKAGE_IDENTIFIER_MARKER
                 + "\t\"identifier\"\trejected\tdetail, or " + GENERATED_PACKAGE_PATTERN_MARKER
                 + "\tindex\t\"identifier\"\taccepted or rejected\tdetail, or " + GENERATED_PACKAGE_MATCH_MARKER
-                + "\tindex\t\"package\"\tmatches, or " + IMPORT_OPTION_MARKER + "\t\"location\"\toption\tincludes");
+                + "\tindex\t\"package\"\tmatches, or " + IMPORT_OPTION_MARKER + "\t\"location\"\toption\tincludes, or "
+                + RULE_DESCRIPTION_MARKER + "\tscenario\trule\t\"description\", or " + VIOLATION_MESSAGE_MARKER
+                + "\tscenario\trule\tclass\t\"message\"");
         int ruleCount = 0;
         int verdictCount = 0;
         for (Path scenario : scenarios) {
@@ -127,8 +144,9 @@ public final class ArchUnitOracle {
                 continue;
             }
             Set<String> emptyShouldRules = new TreeSet<>();
+            List<String> wording = new ArrayList<>();
             Map<String, Map<String, Boolean>> verdicts =
-                    evaluate(compiler, id, scenario, supportSources, workDirectory.resolve(id), emptyShouldRules);
+                    evaluate(compiler, id, scenario, supportSources, workDirectory.resolve(id), emptyShouldRules, wording);
             ruleCount += verdicts.size();
             for (Map.Entry<String, Map<String, Boolean>> rule : verdicts.entrySet()) {
                 verdictCount += rule.getValue().size();
@@ -136,6 +154,7 @@ public final class ArchUnitOracle {
                         lines.add(String.join("\t", id, rule.getKey(), className, violated.toString())));
             }
             emptyShouldRules.forEach(rule -> lines.add(String.join("\t", EMPTY_SHOULD_MARKER, id, rule)));
+            lines.addAll(wording);
         }
         List<String> packageIdentifiers = packageIdentifiers(corpus.resolve(PACKAGE_IDENTIFIERS_FILE));
         packageIdentifiers.forEach(identifier -> lines.add(packageIdentifierVerdict(identifier)));
@@ -248,6 +267,19 @@ public final class ArchUnitOracle {
         return "\"" + value + "\"";
     }
 
+    /**
+     * Quotes {@code text} for one verdict line: a backslash, a tab, a line feed, and a carriage return are written as
+     * {@code \\}, {@code \t}, {@code \n}, and {@code \r}.
+     */
+    static String escapedQuoted(String text) {
+        return "\"" + text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r") + "\"";
+    }
+
+    /** Drops the line number of every source location {@code (File.java:line)} in a violation message. */
+    static String withoutLineNumbers(String message) {
+        return SOURCE_LOCATION.matcher(message).replaceAll("($1)");
+    }
+
     private static String rejected(String quotedIdentifier, String detail) {
         if (detail.contains("\t") || detail.contains("\n")) {
             throw new IllegalStateException("Detail for " + quotedIdentifier + " does not fit one verdict line: " + detail);
@@ -257,7 +289,7 @@ public final class ArchUnitOracle {
 
     private static Map<String, Map<String, Boolean>> evaluate(
             JavaCompiler compiler, String id, Path scenario, List<Path> supportSources, Path work,
-            Set<String> emptyShouldRules) throws IOException {
+            Set<String> emptyShouldRules, List<String> wording) throws IOException {
         List<Path> ruleSources = new ArrayList<>(supportSources);
         ruleSources.add(scenario.resolve(RULES_FILE_NAME));
         List<Path> targetSources = javaSources(scenario).stream()
@@ -288,7 +320,13 @@ public final class ArchUnitOracle {
         URL[] classPath = {ruleClasses.toUri().toURL(), targetClasses.toUri().toURL()};
         try (URLClassLoader loader = new URLClassLoader(classPath, ArchUnitOracle.class.getClassLoader())) {
             for (Map.Entry<String, ArchRule> rule : archRules(id, loader, ruleClasses).entrySet()) {
-                Set<String> violating = violatingClasses(id, rule.getKey(), rule.getValue(), imported);
+                Map<String, Set<String>> messagesByClass = new TreeMap<>();
+                Set<String> violating = violatingClasses(id, rule.getKey(), rule.getValue(), imported, messagesByClass);
+                wording.add(String.join("\t", RULE_DESCRIPTION_MARKER, id, rule.getKey(),
+                        escapedQuoted(rule.getValue().getDescription())));
+                messagesByClass.forEach((className, messages) -> messages.forEach(message ->
+                        wording.add(String.join("\t", VIOLATION_MESSAGE_MARKER, id, rule.getKey(), className,
+                                escapedQuoted(message)))));
                 if (selectsNoClass(rule.getValue(), imported)) {
                     emptyShouldRules.add(rule.getKey());
                 }
@@ -304,13 +342,18 @@ public final class ArchUnitOracle {
         return verdicts;
     }
 
-    private static Set<String> violatingClasses(String id, String ruleName, ArchRule rule, JavaClasses imported) {
+    private static Set<String> violatingClasses(
+            String id, String ruleName, ArchRule rule, JavaClasses imported, Map<String, Set<String>> messagesByClass) {
         // A rule that selects no class fails as a whole in ArchUnit and blames no class, so it has no
         // per-class verdict. Allowing the empty should keeps such rules comparable.
         EvaluationResult result = rule.allowEmptyShould(true).evaluate(imported);
         Set<String> violating = new TreeSet<>();
         result.handleViolations((Collection<Object> objects, String message) ->
-                objects.forEach(object -> violating.add(owningClass(object).getName())));
+                objects.forEach(object -> {
+                    String className = owningClass(object).getName();
+                    violating.add(className);
+                    messagesByClass.computeIfAbsent(className, ignored -> new TreeSet<>()).add(withoutLineNumbers(message));
+                }));
         if (result.hasViolation() == violating.isEmpty()) {
             throw new IllegalStateException(
                     "Scenario " + id + ", rule " + ruleName + ": violations could not be attributed to classes: "

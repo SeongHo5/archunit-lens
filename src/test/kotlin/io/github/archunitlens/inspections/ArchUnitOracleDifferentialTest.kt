@@ -25,7 +25,9 @@ import io.github.archunitlens.COMPARED_ARCHUNIT_JAR_PROPERTY
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.oracleArchUnitJar
 import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ArchUnitWordingSamples
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.archUnitDescription
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.withSdk
@@ -77,6 +79,47 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
                     orphans.forEach { appendLine("    ${it.toEntry()}") }
                 }
             },
+        )
+    }
+
+    /**
+     * Pins ArchUnit's wording (#180): for every live rule of every scenario whose nodes all have ArchUnit wording, the rule
+     * description that ArchUnit Lens derives ([archUnitDescription], followed by `, because <reason>` for a rule with a
+     * reason) is the one ArchUnit reports, and every form of a node that has wording ([ArchUnitWordingSamples]) occurs in
+     * at least one such rule, so no wording is shown that the oracle did not confirm.
+     */
+    fun testArchUnitWordingMatchesTheRuleDescriptionsOfTheOracle() {
+        val failures = mutableListOf<String>()
+        val pinned = mutableSetOf<String>()
+        var worded = 0
+        var notWorded = 0
+        oracleVerdicts().scenarios.forEach { scenario ->
+            withScenarioSources(scenario) {
+                project.service<ArchRuleProjectService>().discoveries().filter { it.ruleName in scenario.rules }.forEach { discovery ->
+                    val rule = discovery.liveRule ?: return@forEach
+                    val description = rule.archUnitDescription()
+                    if (description == null) {
+                        notWorded++
+                        return@forEach
+                    }
+                    worded++
+                    val lens = description + rule.reason?.let { ", because $it" }.orEmpty()
+                    val archUnit = scenario.descriptions[discovery.ruleName]
+                    if (lens == archUnit) {
+                        pinned += ArchUnitWordingSamples.keysOf(rule)
+                    } else {
+                        failures += "${scenario.id} ${discovery.ruleName}:\n    ArchUnit Lens: $lens\n    ArchUnit:      $archUnit"
+                    }
+                }
+            }
+        }
+        val unpinned = ArchUnitWordingSamples.wordedKeys() - pinned
+
+        println("ArchUnit wording: $worded rules compared with the oracle, $notWorded rules without ArchUnit wording")
+        assertTrue("ArchUnit wording differs from the oracle:\n${failures.joinToString("\n")}", failures.isEmpty())
+        assertTrue(
+            "No oracle rule pins the ArchUnit wording of these forms; add a corpus rule or return null for them: ${unpinned.sorted()}",
+            unpinned.isEmpty(),
         )
     }
 
@@ -290,6 +333,19 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         val owner = owner
         val ownerName = if (owner is PsiMethod) "${owner.containingClass?.oracleName()}.${owner.name}" else (owner as PsiClass).oracleName()
         return "$ownerName$TYPE_PARAMETER_MARKER$name>"
+    }
+
+    /** Runs [action] with the sources of [scenario] in the fixture, and removes them again. */
+    private fun withScenarioSources(
+        scenario: OracleScenario,
+        action: () -> Unit,
+    ) {
+        val added = javaSources(scenariosRoot.resolve(scenario.id)).map(::addToFixture)
+        try {
+            action()
+        } finally {
+            runWriteAction { added.forEach { it.delete(this) } }
+        }
     }
 
     /** Adds [source] to the fixture at the path its package declaration implies, as javac sees it. */

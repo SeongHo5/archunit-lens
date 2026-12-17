@@ -12,11 +12,18 @@ internal data class RuleClass(val rule: String, val className: String)
  *
  * [emptyShouldRules] names the rules whose `that()` clause selects no class. ArchUnit fails such a rule as
  * a whole and blames no class, so every class verdict of it is `false`.
+ *
+ * [descriptions] maps each rule to ArchUnit's rule description, `ArchRule.getDescription()`, which ends with
+ * `, because <reason>` for a rule with `because(...)`. [violationMessages] maps each violated `(rule, class)` to the
+ * descriptions of ArchUnit's violation events attributed to the class, sorted, with the line number of every source
+ * location `(File.java:line)` dropped.
  */
 internal data class OracleScenario(
     val id: String,
     val verdicts: Map<RuleClass, Boolean>,
     val emptyShouldRules: Set<String> = emptySet(),
+    val descriptions: Map<String, String> = emptyMap(),
+    val violationMessages: Map<RuleClass, List<String>> = emptyMap(),
 ) {
     val rules: Set<String> = verdicts.keys.mapTo(sortedSetOf()) { it.rule }
     val classNames: Set<String> = verdicts.keys.mapTo(sortedSetOf()) { it.className }
@@ -99,10 +106,14 @@ internal object ArchUnitOracleComparison {
     private const val GENERATED_PACKAGE_PATTERN_MARKER = "generated-package-pattern"
     private const val GENERATED_PACKAGE_MATCH_MARKER = "generated-package-match"
     private const val IMPORT_OPTION_MARKER = "import-option"
+    private const val RULE_DESCRIPTION_MARKER = "rule-description"
+    private const val VIOLATION_MESSAGE_MARKER = "violation-message"
 
     fun parseVerdicts(lines: List<String>): OracleVerdicts {
         val verdictsByScenario = linkedMapOf<String, MutableMap<RuleClass, Boolean>>()
         val emptyShouldRules = mutableMapOf<String, MutableSet<String>>()
+        val descriptions = mutableMapOf<String, MutableMap<String, String>>()
+        val violationMessages = mutableMapOf<String, MutableMap<RuleClass, MutableList<String>>>()
         val skippedScenarios = sortedSetOf<String>()
         val packageIdentifiers = linkedMapOf<String, String?>()
         var generatedSeed: Long? = null
@@ -112,6 +123,22 @@ internal object ArchUnitOracleComparison {
         lines.filterNot { it.isBlank() || it.startsWith(COMMENT_PREFIX) }.forEach { line ->
             val fields = line.split('\t')
             when (fields[0]) {
+                RULE_DESCRIPTION_MARKER -> {
+                    require(fields.size == 4 && fields[1].isNotEmpty() && fields[2].isNotEmpty() && fields[3].isQuoted()) {
+                        "Malformed oracle rule description line: $line"
+                    }
+                    val previous = descriptions.getOrPut(fields[1], ::mutableMapOf).put(fields[2], fields[3].unquoted().unescaped())
+                    require(previous == null) { "Duplicate oracle rule description line: $line" }
+                    return@forEach
+                }
+                VIOLATION_MESSAGE_MARKER -> {
+                    require(fields.size == 5 && fields.subList(1, 4).none { it.isEmpty() } && fields[4].isQuoted()) {
+                        "Malformed oracle violation message line: $line"
+                    }
+                    violationMessages.getOrPut(fields[1], ::mutableMapOf).getOrPut(RuleClass(fields[2], fields[3]), ::mutableListOf) +=
+                        fields[4].unquoted().unescaped()
+                    return@forEach
+                }
                 IMPORT_OPTION_MARKER -> {
                     require(fields.size == 4 && fields[1].isQuoted() && fields[2].isNotEmpty() && fields[3] in setOf("true", "false")) {
                         "Malformed oracle import option line: $line"
@@ -175,7 +202,9 @@ internal object ArchUnitOracleComparison {
         }
         return OracleVerdicts(
             toolchain = lines.firstOrNull { it.startsWith(TOOLCHAIN_PREFIX) }?.removePrefix("# ") ?: "unknown toolchain",
-            scenarios = verdictsByScenario.map { (id, verdicts) -> OracleScenario(id, verdicts, emptyShouldRules[id].orEmpty()) },
+            scenarios = verdictsByScenario.map { (id, verdicts) ->
+                OracleScenario(id, verdicts, emptyShouldRules[id].orEmpty(), descriptions[id].orEmpty(), violationMessages[id].orEmpty())
+            },
             skippedScenarios = skippedScenarios,
             packageIdentifiers = packageIdentifiers,
             generatedPackageSeed = generatedSeed,
@@ -187,6 +216,29 @@ internal object ArchUnitOracleComparison {
     private fun String.isQuoted(): Boolean = length >= 2 && startsWith('"') && endsWith('"')
 
     private fun String.unquoted(): String = substring(1, length - 1)
+
+    /** Reverses the escapes of the oracle's quoted texts: `\\`, `\t`, `\n`, and `\r`. */
+    private fun String.unescaped(): String = buildString(length) {
+        var index = 0
+        while (index < this@unescaped.length) {
+            val char = this@unescaped[index]
+            if (char != '\\') {
+                append(char)
+                index++
+                continue
+            }
+            append(
+                when (val escaped = this@unescaped.getOrNull(index + 1)) {
+                    '\\' -> '\\'
+                    't' -> '\t'
+                    'n' -> '\n'
+                    'r' -> '\r'
+                    else -> throw IllegalArgumentException("Unknown escape \\$escaped in oracle text: ${this@unescaped}")
+                },
+            )
+            index += 2
+        }
+    }
 
     fun parseKnownDifferences(lines: List<String>): List<KnownOracleDifference> {
         val known = lines.withIndex()

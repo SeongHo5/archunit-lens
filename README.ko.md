@@ -143,15 +143,16 @@ IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. `@S
 
 ## Quick Fix
 
-모든 warning은 rule의 요구 사항, 위반 내용, reason을 한 줄씩 보여 줍니다.
+모든 warning은 rule의 요구 사항, 위반 내용, reason을 차례로 보여 줍니다.
 
 ```text
-ArchUnit rule 'ArchitectureRules.services_end_with_service': 'resideInPackages(..service..)'에 해당하는 클래스는 'haveSimpleNameEndingWith(Service)'을(를) 만족해야 합니다
+ArchUnit rule 'ArchitectureRules.services_end_with_service': classes that reside in a package '..service..' should have simple name ending with 'Service'
+'resideInPackages(..service..)'에 해당하는 클래스는 'haveSimpleNameEndingWith(Service)'을(를) 만족해야 합니다
 클래스 이름이 'Service'로 끝나지 않습니다
 이유: keep names uniform
 ```
 
-첫 줄은 rule을 `Class.member` 형태로 표시하고, 그 rule이 요구하는 내용을 ArchUnit rule description처럼 selector와 condition으로 나타냅니다. selector와 condition은 Rule Overview와 같은 표기로 씁니다. 둘째 줄은 강조된 코드가 rule을 어떻게 위반했는지 알려 주고, 셋째 줄은 rule에 `because` reason이 있을 때 그 reason을 보여 줍니다. 메시지 안의 코드는 작은따옴표로 감쌉니다. warning마다 그 rule로 가는 **Go to ArchUnit rule**을 붙입니다. 여러 rule이 같은 요소에서 같은 위반을 보고하면 warning 하나로 합칩니다. 이 warning은 각 rule의 요구 사항 줄로 시작하고, 위반 내용을 한 번만 보여 주며, 각 rule의 `because` reason을 `'ArchitectureRules.a'의 이유: ...` 형태로 표시하고, rule마다 **Go to ArchUnit rule**을 붙입니다. 이 rule 중 두 rule의 `Class.member` 이름이 같으면 둘 다 package를 붙여 표시합니다. 일부 위반에는 직접 수정 action도 붙습니다.
+첫 줄은 rule을 `Class.member` 형태로 표시하고, 그 rule이 요구하는 내용을 ArchUnit이 테스트 실패 때 출력하는 rule description 그대로(`because` reason은 빼고) 영어로 씁니다. `as(...)`로 설명을 준 rule은 그 설명을 씁니다. 둘째 줄은 같은 요구 사항을 한국어로 풀어 쓰며, selector와 condition은 Rule Overview와 같은 표기로 씁니다. 배열 parameter 타입을 쓴 `callMethod(...)`처럼 ArchUnit Lens가 아직 ArchUnit의 문구를 모르는 selector나 condition이 있는 rule과 `as(...)`의 설명이 literal이 아닌 rule은 첫 줄에 이 한국어 요구 사항을 쓰고 둘째 줄은 없습니다. ArchUnit 문구로 쓰는 selector와 condition은 [support matrix](docs/rule-support-matrix.md#warning-text)에 정리되어 있습니다. 그다음 줄은 강조된 코드가 rule을 어떻게 위반했는지 알려 주고, 마지막 줄은 rule에 `because` reason이 있을 때 그 reason을 보여 줍니다. 메시지 안의 코드는 작은따옴표로 감쌉니다. warning마다 그 rule로 가는 **Go to ArchUnit rule**을 붙입니다. 여러 rule이 같은 요소에서 같은 위반을 보고하면 warning 하나로 합칩니다. 이 warning은 각 rule의 요구 사항 줄로 시작하고, 위반 내용을 한 번만 보여 주며, 각 rule의 `because` reason을 `'ArchitectureRules.a'의 이유: ...` 형태로 표시하고, rule마다 **Go to ArchUnit rule**을 붙입니다. 이 rule 중 두 rule의 `Class.member` 이름이 같으면 둘 다 package를 붙여 표시합니다. 일부 위반에는 직접 수정 action도 붙습니다.
 
 - class suffix 누락 -> 필요한 suffix를 붙이도록 class 이름 변경. annotation이나 `and()` selector, `andShould()` 조건을 쓰는 class convention을 포함해 실패한 조건이 `haveSimpleNameEndingWith(...)`인 모든 rule에 붙습니다. 한 rule에서 여러 조건이 실패하면 suffix warning에만 이름 변경이 붙고, `haveSimpleNameStartingWith(...)`처럼 클래스 이름을 다른 방식으로도 검사하는 rule에는 붙지 않습니다. `-Impl`처럼 붙이면 Java identifier가 되지 않는 suffix에는 navigation만 붙습니다. 이름을 바꾼 뒤 다른 rule은 확인하지 않으므로, 새 이름이 다른 rule을 어기면 그 rule이 평소처럼 warning을 표시합니다.
 - forbidden annotation, `classes()` rule의 `notBeAnnotatedWith(...)`/`notBeMetaAnnotatedWith(...)`, `methods()` rule의 `notBeMetaAnnotatedWith(...)`, 조건이 `beAnnotatedWith(...)`나 `beMetaAnnotatedWith(...)` 하나뿐인 `noFields()`/`noMethods()` rule 위반 -> 금지된 annotation을 지니는 annotation마다 warning을 표시하고, fix는 그 annotation을 제거

@@ -48,19 +48,18 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
             Warning(
                 "OrderHandler",
                 "ArchUnit rule 'MessageRules.services_end_with_Service': " +
-                    "classes that 'resideInPackages(..service..)' should 'haveSimpleNameEndingWith(Service)'",
+                    "classes that reside in a package '..service..' should have simple name ending with 'Service'",
                 "Class name does not end with 'Service'",
                 "Reason: keep names uniform",
                 fixes = listOf("Go to ArchUnit rule 'MessageRules.services_end_with_Service'", "Rename class to end with 'Service'"),
             ),
         )
-        // A leaf without arguments is named by its DSL method.
         assertWarnings(
             "com/example/port/OrderPort.java",
             "package com.example.port;\n\npublic class OrderPort {}\n",
             Warning(
                 "OrderPort",
-                "ArchUnit rule 'MessageRules.ports_are_interfaces': classes that 'resideInPackages(..port..)' should 'beInterfaces'",
+                "ArchUnit rule 'MessageRules.ports_are_interfaces': classes that reside in a package '..port..' should be interfaces",
                 "Type is not an interface",
                 fixes = listOf("Go to ArchUnit rule 'MessageRules.ports_are_interfaces'"),
             ),
@@ -73,14 +72,14 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
             "package com.example.factory;\n\npublic class Widgets {\n    int legacyCount;\n\n    public Widgets() {}\n}\n",
             Warning(
                 "legacyCount",
-                "ArchUnit rule 'MessageRules.no_legacy_fields': no fields should 'haveNameMatching(legacy.*)'",
+                "ArchUnit rule 'MessageRules.no_legacy_fields': no fields should have name matching 'legacy.*'",
                 "Member satisfies 'haveNameMatching(legacy.*)'",
                 fixes = listOf("Go to ArchUnit rule 'MessageRules.no_legacy_fields'"),
             ),
             Warning(
                 "Widgets",
                 "ArchUnit rule 'MessageRules.factory_constructors_are_private': " +
-                    "constructors that 'areDeclaredInClassesThat(resideInPackages(..factory..))' should 'bePrivate'",
+                    "constructors that are declared in classes that reside in a package '..factory..' should be private",
                 "Constructor is not private",
                 fixes = listOf("Go to ArchUnit rule 'MessageRules.factory_constructors_are_private'"),
             ),
@@ -93,21 +92,50 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
             CLIENT,
             Warning(
                 "counter",
-                "ArchUnit rule 'MessageRules.no_Util_counter': no classes should 'accessField(com.example.util.Util.counter)'",
+                "ArchUnit rule 'MessageRules.no_Util_counter': no classes should access field Util.counter",
                 "Accesses field 'com.example.util.Util.counter'",
                 fixes = listOf("Go to ArchUnit rule 'MessageRules.no_Util_counter'"),
             ),
             Warning(
                 "reset",
-                "ArchUnit rule 'MessageRules.no_Util_reset': no classes should 'callMethod(com.example.util.Util.reset())'",
+                "ArchUnit rule 'MessageRules.no_Util_reset': no classes should call method Util.reset()",
                 "Calls method 'com.example.util.Util.reset()'",
                 fixes = listOf("Go to ArchUnit rule 'MessageRules.no_Util_reset'"),
             ),
             Warning(
                 "Util",
-                "ArchUnit rule 'MessageRules.no_new_Util': no classes should 'callConstructor(com.example.util.Util())'",
+                "ArchUnit rule 'MessageRules.no_new_Util': no classes should call constructor Util.<init>()",
                 "Calls constructor 'com.example.util.Util()'",
                 fixes = listOf("Go to ArchUnit rule 'MessageRules.no_new_Util'"),
+            ),
+        )
+    }
+
+    /**
+     * The rule line states the text of `as(...)`, as ArchUnit's rule description does, and the requirement of ArchUnit
+     * Lens in the notation of the Rule Overview for a rule with a node that has no ArchUnit wording, such as an array
+     * parameter type, whose class literal ArchUnit writes by its JVM name.
+     */
+    fun testRuleLineStatesTheAsDescriptionOrTheLensRequirementWithoutArchUnitWording() {
+        assertWarnings(
+            "com/example/client/Finder.java",
+            "package com.example.client;\n\nclass Finder {\n    void run() {\n        com.example.util.Util.find(null);\n    }\n}\n",
+            Warning(
+                "find",
+                "ArchUnit rule 'MessageRules.no_Util_find': no classes should 'callMethod(com.example.util.Util.find(int[]))'",
+                "Calls method 'com.example.util.Util.find(int[])'",
+                fixes = listOf("Go to ArchUnit rule 'MessageRules.no_Util_find'"),
+            ),
+        )
+        assertWarnings(
+            "com/example/gateway/Gateway.java",
+            "package com.example.gateway;\n\npublic class Gateway {}\n",
+            Warning(
+                "Gateway",
+                "ArchUnit rule 'MessageRules.gateways_are_interfaces': gateways are ports",
+                "Type is not an interface",
+                "Reason: ADR 9",
+                fixes = listOf("Go to ArchUnit rule 'MessageRules.gateways_are_interfaces'"),
             ),
         )
     }
@@ -119,7 +147,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
             "package com.example.client;\n\npublic class Child extends com.example.util.Util {}\n",
             Warning(
                 "Child",
-                "ArchUnit rule 'MessageRules.no_new_Util': no classes should 'callConstructor(com.example.util.Util())'",
+                "ArchUnit rule 'MessageRules.no_new_Util': no classes should call constructor Util.<init>()",
                 "Calls constructor 'com.example.util.Util()'",
                 fixes = listOf("Go to ArchUnit rule 'MessageRules.no_new_Util'"),
             ),
@@ -133,7 +161,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
             Warning(
                 "com.example.infrastructure.Infra",
                 "ArchUnit rule 'MessageRules.domain_must_not_depend_on_infrastructure': " +
-                    "no classes that 'resideInPackages(..domain..)' should 'dependOnClassesThat(resideInPackages(..infrastructure..))'",
+                    "no classes that reside in a package '..domain..' should depend on classes that reside in a package '..infrastructure..'",
                 "Dependency on 'com.example.infrastructure.Infra' (field type), whose package matches '..infrastructure..'",
                 fixes = listOf("Go to ArchUnit rule 'MessageRules.domain_must_not_depend_on_infrastructure'"),
             ),
@@ -147,7 +175,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
             Warning(
                 "@Legacy",
                 "ArchUnit rule 'MessageRules.api_is_not_Internal': " +
-                    "classes that 'resideInPackages(..api..)' should 'notBeMetaAnnotatedWith(com.example.annotations.Internal)'",
+                    "classes that reside in a package '..api..' should not be meta-annotated with @Internal",
                 "Type is meta-annotated with 'com.example.annotations.Internal'",
                 fixes = listOf("Go to ArchUnit rule 'MessageRules.api_is_not_Internal'", "Remove annotation 'Legacy' forbidden by an ArchUnit rule"),
             ),
@@ -161,9 +189,9 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
             Warning(
                 "Invoice",
                 "ArchUnit rule 'MessageRules.all_billing_types_end_with_Service': " +
-                    "classes that 'resideInPackages(com.example.billing..)' should 'haveSimpleNameEndingWith(Service)'",
+                    "classes that reside in a package 'com.example.billing..' should have simple name ending with 'Service'",
                 "ArchUnit rule 'MessageRules.billing_classes_end_with_Service': " +
-                    "classes that 'resideInPackages(..billing..)' should 'haveSimpleNameEndingWith(Service)'",
+                    "classes that reside in a package '..billing..' should have simple name ending with 'Service'",
                 "Class name does not end with 'Service'",
                 "Reason for 'MessageRules.all_billing_types_end_with_Service': ADR 7",
                 fixes = listOf(
@@ -186,7 +214,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
         val description = warning.description.orEmpty()
         assertEquals(
             listOf(
-                "ArchUnit rule 'MessageRules.markup_is_interfaces': classes that 'resideInPackages(..markup..)' should 'beInterfaces'",
+                "ArchUnit rule 'MessageRules.markup_is_interfaces': classes that reside in a package '..markup..' should be interfaces",
                 "Type is not an interface",
                 "Reason: use <b>ports</b> & adapters",
             ),
@@ -285,6 +313,13 @@ private val RULES = """
         @ArchTest
         static final ArchRule all_billing_types_end_with_Service = classes().that().resideInAPackage("com.example.billing..")
                 .should().haveSimpleNameEndingWith("Service").because("ADR 7");
+
+        @ArchTest
+        static final ArchRule no_Util_find = noClasses().should().callMethod(Util.class, "find", int[].class);
+
+        @ArchTest
+        static final ArchRule gateways_are_interfaces = classes().that().resideInAPackage("..gateway..").should().beInterfaces()
+                .as("gateways are ports").because("ADR 9");
     }
 """.trimIndent()
 
@@ -295,6 +330,8 @@ private val UTIL = """
         public static int counter;
 
         public static void reset() {}
+
+        public static void find(int[] ids) {}
 
         public Util() {}
     }

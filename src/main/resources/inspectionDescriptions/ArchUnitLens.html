@@ -150,9 +150,13 @@ is being indexed these rules report nothing. The description of <code>as(...)</c
 </p>
 <p>
 A warning states, one per line, the rule's requirement, the violation, and the reason. The first line names the rule
-as <code>Class.member</code> and what it requires, framed like ArchUnit's rule description, such as
-<code>ArchUnit rule 'ArchitectureRules.services_end_with_service': classes that 'resideInPackages(..service..)' should 'haveSimpleNameEndingWith(Service)'</code>,
-with the selector and the condition as the Rule Overview shows them. The second line states what the highlighted code
+as <code>Class.member</code> and what it requires in the words of ArchUnit's rule description without the
+<code>because</code> reason, such as
+<code>ArchUnit rule 'ArchitectureRules.services_end_with_service': classes that reside in a package '..service..' should have simple name ending with 'Service'</code>,
+or the description given with <code>as(...)</code>. A rule with a selector or a condition whose ArchUnit wording is not
+known, such as a <code>callMethod(...)</code> with an array parameter type, states it framed like ArchUnit's rule
+description with the selector and the condition as the Rule Overview shows them, such as
+<code>no classes should 'callMethod(com.example.Api.find(java.lang.String[]))'</code>. The second line states what the highlighted code
 does that the rule forbids, such as <code>Class name does not end with 'Service'</code>, and the third the
 <code>because</code> reason, if any.
 When several rules report the same violation on the same element, they share one warning that starts with the
