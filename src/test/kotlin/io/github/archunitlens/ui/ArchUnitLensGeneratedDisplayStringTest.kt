@@ -16,9 +16,9 @@ import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConventionRule
-import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
+import io.github.archunitlens.rules.asCodeAccessRule
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.testing.CaseRandom
@@ -101,7 +101,7 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
         )
         val failures = ArchRuleSourceFinder.findInFile(file).mapNotNull { source ->
             val discovered = ArchRuleParser.discover(source) ?: return@mapNotNull "${source.ruleName}: not discovered"
-            val rule = discovered.liveRule as? NoClassesCodeAccessRule ?: return@mapNotNull "${source.ruleName}: not live: ${discovered.descriptor.supportStatus}"
+            val rule = discovered.liveRule.asCodeAccessRule ?: return@mapNotNull "${source.ruleName}: not live: ${discovered.descriptor.supportStatus}"
             val overview = overviewLines(discovered).second
             codeAccessLeaves(rule.condition).firstNotNullOfOrNull { leaf ->
                 val (shown, violation) = when (leaf) {
@@ -251,7 +251,7 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
             val rule = discovered[ruleName(index)] ?: return@mapIndexed "not discovered"
             val live = rule.liveRule ?: return@mapIndexed NOT_LIVE
             val site = when (live) {
-                is ClassConventionRule, is NoClassesCodeAccessRule -> "formatter"
+                is ClassConventionRule -> "formatter"
                 is MemberConventionRule -> "descriptor-member"
                 else -> "descriptor-exact"
             }

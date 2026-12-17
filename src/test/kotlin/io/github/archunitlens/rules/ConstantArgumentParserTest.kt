@@ -96,7 +96,6 @@ class ConstantArgumentParserTest : BasePlatformTestCase() {
     private fun LiveArchRule.withIdentityOf(other: LiveArchRule): LiveArchRule = when (this) {
         is ClassConventionRule -> copy(id = other.id, sourcePointer = other.sourcePointer)
         is PackageDependencyBanRule -> copy(id = other.id, sourcePointer = other.sourcePointer)
-        is NoClassesCodeAccessRule -> copy(id = other.id, sourcePointer = other.sourcePointer)
         is MemberConventionRule -> copy(id = other.id, sourcePointer = other.sourcePointer)
     }
 

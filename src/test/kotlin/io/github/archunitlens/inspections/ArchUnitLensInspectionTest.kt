@@ -36,7 +36,6 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
-import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
@@ -46,6 +45,7 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
+import io.github.archunitlens.rules.asCodeAccessRule
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
@@ -2137,7 +2137,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
         val liveRule = project.service<ArchRuleProjectService>()
             .rulesForPackage("com.example")
-            .filterIsInstance<NoClassesCodeAccessRule>()
+            .mapNotNull { it.asCodeAccessRule }
             .single { it.ruleName == "no_page_impl_constructors" }
         assertEquals(2, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
@@ -2276,7 +2276,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
         val liveRule = project.service<ArchRuleProjectService>()
             .rulesForPackage("com.example")
-            .filterIsInstance<NoClassesCodeAccessRule>()
+            .mapNotNull { it.asCodeAccessRule }
             .single { it.ruleName == "exact_owners" }
         assertEquals(3, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
@@ -2331,7 +2331,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         myFixture.configureFromExistingVirtualFile(constructorTargets.virtualFile)
         val liveRule = project.service<ArchRuleProjectService>()
             .rulesForPackage("org.example")
-            .filterIsInstance<NoClassesCodeAccessRule>()
+            .mapNotNull { it.asCodeAccessRule }
             .single { it.ruleName == "exact_constructor_delegation" }
         assertEquals(2, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
@@ -2382,7 +2382,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         myFixture.configureFromExistingVirtualFile(constructorTargets.virtualFile)
 
         val liveRules = project.service<ArchRuleProjectService>().rulesForPackage("org.example")
-            .filterIsInstance<NoClassesCodeAccessRule>()
+            .mapNotNull { it.asCodeAccessRule }
         assertEquals(setOf("source_signatures", "jvm_signatures"), liveRules.map { it.ruleName }.toSet())
         val warnings = warningHighlights()
         assertEquals(warnings.mapNotNull { it.description }.toString(), 16, warnings.size)
@@ -2510,7 +2510,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
         val liveRule = project.service<ArchRuleProjectService>()
             .rulesForPackage("com.example")
-            .filterIsInstance<NoClassesCodeAccessRule>()
+            .mapNotNull { it.asCodeAccessRule }
             .single { it.ruleName == "implicit_default_constructors" }
         assertEquals(4, liveRule.condition.testCodeAccessLeaves().size)
         assertTrue(warningHighlights().isEmpty())
@@ -2998,7 +2998,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
         val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
         val activeRules = project.service<ArchRuleProjectService>().rulesForPackage(file.packageName)
-        assertTrue(activeRules.toString(), activeRules.any { it is io.github.archunitlens.rules.NoClassesCodeAccessRule })
+        assertTrue(activeRules.toString(), activeRules.any { it.asCodeAccessRule != null })
         var fieldResolves = 0
         var methodResolves = 0
         var constructorResolves = 0

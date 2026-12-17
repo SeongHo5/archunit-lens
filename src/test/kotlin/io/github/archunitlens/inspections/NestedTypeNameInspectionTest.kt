@@ -9,7 +9,6 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason.UnresolvedSymbol
@@ -85,7 +84,7 @@ class NestedTypeNameInspectionTest : BasePlatformTestCase() {
     }
 
     fun testCodeAccessRulesStoreBinaryOwnerAndParameterNames() {
-        val condition = liveRules<NoClassesCodeAccessRule>().single { it.ruleName == "no_nested_helper_calls" }.condition
+        val condition = liveRules<ClassConventionRule>().single { it.ruleName == "no_nested_helper_calls" }.condition
         assertEquals(
             ConditionExpr.CallMethod(
                 "com.example.shared.Outer\$Helper",
