@@ -1,0 +1,277 @@
+package io.github.archunitlens.inspections
+
+import com.intellij.openapi.components.service
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiManager
+import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.evaluator.EvaluationTrace
+import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.ui.EvaluationExplanationFormatter
+import java.nio.file.Path
+
+/**
+ * "Explain ArchUnit rule evaluation" (#181): each step of a rule on a class, with its verdict and reason, and what the
+ * inspection does with it. Every fixture class that gets no warning from a rule has a class in the same fixture that
+ * gets a warning from it, asserted in the same test.
+ */
+class EvaluationExplainerTest : BasePlatformTestCase() {
+    private val targets = LinkedHashMap<String, VirtualFile>()
+
+    override fun setUp() {
+        super.setUp()
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+        )
+        myFixture.enableInspections(ArchUnitLensInspection())
+        add("src/test/java/com/example/rules/ArchitectureRules.java", "ArchitectureRules.java")
+        add("src/test/java/com/example/rules/UnconfirmedRules.java", "UnconfirmedRules.java")
+        add("src/test/java/com/other/rules/OtherRules.java", "OtherRules.java")
+        add("src/main/java/com/example/app/Service.java", "Service.java")
+        add("src/main/java/com/example/app/Base.java", "Base.java")
+        add("src/main/java/com/example/legacy/Legacy.java", "Legacy.java")
+        listOf("OrderManager", "OrderHelper", "OrderWidget", "OrderEntity", "CustomerEntity").forEach { name ->
+            targets[name] = add("src/main/java/com/example/order/$name.java", "$name.java")
+        }
+    }
+
+    fun testConditionViolationShowsTheViolatedLeafAndTheWarning() {
+        assertEquals(
+            listOf(
+                "ArchitectureRules.services_end_with_Service",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  that areAnnotatedWith(com.example.app.Service) ✔",
+                "  should haveSimpleNameEndingWith(Service) ✘ OrderManager",
+                "  → violated: warning with 1 violation(s)",
+            ),
+            ruleBlock("OrderManager", "ArchitectureRules.services_end_with_Service"),
+        )
+        assertTrue("services_end_with_Service" in warnedRules("OrderManager"))
+    }
+
+    fun testSelectorMismatchShowsTheFalseSelector() {
+        assertEquals(
+            listOf(
+                "ArchitectureRules.services_end_with_Service",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  that areAnnotatedWith(com.example.app.Service) ✘",
+                "  → not selected: no warning",
+            ),
+            ruleBlock("OrderHelper", "ArchitectureRules.services_end_with_Service"),
+        )
+        assertFalse("services_end_with_Service" in warnedRules("OrderHelper"))
+        assertTrue("services_end_with_Service" in warnedRules("OrderManager"))
+    }
+
+    /** An annotation that does not resolve leaves the selector undecided; a hierarchy that does not, the condition. */
+    fun testResolveFailureWithholdsTheVerdict() {
+        assertEquals(
+            listOf(
+                "ArchitectureRules.services_end_with_Service",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  that areAnnotatedWith(com.example.app.Service) ? an annotation does not resolve or its retention is unknown",
+                "  → verdict withheld because the selector is undecided: no warning",
+            ),
+            ruleBlock("OrderWidget", "ArchitectureRules.services_end_with_Service"),
+        )
+        assertEquals(
+            listOf(
+                "ArchitectureRules.entities_extend_Base",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  that haveSimpleNameEndingWith(Entity) ✔ OrderEntity",
+                "  should beAssignableTo(com.example.app.Base) ? the type or a supertype in the hierarchy does not resolve",
+                "  → verdict withheld because the condition is undecided: no warning",
+            ),
+            ruleBlock("OrderEntity", "ArchitectureRules.entities_extend_Base"),
+        )
+        assertEquals(
+            listOf(
+                "ArchitectureRules.entities_extend_Base",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  that haveSimpleNameEndingWith(Entity) ✔ CustomerEntity",
+                "  should beAssignableTo(com.example.app.Base) ✘",
+                "  → violated: warning with 1 violation(s)",
+            ),
+            ruleBlock("CustomerEntity", "ArchitectureRules.entities_extend_Base"),
+        )
+        assertFalse("services_end_with_Service" in warnedRules("OrderWidget"))
+        assertFalse("entities_extend_Base" in warnedRules("OrderEntity"))
+        assertTrue("entities_extend_Base" in warnedRules("CustomerEntity"))
+    }
+
+    /** Rules that the inspection does not evaluate in the file are listed with the reason. */
+    fun testSkippedRulesShowTheirReason() {
+        val skipped = skippedLines("OrderHelper")
+        assertTrue(skipped.toString(), "OtherRules.other_classes_are_interfaces → out of scope: packages=com.other does not include com.example.order" in skipped)
+        assertTrue(skipped.toString(), "UnconfirmedRules.classes_are_interfaces → execution path unconfirmed: no test class with @AnalyzeClasses that the plugin finds runs the rule" in skipped)
+        assertTrue(skipped.toString(), "ArchitectureRules.web_classes_are_public → not selected: resideInPackages(..web..) selects no class of com.example.order" in skipped)
+        assertTrue(skipped.toString(), skipped.any { it.startsWith("ArchitectureRules.method_rule() → not evaluated: ") })
+        assertTrue("services_end_with_Service" in warnedRules("OrderManager"))
+    }
+
+    fun testRuleFamilyTurnedOffIsListedAsSkipped() {
+        val state = service<ArchUnitLensSettings>().state
+        val original = state.dependencyRulesEnabled
+        try {
+            state.dependencyRulesEnabled = false
+            assertTrue(
+                "ArchitectureRules.order_must_not_call_legacy → rule family turned off in Settings | Tools | ArchUnit Lens" in skippedLines("OrderManager"),
+            )
+            assertFalse("order_must_not_call_legacy" in warnedRules("OrderManager"))
+        } finally {
+            state.dependencyRulesEnabled = original
+        }
+        assertTrue("order_must_not_call_legacy" in warnedRules("OrderManager"))
+    }
+
+    /**
+     * Code access and dependency rules are judged per access by the inspection visitor itself; the explanation counts its
+     * warnings in the own code of the class, so the access in the nested class is not counted for `OrderManager`.
+     */
+    fun testCodeAccessAndDependencyRulesShowTheWarningsOfTheInspection() {
+        assertEquals(
+            listOf(
+                "ArchitectureRules.order_must_not_call_legacy",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  that resideInPackages(..order..) ✔ com.example.order",
+                "  should callMethod(com.example.legacy.Legacy.call()) judged per access, not per class",
+                "  → warnings on accesses in the own code of this class: 2 shown, 0 suppressed",
+            ),
+            ruleBlock("OrderManager", "ArchitectureRules.order_must_not_call_legacy"),
+        )
+        val dependencyBlock = ruleBlock("OrderManager", "ArchitectureRules.order_must_not_depend_on_legacy")
+        val ownDependencyWarnings = ownCodeWarnings("OrderManager", "order_must_not_depend_on_legacy")
+        assertTrue("The fixture has dependencies to count", ownDependencyWarnings > 0)
+        assertEquals(
+            listOf(
+                "ArchitectureRules.order_must_not_depend_on_legacy",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  that resideInPackages(..order..) ✔ com.example.order",
+                "  should dependOnClassesThat(resideInPackages(..legacy..)) judged per dependency, not per class",
+                "  → warnings on dependencies in this class: $ownDependencyWarnings shown, 0 suppressed",
+            ),
+            dependencyBlock,
+        )
+        assertEquals(2, ownCodeWarnings("OrderManager", "order_must_not_call_legacy"))
+    }
+
+    fun testMemberRuleShowsEachMember() {
+        assertEquals(
+            listOf(
+                "ArchitectureRules.order_fields_are_not_final",
+                "  subject fields",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  count",
+                "    that areDeclaredInClassesThat(resideInPackages(..order..)) ✔",
+                "               resideInPackages(..order..) ✔ com.example.order",
+                "    should not beFinal ✘",
+                "    → satisfied: no warning",
+                "  total",
+                "    that areDeclaredInClassesThat(resideInPackages(..order..)) ✔",
+                "               resideInPackages(..order..) ✔ com.example.order",
+                "    should not beFinal ✔",
+                "    → violated: warning with 1 violation(s)",
+            ),
+            ruleBlock("OrderManager", "ArchitectureRules.order_fields_are_not_final"),
+        )
+        assertTrue("order_fields_are_not_final" in warnedRules("OrderManager"))
+    }
+
+    /** The rules that the explanation reports on a class are the rules that the editor warns about in its own code. */
+    fun testReportedRulesAreTheRulesTheEditorWarnsAbout() {
+        targets.keys.forEach { name ->
+            val explanation = explanation(name)
+            val reported = explanation.rules.filter { rule ->
+                when (val outcome = rule.classRule?.outcome) {
+                    is ExplanationOutcome.Reported -> true
+                    is ExplanationOutcome.ReportedPerAccess -> outcome.warnings > 0
+                    else -> rule.members.any { it.outcome is ExplanationOutcome.Reported }
+                }
+            }.map { it.id.name }.toSet()
+            assertEquals(name, ownCodeWarnedRules(name), reported)
+        }
+    }
+
+    /** The inspection passes no trace, so highlighting creates none; the explanation creates traces. */
+    /** With the inspection turned off in the profile the editor warns about nothing, and the explanation says so without evaluating. */
+    fun testInspectionTurnedOffInTheProfileEvaluatesNothing() {
+        myFixture.disableInspections(ArchUnitLensInspection())
+        val before = EvaluationTrace.createdCount()
+
+        val explained = explanation("OrderManager")
+
+        assertEquals(FileEvaluationStatus.INSPECTION_OFF, explained.fileStatus)
+        assertEmpty(explained.rules)
+        assertEquals(before, EvaluationTrace.createdCount())
+        assertTrue(EvaluationExplanationFormatter.render(explained).contains(ArchUnitLensBundle.message("explain.file.inspectionOff")))
+        assertEmpty(warnedRules("OrderManager"))
+    }
+
+    fun testRegularInspectionCreatesNoTrace() {
+        val before = EvaluationTrace.createdCount()
+        targets.keys.forEach { warnedRules(it) }
+        assertEquals("Highlighting created trace objects", before, EvaluationTrace.createdCount())
+        assertTrue(targets.keys.any { warnedRules(it).isNotEmpty() })
+
+        explanation("OrderManager")
+        assertTrue("The explanation evaluates with a trace", EvaluationTrace.createdCount() > before)
+    }
+
+    private fun add(path: String, fixture: String): VirtualFile = myFixture.addFileToProject(path, testData(fixture)).virtualFile
+
+    private fun psiClass(name: String): PsiClass = checkNotNull(
+        JavaPsiFacade.getInstance(project).findClass("com.example.order.$name", GlobalSearchScope.projectScope(project)),
+    )
+
+    private fun explanation(name: String): ClassEvaluationExplanation = EvaluationExplainer.explainClass(project, psiClass(name))
+
+    /** The lines of the block of [rule], with runs of spaces inside a line, which align the verdicts, made single. */
+    private fun ruleBlock(className: String, rule: String): List<String> {
+        val lines = EvaluationExplanationFormatter.render(explanation(className)).lines()
+        val start = lines.indexOf(rule)
+        assertTrue("No block for $rule in\n${lines.joinToString("\n")}", start >= 0)
+        return lines.drop(start).takeWhile { it.isNotEmpty() }.map(::normalized)
+    }
+
+    private fun skippedLines(className: String): List<String> {
+        val lines = EvaluationExplanationFormatter.render(explanation(className)).lines()
+        val header = lines.indexOfFirst { it.startsWith("Rules not evaluated in this file") }
+        assertTrue(lines.joinToString("\n"), header >= 0)
+        return lines.drop(header + 1).map { normalized(it).trim() }
+    }
+
+    private fun normalized(line: String): String {
+        val indent = line.takeWhile { it == ' ' }
+        return indent + line.substring(indent.length).replace(Regex(" {2,}"), " ").trimEnd()
+    }
+
+    private fun highlightedRules(name: String) = myFixture.run {
+        configureFromExistingVirtualFile(targets.getValue(name))
+        doHighlighting().archUnitLensWarningsByRule()
+    }
+
+    private fun warnedRules(name: String): Set<String> = highlightedRules(name).map { it.first }.toSet()
+
+    /** The warnings of [rule] on elements whose own class is the class [name], as the explanation attributes them. */
+    private fun ownCodeWarnings(name: String, rule: String): Int = highlightedRules(name)
+        .filter { it.first == rule }
+        .count { (_, info) -> ownerOf(name, info.startOffset) == psiClass(name) }
+
+    private fun ownCodeWarnedRules(name: String): Set<String> = highlightedRules(name)
+        .filter { (_, info) -> ownerOf(name, info.startOffset) == psiClass(name) }
+        .map { it.first }
+        .toSet()
+
+    private fun ownerOf(name: String, offset: Int): PsiClass? {
+        val file = checkNotNull(PsiManager.getInstance(project).findFile(targets.getValue(name)))
+        return file.findElementAt(offset)?.let(::accessingClass)
+    }
+
+    private fun testData(name: String): String = Path.of("src/test/testData/explainEvaluation", name).toFile().readText()
+}

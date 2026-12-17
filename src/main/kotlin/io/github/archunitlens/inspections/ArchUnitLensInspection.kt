@@ -99,11 +99,16 @@ class ArchUnitLensInspection : LocalInspectionTool() {
     /**
      * [hierarchySession] memoizes class hierarchy facts and [removedCode] the constant conditions for this visitor only;
      * both hold PSI and must not outlive it.
+     *
+     * [ruleFilter] restricts the visitor to the rules it accepts among those the editor evaluates on the file, so the
+     * Rule Overview lists the warnings of one rule exactly as the editor reports them. With a filter that accepts none of
+     * them, the visitor is [PsiElementVisitor.EMPTY_VISITOR].
      */
     internal fun buildVisitor(
         holder: ProblemsHolder,
         hierarchySession: ClassHierarchySession,
         removedCode: ConstantConditionBranches = ConstantConditionBranches(),
+        ruleFilter: ((LiveArchRule) -> Boolean)? = null,
     ): PsiElementVisitor {
         // The offline inspection results viewer re-runs local inspections without waiting for smart mode.
         if (DumbService.isDumb(holder.project)) return PsiElementVisitor.EMPTY_VISITOR
@@ -118,6 +123,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val rules = fileRules.discoveries
             .mapNotNull { it.liveRule }
             .filter { it.isEnabledBy(settings) }
+            .filter { ruleFilter?.invoke(it) ?: true }
+        if (ruleFilter != null && rules.isEmpty()) return PsiElementVisitor.EMPTY_VISITOR
         val importsByRule = IdentityHashMap<LiveArchRule, ImportedClasses>()
         fun importsOf(rule: LiveArchRule): ImportedClasses = importsByRule.getOrPut(rule) { fileRules.importedClasses(rule) }
 
@@ -679,7 +686,7 @@ private class CodeAccessSelection(
  * anonymous class is a class of its own, as in ArchUnit, but the arguments of `new Base(args) { }`, which PSI puts in
  * the anonymous class, are evaluated in the code around it.
  */
-private fun accessingClass(access: PsiElement): PsiClass? {
+internal fun accessingClass(access: PsiElement): PsiClass? {
     var aClass = PsiTreeUtil.getParentOfType(access, PsiClass::class.java)
     while (aClass is PsiTypeParameter || (aClass is PsiAnonymousClass && PsiTreeUtil.isAncestor(aClass.argumentList, access, false))) {
         aClass = PsiTreeUtil.getParentOfType(aClass, PsiClass::class.java)
@@ -687,7 +694,8 @@ private fun accessingClass(access: PsiElement): PsiClass? {
     return aClass
 }
 
-private fun LiveArchRule.isEnabledBy(
+/** Whether the settings let the inspection evaluate [this] rule: the switch of its rule family is on. */
+internal fun LiveArchRule.isEnabledBy(
     settings: ArchUnitLensSettingsState,
 ): Boolean = when (this) {
     // The selector only narrows which classes are checked; the conditions decide which family a rule belongs to.

@@ -1,0 +1,393 @@
+package io.github.archunitlens.inspections
+
+import com.intellij.codeInspection.InspectionManager
+import com.intellij.codeInspection.ProblemsHolder
+import com.intellij.openapi.components.service
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ProjectFileIndex
+import com.intellij.psi.PsiAnonymousClass
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiElementVisitor
+import com.intellij.psi.PsiField
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiRecursiveElementWalkingVisitor
+import com.intellij.psi.PsiTypeParameter
+import com.intellij.util.concurrency.annotations.RequiresReadLock
+import io.github.archunitlens.rules.AnalyzeScope
+import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ClassConventionRule
+import io.github.archunitlens.rules.ConditionEvidence
+import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.FileRules
+import io.github.archunitlens.rules.LiveArchRule
+import io.github.archunitlens.rules.MemberConventionRule
+import io.github.archunitlens.rules.MemberSubjectKind
+import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.conditionEvidence
+import io.github.archunitlens.rules.evaluator.ClassHierarchySession
+import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.DeclarationAnnotationCache
+import io.github.archunitlens.rules.evaluator.EvaluationStep
+import io.github.archunitlens.rules.evaluator.EvaluationStepKind
+import io.github.archunitlens.rules.evaluator.EvaluationTrace
+import io.github.archunitlens.rules.evaluator.ImplicitMembers
+import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.StepVerdict
+import io.github.archunitlens.rules.isInJavaSourceRoot
+import io.github.archunitlens.rules.jvmBinaryName
+import io.github.archunitlens.rules.mayMatchPackage
+import io.github.archunitlens.settings.archUnitLensSettingsFor
+
+/** Whether the `ArchUnitLens` inspection evaluates a discovered rule on a file, and if not, why not. */
+internal sealed interface RuleApplicability {
+    /** The inspection evaluates [rule] on the file. */
+    data class Evaluated(val rule: LiveArchRule) : RuleApplicability
+
+    /** No test class that the plugin can see runs the rule, so it is not evaluated anywhere. */
+    data object ExecutionPathUnconfirmed : RuleApplicability
+
+    /** The [scope] of the test classes that run the rule does not include the package of the file. */
+    data class OutOfScope(val scope: AnalyzeScope) : RuleApplicability
+
+    /** The rule is metadata-only: [status] holds the reason it is not evaluated. */
+    data class NotEvaluated(val status: SupportStatus) : RuleApplicability
+
+    /** The package leaves of the selector [predicate] select no class of the package of the file. */
+    data class SelectorExcludesPackage(val predicate: PredicateExpr) : RuleApplicability
+
+    /**
+     * The package is in scope, but no test class that runs the rule imports the file: the file is not on the test
+     * runtime classpath of the module the test class runs in, or an import option of `@AnalyzeClasses` leaves it out.
+     */
+    data object NotImported : RuleApplicability
+
+    /** The settings turn off the rule family of the rule. */
+    data object FamilyDisabled : RuleApplicability
+}
+
+/** A discovered rule with its [applicability] to one file. */
+internal class RuleApplicabilityEntry(
+    val discovery: DiscoveredArchRule,
+    val applicability: RuleApplicability,
+)
+
+/** Whether the inspection runs on a file at all. */
+internal enum class FileEvaluationStatus {
+    /** The inspection evaluates the rules that apply to the file. */
+    EVALUATED,
+
+    /** The file is not under a Java source root, so the inspection reports nothing in it. */
+    NOT_IN_JAVA_SOURCE_ROOT,
+
+    /**
+     * The editor does not run the inspection on the file: the inspection profile turns it off for the file or the
+     * highlighting level of the file skips inspections.
+     */
+    INSPECTION_OFF,
+}
+
+/**
+ * Every discovered rule of the project with its applicability to one file of [packageName], the rules the inspection
+ * evaluates first, each group in discovery order. It holds no PSI besides the smart pointers of the discoveries.
+ */
+internal class FileRuleApplicability(
+    val packageName: String,
+    val status: FileEvaluationStatus,
+    val rules: List<RuleApplicabilityEntry>,
+)
+
+/** What the inspection does with a rule on a class or a member, as the explanation shows it. */
+internal sealed interface ExplanationOutcome {
+    /** The scope of the rule does not include the package. */
+    data object OutOfScope : ExplanationOutcome
+
+    /** The selector is definitely false: the rule does not apply, so it gives no warning. */
+    data object NotSelected : ExplanationOutcome
+
+    /** The selector cannot be decided, so the verdict is withheld and no warning is shown. */
+    data object SelectorUndecided : ExplanationOutcome
+
+    /** The condition cannot be decided, so the verdict is withheld and no warning is shown. */
+    data object ConditionUndecided : ExplanationOutcome
+
+    /** The selector selects the class or member and it satisfies the rule. */
+    data object Satisfied : ExplanationOutcome
+
+    /** The condition is violated with [violations] details, reported unless the warning is [suppressed]. */
+    data class Reported(val violations: Int, val suppressed: Boolean) : ExplanationOutcome
+
+    /**
+     * The condition is judged per access or dependency of the [evidence] kind: [warnings] are shown in the own code of
+     * the class, and [suppressed] more are suppressed.
+     */
+    data class ReportedPerAccess(
+        val evidence: ConditionEvidence,
+        val warnings: Int,
+        val suppressed: Int,
+    ) : ExplanationOutcome
+
+    /** The condition mixes leaves that nothing evaluates together; the inspection skips the rule. */
+    data object NotEvaluable : ExplanationOutcome
+}
+
+/** The steps and outcome of a class rule on one class. [negated] tells that the steps show the negated condition. */
+internal class ClassRuleExplanation(
+    val steps: List<EvaluationStep>,
+    val evidence: ConditionEvidence?,
+    val negated: Boolean,
+    val outcome: ExplanationOutcome,
+)
+
+/** The steps and outcome of a member rule on one member, named by [label]; [implicit] for a member without a declaration. */
+internal class MemberExplanation(
+    val label: String,
+    val implicit: Boolean,
+    val steps: List<EvaluationStep>,
+    val outcome: ExplanationOutcome,
+)
+
+/**
+ * One rule in an explanation: [classRule], or [subject] and [members], are set when the inspection evaluates the rule.
+ * [negativeMembers] tells that the member rule is a `noFields()`, `noMethods()`, or `noConstructors()` rule, whose
+ * condition is violated when it holds.
+ */
+internal class RuleExplanation(
+    val id: RuleId,
+    val applicability: RuleApplicability,
+    val classRule: ClassRuleExplanation? = null,
+    val subject: MemberSubjectKind? = null,
+    val members: List<MemberExplanation> = emptyList(),
+    val negativeMembers: Boolean = false,
+)
+
+/** Why the inspection reports or does not report each rule on the class [className] of [packageName]. Holds no PSI. */
+internal class ClassEvaluationExplanation(
+    val className: String,
+    val packageName: String,
+    val fileStatus: FileEvaluationStatus,
+    val rules: List<RuleExplanation>,
+)
+
+/**
+ * Explains the verdicts of the `ArchUnitLens` inspection on a class step by step. It reads the rules from the same
+ * lookup as the inspection and runs the same evaluation functions with an [EvaluationTrace], so the explanation cannot
+ * disagree with the editor. Code access and dependency rules are judged per access by the inspection visitor itself,
+ * restricted to the rule, and the explanation counts its warnings. Everything here needs a read action in smart mode.
+ */
+internal object EvaluationExplainer {
+    /** The applicability of every discovered rule to [file], as the inspection decides it. */
+    @RequiresReadLock
+    fun fileApplicability(project: Project, file: PsiJavaFile): FileRuleApplicability = applicability(project, file).first
+
+    /** The explanation of every discovered rule on [aClass]. */
+    @RequiresReadLock
+    fun explainClass(project: Project, aClass: PsiClass): ClassEvaluationExplanation {
+        val javaFile = aClass.containingFile as? PsiJavaFile
+        val className = classLabel(aClass)
+        if (javaFile == null) return ClassEvaluationExplanation(className, "", FileEvaluationStatus.NOT_IN_JAVA_SOURCE_ROOT, emptyList())
+        val (applicability, fileRules) = applicability(project, javaFile)
+        val packageName = javaFile.packageName
+        val context = ClassContext(project, javaFile, aClass, packageName, fileRules)
+        val rules = applicability.rules.map { entry ->
+            ProgressManager.checkCanceled()
+            when (val applies = entry.applicability) {
+                is RuleApplicability.Evaluated -> when (val rule = applies.rule) {
+                    is ClassConventionRule -> RuleExplanation(entry.discovery.id, applies, classRule = context.explain(rule))
+                    is MemberConventionRule -> RuleExplanation(
+                        entry.discovery.id,
+                        applies,
+                        subject = rule.subject,
+                        members = context.explain(rule),
+                        negativeMembers = rule.polarity == RulePolarity.NEGATIVE,
+                    )
+                }
+                else -> RuleExplanation(entry.discovery.id, applies)
+            }
+        }
+        return ClassEvaluationExplanation(className, packageName, applicability.status, rules)
+    }
+
+    private fun applicability(project: Project, file: PsiJavaFile): Pair<FileRuleApplicability, FileRules?> {
+        val packageName = file.packageName
+        val virtualFile = file.virtualFile
+        if (virtualFile == null || !ProjectFileIndex.getInstance(project).isInJavaSourceRoot(virtualFile)) {
+            return FileRuleApplicability(packageName, FileEvaluationStatus.NOT_IN_JAVA_SOURCE_ROOT, emptyList()) to null
+        }
+        if (!isInspectedByEditor(project, file, ArchUnitLensInspection().shortName)) {
+            return FileRuleApplicability(packageName, FileEvaluationStatus.INSPECTION_OFF, emptyList()) to null
+        }
+        val service = project.service<ArchRuleProjectService>()
+        val fileRules = service.fileRules(virtualFile, packageName)
+        val imported = fileRules.discoveries.toHashSet()
+        val settings = archUnitLensSettingsFor(project)
+        val entries = service.discoveries().map { discovery ->
+            val rule = discovery.liveRule
+            val applicability = when {
+                discovery.executionPathUnconfirmed -> RuleApplicability.ExecutionPathUnconfirmed
+                !(rule?.analyzeScope ?: discovery.descriptor.scope).includes(packageName) ->
+                    RuleApplicability.OutOfScope(rule?.analyzeScope ?: discovery.descriptor.scope)
+                rule == null -> RuleApplicability.NotEvaluated(discovery.descriptor.supportStatus)
+                rule is ClassConventionRule && !rule.predicate.mayMatchPackage(packageName) ->
+                    RuleApplicability.SelectorExcludesPackage(rule.predicate)
+                discovery !in imported -> RuleApplicability.NotImported
+                !rule.isEnabledBy(settings) -> RuleApplicability.FamilyDisabled
+                else -> RuleApplicability.Evaluated(rule)
+            }
+            RuleApplicabilityEntry(discovery, applicability)
+        }
+        val (evaluated, skipped) = entries.partition { it.applicability is RuleApplicability.Evaluated }
+        return FileRuleApplicability(packageName, FileEvaluationStatus.EVALUATED, evaluated + skipped) to fileRules
+    }
+
+    private fun classLabel(aClass: PsiClass): String = aClass.jvmBinaryName
+        ?: aClass.qualifiedName
+        ?: (aClass as? PsiAnonymousClass)?.let { "new ${it.baseClassType.presentableText}() { ... }" }
+        ?: aClass.name
+        ?: ""
+
+    /** One class of an explanation, with what its rules share: the file's rules, the inspection, and per-pass caches. */
+    private class ClassContext(
+        private val project: Project,
+        private val file: PsiJavaFile,
+        private val aClass: PsiClass,
+        private val packageName: String,
+        private val fileRules: FileRules?,
+    ) {
+        private val inspection = ArchUnitLensInspection()
+        private val session = ClassHierarchySession()
+        private val annotations = DeclarationAnnotationCache()
+
+        fun explain(rule: ClassConventionRule): ClassRuleExplanation {
+            val trace = EvaluationTrace()
+            val imports = fileRules?.importedClasses(rule) ?: return ClassRuleExplanation(emptyList(), null, false, ExplanationOutcome.NotEvaluable)
+            val evidence = rule.conditionEvidence
+            val selected = ClassSubjectEvaluator.matches(rule, aClass, packageName, session, imports, trace)
+            val outcome = when {
+                !selected -> unselectedOutcome(trace.steps)
+                evidence == null -> ExplanationOutcome.NotEvaluable
+                evidence == ConditionEvidence.DECLARATION -> {
+                    val violations = ClassSubjectEvaluator.violations(rule, aClass, packageName, session, imports, trace)
+                    conditionOutcome(violations.size, trace.steps.conditionVerdict(), classAnchor())
+                }
+                else -> perAccessOutcome(rule, evidence)
+            }
+            return ClassRuleExplanation(trace.steps, evidence, rule.polarity == RulePolarity.NEGATIVE, outcome)
+        }
+
+        fun explain(rule: MemberConventionRule): List<MemberExplanation> = membersOf(rule.subject).map { member ->
+            ProgressManager.checkCanceled()
+            val trace = EvaluationTrace()
+            val selected = MemberSubjectEvaluator.matches(
+                rule,
+                member.member,
+                packageName,
+                { declaringClass, classPackageName, predicate ->
+                    ClassSubjectEvaluator.matchesPredicate(declaringClass, classPackageName, predicate, session, trace)
+                },
+                annotations,
+                trace,
+            )
+            val outcome = if (selected) {
+                val violations = MemberSubjectEvaluator.violations(rule, member.member, annotations, trace)
+                conditionOutcome(violations.size, trace.steps.conditionVerdict(), member.anchor)
+            } else {
+                unselectedOutcome(trace.steps)
+            }
+            MemberExplanation(member.label, member.implicit, trace.steps, outcome)
+        }
+
+        private fun unselectedOutcome(steps: List<EvaluationStep>): ExplanationOutcome = when {
+            steps.any { it.kind is EvaluationStepKind.Scope && it.verdict != StepVerdict.TRUE } -> ExplanationOutcome.OutOfScope
+            steps.last().verdict == StepVerdict.UNKNOWN -> ExplanationOutcome.SelectorUndecided
+            else -> ExplanationOutcome.NotSelected
+        }
+
+        private fun conditionOutcome(
+            violations: Int,
+            conditionVerdict: StepVerdict,
+            anchor: PsiElement,
+        ): ExplanationOutcome = when {
+            violations > 0 -> ExplanationOutcome.Reported(violations, inspection.isSuppressedFor(anchor))
+            conditionVerdict == StepVerdict.UNKNOWN -> ExplanationOutcome.ConditionUndecided
+            else -> ExplanationOutcome.Satisfied
+        }
+
+        private fun classAnchor(): PsiElement = (aClass as? PsiAnonymousClass)?.let(ImplicitMembers::anonymousClassAnchor)
+            ?: aClass.nameIdentifier
+            ?: aClass
+
+        /**
+         * Runs the inspection visitor on the file for [rule] only and counts the warnings in the own code of the class,
+         * where the inspection judges [rule] access by access or dependency by dependency.
+         */
+        private fun perAccessOutcome(rule: ClassConventionRule, evidence: ConditionEvidence): ExplanationOutcome {
+            val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
+            val visitor = inspection.buildVisitor(holder, ClassHierarchySession(), ruleFilter = { it == rule })
+            if (visitor !== PsiElementVisitor.EMPTY_VISITOR) {
+                file.accept(
+                    object : PsiRecursiveElementWalkingVisitor() {
+                        override fun visitElement(element: PsiElement) {
+                            ProgressManager.checkCanceled()
+                            element.accept(visitor)
+                            super.visitElement(element)
+                        }
+                    },
+                )
+            }
+            val anchors = holder.results.mapNotNull { it.psiElement }.filter { accessingClass(it) == aClass }
+            val suppressed = anchors.count { inspection.isSuppressedFor(it) }
+            return ExplanationOutcome.ReportedPerAccess(evidence, anchors.size - suppressed, suppressed)
+        }
+
+        /** The members the inspection visits in the class, declared ones first, then the members the language mandates. */
+        private fun membersOf(subject: MemberSubjectKind): List<ExplainedMember> {
+            if (aClass is PsiTypeParameter) return emptyList()
+            val declared: List<PsiMember> = when (subject) {
+                MemberSubjectKind.Fields -> aClass.fields.toList()
+                MemberSubjectKind.Methods -> aClass.methods.filterNot(PsiMethod::isConstructor)
+                MemberSubjectKind.Constructors -> aClass.constructors.toList()
+            }
+            val implicit = ImplicitMembers.of(aClass).filter { it.member.isOf(subject) }
+            return declared.filter { it.isPhysical && it.containingClass == aClass }.map { member ->
+                ExplainedMember(member, memberLabel(member), member.nameAnchor(), implicit = false)
+            } + implicit.map { ExplainedMember(it.member, it.signature, it.anchor, implicit = true) }
+        }
+    }
+}
+
+private class ExplainedMember(
+    val member: PsiMember,
+    val label: String,
+    val anchor: PsiElement,
+    val implicit: Boolean,
+)
+
+private fun PsiMember.isOf(subject: MemberSubjectKind): Boolean = when (subject) {
+    MemberSubjectKind.Fields -> this is PsiField
+    MemberSubjectKind.Methods -> this is PsiMethod && !isConstructor
+    MemberSubjectKind.Constructors -> this is PsiMethod && isConstructor
+}
+
+/** The verdict of the condition, the last condition step; unknown when the condition was not evaluated. */
+private fun List<EvaluationStep>.conditionVerdict(): StepVerdict = lastOrNull {
+    it.kind is EvaluationStepKind.ClassCondition || it.kind is EvaluationStepKind.MemberCondition
+}?.verdict ?: StepVerdict.UNKNOWN
+
+/** The element a warning on this declared member is reported on, as the inspection does. */
+private fun PsiMember.nameAnchor(): PsiElement = when (this) {
+    is PsiField -> nameIdentifier
+    is PsiMethod -> nameIdentifier ?: this
+    else -> this
+}
+
+private fun memberLabel(member: PsiMember): String = when (member) {
+    is PsiMethod -> "${member.name}(${member.parameterList.parameters.joinToString { it.type.presentableText }})"
+    else -> member.name.orEmpty()
+}

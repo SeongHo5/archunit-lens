@@ -1,0 +1,43 @@
+package com.example.rules;
+
+import com.example.app.Base;
+import com.example.app.Service;
+import com.example.legacy.Legacy;
+import com.tngtech.archunit.junit.AnalyzeClasses;
+import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchRule;
+
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
+
+@AnalyzeClasses(packages = "com.example")
+class ArchitectureRules {
+    @ArchTest
+    static final ArchRule services_end_with_Service = classes().that().areAnnotatedWith(Service.class)
+            .should().haveSimpleNameEndingWith("Service");
+
+    @ArchTest
+    static final ArchRule entities_extend_Base = classes().that().haveSimpleNameEndingWith("Entity")
+            .should().beAssignableTo(Base.class);
+
+    @ArchTest
+    static final ArchRule web_classes_are_public = classes().that().resideInAPackage("..web..")
+            .should().bePublic();
+
+    @ArchTest
+    static final ArchRule order_must_not_call_legacy = noClasses().that().resideInAPackage("..order..")
+            .should().callMethod(Legacy.class, "call");
+
+    @ArchTest
+    static final ArchRule order_must_not_depend_on_legacy = noClasses().that().resideInAPackage("..order..")
+            .should().dependOnClassesThat().resideInAPackage("..legacy..");
+
+    @ArchTest
+    static final ArchRule order_fields_are_not_final = noFields().that().areDeclaredInClassesThat().resideInAPackage("..order..")
+            .should().beFinal();
+
+    @ArchTest
+    static void method_rule(Object classes) {
+    }
+}
