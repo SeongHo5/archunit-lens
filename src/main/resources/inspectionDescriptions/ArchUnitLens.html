@@ -50,9 +50,11 @@ declaration, whose target is not accessible, or that use an instance member from
 because ArchUnit does not see them. Neither does code that javac removes for a constant condition, for package dependency
 bans and exact access rules alike: the <code>if</code> branch and the <code>?:</code> operand that a constant condition
 does not select, and the right operand of <code>&amp;&amp;</code> after a constant <code>false</code> and of
-<code>||</code> after a constant <code>true</code>. A condition that is not a constant expression keeps the warning, also
-where javac's code generator skips code after a constant operand of it, such as the body of
-<code>if (call() &amp;&amp; DEBUG)</code>.
+<code>||</code> after a constant <code>true</code>. The same holds where javac's code generator skips code after a constant
+operand of a condition that is not a constant expression, such as the body of <code>if (call() &amp;&amp; DEBUG)</code>, the
+operand after <code>call() &amp;&amp; false</code>, and the body and update of a <code>while</code> or <code>for</code> loop with such
+a condition; the operands before the constant still warn. Any other condition that is not a constant expression keeps the
+warning.
 </p>
 <p>
 Class selectors and conditions on the simple name (<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>,
