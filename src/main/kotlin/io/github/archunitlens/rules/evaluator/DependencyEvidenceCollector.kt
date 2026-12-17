@@ -25,6 +25,7 @@ import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiMethodReferenceExpression
+import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiPackageStatement
@@ -68,10 +69,11 @@ private const val ITERATOR = "java.util.Iterator"
  * compiles ([ExactCodeAccessEvaluator.constructedClass], [ExactCodeAccessEvaluator.calledMethod],
  * [ExactCodeAccessEvaluator.accessedField]), `instanceof` checks, and class literals, plus the calls javac
  * generates without a written owner: `close()` of try-with-resources, `iterator()` of an enhanced `for`, `ordinal()`
- * of an enum `switch`, and the accessors of a record pattern. Anything else that names a type, such as an import,
- * Javadoc, a local variable type, a cast, a type argument in code, or an array creation, leaves no dependency. The type
- * of a `catch` clause, which only ArchUnit 1.5.0 and later read ([CatchClauseDependencies]), comes as
- * [DependencyCategory.CATCH_CLAUSE] for the caller to count or drop by the ArchUnit version.
+ * of an enum `switch`, and the accessors of a record pattern. A method that overrides a method with another erased
+ * signature contributes the signature of the bridge method javac generates for it. Anything else that names a type,
+ * such as an import, Javadoc, a local variable type, a cast, a type argument in code, or an array creation, leaves no
+ * dependency. The type of a `catch` clause, which only ArchUnit 1.5.0 and later read ([CatchClauseDependencies]), comes
+ * as [DependencyCategory.CATCH_CLAUSE] for the caller to count or drop by the ArchUnit version.
  *
  * A dependency of a class on itself is dropped, as ArchUnit does, and so is every target without a stable binary
  * name or that does not resolve. Each element is resolved at most once per visit.
@@ -125,6 +127,7 @@ internal class DependencyEvidenceCollector(
         }
         typeParameterBounds(origin, method)
         annotations(origin, method)
+        bridgeMethods(origin, method)
     }
 
     override fun visitPackageStatement(statement: PsiPackageStatement) {
@@ -285,6 +288,10 @@ internal class DependencyEvidenceCollector(
      * through a switch map in a synthetic class. A `null` or pattern label, or a selector whose type is a type
      * variable bounded by the enum, makes it a pattern `switch`, which passes the selector to an `invokedynamic`
      * instead.
+     *
+     * The switch map class (`Outer$1`, numbered after the anonymous classes of the top-level class `Outer`) calls
+     * `values()` and `ordinal()` of the enum as well. It has no source of its own and resides in the package of the
+     * class that holds the `switch`, so the warning on the selector stands for both classes.
      */
     private fun enumSwitch(block: PsiSwitchBlock) {
         val selector = block.expression ?: return
@@ -295,6 +302,33 @@ internal class DependencyEvidenceCollector(
         if (labels.any { it !is PsiReferenceExpression }) return
         val origin = block.codeOrigin() ?: return
         classTarget(enumClass)?.let { emit(origin, it, DependencyCategory.METHOD_CALL, selector) }
+    }
+
+    /**
+     * The bridge methods javac (`TransTypes.addBridgeIfNeeded`) writes into the class of [method]: one for every
+     * method that [method] overrides, directly or further up, whose erased parameter or return types differ from
+     * those of [method]. A bridge takes the erased parameter types, returns the erased return type, and throws the
+     * erased exception types of the overridden method as it is declared, so a type parameter becomes its bound; its
+     * call of [method] has the class itself as owner. The dependencies are reported on the name of [method]. A
+     * signature with a type that does not resolve gives no bridge.
+     */
+    private fun bridgeMethods(origin: PsiClass, method: PsiMethod) {
+        if (method.isConstructor || method.hasModifierProperty(PsiModifier.STATIC) || method.hasModifierProperty(PsiModifier.PRIVATE)) return
+        // Without a written supertype, a class overrides only methods of Object, Enum, or Record, none of them generic.
+        if (origin !is PsiAnonymousClass && origin.extendsList?.referenceElements.isNullOrEmpty() && origin.implementsList?.referenceElements.isNullOrEmpty()) return
+        val anchor = method.nameIdentifier ?: return
+        val overriddenMethods = overriddenMethods(method).ifEmpty { return }
+        val descriptors = hashSetOf(method.erasedDescriptor() ?: return)
+        overriddenMethods.forEach { overridden ->
+            if (!descriptors.add(overridden.erasedDescriptor() ?: return@forEach)) return@forEach
+            overridden.parameterList.parameters.forEach { parameter ->
+                erasedTargets(parameter.type).forEach { emit(origin, it, DependencyCategory.PARAMETER_TYPE, anchor) }
+            }
+            overridden.returnType?.let { type -> erasedTargets(type).forEach { emit(origin, it, DependencyCategory.RETURN_TYPE, anchor) } }
+            overridden.throwsList.referencedTypes.forEach { type ->
+                erasedTargets(type).forEach { emit(origin, it, DependencyCategory.THROWS_CLAUSE, anchor) }
+            }
+        }
     }
 
     private fun typeCheck(context: PsiElement, typeElement: PsiTypeElement) {
@@ -524,6 +558,32 @@ private fun PsiPattern.recordComponentPatterns(): List<PsiPattern> = children.fi
  */
 private fun PsiElement.isInAnnotationValue(): Boolean = PsiTreeUtil.getParentOfType(this, true, PsiAnnotation::class.java, PsiMember::class.java)
     .let { it is PsiAnnotation || it is PsiAnnotationMethod }
+
+/** Every method that [method] overrides, directly or through the methods it overrides, each once. */
+private fun overriddenMethods(method: PsiMethod): Collection<PsiMethod> {
+    val overridden = LinkedHashSet<PsiMethod>()
+    val pending = ArrayDeque(method.hierarchicalMethodSignature.superSignatures)
+    while (pending.isNotEmpty()) {
+        val signature = pending.removeFirst()
+        if (overridden.add(signature.method)) pending.addAll(signature.superSignatures)
+    }
+    return overridden
+}
+
+/**
+ * The erased parameter types followed by the erased return type of [this] as declared, as the binary names of a
+ * descriptor, or `null` when a type does not resolve or is a local or anonymous class.
+ */
+private fun PsiMethod.erasedDescriptor(): List<String>? {
+    val types = parameterList.parameters.map { it.type } + (returnType ?: return null)
+    return types.map { type -> erasedTypeName(TypeConversionUtil.erasure(type) ?: return null) ?: return null }
+}
+
+private fun erasedTypeName(erased: PsiType): String? = when (erased) {
+    is PsiPrimitiveType -> erased.canonicalText
+    is PsiArrayType -> erasedTypeName(erased.componentType)?.let { "$it[]" }
+    else -> PsiUtil.resolveClassInClassTypeOnly(erased)?.jvmBinaryName
+}
 
 private fun classTarget(psiClass: PsiClass?): DependencyTarget? {
     val name = psiClass?.jvmBinaryName ?: return null
