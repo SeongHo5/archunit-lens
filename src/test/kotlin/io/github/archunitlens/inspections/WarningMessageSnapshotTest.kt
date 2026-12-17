@@ -112,6 +112,20 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
         )
     }
 
+    /** The implicit `super()` of a class without a constructor (#139) is reported on its name in the same structure. */
+    fun testImplicitSuperCallNamesTheRequirementAndTheCalledConstructor() {
+        assertWarnings(
+            "com/example/client/Child.java",
+            "package com.example.client;\n\npublic class Child extends com.example.util.Util {}\n",
+            Warning(
+                "Child",
+                "ArchUnit rule 'MessageRules.no_new_Util': no classes should 'callConstructor(com.example.util.Util())'",
+                "Calls constructor 'com.example.util.Util()'",
+                fixes = listOf("Go to ArchUnit rule 'MessageRules.no_new_Util'"),
+            ),
+        )
+    }
+
     fun testDependencyBansNameTheRequirementAndTheDependency() {
         assertWarnings(
             "com/example/domain/Account.java",
