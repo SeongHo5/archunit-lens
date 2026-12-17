@@ -35,8 +35,9 @@ sealed interface ArchTestSource {
 }
 
 /**
- * Source PSI for one `@ArchTest static final ArchRule` field whose initializer is a method call chain, the only
- * declaration shape that the conservative parser evaluates.
+ * Source PSI for one `@ArchTest static final ArchRule` field whose initializer is a method call chain or a reference to
+ * a predefined rule of ArchUnit ([PredefinedRuleCatalog]), the only declaration shapes that the conservative parser
+ * evaluates.
  */
 data class ArchRuleSource(
     override val id: RuleId,

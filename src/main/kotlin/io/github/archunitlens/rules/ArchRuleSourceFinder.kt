@@ -37,8 +37,9 @@ object ArchRuleSourceFinder {
      * as a meta-annotation, in source order. A member of an `@ArchIgnore`d class is returned with
      * [ArchTestSource.declaringClassIgnored], because a test class that inherits or includes it still runs it.
      *
-     * Only a `static final` field declared as `ArchRule` whose initializer is a method call chain becomes an
-     * [ArchRuleSource]; every other shape becomes an [UnsupportedArchTestSource]. Those are reported only when the
+     * Only a `static final` field declared as `ArchRule` whose initializer is a method call chain or a reference to a
+     * predefined rule of ArchUnit ([PredefinedRuleCatalog]) becomes an [ArchRuleSource]; every other shape becomes an
+     * [UnsupportedArchTestSource]. Those are reported only when the
      * annotation resolves to ArchUnit's `@ArchTest`, so an unresolved or unrelated annotation adds nothing beyond the
      * evaluable fields it was always read from. [scanFile] also counts the members that this leaves out.
      */
@@ -121,7 +122,8 @@ object ArchRuleSourceFinder {
         if (initializer == null) return UnsupportedDeclarationShape.NO_INITIALIZER
         return when (PsiUtil.skipParenthesizedExprDown(initializer)) {
             is PsiTypeCastExpression, is PsiConditionalExpression -> UnsupportedDeclarationShape.WRAPPED_INITIALIZER
-            is PsiReferenceExpression -> UnsupportedDeclarationShape.REFERENCE_INITIALIZER
+            // A predefined rule of ArchUnit is read like a call chain; the parser decides whether it is evaluated.
+            is PsiReferenceExpression -> UnsupportedDeclarationShape.REFERENCE_INITIALIZER.takeUnless { PredefinedRuleCatalog.isPredefinedRule(initializer) }
             else -> UnsupportedDeclarationShape.OTHER_INITIALIZER.takeIf { RawCallExtractor.callsWithSource(initializer).isEmpty() }
         }
     }
