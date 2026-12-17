@@ -117,9 +117,10 @@ internal object RuleFileStatus {
      * Returns the call in [field]'s rule chain that caused [reason], or null when the reason names no call (for example
      * the catch-all [UnsupportedReason.UnsupportedOrAmbiguousRuleChain]) or no single call can be identified.
      *
-     * Candidates are the chain calls whose method name is the reason's method name. A candidate that reproduces the
-     * reason by itself ([ArchRuleParser.callOwnReasons]) is preferred, so an earlier valid call with the same name is
-     * never chosen. Reasons that the parser derives from resolved constants are matched by the argument they name
+     * An [UnsupportedReason.UnsupportedCall] names the call by its index in the chain, which must still have that name.
+     * For the argument reasons, candidates are the chain calls whose method name is the reason's method name. A
+     * candidate that reproduces the reason by itself ([ArchRuleParser.callOwnReasons]) is preferred, so an earlier
+     * valid call with the same name is never chosen. Reasons that the parser derives from resolved constants are matched by the argument they name
      * instead: a non-literal argument, or an argument that spells the unresolved symbol.
      * When more than one candidate matches, nothing is returned.
      */
@@ -128,13 +129,18 @@ internal object RuleFileStatus {
         field: PsiField,
         reason: UnsupportedReason,
     ): PsiMethodCallExpression? {
+        val initializer = field.initializer ?: return null
+        if (reason is UnsupportedReason.UnsupportedCall) {
+            return RawCallExtractor.callsWithSource(initializer).getOrNull(reason.callIndex)
+                ?.takeIf { (call, _) -> call.name == reason.methodName }
+                ?.second
+        }
         val methodName = when (reason) {
             is UnsupportedReason.InvalidArity -> reason.methodName
             is UnsupportedReason.UnsupportedArgument -> reason.methodName
             is UnsupportedReason.UnresolvedSymbol -> reason.methodName
             else -> return null
         }
-        val initializer = field.initializer ?: return null
         val candidates = RawCallExtractor.callsWithSource(initializer).filter { (call, _) -> call.name == methodName }
         val reproducing = candidates.filter { (call, _) -> reason in ArchRuleParser.callOwnReasons(call) }
         val matching = reproducing.ifEmpty { candidates.filter { (call, _) -> call.namesArgumentOf(reason) } }

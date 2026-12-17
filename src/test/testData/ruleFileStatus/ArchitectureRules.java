@@ -46,7 +46,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
             .should().haveSimpleNameEndingWith("Service");
 
     @ArchTest
-    static final ArchRule catch_all = classes().because("x").as("y");
+    static final ArchRule incomplete_chain = classes().because("x").as("y");
 
     private static String INFRA = "..infrastructure..";
 

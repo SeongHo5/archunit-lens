@@ -59,27 +59,43 @@ internal data class CodeAccessTarget(
 )
 
 /**
- * Reads the arguments of one call as a [DslArguments] kind describes them. Each function returns `null` when the value
- * is not statically known or not supported at that position, which keeps the rule metadata-only.
+ * What a [DslArgumentReader] read from the arguments of one call: the [Value], or the [Rejected] reason that keeps the
+ * rule metadata-only and names the call, the argument, and why it is not read.
+ */
+internal sealed interface DslRead<out V> {
+    data class Value<out V>(val value: V) : DslRead<V>
+
+    data class Rejected(val reason: UnsupportedReason) : DslRead<Nothing>
+}
+
+internal inline fun <V, R> DslRead<V>.map(transform: (V) -> R): DslRead<R> = when (this) {
+    is DslRead.Value -> DslRead.Value(transform(value))
+    is DslRead.Rejected -> this
+}
+
+/**
+ * Reads the arguments of one call as a [DslArguments] kind describes them. Each function returns the reason as
+ * [DslRead.Rejected] when the value is not statically known or not supported at that position, which keeps the rule
+ * metadata-only; the reader is the single place where an argument of a row fails.
  */
 internal interface DslArgumentReader {
-    fun text(): String?
+    fun text(): DslRead<String>
 
-    fun regex(): String?
+    fun regex(): DslRead<String>
 
-    fun typeName(lookup: TypeLookup): String?
+    fun typeName(lookup: TypeLookup): DslRead<String>
 
-    fun packageIdentifiers(single: Boolean): List<String>?
+    fun packageIdentifiers(single: Boolean): DslRead<List<String>>
 
-    fun javaModifier(): ClassModifier?
+    fun javaModifier(): DslRead<ClassModifier>
 
-    fun ownerAndName(): CodeAccessTarget?
+    fun ownerAndName(): DslRead<CodeAccessTarget>
 
-    fun methodTarget(): CodeAccessTarget?
+    fun methodTarget(): DslRead<CodeAccessTarget>
 
-    fun constructorTarget(): CodeAccessTarget?
+    fun constructorTarget(): DslRead<CodeAccessTarget>
 
-    fun parameterTypes(): List<String>?
+    fun parameterTypes(): DslRead<List<String>>
 }
 
 /**
@@ -87,10 +103,10 @@ internal interface DslArgumentReader {
  * into the value [V] that a row converts into its IR node.
  */
 internal sealed class DslArguments<V : Any>(val check: DslArgumentCheck) {
-    abstract fun read(reader: DslArgumentReader): V?
+    abstract fun read(reader: DslArgumentReader): DslRead<V>
 
     data object None : DslArguments<Unit>(DslArgumentCheck.NONE) {
-        override fun read(reader: DslArgumentReader) = Unit
+        override fun read(reader: DslArgumentReader) = DslRead.Value(Unit)
     }
 
     data object Text : DslArguments<String>(DslArgumentCheck.TEXT) {
@@ -165,8 +181,8 @@ internal class DslLeaf<V : Any, out T>(
         require(subjects.containsAll(subjectForms.keys)) { "$name has a subject form for a subject it does not list" }
     }
 
-    /** The IR node of a call of this method at a class position, or `null` when [reader] cannot read its arguments. */
-    fun convert(reader: DslArgumentReader): T? = arguments.read(reader)?.let(build)
+    /** The IR node of a call of this method at a class position, or why [reader] cannot read its arguments. */
+    fun convert(reader: DslArgumentReader): DslRead<T> = arguments.read(reader).map(build)
 
     /** The rule polarities in which a rule of [subject] takes this row at its member position; empty when none does. */
     fun polaritiesOf(subject: MemberSubjectKind): Set<RulePolarity> = if (subject in subjects) {
@@ -176,18 +192,13 @@ internal class DslLeaf<V : Any, out T>(
     }
 
     /**
-     * The IR node of a call of this method in a member rule of [subject] and [polarity], or `null` when such a rule does
-     * not take the row or [reader] cannot read its arguments.
+     * The IR node of a call of this method in a member rule of [subject], or why [reader] cannot read its arguments.
+     * The caller checks first that a rule of [subject] and its polarity takes the row ([polaritiesOf]).
      */
     fun convert(
         subject: MemberSubjectKind,
-        polarity: RulePolarity,
         reader: DslArgumentReader,
-    ): T? {
-        if (polarity !in polaritiesOf(subject)) return null
-        val value = arguments.read(reader) ?: return null
-        return (subjectForms[subject]?.build ?: build)(value)
-    }
+    ): DslRead<T> = arguments.read(reader).map(subjectForms[subject]?.build ?: build)
 }
 
 /**

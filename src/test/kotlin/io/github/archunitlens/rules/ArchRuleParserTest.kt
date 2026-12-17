@@ -695,7 +695,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
 
         assertNull(discovered.liveRule)
-        assertEquals(UnsupportedReason.UnsupportedOrAmbiguousRuleChain, discovered.unsupportedReason())
+        assertEquals(UnsupportedReason.UnsupportedCall("areAnnotatedWith", 3, UnsupportedCallKind.UNSUPPORTED_COMBINATION), discovered.unsupportedReason())
     }
 
     fun testClassPredicatesRequireExplicitThatSelector() {
@@ -710,7 +710,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             exactRule("classes().areNotEnums().should().beEnums()", "classes"),
         )
         assertNull(selectorless.liveRule)
-        assertEquals(UnsupportedReason.UnsupportedOrAmbiguousRuleChain, selectorless.unsupportedReason())
+        assertEquals(UnsupportedReason.UnsupportedCall("areNotEnums", 1, UnsupportedCallKind.UNSUPPORTED_AT_POSITION), selectorless.unsupportedReason())
     }
 
     fun testParsesQueryMapperInterfaceNamingSubset() {
@@ -844,8 +844,8 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         }
 
         mapOf(
-            "fields" to UnsupportedReason.CustomOrMetaAnnotationPredicates,
-            "constructors" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+            "fields" to UnsupportedReason.UnsupportedEntryPoint("fields"),
+            "constructors" to UnsupportedReason.UnsupportedCall("notBeMetaAnnotatedWith", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
         ).forEach { (entryPoint, reason) ->
             val discovery = discoverSingleRule(exactRule("$entryPoint().should().notBeMetaAnnotatedWith(com.example.Proxy.class)", entryPoint))
             assertNull(entryPoint, discovery.liveRule)
@@ -916,22 +916,27 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             assertEquals(chain, RulePolarity.NEGATIVE, rule.polarity)
         }
 
+        // The blocking call is the first condition call that a negative class rule does not take, at its own index.
         listOf(
-            "beAssignableTo(com.example.QueryMapper.class)",
-            "resideInAPackage(\"..domain..\")",
-            "haveSimpleNameEndingWith(\"Service\")",
-            "beInterfaces()",
-            "implement(com.example.QueryMapper.class)",
-            "notBeAnnotatedWith(com.example.Service.class)",
-            "beMetaAnnotatedWith(com.example.Service.class)",
-            "beAnnotatedWith(com.example.Service.class).andShould().beInterfaces()",
-            "beAnnotatedWith(com.example.Service.class).orShould().beAnnotatedWith(org.springframework.stereotype.Service.class)",
-        ).forEach { condition ->
-            listOf("noClasses()", "noClasses().that().areNotEnums()").forEach { selector ->
+            "beAssignableTo(com.example.QueryMapper.class)" to ("beAssignableTo" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
+            "resideInAPackage(\"..domain..\")" to ("resideInAPackage" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
+            "haveSimpleNameEndingWith(\"Service\")" to ("haveSimpleNameEndingWith" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
+            "beInterfaces()" to ("beInterfaces" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
+            "implement(com.example.QueryMapper.class)" to ("implement" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
+            "notBeAnnotatedWith(com.example.Service.class)" to ("notBeAnnotatedWith" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
+            "beMetaAnnotatedWith(com.example.Service.class)" to ("beMetaAnnotatedWith" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
+            "beAnnotatedWith(com.example.Service.class).andShould().beInterfaces()" to
+                ("andShould" to UnsupportedCallKind.UNSUPPORTED_COMBINATION),
+            "beAnnotatedWith(com.example.Service.class).orShould().beAnnotatedWith(org.springframework.stereotype.Service.class)" to
+                ("orShould" to UnsupportedCallKind.UNSUPPORTED_COMBINATION),
+        ).forEach { (condition, cause) ->
+            listOf("noClasses()" to 2, "noClasses().that().areNotEnums()" to 4).forEach { (selector, conditionIndex) ->
                 val chain = "$selector.should().$condition"
                 val discovery = discoverSingleRule(exactRule(chain, "noClasses"))
+                val (name, kind) = cause
+                val index = if (name == "andShould" || name == "orShould") conditionIndex + 1 else conditionIndex
                 assertNull(chain, discovery.liveRule)
-                assertEquals(chain, UnsupportedReason.UnsupportedOrAmbiguousRuleChain, discovery.unsupportedReason())
+                assertEquals(chain, UnsupportedReason.UnsupportedCall(name, index, kind), discovery.unsupportedReason())
             }
         }
     }
@@ -1367,16 +1372,18 @@ class ArchRuleParserTest : BasePlatformTestCase() {
     }
 
     fun testDanglingClassPredicateTokensStayMetadataOnly() {
-        val malformedRules = listOf(
-            "classes().that().should().beEnums()",
-            "classes().that().resideInAPackage(\"..service..\").and().should().beEnums()",
-            "classes().that().resideInAPackage(\"..service..\").or().should().beEnums()",
+        val malformedRules = mapOf(
+            "classes().that().should().beEnums()" to UnsupportedReason.UnsupportedCall("that", 1, UnsupportedCallKind.INCOMPLETE_CHAIN),
+            "classes().that().resideInAPackage(\"..service..\").and().should().beEnums()" to
+                UnsupportedReason.UnsupportedCall("and", 3, UnsupportedCallKind.INCOMPLETE_CHAIN),
+            "classes().that().resideInAPackage(\"..service..\").or().should().beEnums()" to
+                UnsupportedReason.UnsupportedCall("or", 3, UnsupportedCallKind.INCOMPLETE_CHAIN),
         )
 
-        malformedRules.forEach { initializer ->
+        malformedRules.forEach { (initializer, reason) ->
             val discovered = discoverSingleRule(exactRule(initializer, "classes"))
             assertNull(discovered.liveRule)
-            assertEquals(initializer, UnsupportedReason.UnsupportedOrAmbiguousRuleChain, discovered.unsupportedReason())
+            assertEquals(initializer, reason, discovered.unsupportedReason())
         }
     }
 
@@ -1598,13 +1605,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                     "unsupported-leaf-mixed-in",
                     "noClasses().that().resideInAPackage(\"..domain..\").and().belongToAnyOf(com.example.acc.Base.class).$callBase",
                     "noClasses",
-                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                    UnsupportedReason.UnsupportedCall("belongToAnyOf", 4, UnsupportedCallKind.UNKNOWN_METHOD),
                 ),
                 ReasonCase(
                     "unsupported-leaf-alone",
                     "noClasses().that().doNotBelongToAnyOf(com.example.acc.Base.class).$callBase",
                     "noClasses",
-                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                    UnsupportedReason.UnsupportedCall("doNotBelongToAnyOf", 2, UnsupportedCallKind.UNKNOWN_METHOD),
                 ),
                 ReasonCase(
                     "invalid-package-identifier",
@@ -1632,13 +1639,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                     "dangling-operator",
                     "noClasses().that().resideInAPackage(\"..domain..\").and().$callBase",
                     "noClasses",
-                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                    UnsupportedReason.UnsupportedCall("and", 3, UnsupportedCallKind.INCOMPLETE_CHAIN),
                 ),
                 ReasonCase(
                     "positive-form-with-selector",
                     "classes().that().resideInAPackage(\"..domain..\").$callBase",
                     "classes",
-                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                    UnsupportedReason.UnsupportedCall("callMethod", 4, UnsupportedCallKind.UNSUPPORTED_POLARITY),
                 ),
             ),
         )
@@ -1785,7 +1792,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 ReasonCase("schema-9", "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\", com.example.Missing.class)", "noClasses", UnsupportedReason.UnresolvedSymbol("callMethod", "com.example.Missing")),
                 ReasonCase("schema-10", "noClasses().should().callConstructor(com.example.Missing.class, java.util.List.class)", "noClasses", UnsupportedReason.UnresolvedSymbol("callConstructor", "com.example.Missing")),
                 ReasonCase("schema-11", "noClasses().should().callMethod(org.slf4j.Logger.class, \"error\").orShould(customCondition())", "noClasses", UnsupportedReason.InvalidArity("orShould", "0", 1)),
-                ReasonCase("schema-12", "noClasses().should().callConstructorWhere(customPredicate())", "noClasses", UnsupportedReason.UnsupportedOrAmbiguousRuleChain),
+                ReasonCase("schema-12", "noClasses().should().callConstructorWhere(customPredicate())", "noClasses", UnsupportedReason.UnsupportedCall("callConstructorWhere", 2, UnsupportedCallKind.UNKNOWN_METHOD)),
             ),
         )
     }
@@ -1981,7 +1988,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
         assertNull(sibling.liveRule)
         assertEquals(
-            UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+            UnsupportedReason.UnsupportedCall("haveSimpleNameMatching", 4, UnsupportedCallKind.UNKNOWN_METHOD),
             (sibling.descriptor.supportStatus as SupportStatus.Unsupported).reason,
         )
     }
@@ -1991,19 +1998,18 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             "com/example/acc/Base.java",
             "package com.example.acc; public class Base { public void sm() {} }",
         )
-        val unsupportedShape = UnsupportedReason.UnsupportedOrAmbiguousRuleChain
         val cases = listOf(
             ReasonCase(
                 "unsupported-selector-with-resolved-owner",
                 "noClasses().that().belongToAnyOf(com.example.acc.Base.class).should().callMethod(com.example.acc.Base.class, \"sm\")",
                 "noClasses",
-                unsupportedShape,
+                UnsupportedReason.UnsupportedCall("belongToAnyOf", 2, UnsupportedCallKind.UNKNOWN_METHOD),
             ),
             ReasonCase(
                 "positive-form-with-resolved-owner",
                 "classes().should().callMethod(com.example.acc.Base.class, \"sm\")",
                 "classes",
-                unsupportedShape,
+                UnsupportedReason.UnsupportedCall("callMethod", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
             ),
             ReasonCase(
                 "unresolved-owner-control",
@@ -2017,37 +2023,38 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 "noClasses",
                 UnsupportedReason.UnresolvedSymbol("callMethod", "com.example.Missing"),
             ),
+            // belongToAnyOf() has no row, so the call itself blocks the rule and its argument is never read.
             ReasonCase(
-                "unresolved-literal-reaches-fallback",
+                "unresolved-literal-in-a-call-without-a-row",
                 "noClasses().that().belongToAnyOf(com.example.Missing.class).should()" +
                     ".callMethod(com.example.acc.Base.class, \"sm\")",
                 "noClasses",
-                UnsupportedReason.UnresolvedSymbol("belongToAnyOf", "com.example.Missing"),
+                UnsupportedReason.UnsupportedCall("belongToAnyOf", 2, UnsupportedCallKind.UNKNOWN_METHOD),
             ),
             ReasonCase(
-                "unresolved-literal-after-resolved-literal",
+                "dependency-condition-after-code-access-condition",
                 "noClasses().should().callMethod(com.example.acc.Base.class, \"sm\")" +
                     ".orShould().dependOnClassesThat().belongToAnyOf(com.example.Missing.class)",
                 "noClasses",
-                UnsupportedReason.UnresolvedSymbol("belongToAnyOf", "com.example.Missing"),
+                UnsupportedReason.UnsupportedCall("dependOnClassesThat", 4, UnsupportedCallKind.UNSUPPORTED_AT_POSITION),
             ),
             ReasonCase(
                 "positive-form-jdk-owner",
                 "classes().should().callMethod(java.lang.Throwable.class, \"printStackTrace\")",
                 "classes",
-                unsupportedShape,
+                UnsupportedReason.UnsupportedCall("callMethod", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
             ),
             ReasonCase(
                 "unsupported-selector-field-access",
                 "noClasses().that().doNotBelongToAnyOf(java.lang.System.class).should().accessField(java.lang.System.class, \"out\")",
                 "noClasses",
-                unsupportedShape,
+                UnsupportedReason.UnsupportedCall("doNotBelongToAnyOf", 2, UnsupportedCallKind.UNKNOWN_METHOD),
             ),
             ReasonCase(
                 "foreign-sibling-condition",
                 "noClasses().should().accessField(java.lang.System.class, \"out\").orShould().bePublic()",
                 "noClasses",
-                unsupportedShape,
+                UnsupportedReason.UnsupportedCall("bePublic", 4, UnsupportedCallKind.UNSUPPORTED_COMBINATION),
             ),
             ReasonCase(
                 "lambda-sibling-condition",
@@ -2067,8 +2074,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 "noClasses",
                 UnsupportedReason.UnresolvedSymbol("accessField", "com.example.Missing"),
             ),
-            ReasonCase("methods-subject", "methods().should().bePublic()", "methods", unsupportedShape),
-            ReasonCase("constructors-subject", "constructors().should().bePublic()", "constructors", unsupportedShape),
+            ReasonCase("methods-subject", "methods().should().bePublic()", "methods", UnsupportedReason.UnsupportedCall("bePublic", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY)),
+            ReasonCase(
+                "constructors-subject",
+                "constructors().should().bePublic()",
+                "constructors",
+                UnsupportedReason.UnsupportedCall("bePublic", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
+            ),
         )
 
         assertReasons(cases)
@@ -2156,18 +2168,23 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         val declaration = discoverSingleRule(exactRule("classes().should().beEnums()", "classes"))
         assertEquals(ConditionEvidence.DECLARATION, (declaration.liveRule as? ClassConventionRule)?.conditionEvidence)
 
+        // Outside the ban shape, the chain is a class convention, which takes no dependOnClassesThat() condition.
         listOf(
-            "noClasses().should().dependOnClassesThat().resideInAPackage(\"..adapter..\")",
+            "noClasses().should().dependOnClassesThat().resideInAPackage(\"..adapter..\")" to 2,
             "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat()" +
-                ".resideInAPackage(\"..adapter..\").andShould().beInterfaces()",
+                ".resideInAPackage(\"..adapter..\").andShould().beInterfaces()" to 4,
             "noClasses().that().haveSimpleNameEndingWith(\"Service\").should().dependOnClassesThat()" +
-                ".resideInAPackage(\"..adapter..\")",
+                ".resideInAPackage(\"..adapter..\")" to 4,
             "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat()" +
-                ".haveSimpleNameEndingWith(\"Adapter\")",
-        ).forEach { initializer ->
+                ".haveSimpleNameEndingWith(\"Adapter\")" to 4,
+        ).forEach { (initializer, conditionIndex) ->
             val discovered = discoverSingleRule(exactRule(initializer, "noClasses"))
             assertNull(initializer, discovered.liveRule)
-            assertEquals(initializer, UnsupportedReason.UnsupportedOrAmbiguousRuleChain, discovered.unsupportedReason())
+            assertEquals(
+                initializer,
+                UnsupportedReason.UnsupportedCall("dependOnClassesThat", conditionIndex, UnsupportedCallKind.UNSUPPORTED_AT_POSITION),
+                discovered.unsupportedReason(),
+            )
         }
     }
 
@@ -2284,25 +2301,25 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                     "member-2",
                     "methods().that().areDeclaredInClassesThat().resideInAPackage(\"..util..\")" + ".and().haveRawType(com.example.ResponseEntity.class).should().beStatic()",
                     "methods",
-                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                    UnsupportedReason.UnsupportedCall("haveRawType", 5, UnsupportedCallKind.UNSUPPORTED_FOR_SUBJECT),
                 ),
                 ReasonCase(
                     "member-3",
                     "methods().that().areDeclaredInClassesThat().resideInAPackage(\"..util..\")" + ".should().beStatic().orShould().haveRawReturnType(com.example.ResponseEntity.class)",
                     "methods",
-                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                    UnsupportedReason.UnsupportedCall("orShould", 6, UnsupportedCallKind.UNSUPPORTED_COMBINATION),
                 ),
                 ReasonCase(
                     "member-4",
                     "methods().that().should().beStatic()",
                     "methods",
-                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                    UnsupportedReason.UnsupportedCall("that", 1, UnsupportedCallKind.INCOMPLETE_CHAIN),
                 ),
                 ReasonCase(
                     "member-5",
                     "constructors().that().areStatic().should().bePrivate()",
                     "constructors",
-                    UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                    UnsupportedReason.UnsupportedCall("areStatic", 2, UnsupportedCallKind.UNSUPPORTED_FOR_SUBJECT),
                 ),
                 ReasonCase(
                     "member-6",
@@ -2521,7 +2538,12 @@ class ArchRuleParserTest : BasePlatformTestCase() {
 
         val discovery = discoverSingleRule(exactRule("noMethods().should().notHaveNameMatching(\"^set.*\")", "noMethods"))
         assertNull(discovery.liveRule)
-        assertEquals(SupportStatus.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain), discovery.descriptor.supportStatus)
+        assertEquals(
+            SupportStatus.Unsupported(
+                UnsupportedReason.UnsupportedCall("notHaveNameMatching", 2, UnsupportedCallKind.UNKNOWN_METHOD),
+            ),
+            discovery.descriptor.supportStatus,
+        )
     }
 
     private class LivePackagePatternCase(

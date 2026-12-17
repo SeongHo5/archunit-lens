@@ -73,6 +73,27 @@ Rule family settings under **Settings | Tools | ArchUnit Lens** turn a live rule
 
 `@AnalyzeClasses` default and union semantics follow the [ArchUnit guide, Controlling the Import](https://www.archunit.org/userguide/html/000_Index.html#_controlling_the_import). Import filters can exclude classes within a package, so user-defined options remain metadata-only; the built-in options are applied from the source root of each file as the next section describes.
 
+## Unsupported reasons
+
+A rule that ArchUnit Lens does not evaluate is listed in the Rule Overview with the reason, which names the call that stops the evaluation where the parser can name one ([#161](https://github.com/SeongHo5/archunit-lens/issues/161)). The parser checks the arguments of every call first, then reads the chain from the entry point and stops at the first call that no row of the specification tables in `rules/DslSpec.kt` takes at its position:
+
+| Reason | Example | Rule Overview text |
+| --- | --- | --- |
+| Argument count | `haveSimpleName("A", "B")` | `haveSimpleName expects 1 argument(s), but received 2` |
+| Argument that is not statically known or that ArchUnit rejects | a helper call or a non-constant field as the argument, `implement(Base.class)` with a class | `implement argument 1 is not statically supported: com.example.Base is not an interface` |
+| Type that does not resolve | `beAssignableTo("com.example.Missing")` | `beAssignableTo cannot resolve symbol: com.example.Missing` |
+| Entry point that is not evaluated | `fields()`, `members()`, `codeUnits()`, `theClass(...)`, or a first call that is no ArchUnit entry point | `Unsupported ArchUnit entry point: fields` |
+| Unknown method | a call that resolves to no ArchUnit method, such as a misspelled name | `<name>() does not resolve to an ArchUnit method` |
+| ArchUnit method that is evaluated nowhere | `onlyDependOnClassesThat()`, `haveOnlyFinalFields()` | `ArchUnit method haveOnlyFinalFields() is not supported` |
+| Method evaluated only at another position or in another rule shape | `methods().that().areInterfaces()`, `classes().should().dependOnClassesThat()` | `areInterfaces() is not supported at this position of the rule chain` |
+| Method evaluated at this position only for other member subjects | `constructors().should().beStatic()` | `beStatic() is not supported for the subject of this rule` |
+| Method evaluated at this position only in rules of the other polarity | `noClasses().should().bePublic()`, `methods().should().bePublic()` | `bePublic() is not supported in a rule of this polarity` |
+| Unsupported combination | `orShould()` in a `classes()` rule, a second condition of a `noClasses()` class rule, a class condition next to a code access condition, `and().or()` | `orShould() joins the rule in a way that is not supported` |
+| Rule modifier before another call | `.because("r").andShould()...` | `because() is supported only at the end of the rule chain` |
+| Chain that ends early | `classes().that().areInterfaces()`, a trailing `and()` | `The rule chain ends after areInterfaces() before the rule is complete` |
+
+The declaration shapes, predefined rules, and helper-backed conditions have the reasons that their rows above describe. In the rule file, the call that a reason names gets an information-level highlight with the reason. `Unsupported or ambiguous ArchUnit rule chain` remains only for a chain in which no call can be named, which no parsed shape produces today.
+
 ## Built-in import options
 
 When every class of `@AnalyzeClasses(importOptions = ...)` resolves, by fully qualified name, to one of the `ImportOption` classes below, alone or combined, the rules of the test class stay live and the options are applied to each file. A user-defined option class, or one that does not resolve, keeps the scope unknown and the rules metadata-only, as before. `ImportOption.Predefined` constants cannot be written in the annotation and are not read; options passed to a `ClassFileImporter`, `locations`, `classes`, and `wholeClasspath = true` stay out of scope.

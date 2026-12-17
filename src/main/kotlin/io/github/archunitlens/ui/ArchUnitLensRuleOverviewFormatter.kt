@@ -292,6 +292,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
             is UnsupportedReason.InvalidArity -> reason.methodName
             is UnsupportedReason.UnsupportedArgument -> reason.methodName
             is UnsupportedReason.UnresolvedSymbol -> reason.methodName
+            is UnsupportedReason.UnsupportedCall -> reason.methodName
             else -> null
         }
     }

@@ -414,11 +414,15 @@ sealed interface SupportStatus {
 
 /**
  * Stable reason why a discovered rule cannot safely produce live diagnostics.
+ *
+ * The parser records the call that blocks evaluation where it fails: an argument that it cannot read as
+ * [InvalidArity], [UnsupportedArgument], or [UnresolvedSymbol], the entry point as [UnsupportedEntryPoint], and any
+ * other call as [UnsupportedCall]. [UnsupportedOrAmbiguousRuleChain] is left for a chain in which no call can be named.
  */
 sealed interface UnsupportedReason {
-    data object UnsupportedMultiPackageRuleShape : UnsupportedReason
-    data object CustomOrMetaAnnotationPredicates : UnsupportedReason
     data object HelperBackedCustomCondition : UnsupportedReason
+
+    /** The first call [entryPoint] is not an ArchUnit entry point, or one whose rules ArchUnit Lens does not evaluate, such as `fields()`. */
     data class UnsupportedEntryPoint(val entryPoint: String) : UnsupportedReason
     data class InvalidArity(
         val methodName: String,
@@ -437,6 +441,16 @@ sealed interface UnsupportedReason {
         val symbol: String,
     ) : UnsupportedReason
 
+    /**
+     * The call [methodName] at [callIndex] of the rule chain, counted from the entry point at 0, keeps the rule
+     * metadata-only for [kind]. The trailing rule modifiers count, so the index is that of the call in the source.
+     */
+    data class UnsupportedCall(
+        val methodName: String,
+        val callIndex: Int,
+        val kind: UnsupportedCallKind,
+    ) : UnsupportedReason
+
     data object UnsupportedOrAmbiguousRuleChain : UnsupportedReason
 
     /** The `@ArchTest` member itself has a [shape] that ArchUnit runs but ArchUnit Lens does not evaluate. */
@@ -451,6 +465,36 @@ sealed interface UnsupportedReason {
         val constant: String,
         val unknownDefinitionIn: ArchUnitVersion? = null,
     ) : UnsupportedReason
+}
+
+/**
+ * Why a call keeps a rule metadata-only, for [UnsupportedReason.UnsupportedCall]. The parser takes the kind from the
+ * rows of the DSL specification tables in `DslSpec.kt` and the chain grammar at the position of the call.
+ */
+enum class UnsupportedCallKind {
+    /** The method does not resolve to a method of ArchUnit, and no position of the parser takes its name. */
+    UNKNOWN_METHOD,
+
+    /** An ArchUnit method that ArchUnit Lens evaluates at no position. */
+    UNSUPPORTED_METHOD,
+
+    /** A method that ArchUnit Lens evaluates at another position of a rule chain or in another rule shape, not at this one. */
+    UNSUPPORTED_AT_POSITION,
+
+    /** A method that ArchUnit Lens evaluates at this position only for other member subjects, such as `beStatic()` after `constructors().should()`. */
+    UNSUPPORTED_FOR_SUBJECT,
+
+    /** A method that ArchUnit Lens evaluates at this position only in rules of the other polarity, such as `bePublic()` after `noClasses().should()`. */
+    UNSUPPORTED_POLARITY,
+
+    /** A connective or a second part that joins the rule in a way ArchUnit Lens does not evaluate, such as `orShould()` in a `classes()` rule. */
+    UNSUPPORTED_COMBINATION,
+
+    /** A rule modifier (`because`, `as`, `allowEmptyShould`) that another call follows; ArchUnit Lens reads it only at the end of the chain. */
+    MISPLACED_RULE_MODIFIER,
+
+    /** The chain ends after this call, before the predicate or condition that the call begins. */
+    INCOMPLETE_CHAIN,
 }
 
 /**
