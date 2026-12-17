@@ -355,6 +355,7 @@ class ArchUnitLensRuleOverviewTreeTest : BasePlatformTestCase() {
                 "toolwindow.filter.unconfirmed",
                 "toolwindow.filter.diagnostics",
                 "toolwindow.openSource",
+                "toolwindow.findViolations",
                 "toolwindow.copyDiagnostics",
             ).forEach { key -> assertTrue("$key is in $texts", ArchUnitLensBundle.message(key) in texts) }
             overviewToolbarActions(panel).filter { it.javaClass.name.startsWith("io.github.archunitlens") }.forEach {
@@ -372,7 +373,7 @@ class ArchUnitLensRuleOverviewTreeTest : BasePlatformTestCase() {
             PlatformTestUtil.waitForFuture(toolbar.updateActionsAsync())
             val buttons = overviewDescendants(toolbar.component).filterIsInstance<ActionButton>()
 
-            assertEquals(7, buttons.size)
+            assertEquals(8, buttons.size)
             val width = toolbar.component.preferredSize.width
             assertTrue("toolbar width $width", width <= JBUI.scale(NARROW_TOOL_WINDOW_WIDTH))
         }
@@ -380,7 +381,7 @@ class ArchUnitLensRuleOverviewTreeTest : BasePlatformTestCase() {
 
     fun testRulesAndDetailsAreStackedWhileThePanelIsTallerThanWide() {
         withPanel { panel ->
-            val splitter = overviewDescendants(panel).filterIsInstance<OnePixelSplitter>().single()
+            val splitter = overviewDescendants(panel).filterIsInstance<OnePixelSplitter>().single { it.secondComponent is RuleOverviewDetailsPanel }
 
             panel.setSize(300, 800)
             PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
