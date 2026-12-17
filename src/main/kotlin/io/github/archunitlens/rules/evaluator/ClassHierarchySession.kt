@@ -5,20 +5,29 @@ import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.search.GlobalSearchScope
 import io.github.archunitlens.rules.findClassByBinaryName
+import io.github.archunitlens.rules.findClassesByBinaryName
 import java.util.IdentityHashMap
 
 /** Looks up the class that a rule names by its JVM binary name. */
 internal typealias ClassTargetLookup = (Project, String, GlobalSearchScope) -> PsiClass?
 
+/** Looks up every class of the project and its libraries that has a JVM binary name. */
+internal typealias ProjectClassesLookup = (Project, String) -> List<PsiClass>
+
 /**
  * Memoizes the hierarchy facts that the class rules of one inspection pass ask for many times: the class each rule names
  * as its type argument, and whether the `extends`/`implements` hierarchy of a class can be proven. Keys and values are
- * PSI, so an instance must not outlive the visitor that created it.
+ * PSI, so an instance must not outlive the visitor that created it. [targetLookup] is last, so a trailing lambda
+ * replaces it.
  */
 internal class ClassHierarchySession(
+    private val projectClassesLookup: ProjectClassesLookup = { project, binaryName ->
+        findClassesByBinaryName(project, binaryName, GlobalSearchScope.allScope(project))
+    },
     private val targetLookup: ClassTargetLookup = ::findClassByBinaryName,
 ) {
     private val targets = HashMap<TargetKey, PsiClass?>()
+    private val projectClasses = HashMap<String, List<PsiClass>>()
     private val unprovableHierarchies = IdentityHashMap<PsiClass, Boolean>()
 
     /** The class named [binaryName] as seen from [context], looked up once per name and resolve scope. */
@@ -27,6 +36,12 @@ internal class ClassHierarchySession(
         if (targets.containsKey(key)) return targets[key]
         return targetLookup(context.project, binaryName, key.scope).also { targets[key] = it }
     }
+
+    /**
+     * Every class named [binaryName] in the project and its libraries, whichever module declares it, looked up once per
+     * name. Which of them the classpath of an execution path holds is for the caller to decide.
+     */
+    fun projectClasses(project: Project, binaryName: String): List<PsiClass> = projectClasses.getOrPut(binaryName) { projectClassesLookup(project, binaryName) }
 
     /**
      * Whether an `extends`/`implements` reference, or the base type of an anonymous class, anywhere in the hierarchy of

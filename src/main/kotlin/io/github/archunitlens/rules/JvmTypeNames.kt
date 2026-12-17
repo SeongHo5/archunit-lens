@@ -59,11 +59,23 @@ internal fun findClassByRef(
     JavaPsiFacade.getInstance(project).findClasses(name, scope).filter { ClassRef.of(it)?.fileUrl == ref.fileUrl }
 }
 
+/** Every class in [scope] whose JVM binary name is exactly [binaryName], such as the classes of one name in two modules. */
+internal fun findClassesByBinaryName(
+    project: Project,
+    binaryName: String,
+    scope: GlobalSearchScope,
+): List<PsiClass> = classesByBinaryName(binaryName) { name -> JavaPsiFacade.getInstance(project).findClasses(name, scope).asList() }.toList()
+
 private fun findClassByBinaryName(
     binaryName: String,
     findClasses: (String) -> List<PsiClass>,
-): PsiClass? {
-    findClasses(binaryName).firstOrNull { it.jvmBinaryName == binaryName }?.let { return it }
+): PsiClass? = classesByBinaryName(binaryName, findClasses).firstOrNull()
+
+private fun classesByBinaryName(
+    binaryName: String,
+    findClasses: (String) -> List<PsiClass>,
+): Sequence<PsiClass> = sequence {
+    yieldAll(findClasses(binaryName).filter { it.jvmBinaryName == binaryName })
 
     // A dollar can belong to a legal identifier. Follow only declared member classes, never javac's
     // numbered local/anonymous classes (ClassUtil.findPsiClass parses their suffix as an Int).
@@ -74,11 +86,13 @@ private fun findClassByBinaryName(
     while (candidates.isNotEmpty()) {
         for (nested in candidates.removeFirst().innerClasses) {
             val name = nested.jvmBinaryName ?: continue
-            if (name == binaryName) return nested
-            if (binaryName.startsWith("$name\$")) candidates.addLast(nested)
+            if (name == binaryName) {
+                yield(nested)
+            } else if (binaryName.startsWith("$name\$")) {
+                candidates.addLast(nested)
+            }
         }
     }
-    return null
 }
 
 /**
