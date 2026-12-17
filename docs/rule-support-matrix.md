@@ -30,7 +30,7 @@ Rule discovery, rule-file status indicators, and the inspection consider only Ja
 
 While the IDE is indexing (dumb mode), ArchUnit Lens does not evaluate rules. The inspection, the rule-file status indicators, and the Rule Overview are not dumb-aware, so the platform does not run the inspection or the rule-file status indicators, hides the Rule Overview content, and runs a requested Rule Overview refresh only after indexing. Warnings shown before indexing are not updated during indexing. When indexing finishes, the IDE runs the inspection again, and every cached rule file is revalidated before it is reused.
 
-Rule family settings under **Settings | Tools | ArchUnit Lens** turn a live rule off by what it checks after `should()`; its `that()` selector does not count. They hold for all projects unless a project uses its own rule family and scan exclusion values, stored in `.idea/archUnitLens.xml`. The suffix shape follows **Class naming rules**; the forbidden-annotation, annotation-exclusivity, and class meta-annotation shapes follow **Annotation rules**; the interface naming shape (`haveSimpleNameEndingWith(...)` with `beInterfaces().andShould().beAssignableTo(...)`) follows **Type and assignability rules**; package dependency bans and `noClasses()` code-access rules follow **Dependency rules**; and every field, method, and constructor rule, including `methods()...should().notBeMetaAnnotatedWith(...)`, follows **Field, method, and constructor declaration rules**. Any other `classes()` rule is live only while the setting of each of its conditions is on, so a rule with conditions of several families needs each of them on: annotation and meta-annotation conditions follow **Annotation rules**, package and name conditions follow **Class naming rules**, and type kind, position, visibility, modifier, and inheritance conditions follow **Type and assignability rules**. For example, `classes().that().resideInAPackage("..domain..").should().notBeAnnotatedWith(Entity.class)` follows **Annotation rules** only.
+Rule family settings under **Settings | Tools | ArchUnit Lens** turn a live rule off by what it checks after `should()`; its `that()` selector does not count. They hold for all projects unless a project uses its own rule family and scan exclusion values, stored in `.idea/archUnitLens.xml`. The suffix shape follows **Class naming rules**; the forbidden-annotation, annotation-exclusivity, and class meta-annotation shapes follow **Annotation rules**; the interface naming shape (`haveSimpleNameEndingWith(...)` with `beInterfaces().andShould().beAssignableTo(...)`) follows **Type and assignability rules**; dependency rules (`dependOnClassesThat()`) and `noClasses()` code-access rules follow **Dependency rules**; and every field, method, and constructor rule, including `methods()...should().notBeMetaAnnotatedWith(...)`, follows **Field, method, and constructor declaration rules**. Any other `classes()` rule is live only while the setting of each of its conditions is on, so a rule with conditions of several families needs each of them on: annotation and meta-annotation conditions follow **Annotation rules**, package and name conditions follow **Class naming rules**, and type kind, position, visibility, modifier, and inheritance conditions follow **Type and assignability rules**. For example, `classes().that().resideInAPackage("..domain..").should().notBeAnnotatedWith(Entity.class)` follows **Annotation rules** only.
 
 | Rule family / DSL shape | Status | Live warning | Metadata retained | Static evidence / false-positive policy | Fixture status | Docs exposure |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -212,7 +212,7 @@ Known blind spots ([#182](https://github.com/SeongHo5/archunit-lens/issues/182))
 | `callMethod` | `Throwable.addSuppressed(Throwable)` | Same row (try-with-resources) |
 | `callMethod` | `values()` and `ordinal()` of any class except the top-level classes of `java.util` and `java.util.stream` | Exact access rules: case labels of an enum `switch` |
 | `accessField` | any | Exact `accessField`: declaration initializer writes, and enum constants inside the enum |
-| `dependOnClassesThat` | any | The inferred type arguments of a diamond anonymous class and the enclosing instance of an inner, local, or anonymous class, which the package dependency ban row of the support matrix lists as not reported yet; Package dependency ban: nested patterns of `switch` cases with the same record type |
+| `dependOnClassesThat` | any | The inferred type arguments of a diamond anonymous class and the enclosing instance of an inner, local, or anonymous class, which the dependency rule row of the support matrix lists as not reported yet; Package dependency ban: nested patterns of `switch` cases with the same record type |
 
 The table knows a class by its name only: a rule that reads an enum constant (`accessField(Color.class, "RED")`) does not list the case labels of an enum `switch`, because the rule does not tell that its owner is an enum, and the JDK classes known not to be `Iterable` or enums are excluded by package, while a project class of another kind that declares `iterator()` or `values()` still lists the entry. A banner at the top of a Java file also says when a rule that applies to the file is metadata-only, when the inspection withheld a verdict because a fact could not be decided, when the file is not under a Java source root, when the inspection is turned off for it, and while the IDE indexes; see the README.
 
@@ -279,7 +279,7 @@ Oracle scenarios that `known-differences.txt` does not name agree with ArchUnit 
 
 ## Appendix: supported DSL methods
 
-The tables below list, for each position of a rule chain, the ArchUnit DSL methods that ArchUnit Lens accepts there: the arguments of the method, whether the target of a type argument must resolve, and the rule polarity that takes it. A method that is missing from a position is not supported at that position, and a rule that uses it stays metadata only. Whether a rule that uses only listed methods gets live warnings still depends on the rows above.
+The tables below list, for each position of a rule chain, the ArchUnit DSL methods that ArchUnit Lens accepts there: the arguments of the method, whether the target of a type argument must resolve, and the rule polarity that takes it; at a member position, also the rule subjects that take it, such as `methods()` or `noFields()`. A method that is missing from a position is not supported at that position, and a rule that uses it stays metadata only. Whether a rule that uses only listed methods gets live warnings still depends on the rows above.
 
 The tables are generated from the rows of `src/main/kotlin/io/github/archunitlens/rules/DslSpec.kt`, one table per position in the order of the specification and one row per method sorted by name. `DslSupportAppendixTest` fails when the block between the two marker comments differs from the rows, and its message prints the expected block; replace the block, markers included, with it instead of editing the tables by hand.
 
@@ -445,4 +445,40 @@ Predicates on the declaring class in a member rule such as `methods().that().are
 | `implement` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
 | `resideInAPackage` | package identifier | n/a | positive, negative |
 | `resideInAnyPackage` | package identifiers (one or more) | n/a | positive, negative |
+
+### Member predicates after `that()`
+
+Predicates on the member itself after `that()` of a member rule, such as `methods().that()`. The Subjects column lists the subjects of the rules that take the method; a member rule with another subject stays metadata only.
+
+| Method | Subjects | Arguments | Must the target resolve | Polarity |
+| --- | --- | --- | --- | --- |
+| `areAnnotatedWith` | `noFields()`, `methods()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `areMetaAnnotatedWith` | `noFields()`, `methods()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+
+### Member conditions after `should()`
+
+Conditions after `should()` of a member rule, such as `noFields().should()`. The Subjects column lists the subjects of the rules that take the method; a member rule with another subject stays metadata only.
+
+| Method | Subjects | Arguments | Must the target resolve | Polarity |
+| --- | --- | --- | --- | --- |
+| `beAnnotatedWith` | `noFields()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | negative |
+| `beFinal` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `beMetaAnnotatedWith` | `noFields()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | negative |
+| `bePackagePrivate` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `bePrivate` | `noFields()`, `noMethods()`, `constructors()` | none | n/a | positive, negative |
+| `beProtected` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `bePublic` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `beStatic` | `noFields()`, `methods()`, `noMethods()` | none | n/a | positive, negative |
+| `haveName` | `noFields()`, `noMethods()` | text | n/a | negative |
+| `haveNameMatching` | `noFields()`, `noMethods()` | regular expression | n/a | negative |
+| `haveRawReturnType` | `methods()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `notBeAnnotatedWith` | `noFields()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | negative |
+| `notBeFinal` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notBeMetaAnnotatedWith` | `noFields()`, `methods()`, `noMethods()` | type name (`Class` or name string) | yes (a class on the class path) | positive, negative |
+| `notBePackagePrivate` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notBePrivate` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notBeProtected` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notBePublic` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notBeStatic` | `noFields()`, `noMethods()` | none | n/a | negative |
+| `notHaveName` | `noFields()`, `noMethods()` | text | n/a | negative |
 <!-- dsl-appendix:end -->

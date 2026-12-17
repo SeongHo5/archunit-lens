@@ -10,9 +10,10 @@ import io.github.archunitlens.testing.ArchUnitReferenceDsl
  * accepts it; otherwise no compiling rule can contain it and the parser code for it is dead. The reference types are
  * read as compiled PSI from the JAR that the `test` task attaches, with inherited methods, as a user's chain sees them.
  *
- * Member positions are checked against the union of the member subject types, so a name that only some subjects
- * declare passes. ArchUnit methods that the parser does not support are not listed here: the DSL comparison of the
- * ArchUnit reference version reports upstream additions.
+ * Member positions are checked against the union of the member subject types, and each member row against the type
+ * that `that()` or `should()` returns for every subject of its subject column, so a name that only some subjects declare
+ * passes only for those subjects. ArchUnit methods that the parser does not support are not listed here: the DSL
+ * comparison of the ArchUnit reference version reports upstream additions.
  */
 class DslReferenceNameTest : BasePlatformTestCase() {
     override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkAndArchUnitProjectDescriptor
@@ -37,6 +38,27 @@ class DslReferenceNameTest : BasePlatformTestCase() {
         )
     }
 
+    fun testEveryMemberRowExistsInTheReferenceTypeOfEachOfItsSubjects() {
+        assertEquals(reference.subjectTypes("fields"), reference.subjectTypes("noFields"))
+        assertEquals(reference.subjectTypes("methods"), reference.subjectTypes("noMethods"))
+        val missing = rowsMissingFromSubjectTypes(MEMBER_TABLES)
+        assertTrue("Member rows that the type of one of their subjects does not declare: $missing", missing.isEmpty())
+    }
+
+    /** `beStatic` is declared by `MethodsShould` and `FieldsShould`, but not by `CodeUnitsShould` of `constructors()`. */
+    fun testReportsAMemberRowWhoseSubjectTypeDoesNotDeclareIt() {
+        val constructorTypes = reference.subjectTypes("constructors")
+        assertEquals("CodeUnitsThat" to "CodeUnitsShould", constructorTypes)
+        assertFalse(reference.methodNames(constructorTypes.second).contains("beStatic"))
+
+        val everySubject = DslLeaf("beStatic", DslArguments.None, setOf(RulePolarity.NEGATIVE), MEMBER_SUBJECTS.toSet()) { "flag" }
+        val withEverySubject = MEMBER_TABLES + ("MEMBER_CONDITION_LEAVES" to (MEMBER_CONDITION_LEAVES.filter { it.name != "beStatic" } + everySubject to Clause.SHOULD))
+        assertEquals(
+            mapOf("MEMBER_CONDITION_LEAVES" to setOf("beStatic for Constructors")),
+            rowsMissingFromSubjectTypes(withEverySubject),
+        )
+    }
+
     /** Parser name set and the reference method names of its position, keyed by the name of the parser set. */
     private fun parserPositions(): Map<String, Pair<Set<String>, Set<String>>> {
         val classesThat = reference.methodNames("ClassesThat")
@@ -57,4 +79,37 @@ class DslReferenceNameTest : BasePlatformTestCase() {
     private fun namesMissingFromReference(positions: Map<String, Pair<Set<String>, Set<String>>>): Map<String, Set<String>> = positions
         .mapValues { (_, namesAndReference) -> namesAndReference.first - namesAndReference.second }
         .filterValues { it.isNotEmpty() }
+
+    /**
+     * The rows of each member table, as `name for Subject`, that the type of a subject of their subject column does not
+     * declare: the type that the table's [Clause] returns after that subject's entry point.
+     */
+    private fun rowsMissingFromSubjectTypes(tables: Map<String, Pair<List<DslLeaf<*, *>>, Clause>>): Map<String, Set<String>> {
+        val subjectTypes = MEMBER_SUBJECTS.associateWith { reference.subjectTypes(SUBJECT_ENTRY_POINTS.getValue(it)) }
+        return tables.mapValues { (_, rowsAndClause) ->
+            val (rows, clause) = rowsAndClause
+            val declared = subjectTypes.mapValues { (_, types) -> reference.methodNames(clause.typeOf(types)) }
+            rows.flatMap { row -> row.subjects.filter { row.name !in declared.getValue(it) }.map { "${row.name} for $it" } }.toSet()
+        }.filterValues { it.isNotEmpty() }
+    }
+
+    /** The call that a member table follows, and which type of [ArchUnitReferenceDsl.subjectTypes] it returns. */
+    private enum class Clause(val typeOf: (Pair<String, String>) -> String) {
+        THAT({ it.first }),
+        SHOULD({ it.second }),
+    }
+
+    private companion object {
+        val MEMBER_TABLES: Map<String, Pair<List<DslLeaf<*, *>>, Clause>> = mapOf(
+            "MEMBER_PREDICATE_LEAVES" to (MEMBER_PREDICATE_LEAVES to Clause.THAT),
+            "MEMBER_CONDITION_LEAVES" to (MEMBER_CONDITION_LEAVES to Clause.SHOULD),
+        )
+
+        /** An ArchUnit entry point of each member subject; the negative one of a subject returns the same type. */
+        val SUBJECT_ENTRY_POINTS = mapOf(
+            MemberSubjectKind.Fields to "fields",
+            MemberSubjectKind.Methods to "methods",
+            MemberSubjectKind.Constructors to "constructors",
+        )
+    }
 }
