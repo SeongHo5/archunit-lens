@@ -59,7 +59,7 @@ warning.
 <p>
 Class selectors and conditions on the simple name (<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>,
 <code>haveSimpleNameContaining</code>) and on the fully qualified name (<code>haveFullyQualifiedName</code>, <code>haveNameMatching</code>),
-and their negations, take one string literal and use the names that ArchUnit reads from the class file: the simple name of an
+and their negations, take one string literal or String constant and use the names that ArchUnit reads from the class file: the simple name of an
 anonymous class is empty, and the fully qualified name is the binary name, such as <code>com.example.Outer$Nested</code>.
 A top-level class whose name contains <code>$</code> gets no simple-name warning, and local and anonymous classes and the classes
 inside them get no full-name warning, because the source does not determine those names. A pattern that is not a valid Java
@@ -132,6 +132,14 @@ never change which declarations are reported. A <code>because</code> reason give
 expression is added to the warning; a non-constant reason keeps the rule live without reason text. As in ArchUnit's final
 rule text, <code>as(...)</code> replaces the description, so only <code>because</code> calls after the last <code>as(...)</code>
 provide the reason. A modifier followed by any other call keeps the whole rule metadata-only.
+</p>
+<p>
+Wherever a supported DSL method takes a String, such as a package identifier, a name, a suffix, a regular expression, or a
+type name, a compile-time constant expression is read like the same string literal: a <code>static final String</code>
+constant of the rule class, of another class, or of a library, and a concatenation of constants. A method call, a
+non-<code>final</code> field, or a <code>final</code> field whose initializer is not constant keeps the rule metadata-only
+with a reason that names the argument. Editing a constant, also in another file, re-evaluates the rule, and while the project
+is being indexed these rules report nothing. The description of <code>as(...)</code> is read only from a literal.
 </p>
 <p>
 When several rules report the same requirement on the same element, they share one warning that names every rule, shows
