@@ -278,6 +278,17 @@ class EvaluationTraceEquivalenceTest : BasePlatformTestCase() {
                 MemberPredicateExpr.IsAnnotatedWith(DEPRECATED, metaAnnotated = true),
                 MemberPredicateExpr.DeclaredInClasses(PredicateExpr.AreEnums(expected = true)),
             ),
+            MemberPredicateExpr.IsAnnotatedWith(DEPRECATED, metaAnnotated = false, required = false),
+            MemberPredicateExpr.DeclaredIn("com.example.Holder", required = false),
+            MemberPredicateExpr.HaveModifier("package-private", required = true),
+            MemberPredicateExpr.HaveName("<init>", required = true),
+            MemberPredicateExpr.HaveNameMatching("get.*", required = false),
+            MemberPredicateExpr.HaveNameStartingWith("ru", required = true),
+            MemberPredicateExpr.HaveNameContaining("u", required = false),
+            MemberPredicateExpr.HaveNameEndingWith("n", required = true),
+            MemberPredicateExpr.HaveRawReturnType(MISSING, required = false),
+            MemberPredicateExpr.HaveRawParameterTypes(emptyList(), required = true),
+            MemberPredicateExpr.HaveRawType("java.lang.String", required = false),
         )
 
         val MEMBER_CONDITIONS: List<MemberConditionExpr> = listOf(

@@ -350,7 +350,9 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
         val OR_OPERATORS = setOf("or", "orShould")
 
         /** Leaf names that no argument candidate turns into a live rule at a position, with the reason. */
-        val CATALOGUE_EXCLUSIONS: Map<Position, Map<String, String>> = emptyMap()
+        val CATALOGUE_EXCLUSIONS: Map<Position, Map<String, String>> = mapOf(
+            Position.MEMBER_PREDICATE to listOf("haveRawType", "doNotHaveRawType").associateWith { "only a field rule takes it, and the position starts with noMethods()" },
+        )
 
         /** Java argument lists with their DSL notation; `null` notation means no argument. */
         val ARGUMENT_CANDIDATES: List<Pair<String, String?>> = listOf(

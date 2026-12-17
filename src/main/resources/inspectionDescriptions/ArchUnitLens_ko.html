@@ -12,6 +12,9 @@ package dependency ban, class suffix rule, forbidden annotation,
 annotation exclusivity, annotation/meta-annotation/package/suffix/interface/enum/record/final modifier fact 기반 typed class convention, QueryMapper 형태 interface rule,
 literal class/method meta-annotation rule, private constructor/static method/resolved exact raw return type/method의 금지된 meta-annotation 기반 positive method/constructor declaration convention,
 정적으로 판정 가능한 negative <code>noFields()</code>/<code>noMethods()</code> annotation/name/modifier/declaring-class rule입니다. 부정 polarity는 지원되는 전체 condition tree에 한 번만 적용됩니다.
+이 member rule의 <code>that()</code> 뒤 selector는 생성자를 포함해 접근 수준, <code>areStatic()</code>/<code>areFinal()</code>, 이름, raw return type, raw parameter type(class literal), raw field type,
+<code>areDeclaredIn</code>, annotation predicate와 그 부정형을 받으며, <code>areDeclaredInClassesThat()</code> predicate를 몇 번이든 함께 써서 <code>and()</code>/<code>or()</code>로 왼쪽부터 결합합니다.
+javac가 파라미터를 추가하는 inner, local, 익명, enum class의 생성자는 <code>haveRawParameterTypes</code>로 판정하지 않습니다.
 exact <code>noClasses()</code> field access, signature-aware method call, constructor access도 지원하며, <code>that()</code> 뒤에 지원되는 class selector가 있어도 됩니다.
 selector는 ArchUnit과 같이 접근이 들어 있는 코드를 가진 class에 대해 평가합니다. nested, local, 익명 class는 각각 별도의 class이므로 바깥 class의 애너테이션을 공유하지 않습니다.
 ArchUnit과 같이 class/member rule은 javac가 언어 명세에 따라 생성하는 암묵적 기본 생성자(로컬 클래스 포함), enum <code>values()</code>/<code>valueOf(String)</code>,

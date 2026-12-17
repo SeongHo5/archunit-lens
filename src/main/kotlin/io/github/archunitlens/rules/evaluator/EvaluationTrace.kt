@@ -86,6 +86,15 @@ internal enum class UndecidedCause {
 
     /** The return type of the method does not resolve. */
     UNRESOLVED_RETURN_TYPE,
+
+    /** The type of the field does not resolve. */
+    UNRESOLVED_FIELD_TYPE,
+
+    /**
+     * A parameter type does not resolve, or javac adds parameters that the source does not show, as for a constructor of
+     * an enum or of an inner, local, or anonymous class.
+     */
+    UNDETERMINED_PARAMETER_TYPES,
 }
 
 /** One evaluated node with its three-valued [verdict], why it has it, and the steps it was decided from. */
@@ -194,14 +203,36 @@ internal fun memberPredicateReason(
     predicate: MemberPredicateExpr,
     verdict: StepVerdict,
 ): StepReason? = if (verdict != StepVerdict.UNKNOWN) {
-    null
+    when (predicate) {
+        is MemberPredicateExpr.HaveName,
+        is MemberPredicateExpr.HaveNameMatching,
+        is MemberPredicateExpr.HaveNameStartingWith,
+        is MemberPredicateExpr.HaveNameContaining,
+        is MemberPredicateExpr.HaveNameEndingWith,
+        -> MemberDeclarationFacts.name(member)?.let(StepReason::Observed)
+        is MemberPredicateExpr.DeclaredIn -> MemberDeclarationFacts.declaringClassName(member)?.let(StepReason::Observed)
+        else -> null
+    }
 } else {
     StepReason.Undecided(
         when (predicate) {
             MemberPredicateExpr.All -> UndecidedCause.UNDECIDED_OPERAND
             is MemberPredicateExpr.IsAnnotatedWith -> UndecidedCause.UNRESOLVED_ANNOTATION
-            is MemberPredicateExpr.DeclaredInClasses ->
-                if (member.containingClass == null) UndecidedCause.NO_DECLARING_CLASS else UndecidedCause.UNDECIDED_OPERAND
+            is MemberPredicateExpr.DeclaredInClasses, is MemberPredicateExpr.DeclaredIn -> when {
+                member.containingClass == null -> UndecidedCause.NO_DECLARING_CLASS
+                predicate is MemberPredicateExpr.DeclaredIn -> UndecidedCause.UNDETERMINED_NAME
+                else -> UndecidedCause.UNDECIDED_OPERAND
+            }
+            is MemberPredicateExpr.HaveModifier -> UndecidedCause.UNDETERMINED_DECLARATION_FACT
+            is MemberPredicateExpr.HaveName,
+            is MemberPredicateExpr.HaveNameMatching,
+            is MemberPredicateExpr.HaveNameStartingWith,
+            is MemberPredicateExpr.HaveNameContaining,
+            is MemberPredicateExpr.HaveNameEndingWith,
+            -> UndecidedCause.UNDETERMINED_NAME
+            is MemberPredicateExpr.HaveRawReturnType -> UndecidedCause.UNRESOLVED_RETURN_TYPE
+            is MemberPredicateExpr.HaveRawParameterTypes -> UndecidedCause.UNDETERMINED_PARAMETER_TYPES
+            is MemberPredicateExpr.HaveRawType -> UndecidedCause.UNRESOLVED_FIELD_TYPE
             is MemberPredicateExpr.And, is MemberPredicateExpr.Or -> UndecidedCause.UNDECIDED_OPERAND
         },
     )

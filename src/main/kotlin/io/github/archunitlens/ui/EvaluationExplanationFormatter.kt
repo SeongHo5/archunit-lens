@@ -175,6 +175,8 @@ internal object EvaluationExplanationFormatter {
             UndecidedCause.UNDECIDED_OPERAND -> "explain.undecided.undecidedOperand"
             UndecidedCause.NO_DECLARING_CLASS -> "explain.undecided.noDeclaringClass"
             UndecidedCause.UNRESOLVED_RETURN_TYPE -> "explain.undecided.unresolvedReturnType"
+            UndecidedCause.UNRESOLVED_FIELD_TYPE -> "explain.undecided.unresolvedFieldType"
+            UndecidedCause.UNDETERMINED_PARAMETER_TYPES -> "explain.undecided.undeterminedParameterTypes"
         },
     )
 

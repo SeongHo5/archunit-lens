@@ -590,6 +590,8 @@ object ArchRuleParser {
             return CodeAccessTarget(owner, "<init>", call.arguments.drop(1).resolvedParameterTypeQualifiedNames() ?: return null)
         }
 
+        override fun parameterTypes(): List<String>? = call.arguments.resolvedParameterTypeQualifiedNames()
+
         private fun codeAccessOwner(): String? = (call.arguments.firstOrNull() as? RawArgument.ClassLiteral)?.resolvedOwnerQualifiedName()
     }
 
@@ -677,13 +679,13 @@ object ArchRuleParser {
     /**
      * Methods that take a type in a member rule, for [memberFallbackReason]: it names the first such call whose type is
      * not on the class path. These are the type-name rows of the member predicate, member condition, and declaring-class
-     * predicate positions, and the declaring-class predicates `areNotMetaAnnotatedWith`, `areNotAssignableTo`, and
-     * `doNotImplement`, which have no row there but still name an unresolved type as the reason.
+     * predicate positions, and the declaring-class predicates `areNotAssignableTo` and `doNotImplement`, which have no row
+     * there but still name an unresolved type as the reason.
      */
     internal val MEMBER_FALLBACK_TYPE_NAMES: Set<String> =
         (MEMBER_PREDICATE_LEAVES + MEMBER_CONDITION_LEAVES + MEMBER_DECLARING_CLASS_PREDICATE_LEAVES)
             .filter { it.arguments.check == DslArgumentCheck.TYPE_NAME }
-            .mapTo(LinkedHashSet()) { it.name } + setOf("areNotMetaAnnotatedWith", "areNotAssignableTo", "doNotImplement")
+            .mapTo(LinkedHashSet()) { it.name } + setOf("areNotAssignableTo", "doNotImplement")
 
     /** Class conditions that may be the whole condition of a `noClasses()` class convention. */
     private val NEGATIVE_CLASS_CONDITION_LEAF_NAMES: Set<String> = CLASS_CONDITION_LEAVES
@@ -765,6 +767,7 @@ object ArchRuleParser {
         DslArgumentCheck.OWNER_AND_NAME -> ArgumentExpectation.ExactOwnerAndName
         DslArgumentCheck.METHOD_TARGET -> ArgumentExpectation.ExactMethodTarget
         DslArgumentCheck.CONSTRUCTOR_TARGET -> ArgumentExpectation.ExactConstructorTarget
+        DslArgumentCheck.PARAMETER_TYPES -> ArgumentExpectation.ParameterTypes
     }
 
     internal val ARGUMENT_EXPECTATION_NAMES: Set<String> get() = ARGUMENT_EXPECTATIONS.keys
@@ -852,6 +855,11 @@ object ArchRuleParser {
                 validateOwner(call)?.let { return it }
                 return validateParameterTypes(call, call.arguments.drop(1))
             }
+        }
+
+        /** One class literal per parameter, each of which resolves; the String overload of ArchUnit is not read. */
+        data object ParameterTypes : ArgumentExpectation {
+            override fun validate(call: RawCall): UnsupportedReason? = validateParameterTypes(call, call.arguments)
         }
 
         companion object {
@@ -1014,6 +1022,11 @@ object ArchRuleParser {
         return expression.takeIf { !expectsCondition }
     }
 
+    /**
+     * The selector of a member rule: [MEMBER_PREDICATE_LEAVES] rows that a rule of [subject] and [polarity] takes, and
+     * `areDeclaredInClassesThat()` with one [MEMBER_DECLARING_CLASS_PREDICATE_LEAVES] row, in any order and number,
+     * joined left to right by `and()` and `or()` as ArchUnit joins them; `null` for any other chain.
+     */
     private fun List<RawCall>.memberPredicate(
         context: PsiExpression,
         subject: MemberSubjectKind,
@@ -1027,7 +1040,6 @@ object ArchRuleParser {
 
         var expression: MemberPredicateExpr? = null
         var pendingOperator: String? = null
-        var encounteredDeclaringClass = false
         var index = 0
         while (index < predicateCalls.size) {
             val call = predicateCalls[index]
@@ -1040,13 +1052,11 @@ object ArchRuleParser {
             if (expression != null && pendingOperator == null) return null
             val leaf: MemberPredicateExpr
             if (call.name == "areDeclaredInClassesThat") {
-                if (encounteredDeclaringClass) return null
+                // ArchUnit's ClassesThat takes exactly one class predicate, then returns to the member predicates.
                 val classFact = predicateCalls.getOrNull(index + 1)?.memberDeclaringClassPredicateLeaf(context, polarity) ?: return null
                 leaf = MemberPredicateExpr.DeclaredInClasses(classFact)
-                encounteredDeclaringClass = true
                 index += 1
             } else {
-                if (encounteredDeclaringClass) return null
                 leaf = MEMBER_PREDICATES_BY_NAME.convert(call, subject, polarity, argumentReader(call, context, classFacts = null)) ?: return null
             }
             expression = expression.appendMemberPredicate(leaf, pendingOperator)
@@ -1163,6 +1173,7 @@ object ArchRuleParser {
 
     private fun List<RawCall>.memberFallbackReason(context: PsiExpression): UnsupportedReason {
         invalidPackageIdentifierReason()?.let { return it }
+        firstNotNullOfOrNull { call -> call.nonInterfaceImplementTargetReason(context) }?.let { return it }
         val typeCall = firstOrNull { it.name in MEMBER_FALLBACK_TYPE_NAMES && it.staticallyResolvableType(context) == null }
         if (typeCall != null) {
             val symbol = typeCall.arguments.singleOrNull()?.let { argument ->
