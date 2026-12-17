@@ -114,6 +114,12 @@ rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이
 
 검사별 대상 메서드와 한계는 [support matrix](docs/rule-support-matrix.md#rule-lint)에 정리되어 있습니다.
 
+### 경고가 나타나거나 나타나지 않는 이유 확인
+
+클래스에 경고가 표시되거나 표시되지 않는 이유를 보려면 캐럿을 클래스 안에 두고 **Code | ArchUnit Rule 평가 설명**을 실행합니다(에디터 컨텍스트 메뉴와 **Find Action**에도 있습니다). 팝업은 inspection이 이 파일에서 평가하는 rule마다 캐럿 위치 클래스에 대한 단계를 보여 줍니다. rule을 실행하는 테스트 클래스의 범위(`scope`), selector의 각 노드(`that`), condition의 각 노드(`should`)가 `✔`(성립), `✘`(성립하지 않음), `?`(판정 불가)로 표시되고, 읽은 package나 이름, 또는 annotation이나 상위 타입이 해석되지 않는 것처럼 판정할 수 없는 이유가 함께 나옵니다. rule의 마지막 줄은 inspection의 처리 결과입니다. 선택되지 않음, 판정할 수 없는 단계가 있어 판정 보류, 만족, 경고 중 하나입니다. member rule은 클래스의 field, method, constructor마다, 언어가 정한 암묵적 멤버까지 포함해 이 단계를 보여 줍니다. `noFields()`와 `noMethods()` rule은 condition을 쓰인 그대로 `should not` 아래에 보여 주고, `noClasses()` class rule은 선택된 클래스가 만족해야 하는 부정을 보여 줍니다. code access rule과 dependency rule은 접근마다 판정하므로 selector 다음에 inspection이 이 클래스 자체 코드에 보고하는 경고 수와 그중 억제된 수를 보여 줍니다. 평가한 rule 아래에는 프로젝트의 나머지 rule을 이 파일에서 건너뛴 이유와 함께 나열합니다. 범위 밖, package selector가 이 package를 제외함, 이 파일을 import하는 테스트 클래스가 없음, [설정](#설정)에서 꺼진 rule family, reason이 있는 metadata-only rule, execution path 미확인 중 하나입니다.
+
+설명은 inspection과 같은 평가를 UI 스레드 밖에서, 요청할 때만 실행합니다. inspection 자체는 아무것도 기록하지 않습니다. inspection profile이 이 파일에서 **ArchUnit Lens** inspection을 끄거나 파일의 highlighting level이 inspection을 건너뛰면, 에디터가 경고를 표시하지 않으므로 팝업도 그렇다고 알리고 평가하지 않습니다. IDE가 인덱싱하는 동안에는 평가하지 않고 인덱싱 중이라고 알려 줍니다([#181](https://github.com/SeongHo5/archunit-lens/issues/181)).
+
 ### 경고 억제
 
 IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. `@SuppressWarnings("ArchUnitLens")`나 statement 앞의 `//noinspection ArchUnitLens` 주석 등으로 `ArchUnitLens` 또는 `ArchUnitLensRuleLint`를 억제하면 에디터의 경고만 숨겨집니다. ArchUnit 테스트는 여전히 위반을 보고하고, 결함이 있는 rule도 쓰인 그대로 남습니다. ArchUnit Lens는 freeze store, `archunit_ignore_patterns.txt`, 모든 위치의 `@ArchIgnore`를 읽지 않아 ArchUnit 테스트가 받아들이는 위반에도 경고가 남을 수 있고, 그 한 곳을 조용히 하려면 억제가 필요하므로 두 inspection 모두 플랫폼의 억제 동작을 그대로 제공합니다. 이 차이가 보이도록 세 번째 inspection인 **억제된 ArchUnit Lens 경고**(`ArchUnitLensSuppression`, weak warning)가 두 id 중 하나를 실제로 효과가 있는 형태로 억제한 위치를 표시합니다. `ArchUnitLens`를 억제해도 이 알림은 숨겨지지 않습니다. 숨기려면 `ArchUnitLensSuppression`을 억제하거나 inspection을 끄세요. 해당하는 형태는 [support matrix](docs/rule-support-matrix.md#suppression)에 정리되어 있습니다.

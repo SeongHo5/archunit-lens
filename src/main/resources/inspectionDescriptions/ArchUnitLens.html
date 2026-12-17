@@ -186,6 +186,13 @@ initializer is a reference to another field, a cast, or a conditional expression
 but is not evaluated and never produces a warning.
 </p>
 <p>
+To see why a class gets a warning or not, put the caret in it and run <b>Code | Explain ArchUnit Rule Evaluation</b>. It shows,
+for each rule that this inspection evaluates on the file, the scope, selector, and condition steps on that class, each true,
+false, or undecided with its reason, and what the inspection does with the rule; code access and dependency rules show the
+number of warnings in the own code of the class. The other rules are listed with the reason they are not evaluated in the file.
+The explanation runs the same evaluation only when it is asked for, and not while the IDE is indexing.
+</p>
+<p>
 IDE suppression does not affect the ArchUnit test result. Suppressing <code>ArchUnitLens</code>, for example with
 <code>@SuppressWarnings("ArchUnitLens")</code>, hides only the editor warning; the ArchUnit test still reports the violation. The
 suppression actions stay available because ArchUnit Lens does not read freeze stores, <code>archunit_ignore_patterns.txt</code>,

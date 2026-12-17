@@ -72,6 +72,15 @@
                 instance="io.github.archunitlens.settings.ArchUnitLensConfigurable"/>
     </extensions>
 
+    <actions>
+        <action
+                id="ArchUnitLens.ExplainRuleEvaluation"
+                class="io.github.archunitlens.ui.ExplainRuleEvaluationAction">
+            <add-to-group group-id="CodeMenu" anchor="last"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+    </actions>
+
     <projectListeners>
         <listener
                 class="io.github.archunitlens.rules.ArchUnitLensModuleListener"

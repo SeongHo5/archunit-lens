@@ -5,6 +5,8 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiManager
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ARCHUNIT_JAR_PROPERTY
@@ -49,6 +51,25 @@ class ImportOptionScopeInspectionTest : BasePlatformTestCase() {
             val inTest = project.target(TEST, "InTest")
 
             assertEquals(setOf("all_rule", "no_tests_rule"), warnedRules(inMain))
+            assertEquals(setOf("all_rule"), warnedRules(inTest))
+        }
+    }
+
+    /**
+     * The explanation of a class in the test root lists the rule whose import option leaves the file out as not
+     * imported (#181), and the rule without options as evaluated, which the editor warns about.
+     */
+    fun testExplanationListsTheRuleThatAnImportOptionLeavesOutAsNotImported() {
+        withBuildProject { project ->
+            project.testClass("AllTest", "all_rule")
+            project.testClass("NoTestsTest", "no_tests_rule", "ImportOption.DoNotIncludeTests.class")
+            val inTest = project.target(TEST, "InTest")
+            val aClass = (checkNotNull(PsiManager.getInstance(myFixture.project).findFile(inTest)) as PsiJavaFile).classes.single()
+
+            val applicability = EvaluationExplainer.explainClass(myFixture.project, aClass).rules.associate { it.id.name to it.applicability }
+
+            assertEquals(RuleApplicability.NotImported, applicability["no_tests_rule"])
+            assertInstanceOf(applicability["all_rule"], RuleApplicability.Evaluated::class.java)
             assertEquals(setOf("all_rule"), warnedRules(inTest))
         }
     }
