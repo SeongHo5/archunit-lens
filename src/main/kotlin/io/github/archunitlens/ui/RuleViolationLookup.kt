@@ -27,6 +27,8 @@ import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.isInspectedByEditor
+import io.github.archunitlens.inspections.label
+import io.github.archunitlens.inspections.ruleLines
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.LiveArchRule
@@ -44,13 +46,18 @@ internal class RuleViolation(
     /** The 0-based line of [offset]. */
     val line: Int,
     val message: String,
+    /**
+     * How many lines of [message] name the rule and state what it requires (`LiveArchRule.ruleLineCount`): one, more
+     * when the requirement is repeated in the language of the IDE or its `as(...)` text spans several lines.
+     */
+    private val ruleLineCount: Int = 1,
 ) {
     /**
-     * The violation that the code commits: the line of [message] after the one that names the rule and states what it
+     * The violation that the code commits: the line of [message] after the lines that name the rule and state what it
      * requires. The search reports the warnings of one rule, so [message] names no other rule before it.
      */
     val detail: String
-        get() = message.lines().let { it.getOrNull(1) ?: it.first() }
+        get() = message.lines().let { it.getOrNull(ruleLineCount) ?: it.first() }
 }
 
 /** The warnings of a rule in one file of package [packageName], in the order of their offsets. */
@@ -130,7 +137,8 @@ internal fun ruleViolationsIn(
     val inspection = ArchUnitLensInspection()
     if (!isInspectedByEditor(project, javaFile, inspection.shortName)) return null
     val holder = ProblemsHolder(InspectionManager.getInstance(project), javaFile, false)
-    val visitor = inspection.buildVisitor(holder, ClassHierarchySession(), ruleFilter = { it.isIdentifiedBy(key) })
+    var rule: LiveArchRule? = null
+    val visitor = inspection.buildVisitor(holder, ClassHierarchySession(), ruleFilter = { candidate -> candidate.isIdentifiedBy(key).also { if (it) rule = candidate } })
     if (visitor === PsiElementVisitor.EMPTY_VISITOR) return null
     javaFile.accept(
         object : PsiRecursiveElementWalkingVisitor() {
@@ -142,15 +150,24 @@ internal fun ruleViolationsIn(
         },
     )
     val text = javaFile.viewProvider.contents
+    val ruleLineCount = rule?.ruleLineCount() ?: 1
     val violations = holder.results
         .filter { descriptor -> descriptor.psiElement?.let { !inspection.isSuppressedFor(it) } ?: false }
         .map { descriptor ->
             val offset = descriptor.startOffset()
-            RuleViolation(file.url, offset, StringUtil.offsetToLineNumber(text, offset), ProblemDescriptorUtil.renderDescriptionMessage(descriptor, descriptor.psiElement))
+            val message = ProblemDescriptorUtil.renderDescriptionMessage(descriptor, descriptor.psiElement)
+            RuleViolation(file.url, offset, StringUtil.offsetToLineNumber(text, offset), message, ruleLineCount)
         }
         .sortedBy { it.offset }
     return RuleViolationFile(file.url, file.name, javaFile.packageName, violations)
 }
+
+/**
+ * The number of physical lines that the [ruleLines] of [this] rule take at the start of its warning: one per line, and
+ * one more for each line break in a line, such as in the text of `as("requirement
+explanation")`.
+ */
+internal fun LiveArchRule.ruleLineCount(): Int = ruleLines(label).sumOf { it.lines().size }
 
 private fun ProblemDescriptor.startOffset(): Int = psiElement.textRange.startOffset + (textRangeInElement?.startOffset ?: 0)
 

@@ -23,6 +23,7 @@ import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.RuleModifier
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.DependencyCategory
@@ -38,17 +39,12 @@ import io.github.archunitlens.unresolvedSourcePointer
 class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
     private val rule: LiveArchRule = suffixConventionRule(RuleId(null, RuleMemberKind.FIELD, "rule_name"), "..p..", "Suffix", unresolvedSourcePointer())
 
-    /** The first line of every warning of [rule]: its name and what it requires. */
+    /** The first line of every warning of [rule]: its name and what it requires, in ArchUnit's words. */
     private val expectedRuleLine: String
         get() = ArchUnitLensBundle.message(
             "inspection.problem.rule",
             "rule_name",
-            ArchUnitLensBundle.message(
-                "inspection.problem.requirement.selected",
-                ArchUnitLensBundle.message("inspection.problem.requirement.subject.classes"),
-                "resideInPackages(..p..)",
-                "haveSimpleNameEndingWith(Suffix)",
-            ),
+            "classes that reside in a package '..p..' should have simple name ending with 'Suffix'",
         )
 
     private val renderTarget by lazy { myFixture.configureByText("Rendered.java", "class Rendered {}") }
@@ -277,10 +273,11 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
     }
 
     /**
-     * The requirement follows the frame of ArchUnit's rule description for every subject and polarity: the subject,
+     * The requirement of ArchUnit Lens, which a warning shows when a node of the rule has no ArchUnit wording, and in Korean
+     * on a line of its own, follows the frame of ArchUnit's rule description for every subject and polarity: the subject,
      * `that` and the predicate unless the rule selects everything, `should` and the condition, each in DSL notation.
      */
-    fun testRequirementNamesSubjectPolarityPredicateAndConditionInDslNotation() {
+    fun testLensRequirementNamesSubjectPolarityPredicateAndConditionInDslNotation() {
         fun subject(name: String) = ArchUnitLensBundle.message("inspection.problem.requirement.subject.$name")
         val pointer = unresolvedSourcePointer()
         val id = RuleId(null, RuleMemberKind.FIELD, "rule")
@@ -330,7 +327,56 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ) to ArchUnitLensBundle.message("inspection.problem.requirement.none", subject("fields"), "haveName(legacy)"),
         )
 
-        cases.forEach { (rule, requirement) -> assertEquals(rule.toString(), requirement, rule.requirementMessage()) }
+        cases.forEach { (rule, requirement) -> assertEquals(rule.toString(), requirement, rule.lensRequirementMessage()) }
+    }
+
+    /**
+     * The requirement line is ArchUnit's rule description when every node of the rule has ArchUnit wording, the text of a
+     * literal `as(...)` whatever the nodes, and the requirement of ArchUnit Lens otherwise. In English no second requirement
+     * line follows.
+     */
+    fun testRequirementLineIsTheArchUnitDescriptionWhenEveryNodeHasItsWording() {
+        val pointer = unresolvedSourcePointer()
+        val id = RuleId(null, RuleMemberKind.FIELD, "rule")
+        val worded = ClassConventionRule(
+            id,
+            PredicateExpr.ResideInPackages(listOf("..domain..")),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..adapter.."), targetPackageList = true),
+            pointer,
+            reason = "keep the domain pure",
+            polarity = RulePolarity.NEGATIVE,
+        )
+        val arrayParameter = ClassConventionRule(
+            id,
+            PredicateExpr.All,
+            ConditionExpr.CallMethod("com.example.Api", "find", listOf("java.lang.String[]")),
+            pointer,
+            polarity = RulePolarity.NEGATIVE,
+        )
+        val lensFrame = "no classes should 'callMethod(com.example.Api.find(java.lang.String[]))'"
+        val cases = listOf(
+            worded to "no classes that reside in a package '..domain..' should depend on classes that reside in any package ['..adapter..']",
+            worded.copy(describedAs = RuleModifier.As("the domain stays pure")) to "the domain stays pure",
+            arrayParameter to lensFrame,
+            arrayParameter.copy(describedAs = RuleModifier.As("no finder calls")) to "no finder calls",
+            arrayParameter.copy(describedAs = RuleModifier.As(null)) to lensFrame,
+        )
+
+        cases.forEach { (rule, requirement) ->
+            assertEquals(rule.toString(), requirement, rule.requirementMessage())
+            assertEquals(rule.toString(), listOf(ArchUnitLensBundle.message("inspection.problem.rule", "rule", requirement)), rule.ruleLines("rule"))
+        }
+
+        // A language whose bundle asks for it (Korean) adds the requirement of ArchUnit Lens after ArchUnit's English one,
+        // and only after it: the requirement line of a rule without ArchUnit wording is already that requirement.
+        assertEquals(
+            listOf(
+                ArchUnitLensBundle.message("inspection.problem.rule", "rule", worded.requirementMessage()),
+                worded.lensRequirementMessage(),
+            ),
+            worded.ruleLines("rule", localizedLine = true),
+        )
+        assertEquals(listOf(ArchUnitLensBundle.message("inspection.problem.rule", "rule", lensFrame)), arrayParameter.ruleLines("rule", localizedLine = true))
     }
 
     private fun assertDistinctResolvedMessages(violations: List<Pair<Any, ArchUnitViolation>>) {

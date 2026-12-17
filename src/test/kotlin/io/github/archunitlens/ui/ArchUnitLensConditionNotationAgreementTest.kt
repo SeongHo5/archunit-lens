@@ -8,7 +8,7 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.assertSamplesCoverSealedLeaves
 import io.github.archunitlens.inspections.ArchUnitViolation
 import io.github.archunitlens.inspections.detailMessage
-import io.github.archunitlens.inspections.requirementMessage
+import io.github.archunitlens.inspections.lensRequirementMessage
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleScanMetrics
@@ -96,7 +96,8 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
 
-    fun testTheRequirementOfEveryWarningShowsThePredicateAndTheConditionAsTheOverview() {
+    /** The requirement of ArchUnit Lens: the rule line without ArchUnit wording, and the second line in Korean. */
+    fun testTheLensRequirementShowsThePredicateAndTheConditionAsTheOverview() {
         val cases = PREDICATES.filterNot { it == PredicateExpr.All }.map { classDescriptor(predicate = it) to classRule(ConditionExpr.BeInterfaces(true), it) } +
             CONDITIONS.map { classDescriptor(condition = it) to classRule(it) } +
             MEMBER_PREDICATES.filterNot { it == MemberPredicateExpr.All }.map {
@@ -104,7 +105,7 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
             } +
             MEMBER_CONDITIONS.map { memberDescriptor(condition = it) to memberRule(it, RulePolarity.POSITIVE) }
         val problems = cases.mapNotNull { (descriptor, rule) ->
-            val requirement = rule.requirementMessage()
+            val requirement = rule.lensRequirementMessage()
             val shown = listOfNotNull(
                 overviewLine(descriptor, "overview.predicate").takeUnless { it == PredicateExpr.All.dslText() },
                 overviewLine(descriptor, "overview.condition"),

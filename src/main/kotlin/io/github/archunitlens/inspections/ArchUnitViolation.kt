@@ -16,6 +16,7 @@ import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.archUnitDescription
 import io.github.archunitlens.rules.declaringModuleName
 import io.github.archunitlens.rules.dslTarget
 import io.github.archunitlens.rules.dslText
@@ -193,23 +194,25 @@ private fun ConditionExpr.requiresAnnotation(): Boolean = (this is ConditionExpr
 
 /**
  * Builds the description template passed to `ProblemsHolder.registerProblem`, one line per part: the rule and what it
- * requires ([ruleLine]), the violation ([detailMessage], with one more line for an [ArchUnitViolation.UndeclaredTarget]),
+ * requires ([ruleLines]), the violation ([detailMessage], with one more line for an [ArchUnitViolation.UndeclaredTarget]),
  * and the `because` reason when the rule has one. The message embeds user-written text (rule name, reason, patterns,
  * type names), so it is escaped with [literalProblemDescriptionTemplate] to be displayed verbatim instead of being read
  * as platform template markup.
  */
 @InspectionMessage
 internal fun ArchUnitViolation.problemMessage(): String = literalProblemDescriptionTemplate(
-    listOfNotNull(
-        rule.ruleLine(rule.label),
-        detailMessage(),
-        rule.reason?.let { ArchUnitLensBundle.message("inspection.problem.reason", it) },
-    ).joinToString(separator = "\n"),
+    (
+        rule.ruleLines(rule.label) +
+            listOfNotNull(
+                detailMessage(),
+                rule.reason?.let { ArchUnitLensBundle.message("inspection.problem.reason", it) },
+            )
+        ).joinToString(separator = "\n"),
 )
 
 /**
  * Description of one warning for the violations in [this], which all report the same [detailMessage] on the same
- * element: with a single rule that of [ArchUnitViolation.problemMessage]; with several, the [ruleLine] of every rule
+ * element: with a single rule that of [ArchUnitViolation.problemMessage]; with several, the [ruleLines] of every rule
  * under the name the warning shows it by, the violation once, and the reason of each rule that has one, named after
  * its rule.
  */
@@ -217,26 +220,41 @@ internal fun ArchUnitViolation.problemMessage(): String = literalProblemDescript
 internal fun List<ArchUnitViolation>.problemMessage(): String {
     val rules = reportedRules()
     if (rules.size == 1) return first().problemMessage()
-    val lines = rules.map { (rule, name) -> rule.ruleLine(name) } +
+    val lines = rules.flatMap { (rule, name) -> rule.ruleLines(name) } +
         first().detailMessage() +
         rules.mapNotNull { (rule, name) -> rule.reason?.let { ArchUnitLensBundle.message("inspection.problem.reason.named", name, it) } }
     return literalProblemDescriptionTemplate(lines.joinToString(separator = "\n"))
 }
 
-/** The line of a warning that names [this] rule as [name] and states what it requires, see [requirementMessage]. */
-private fun LiveArchRule.ruleLine(name: String): String = ArchUnitLensBundle.message("inspection.problem.rule", name, requirementMessage())
+/**
+ * The lines of a warning that name [this] rule as [name] and state what it requires: the rule line with
+ * [requirementMessage], then, when that is ArchUnit's English rule description and the language of the IDE asks for it
+ * (`inspection.problem.requirement.localizedLine`), the requirement in that language, [lensRequirementMessage]. The
+ * English bundle does not repeat the requirement: ArchUnit's description already states it in English.
+ */
+internal fun LiveArchRule.ruleLines(
+    name: String,
+    localizedLine: Boolean = ArchUnitLensBundle.message("inspection.problem.requirement.localizedLine").toBoolean(),
+): List<String> {
+    val ruleLine = ArchUnitLensBundle.message("inspection.problem.rule", name, requirementMessage())
+    val localized = lensRequirementMessage().takeIf { localizedLine && archUnitDescription() != null }
+    return listOfNotNull(ruleLine, localized)
+}
 
 /**
- * What [this] rule requires, in the frame of ArchUnit's rule description, `classes that <predicate> should <condition>`
- * or `no classes ...` for a [RulePolarity.NEGATIVE] rule, without `that` when the rule selects every class or member.
- * The predicate and the condition are written in the DSL notation of `RuleDslText.kt`, as the Rule Overview shows them,
- * so a warning names its rule's requirement in the same words.
- *
- * ArchUnit's own rule description writes each leaf in words, such as `classes that reside in a package '..svc..'
- * should have simple name ending with 'Service'`. To show that text instead, replace the `dslText()` of a predicate or
- * condition leaf here with ArchUnit's wording once the oracle confirms it for that leaf (#180); the frame stays.
+ * What [this] rule requires, as the rule line of a warning states it: ArchUnit's rule description without its reason
+ * ([archUnitDescription]) when every node of the rule has ArchUnit wording that the oracle pins, otherwise
+ * [lensRequirementMessage].
  */
-internal fun LiveArchRule.requirementMessage(): String = when (this) {
+internal fun LiveArchRule.requirementMessage(): String = archUnitDescription() ?: lensRequirementMessage()
+
+/**
+ * What [this] rule requires in the words of the bundle, in the frame of ArchUnit's rule description, `classes that
+ * <predicate> should <condition>` or `no classes ...` for a [RulePolarity.NEGATIVE] rule, without `that` when the rule
+ * selects every class or member. The predicate and the condition are written in the DSL notation of `RuleDslText.kt`,
+ * as the Rule Overview shows them.
+ */
+internal fun LiveArchRule.lensRequirementMessage(): String = when (this) {
     is ClassConventionRule -> requirementMessage(
         subjectKey = "inspection.problem.requirement.subject.classes",
         polarity = polarity,

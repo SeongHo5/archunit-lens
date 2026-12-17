@@ -44,6 +44,40 @@ class ArchUnitOracleComparisonTest {
     }
 
     @Test
+    fun parsesRuleDescriptionsAndViolationMessagesWithTheirEscapes() {
+        val parsed = ArchUnitOracleComparison.parseVerdicts(
+            listOf(
+                "a/b\trule\tcom.example.A\ttrue",
+                "a/b\trule\tcom.example.B\tfalse",
+                "rule-description\ta/b\trule\t\"classes should be interfaces, because tab\\there\"",
+                "violation-message\ta/b\trule\tcom.example.A\t\"Class <com.example.A> is not an interface in (A.java)\"",
+                "violation-message\ta/b\trule\tcom.example.A\t\"line\\none \\\\ two\\r\"",
+            ),
+        ).scenarios.single()
+
+        assertEquals(mapOf("rule" to "classes should be interfaces, because tab\there"), parsed.descriptions)
+        assertEquals(
+            mapOf(RuleClass("rule", "com.example.A") to listOf("Class <com.example.A> is not an interface in (A.java)", "line\none \\ two\r")),
+            parsed.violationMessages,
+        )
+    }
+
+    @Test
+    fun rejectsMalformedDuplicateAndBadlyEscapedWordingLines() {
+        val verdict = "a/b\trule\tcom.example.A\ttrue"
+        listOf(
+            listOf(verdict, "rule-description\ta/b\trule\tunquoted"),
+            listOf(verdict, "rule-description\ta/b\t\t\"text\""),
+            listOf(verdict, "rule-description\ta/b\trule\t\"one\"", "rule-description\ta/b\trule\t\"two\""),
+            listOf(verdict, "rule-description\ta/b\trule\t\"bad \\q escape\""),
+            listOf(verdict, "violation-message\ta/b\trule\t\"text\""),
+            listOf(verdict, "violation-message\ta/b\trule\tcom.example.A\tunquoted"),
+        ).forEach { lines ->
+            assertThrows(lines.toString(), IllegalArgumentException::class.java) { ArchUnitOracleComparison.parseVerdicts(lines) }
+        }
+    }
+
+    @Test
     fun parsesPackageIdentifierResults() {
         val verdicts = ArchUnitOracleComparison.parseVerdicts(
             listOf(

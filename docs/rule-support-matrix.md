@@ -157,6 +157,15 @@ The platform's Java suppressor honors these forms, and `PackageStatementSuppress
 
 The rule lint reports only in the initializers of `@ArchTest` fields, so for `ArchUnitLensRuleLint` the annotation on the field or its class and the doc tag of the field suppress, while a `//noinspection` comment before the field does not.
 
+## Warning text
+
+The first line of an `ArchUnitLens` warning states the rule's requirement in the words of ArchUnit's rule description, the text that the ArchUnit test prints for the rule (`ArchRule.getDescription()`), without the `, because <reason>` that `because(...)` appends, since the reason has a line of its own ([#180](https://github.com/SeongHo5/archunit-lens/issues/180)). For `classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service")` it reads `classes that reside in a package '..service..' should have simple name ending with 'Service'`. A rule with a literal `as(...)` description, and a predefined rule of ArchUnit, states that description, as ArchUnit does. The wording of each selector and condition is compared with the description that ArchUnit 1.4.1 gives every rule of the oracle corpus (`ArchUnitOracleDifferentialTest`); ArchUnit 1.5.1 gives the same descriptions, and a form that no corpus rule pins does not get ArchUnit's words.
+
+- In ArchUnit's words: every selector and every condition of a live rule, including `and()`, `or()`, `andShould()`, and `orShould()`, the selector of `areDeclaredInClassesThat()` and `dependOnClassesThat()`, both polarities, and every subject (`classes()`, `noClasses()`, `fields()`, `methods()`, `constructors()`, and their `no` forms).
+- In the notation of the Rule Overview, framed like ArchUnit's description (`classes that '<selector>' should '<condition>'`, `no methods should '<condition>'`): a rule whose `callMethod(...)` or `callConstructor(...)` names an array type as the owner or a parameter type, because ArchUnit writes its class literal by its JVM name (`[Ljava.lang.String;`), and a rule whose `as(...)` text is not a literal.
+
+The Korean messages add a second line that states the requirement in Korean in the notation of the Rule Overview; in English, ArchUnit's description is the only requirement line. The line after the requirement, which states the violation, is ArchUnit Lens's own sentence, such as `Class name does not end with 'Service'`: ArchUnit's violation messages name the class by its fully qualified name and the place by its class file line, which the highlight in the editor already shows.
+
 ## Version-dependent verdicts
 
 ArchUnit Lens reads two versions of the user's project and branches the verdicts in the table below on them ([#142](https://github.com/SeongHo5/archunit-lens/issues/142)). Every other verdict is the same for every version.
