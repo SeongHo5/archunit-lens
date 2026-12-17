@@ -29,7 +29,9 @@ internal sealed interface MemberConditionViolation {
     data class ForbiddenName(val name: String) : MemberConditionViolation
     data class RequiredNamePattern(val pattern: String) : MemberConditionViolation
     data class ForbiddenNamePattern(val pattern: String) : MemberConditionViolation
-    data class ForbiddenCondition(val description: String) : MemberConditionViolation
+
+    /** The forbidden [condition] of a `noMethods()` or `noFields()` rule holds for the member. */
+    data class ForbiddenCondition(val condition: MemberConditionExpr) : MemberConditionViolation
 }
 
 internal typealias ClassPredicateEvaluator = (PsiClass, String, PredicateExpr) -> Boolean?
@@ -79,7 +81,7 @@ internal object MemberSubjectEvaluator {
         return when (rule.polarity) {
             RulePolarity.POSITIVE -> if (result.satisfied) emptyList() else result.violations
             RulePolarity.NEGATIVE -> if (result.satisfied) {
-                listOf(MemberConditionViolation.ForbiddenCondition(rule.condition.display()))
+                listOf(MemberConditionViolation.ForbiddenCondition(rule.condition))
             } else {
                 emptyList()
             }
@@ -199,16 +201,4 @@ internal object MemberSubjectEvaluator {
     private fun combineBoolean(left: Boolean?, right: Boolean?, combine: (Boolean, Boolean) -> Boolean): Boolean? = if (left == null || right == null) null else combine(left, right)
 
     private data class ConditionResult(val satisfied: Boolean, val violations: List<MemberConditionViolation>)
-
-    private fun MemberConditionExpr.display(): String = when (this) {
-        MemberConditionExpr.BePrivate -> "bePrivate"
-        MemberConditionExpr.BeStatic -> "beStatic"
-        is MemberConditionExpr.HaveRawReturnType -> "haveRawReturnType($qualifiedName)"
-        is MemberConditionExpr.BeAnnotatedWith -> "${if (required) "be" else "notBe"}${if (metaAnnotated) "Meta" else ""}AnnotatedWith($qualifiedName)"
-        is MemberConditionExpr.HaveModifier -> dslMethodName
-        is MemberConditionExpr.HaveName -> "${if (required) "haveName" else "notHaveName"}($name)"
-        is MemberConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
-        is MemberConditionExpr.And -> "(${left.display()} AND ${right.display()})"
-        is MemberConditionExpr.Or -> "(${left.display()} OR ${right.display()})"
-    }
 }
