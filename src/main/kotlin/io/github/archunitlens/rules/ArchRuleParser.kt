@@ -121,7 +121,7 @@ object ArchRuleParser {
             )
         }
         val rule = definition.liveRule(source).withReason(definition.reason)
-        val descriptor = rule.toDescriptor(emptyList(), source).copy(ruleModifiers = definition.modifiers)
+        val descriptor = rule.toDescriptor().copy(ruleModifiers = definition.modifiers)
         if (source.analyzeScope == AnalyzeScope.Unknown) {
             val reason = UnsupportedReason.UnsupportedArgument("AnalyzeClasses", 0, "unresolved or unsupported import scope")
             return DiscoveredArchRule(id = source.id, descriptor = descriptor.copy(supportStatus = SupportStatus.Unsupported(reason)), liveRule = null)
