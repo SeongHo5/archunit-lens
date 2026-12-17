@@ -7,6 +7,7 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.psi.JavaElementVisitor
+import com.intellij.psi.JavaRecursiveElementWalkingVisitor
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiCatchSection
@@ -120,20 +121,14 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val dependencyRules = rules.filterIsInstance<PackageDependencyBanRule>()
         val memberConventionRules = rules.filterIsInstance<MemberConventionRule>()
         val classConventionRules = rules.filterIsInstance<ClassConventionRule>()
-        val codeAccessRules = rules.filterIsInstance<NoClassesCodeAccessRule>()
-        val fieldAccessRulesByName = codeAccessRules
-            .flatMap { rule -> rule.condition.codeAccessLeaves().filterIsInstance<ConditionExpr.AccessField>().map { rule to it } }
-            .groupBy { it.second.fieldName }
-        val methodCallRulesByName = codeAccessRules
-            .flatMap { rule -> rule.condition.codeAccessLeaves().filterIsInstance<ConditionExpr.CallMethod>().map { rule to it } }
-            .groupBy { it.second.methodName }
-        val constructorCallRules = codeAccessRules
-            .flatMap { rule -> rule.condition.codeAccessLeaves().filterIsInstance<ConditionExpr.CallConstructor>().map { rule to it } }
-        val constructorCallRulesByClassName = constructorCallRules.groupBy { (_, condition) ->
-            condition.ownerQualifiedName.substringAfterLast('.').substringAfterLast('$')
-        }
+        // A rule with an `andShould` leaf is violated only by accesses in several places of one class, so its warnings
+        // are registered while the class is visited (#287); any other rule's warning depends only on its own access.
+        val (aggregateCodeAccessRules, accessLocalCodeAccessRules) = rules
+            .filterIsInstance<NoClassesCodeAccessRule>()
+            .partition { it.condition.combinesCodeAccesses() }
+        val accessLocalCodeAccess = CodeAccessMatcher(accessLocalCodeAccessRules, removedCode)
+        val aggregateCodeAccess = CodeAccessMatcher(aggregateCodeAccessRules, removedCode)
         val reporter = ViolationReporter(holder)
-        val codeAccessReporter = CodeAccessReporter(reporter)
         // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
         val catchCountingRules = dependencyRules.filterTo(HashSet()) { fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it) }
         val dependencies = dependencyRules.takeIf { it.isNotEmpty() }
@@ -159,70 +154,38 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
             private fun reportFieldAccess(expression: PsiReferenceExpression) {
                 if (expression !is PsiMethodReferenceExpression) dependencies?.visitReferenceExpression(expression)
-                if (expression.parent is PsiMethodCallExpression) return
-                if (PsiTreeUtil.getParentOfType(expression, PsiImportStatement::class.java) != null) return
-                val candidates = fieldAccessRulesByName[expression.referenceName] ?: return
-                val access = ExactCodeAccessEvaluator.resolveFieldAccess(expression) ?: return
-                val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, access) }
-                if (matched.isEmpty() || removedCode.isRemoved(expression)) return
-                matched.forEach { (rule, condition) ->
-                    codeAccessReporter.record(
-                        rule,
-                        condition,
-                        expression.referenceNameElement ?: expression,
-                        ArchUnitViolation.ForbiddenFieldAccess(rule, condition),
-                    )
-                }
+                accessLocalCodeAccess.fieldAccess(expression).forEach(::reportCodeAccess)
             }
 
             private fun reportMethodCall(expression: PsiMethodCallExpression) {
                 dependencies?.visitMethodCallExpression(expression)
-                val referenceName = expression.methodExpression.referenceName
-                if (referenceName == "this" || referenceName == "super") {
-                    if (constructorCallRules.isEmpty()) return
-                    val call = ExactCodeAccessEvaluator.resolveExplicitConstructorCall(expression) ?: return
-                    val matched = constructorCallRules.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
-                    if (matched.isEmpty() || removedCode.isRemoved(expression)) return
-                    matched.forEach { (rule, condition) ->
-                        codeAccessReporter.record(
-                            rule,
-                            condition,
-                            expression.methodExpression.referenceNameElement ?: expression.methodExpression,
-                            ArchUnitViolation.ForbiddenConstructorCall(rule, condition),
-                        )
-                    }
-                    return
-                }
-                val candidates = methodCallRulesByName[referenceName] ?: return
-                val call = ExactCodeAccessEvaluator.resolveMethodCall(expression) ?: return
-                val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
-                if (matched.isEmpty() || removedCode.isRemoved(expression)) return
-                matched.forEach { (rule, condition) ->
-                    codeAccessReporter.record(
-                        rule,
-                        condition,
-                        expression.methodExpression.referenceNameElement ?: expression.methodExpression,
-                        ArchUnitViolation.ForbiddenMethodCall(rule, condition),
-                    )
-                }
+                accessLocalCodeAccess.methodCall(expression).forEach(::reportCodeAccess)
             }
 
             private fun reportNewExpression(expression: PsiNewExpression) {
                 dependencies?.visitNewExpression(expression)
-                if (expression.anonymousClass != null) return
-                val classReference = expression.classReference ?: return
-                val candidates = constructorCallRulesByClassName[classReference.referenceName] ?: return
-                val call = ExactCodeAccessEvaluator.resolveNewExpression(expression) ?: return
-                val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
-                if (matched.isEmpty() || removedCode.isRemoved(expression)) return
-                matched.forEach { (rule, condition) ->
-                    codeAccessReporter.record(
-                        rule,
-                        condition,
-                        classReference.referenceNameElement ?: classReference,
-                        ArchUnitViolation.ForbiddenConstructorCall(rule, condition),
-                    )
+                accessLocalCodeAccess.newExpression(expression).forEach(::reportCodeAccess)
+            }
+
+            private fun reportCodeAccess(match: CodeAccessMatch) {
+                reporter.report(match.anchor, match.violation)
+            }
+
+            /**
+             * Registers the warnings of the aggregate code access rules that the own code of [aClass] violates, on the
+             * accesses that contribute to the violation. A pass re-inspects every class around the code it re-inspects,
+             * so these warnings never depend on which other elements of [aClass] the pass visits (#287).
+             */
+            private fun reportAggregateCodeAccess(aClass: PsiClass) {
+                if (aggregateCodeAccess.isEmpty) return
+                val matches = aggregateCodeAccess.ownCodeMatches(aClass)
+                if (matches.isEmpty()) return
+                val contributingByRule = matches.groupBy(CodeAccessMatch::rule).mapValues { (rule, ruleMatches) ->
+                    rule.condition.contributingCodeAccessConditions(ruleMatches.mapTo(HashSet(), CodeAccessMatch::condition)).orEmpty()
                 }
+                matches
+                    .filter { it.condition in contributingByRule.getValue(it.rule) }
+                    .forEach(::reportCodeAccess)
             }
 
             override fun visitMethodReferenceExpression(expression: PsiMethodReferenceExpression) {
@@ -291,6 +254,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             private fun reportClass(aClass: PsiClass) {
                 if (aClass is PsiTypeParameter) return
                 dependencies?.visitClass(aClass)
+                reportAggregateCodeAccess(aClass)
                 if (aClass is PsiAnonymousClass) {
                     reportAnonymousClass(aClass)
                     reportImplicitMembers(aClass)
@@ -556,41 +520,113 @@ private fun PsiClass.acceptsAppendedSuffix(suffix: String): Boolean {
     return PsiNameHelper.getInstance(project).isIdentifier(currentName + suffix, PsiUtil.getLanguageLevel(this))
 }
 
-private class CodeAccessReporter(
-    private val reporter: ViolationReporter,
+/**
+ * Matches accesses against the code access leaves of [rules]. Only an access whose name a leaf names is resolved, and
+ * an access that javac removes for a constant condition ([removedCode]) matches nothing.
+ */
+private class CodeAccessMatcher(
+    rules: List<NoClassesCodeAccessRule>,
+    private val removedCode: ConstantConditionBranches,
 ) {
-    private val observationsByClass = mutableMapOf<PsiClass, MutableMap<NoClassesCodeAccessRule, MutableList<CodeAccessObservation>>>()
+    private val leaves = rules.flatMap { rule -> rule.condition.codeAccessLeaves().distinct().map { rule to it } }
+    private val fieldAccessesByName = leaves
+        .mapNotNull { (rule, leaf) -> (leaf as? ConditionExpr.AccessField)?.let { rule to it } }
+        .groupBy { it.second.fieldName }
+    private val methodCallsByName = leaves
+        .mapNotNull { (rule, leaf) -> (leaf as? ConditionExpr.CallMethod)?.let { rule to it } }
+        .groupBy { it.second.methodName }
+    private val constructorCalls = leaves.mapNotNull { (rule, leaf) -> (leaf as? ConditionExpr.CallConstructor)?.let { rule to it } }
+    private val constructorCallsByClassName = constructorCalls.groupBy { (_, condition) ->
+        condition.ownerQualifiedName.substringAfterLast('.').substringAfterLast('$')
+    }
 
-    fun record(
-        rule: NoClassesCodeAccessRule,
-        condition: ConditionExpr,
-        element: PsiElement,
-        violation: ArchUnitViolation,
-    ) {
-        val sourceClass = PsiTreeUtil.getParentOfType(element, PsiClass::class.java) ?: return
-        val observations = observationsByClass
-            .getOrPut(sourceClass, ::mutableMapOf)
-            .getOrPut(rule, ::mutableListOf)
-        if (observations.none { it.condition == condition && it.element === element }) {
-            observations += CodeAccessObservation(condition, element, violation)
+    val isEmpty: Boolean get() = leaves.isEmpty()
+
+    fun fieldAccess(expression: PsiReferenceExpression): List<CodeAccessMatch> {
+        if (expression.parent is PsiMethodCallExpression) return emptyList()
+        val candidates = fieldAccessesByName[expression.referenceName] ?: return emptyList()
+        if (PsiTreeUtil.getParentOfType(expression, PsiImportStatement::class.java) != null) return emptyList()
+        val access = ExactCodeAccessEvaluator.resolveFieldAccess(expression) ?: return emptyList()
+        val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, access) }
+        if (matched.isEmpty() || removedCode.isRemoved(expression)) return emptyList()
+        val anchor = expression.referenceNameElement ?: expression
+        return matched.map { (rule, condition) ->
+            CodeAccessMatch(rule, condition, anchor, ArchUnitViolation.ForbiddenFieldAccess(rule, condition))
         }
+    }
 
-        val matchedConditions = observations.mapTo(mutableSetOf()) { it.condition }
-        val contributingConditions = rule.condition.contributingCodeAccessConditions(matchedConditions) ?: return
-        observations
-            .filter { !it.reported && it.condition in contributingConditions }
-            .forEach { observation ->
-                observation.reported = true
-                reporter.report(observation.element, observation.violation)
+    fun methodCall(expression: PsiMethodCallExpression): List<CodeAccessMatch> {
+        val anchor = expression.methodExpression.referenceNameElement ?: expression.methodExpression
+        val referenceName = expression.methodExpression.referenceName
+        if (referenceName == "this" || referenceName == "super") {
+            if (constructorCalls.isEmpty()) return emptyList()
+            val call = ExactCodeAccessEvaluator.resolveExplicitConstructorCall(expression) ?: return emptyList()
+            val matched = constructorCalls.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
+            if (matched.isEmpty() || removedCode.isRemoved(expression)) return emptyList()
+            return matched.map { (rule, condition) ->
+                CodeAccessMatch(rule, condition, anchor, ArchUnitViolation.ForbiddenConstructorCall(rule, condition))
             }
+        }
+        val candidates = methodCallsByName[referenceName] ?: return emptyList()
+        val call = ExactCodeAccessEvaluator.resolveMethodCall(expression) ?: return emptyList()
+        val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
+        if (matched.isEmpty() || removedCode.isRemoved(expression)) return emptyList()
+        return matched.map { (rule, condition) ->
+            CodeAccessMatch(rule, condition, anchor, ArchUnitViolation.ForbiddenMethodCall(rule, condition))
+        }
+    }
+
+    fun newExpression(expression: PsiNewExpression): List<CodeAccessMatch> {
+        if (expression.anonymousClass != null) return emptyList()
+        val classReference = expression.classReference ?: return emptyList()
+        val candidates = constructorCallsByClassName[classReference.referenceName] ?: return emptyList()
+        val call = ExactCodeAccessEvaluator.resolveNewExpression(expression) ?: return emptyList()
+        val matched = candidates.filter { (_, condition) -> ExactCodeAccessEvaluator.matches(condition, call) }
+        if (matched.isEmpty() || removedCode.isRemoved(expression)) return emptyList()
+        val anchor = classReference.referenceNameElement ?: classReference
+        return matched.map { (rule, condition) ->
+            CodeAccessMatch(rule, condition, anchor, ArchUnitViolation.ForbiddenConstructorCall(rule, condition))
+        }
+    }
+
+    /**
+     * The matches of the accesses in the own code of [aClass], in source order: its members, initializers, and
+     * lambdas, but not nested, local, or anonymous classes, each of which is a class of its own, as in ArchUnit.
+     */
+    fun ownCodeMatches(aClass: PsiClass): List<CodeAccessMatch> {
+        val matches = mutableListOf<CodeAccessMatch>()
+        aClass.accept(
+            object : JavaRecursiveElementWalkingVisitor() {
+                override fun visitClass(visited: PsiClass) {
+                    if (visited === aClass) super.visitClass(visited)
+                }
+
+                override fun visitReferenceExpression(expression: PsiReferenceExpression) {
+                    matches += fieldAccess(expression)
+                    super.visitReferenceExpression(expression)
+                }
+
+                override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
+                    matches += methodCall(expression)
+                    super.visitMethodCallExpression(expression)
+                }
+
+                override fun visitNewExpression(expression: PsiNewExpression) {
+                    matches += newExpression(expression)
+                    super.visitNewExpression(expression)
+                }
+            },
+        )
+        return matches
     }
 }
 
-private data class CodeAccessObservation(
+/** An access that matches the code access leaf [condition] of [rule], with the warning to register on [anchor]. */
+private data class CodeAccessMatch(
+    val rule: NoClassesCodeAccessRule,
     val condition: ConditionExpr,
-    val element: PsiElement,
+    val anchor: PsiElement,
     val violation: ArchUnitViolation,
-    var reported: Boolean = false,
 )
 
 private fun LiveArchRule.isEnabledBy(
@@ -607,6 +643,13 @@ private fun ConditionExpr.codeAccessLeaves(): List<ConditionExpr> = when (this) 
     is ConditionExpr.And -> left.codeAccessLeaves() + right.codeAccessLeaves()
     is ConditionExpr.Or -> left.codeAccessLeaves() + right.codeAccessLeaves()
     else -> listOf(this)
+}
+
+/** True when [this] is violated only by several accesses together, which an `andShould` leaf anywhere in it requires. */
+private fun ConditionExpr.combinesCodeAccesses(): Boolean = when (this) {
+    is ConditionExpr.And -> true
+    is ConditionExpr.Or -> left.combinesCodeAccesses() || right.combinesCodeAccesses()
+    else -> false
 }
 
 private fun ConditionExpr.contributingCodeAccessConditions(matched: Set<ConditionExpr>): Set<ConditionExpr>? = when (this) {
