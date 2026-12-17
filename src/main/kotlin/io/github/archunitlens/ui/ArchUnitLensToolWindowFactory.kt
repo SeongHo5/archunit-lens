@@ -3,33 +3,35 @@ package io.github.archunitlens.ui
 import com.intellij.ide.DefaultTreeExpander
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.CommonShortcuts
-import com.intellij.openapi.actionSystem.CustomShortcutSet
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.module.Module
+import com.intellij.openapi.progress.ProgressIndicator
+import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.ModuleListener
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ModuleRootEvent
 import com.intellij.openapi.roots.ModuleRootListener
+import com.intellij.openapi.roots.ProjectRootModificationTracker
 import com.intellij.openapi.ui.SimpleToolWindowPanel
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
-import com.intellij.pom.Navigatable
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiTreeAnyChangeAbstractAdapter
 import com.intellij.psi.search.GlobalSearchScope
-import com.intellij.ui.DoubleClickListener
+import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.ui.OnePixelSplitter
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.SearchTextField
@@ -40,6 +42,7 @@ import com.intellij.util.concurrency.annotations.RequiresReadLock
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.inspections.isEnabledBy
 import io.github.archunitlens.rules.ArchRuleDiscoverySnapshot
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleScanMetrics
@@ -50,12 +53,12 @@ import io.github.archunitlens.settings.ARCH_UNIT_LENS_PROJECT_SETTINGS_CHANGED
 import io.github.archunitlens.settings.ARCH_UNIT_LENS_SETTINGS_CHANGED
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsListener
+import io.github.archunitlens.settings.archUnitLensSettingsFor
 import java.awt.BorderLayout
 import java.awt.datatransfer.StringSelection
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.awt.event.HierarchyEvent
-import java.awt.event.MouseEvent
 import java.util.EnumMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.BoxLayout
@@ -100,6 +103,10 @@ class ArchUnitLensToolWindowFactory : ToolWindowFactory {
  * The panel is a [SimpleToolWindowPanel] with the toolbar of [createRuleOverviewToolbar] above a search field, the
  * summary, and a splitter of the "rule file › rule" tree and the details. The splitter stacks the tree above the
  * details while the panel is taller than wide, as in a side tool window, and puts them side by side otherwise.
+ *
+ * "Find violations of this rule" searches the project for the warnings of the selected live rule in a background task
+ * and shows the last search in the details of its rule, see [RuleViolationsView]. A source, root, settings, or module
+ * change after the search started marks its result as possibly outdated.
  */
 internal class ArchUnitLensRuleOverviewPanel(
     private val project: Project,
@@ -123,12 +130,20 @@ internal class ArchUnitLensRuleOverviewPanel(
         border = JBUI.Borders.empty(0, SUMMARY_PADDING, SUMMARY_PADDING / 2, SUMMARY_PADDING)
         isVisible = false
     }
-    private val details = RuleOverviewDetailsPanel(::navigate)
+    private val violationsView = RuleViolationsView(this, ::navigate, runAgain = ::rerunViolationSearch, cancel = ::cancelViolationSearch)
+    private val details = RuleOverviewDetailsPanel(::navigate, violationsView)
     private val splitter = OnePixelSplitter(true, SPLITTER_PROPORTION).apply {
         firstComponent = ScrollPaneFactory.createScrollPane(ruleTree.component, true)
         secondComponent = details
     }
     internal val openSourceAction = OpenRuleSourceAction(this)
+
+    /** The last violation search, shown in the details of its rule; `null` before the first one. */
+    private var violationSearch: RuleViolationSearchState? = null
+    private var runningViolationSearch: RuleViolationSearchTask? = null
+
+    /** Counts the settings and module structure changes, which can change the warnings of a rule without a PSI change. */
+    private var violationInputChanges = 0L
     private val refreshCoalesceKey = Any()
     private val navigationCoalesceKey = Any()
     private val searchDebounceTimer = Timer(SEARCH_DEBOUNCE_MILLIS) { applyFilters() }.apply {
@@ -185,24 +200,18 @@ internal class ArchUnitLensRuleOverviewPanel(
             },
         )
 
-        openSourceAction.registerCustomShortcutSet(
-            CustomShortcutSet(*(CommonShortcuts.getEditSource().shortcuts + CommonShortcuts.ENTER.shortcuts)),
-            ruleTree.component,
-            this,
-        )
-        object : DoubleClickListener() {
-            override fun onDoubleClick(event: MouseEvent): Boolean {
-                if (ruleTree.selectedRule == null) return false
-                openSelectedSource()
-                return true
-            }
-        }.installOn(ruleTree.component)
+        // Jump to Source opens a rule or a rule file; Enter and double-click open a rule and expand or collapse a file.
+        openSourceAction.registerCustomShortcutSet(CommonShortcuts.getEditSource(), ruleTree.component, this)
+        installRowActivation(ruleTree.component, this, isGroupRow = { it is RuleOverviewFileRow }, open = ::openSelectedSource)
         searchField.addDocumentListener(object : DocumentListener {
             override fun insertUpdate(event: DocumentEvent) = scheduleSearch()
             override fun removeUpdate(event: DocumentEvent) = scheduleSearch()
             override fun changedUpdate(event: DocumentEvent) = scheduleSearch()
         })
-        ruleTree.onSelectionChanged(::updateDetails)
+        ruleTree.onSelectionChanged {
+            details.showNotice(null)
+            updateDetails()
+        }
         addHierarchyListener { event ->
             if (event.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) refreshIfShownWithChangedSources()
         }
@@ -220,10 +229,19 @@ internal class ArchUnitLensRuleOverviewPanel(
             ArchUnitLensSettingsListener {
                 resetFiltersFromSettings()
                 // A display filter persisted by this panel cannot change discoveries; its action re-filters instead.
-                if (!persistingDisplayFilter) refresh()
+                if (!persistingDisplayFilter) {
+                    violationInputChanges++
+                    refresh()
+                }
             },
         )
-        connection.subscribe(ARCH_UNIT_LENS_PROJECT_SETTINGS_CHANGED, ArchUnitLensSettingsListener { refresh() })
+        connection.subscribe(
+            ARCH_UNIT_LENS_PROJECT_SETTINGS_CHANGED,
+            ArchUnitLensSettingsListener {
+                violationInputChanges++
+                refresh()
+            },
+        )
         // Which rules apply to a file depends on the module roots and dependencies, which change without a PSI change.
         connection.subscribe(
             ModuleRootListener.TOPIC,
@@ -276,6 +294,7 @@ internal class ArchUnitLensRuleOverviewPanel(
     }
 
     private fun refreshAfterModuleStructureChange() {
+        violationInputChanges++
         if (!disposed) scheduleRefreshAfterSourceChange()
     }
 
@@ -284,6 +303,8 @@ internal class ArchUnitLensRuleOverviewPanel(
         refreshGeneration++
         searchDebounceTimer.stop()
         sourceChangeDebounceTimer.stop()
+        runningViolationSearch?.cancel()
+        runningViolationSearch = null
     }
 
     private fun overviewVisible(): Boolean = isOverviewVisible?.invoke() ?: isShowing
@@ -414,6 +435,115 @@ internal class ArchUnitLensRuleOverviewPanel(
             file != null -> details.show(ArchUnitLensRuleOverviewFormatter.renderFileDetails(file.group, currentPackage), fileLinks(file.group))
             else -> details.show(latestOverviewText, emptyList())
         }
+        val search = violationSearch?.takeIf { rule != null && it.key == rule.selectionKey }
+        if (search != null) {
+            violationsView.show(search, outdated = search is RuleViolationSearchState.Finished && search.inputs != currentViolationInputs())
+        }
+        details.showSection(search != null)
+    }
+
+    /** Whether the selected rule is live, so "Find violations of this rule" can search for its warnings. */
+    internal fun canFindViolationsOfSelectedRule(): Boolean = ruleTree.selectedRule?.item?.status() == RuleOverviewStatus.LIVE
+
+    /**
+     * Searches the project in the background for the warnings that the editor shows for the selected live rule, and shows
+     * them in its details; a search that runs is canceled first.
+     */
+    internal fun findViolationsOfSelectedRule() {
+        val row = ruleTree.selectedRule ?: return
+        startViolationSearch(row.item)
+    }
+
+    private fun rerunViolationSearch() {
+        val key = violationSearch?.key ?: return
+        val item = latestSnapshot?.discoveries?.firstOrNull { it.selectionKey() == key }
+        if (item?.status() != RuleOverviewStatus.LIVE) {
+            details.showNotice(ArchUnitLensBundle.message("toolwindow.violations.ruleGone"))
+            return
+        }
+        startViolationSearch(item)
+    }
+
+    private fun startViolationSearch(item: RuleOverviewItem) {
+        if (disposed || project.isDisposed) return
+        val rule = item.discovery.liveRule ?: return
+        val key = item.selectionKey()
+        runningViolationSearch?.cancel()
+        runningViolationSearch = null
+        details.showNotice(null)
+        if (!rule.isEnabledBy(archUnitLensSettingsFor(project))) {
+            violationSearch = RuleViolationSearchState.TurnedOff(key, item.shownName)
+            updateDetails()
+            return
+        }
+        val task = RuleViolationSearchTask(key, item.shownName, currentViolationInputs())
+        runningViolationSearch = task
+        violationSearch = RuleViolationSearchState.Running(key, item.shownName)
+        updateDetails()
+        task.queue()
+    }
+
+    private fun cancelViolationSearch() {
+        runningViolationSearch?.cancel()
+    }
+
+    private fun finishViolationSearch(
+        task: RuleViolationSearchTask,
+        state: RuleViolationSearchState,
+    ) {
+        if (disposed || runningViolationSearch !== task) return
+        runningViolationSearch = null
+        violationSearch = state
+        updateDetails()
+    }
+
+    private fun currentViolationInputs(): RuleViolationSearchInputs = RuleViolationSearchInputs(
+        psiModificationCount = PsiModificationTracker.getInstance(project).modificationCount,
+        rootModificationCount = ProjectRootModificationTracker.getInstance(project).modificationCount,
+        overviewInputChanges = violationInputChanges,
+    )
+
+    /**
+     * Searches for the warnings of the rule of [key] with [searchRuleViolations] off the EDT, with the progress in the
+     * status bar, where it can be canceled, and reports the outcome to this panel on the EDT. Disposing the panel cancels
+     * it, and the read actions of the search expire with the panel.
+     */
+    private inner class RuleViolationSearchTask(
+        private val key: RuleOverviewSelectionKey,
+        private val ruleName: String,
+        private val inputs: RuleViolationSearchInputs,
+    ) : Task.Backgroundable(project, ArchUnitLensBundle.message("toolwindow.violations.progress.title", ruleName), true) {
+        @Volatile
+        private var indicator: ProgressIndicator? = null
+
+        @Volatile
+        private var cancelRequested = false
+
+        @Volatile
+        private var result: RuleViolationSearchResult? = null
+
+        override fun run(indicator: ProgressIndicator) {
+            this.indicator = indicator
+            if (cancelRequested) indicator.cancel()
+            result = searchRuleViolations(project, key, indicator, this@ArchUnitLensRuleOverviewPanel)
+        }
+
+        fun cancel() {
+            cancelRequested = true
+            indicator?.cancel()
+        }
+
+        override fun onSuccess() {
+            val found = result ?: return finishViolationSearch(this, RuleViolationSearchState.Failed(key, ruleName))
+            finishViolationSearch(this, RuleViolationSearchState.Finished(key, ruleName, found, inputs))
+        }
+
+        override fun onCancel() = finishViolationSearch(this, RuleViolationSearchState.Cancelled(key, ruleName))
+
+        override fun onThrowable(error: Throwable) {
+            LOG.warn("ArchUnit Lens could not search for the violations of $ruleName", error)
+            finishViolationSearch(this, RuleViolationSearchState.Failed(key, ruleName))
+        }
     }
 
     private fun readRuleOverviewSnapshot(request: RuleOverviewRefreshRequest): RuleOverviewSnapshot {
@@ -477,19 +607,37 @@ internal class ArchUnitLensRuleOverviewPanel(
     }
 
     /**
-     * Opens [target] once a read action off the EDT has found it. A target that no longer exists means the overview
-     * lists rules that a source change removed, so it reads the rules again instead.
+     * Opens [target] once a read action off the EDT has found it, or says in the details why it opens nothing. A target
+     * that no longer exists means the overview lists rules that a source change removed, so it reads the rules again;
+     * a warning that no longer exists means the search result is outdated, which only a new search corrects.
      */
     private fun navigate(target: RuleOverviewNavigationTarget) {
         if (disposed || project.isDisposed) return
-        ReadAction.nonBlocking<Navigatable?> { target.resolve(project) }
+        ReadAction.nonBlocking<RuleOverviewNavigation> { target.resolve(project) }
             .inSmartMode(project)
             .expireWith(this)
             .coalesceBy(navigationCoalesceKey)
-            .finishOnUiThread(ModalityState.defaultModalityState()) { navigatable ->
-                if (navigatable != null && navigatable.canNavigate()) navigatable.navigate(true) else refresh()
-            }
+            .finishOnUiThread(ModalityState.defaultModalityState()) { navigation -> showNavigation(target, navigation) }
             .submit(AppExecutorUtil.getAppExecutorService())
+    }
+
+    private fun showNavigation(
+        target: RuleOverviewNavigationTarget,
+        navigation: RuleOverviewNavigation,
+    ) {
+        when {
+            navigation is RuleOverviewNavigation.Open && navigation.navigatable.canNavigate() -> {
+                details.showNotice(null)
+                navigation.navigatable.navigate(true)
+            }
+            navigation is RuleOverviewNavigation.Gone && target is RuleOverviewNavigationTarget.Violation ->
+                details.showNotice(ArchUnitLensBundle.message("toolwindow.navigation.violationGone"))
+            navigation is RuleOverviewNavigation.Gone -> {
+                details.showNotice(ArchUnitLensBundle.message("toolwindow.navigation.gone"))
+                refresh()
+            }
+            else -> details.showNotice(ArchUnitLensBundle.message("toolwindow.navigation.cannotOpen"))
+        }
     }
 
     internal fun copyOverviewDiagnostics() {
@@ -541,6 +689,8 @@ private fun currentJavaFile(
 @RequiresReadLock
 internal fun isArchUnitOnClasspath(project: Project): Boolean = JavaPsiFacade.getInstance(project)
     .findClass(ARCH_RULE_FQN, GlobalSearchScope.allScope(project)) != null
+
+private val LOG = logger<ArchUnitLensRuleOverviewPanel>()
 
 private const val ARCH_RULE_FQN = "com.tngtech.archunit.lang.ArchRule"
 private const val SPLITTER_PROPORTION = 0.4f

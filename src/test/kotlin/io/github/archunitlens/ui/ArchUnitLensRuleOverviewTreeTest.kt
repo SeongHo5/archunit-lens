@@ -1,5 +1,6 @@
 package io.github.archunitlens.ui
 
+import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.openapi.actionSystem.ActionToolbar
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.ToggleAction
@@ -12,15 +13,30 @@ import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiFileFactory
+import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.SmartPointerManager
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.TestActionEvent
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.OnePixelSplitter
 import com.intellij.ui.SimpleColoredComponent
 import com.intellij.ui.components.ActionLink
+import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.AnalyzeScope
+import io.github.archunitlens.rules.ArchRuleDiscoverySnapshot
+import io.github.archunitlens.rules.ArchRuleScanMetrics
+import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleDescriptor
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.SubjectKind
+import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.awt.datatransfer.DataFlavor
@@ -196,6 +212,134 @@ class ArchUnitLensRuleOverviewTreeTest : BasePlatformTestCase() {
             assertEmpty(FileEditorManager.getInstance(project).selectedFiles.toList())
             assertTrue(refreshGeneration(panel) > generation)
             assertEquals(listOf("AlphaRules.helper_one", "AlphaRules.live_alpha"), overviewRuleRows(panel))
+            assertEquals(ArchUnitLensBundle.message("toolwindow.navigation.gone"), notice(panel))
+        }
+    }
+
+    /** A rule whose declaration is in no file an editor can open says so in the details and does not read the rules again. */
+    fun testRuleInNoOpenableFileSaysItCannotBeOpened() {
+        val inMemory = PsiFileFactory.getInstance(project).createFileFromText(
+            "InMemoryRules.java",
+            JavaFileType.INSTANCE,
+            "class InMemoryRules { static final Object rule = null; }",
+        ) as PsiJavaFile
+        val field = inMemory.classes.single().fields.single()
+        val descriptor = RuleDescriptor(
+            subject = SubjectKind.Classes,
+            sourcePointer = SmartPointerManager.createPointer(field),
+            scope = AnalyzeScope.All,
+            predicate = PredicateExpr.All,
+            condition = ConditionExpr.Leaf("condition"),
+            reason = null,
+            supportStatus = SupportStatus.Supported,
+        )
+        val discovery = DiscoveredArchRule(RuleId("InMemoryRules", RuleMemberKind.FIELD, "rule"), descriptor, liveRule = null)
+        val panel = ArchUnitLensRuleOverviewPanel(project, readDiscoveries = { ArchRuleDiscoverySnapshot(listOf(discovery), ArchRuleScanMetrics()) })
+        try {
+            awaitRefresh()
+            selectOverviewRule(panel, 0)
+            val generation = refreshGeneration(panel)
+
+            clickOverviewAction(panel, ArchUnitLensBundle.message("toolwindow.openSource"))
+            awaitRefresh()
+
+            assertEquals(ArchUnitLensBundle.message("toolwindow.navigation.cannotOpen"), notice(panel))
+            assertEquals("no refresh", generation, refreshGeneration(panel))
+            assertEmpty(FileEditorManager.getInstance(project).selectedFiles.toList())
+            // Selecting another row clears the notice.
+            overviewTree(panel).selectionPath = TreePath(overviewFileNodes(panel).single().path)
+            assertNull(notice(panel))
+        } finally {
+            Disposer.dispose(panel)
+        }
+    }
+
+    fun testEnterOpensARuleAndExpandsOrCollapsesARuleFile() {
+        withPanel { panel ->
+            val tree = overviewTree(panel)
+            val zetaFile = TreePath(overviewFileNodes(panel).last().path)
+            tree.selectionPath = zetaFile
+
+            assertTrue(pressOverviewShortcut(tree, ENTER_KEY))
+            awaitRefresh()
+            assertFalse("Enter collapses the file row", tree.isExpanded(zetaFile))
+            assertEmpty("Enter on a file row opens nothing", FileEditorManager.getInstance(project).selectedFiles.toList())
+            assertTrue(pressOverviewShortcut(tree, ENTER_KEY))
+            assertTrue("Enter expands it again", tree.isExpanded(zetaFile))
+
+            selectOverviewRule(panel, overviewRuleRows(panel).indexOf("ZetaRules.live_zeta"))
+            assertTrue(pressOverviewShortcut(tree, ENTER_KEY))
+            awaitRefresh()
+            assertEquals(fileText("ZetaRules.java").indexOf("live_zeta"), caretIn("ZetaRules.java"))
+        }
+    }
+
+    fun testJumpToSourceOpensTheSelectedRuleFile() {
+        withPanel { panel ->
+            val tree = overviewTree(panel)
+            tree.selectionPath = TreePath(overviewFileNodes(panel).last().path)
+
+            assertTrue(pressOverviewShortcut(tree, jumpToSourceKey()))
+            awaitRefresh()
+
+            assertEquals("ZetaRules.java", FileEditorManager.getInstance(project).selectedFiles.single().name)
+            assertTrue("Jump to Source leaves the file row expanded", tree.isExpanded(TreePath(overviewFileNodes(panel).last().path)))
+        }
+    }
+
+    fun testDoubleClickOpensARuleAndExpandsOrCollapsesARuleFile() {
+        withPanel { panel ->
+            val tree = overviewTree(panel)
+            val zetaFile = TreePath(overviewFileNodes(panel).last().path)
+            tree.selectionPath = zetaFile
+
+            doubleClickOverviewRow(tree, zetaFile)
+            awaitRefresh()
+            assertFalse("double-click collapses the file row", tree.isExpanded(zetaFile))
+            assertEmpty(FileEditorManager.getInstance(project).selectedFiles.toList())
+
+            tree.expandPath(zetaFile)
+            val rule = TreePath(overviewRuleNodes(panel).last().path)
+            tree.selectionPath = rule
+            doubleClickOverviewRow(tree, rule)
+            awaitRefresh()
+            assertEquals(fileText("ZetaRules.java").indexOf("live_zeta"), caretIn("ZetaRules.java"))
+        }
+    }
+
+    /** A navigation that is still resolving when the overview closes opens nothing and reads nothing again. */
+    fun testDisposingThePanelBeforeANavigationFinishesOpensNothing() {
+        val panel = ArchUnitLensRuleOverviewPanel(project)
+        var disposed = false
+        try {
+            awaitRefresh()
+            selectOverviewRule(panel, overviewRuleRows(panel).indexOf("ZetaRules.live_zeta"))
+            val generation = refreshGeneration(panel)
+
+            links(panel).first().doClick()
+            Disposer.dispose(panel)
+            disposed = true
+            awaitRefresh()
+
+            assertEmpty(FileEditorManager.getInstance(project).selectedFiles.toList())
+            assertEquals(generation, refreshGeneration(panel) - 1)
+            assertNull(notice(panel))
+        } finally {
+            if (!disposed) Disposer.dispose(panel)
+        }
+        // Positive control: the same click on an open overview opens the rule.
+        withPanel { open ->
+            selectOverviewRule(open, overviewRuleRows(open).indexOf("ZetaRules.live_zeta"))
+            links(open).first().doClick()
+            awaitRefresh()
+            assertEquals(fileText("ZetaRules.java").indexOf("live_zeta"), caretIn("ZetaRules.java"))
+        }
+    }
+
+    fun testTreeAndDetailsHaveAccessibleNames() {
+        withPanel { panel ->
+            assertEquals(ArchUnitLensBundle.message("toolwindow.tree.accessibleName"), overviewTree(panel).accessibleContext.accessibleName)
+            assertEquals(ArchUnitLensBundle.message("toolwindow.details.accessibleName"), overviewDetails(panel).accessibleContext.accessibleName)
         }
     }
 
@@ -211,6 +355,7 @@ class ArchUnitLensRuleOverviewTreeTest : BasePlatformTestCase() {
                 "toolwindow.filter.unconfirmed",
                 "toolwindow.filter.diagnostics",
                 "toolwindow.openSource",
+                "toolwindow.findViolations",
                 "toolwindow.copyDiagnostics",
             ).forEach { key -> assertTrue("$key is in $texts", ArchUnitLensBundle.message(key) in texts) }
             overviewToolbarActions(panel).filter { it.javaClass.name.startsWith("io.github.archunitlens") }.forEach {
@@ -228,7 +373,7 @@ class ArchUnitLensRuleOverviewTreeTest : BasePlatformTestCase() {
             PlatformTestUtil.waitForFuture(toolbar.updateActionsAsync())
             val buttons = overviewDescendants(toolbar.component).filterIsInstance<ActionButton>()
 
-            assertEquals(7, buttons.size)
+            assertEquals(8, buttons.size)
             val width = toolbar.component.preferredSize.width
             assertTrue("toolbar width $width", width <= JBUI.scale(NARROW_TOOL_WINDOW_WIDTH))
         }
@@ -236,7 +381,7 @@ class ArchUnitLensRuleOverviewTreeTest : BasePlatformTestCase() {
 
     fun testRulesAndDetailsAreStackedWhileThePanelIsTallerThanWide() {
         withPanel { panel ->
-            val splitter = overviewDescendants(panel).filterIsInstance<OnePixelSplitter>().single()
+            val splitter = overviewDescendants(panel).filterIsInstance<OnePixelSplitter>().single { it.secondComponent is RuleOverviewDetailsPanel }
 
             panel.setSize(300, 800)
             PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
@@ -279,6 +424,13 @@ class ArchUnitLensRuleOverviewTreeTest : BasePlatformTestCase() {
         action.update(event)
         return event.presentation.isEnabled
     }
+
+    /** The one-line notice of the details, or `null` while it is hidden. */
+    private fun notice(panel: JPanel): String? = overviewDescendants(panel)
+        .filterIsInstance<JBLabel>()
+        .single { it.name == RULE_OVERVIEW_DETAILS_NOTICE_NAME }
+        .takeIf { it.isVisible }
+        ?.text
 
     private fun links(panel: JPanel): List<ActionLink> = overviewDescendants(panel)
         .filterIsInstance<JPanel>()
