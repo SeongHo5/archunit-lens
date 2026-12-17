@@ -214,7 +214,10 @@ private const val TEST_FIXTURES_SOURCE_SET = "testFixtures"
  * import gives that scope to a dependency that is on a source set's compile classpath and not on its runtime classpath,
  * as `compileOnly` and `testCompileOnly` make it, and the Gradle test task does not load it. Maven's `provided` and the
  * IDE's own `Provided` scope are on the test classpath of their builds, so they stay
- * ([#332](https://github.com/SeongHo5/archunit-lens/issues/332)).
+ * ([#332](https://github.com/SeongHo5/archunit-lens/issues/332)). The import gives the War plugin's `providedCompile`
+ * and `providedRuntime` the same scope, although the Gradle test task does load them; the order entry does not tell
+ * them from `compileOnly`, and the plugin cannot read the Gradle model, so for those the classpath is too narrow and a
+ * rule stays silent where ArchUnit warns (a false negative, taken over the false positive for `compileOnly`).
  */
 internal class ModuleClasspaths(private val project: Project) {
     private val sourceRootUrls = ConcurrentHashMap<String, Set<String>>()
