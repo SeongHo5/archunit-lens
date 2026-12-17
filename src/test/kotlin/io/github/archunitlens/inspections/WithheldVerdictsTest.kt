@@ -1,5 +1,6 @@
 package io.github.archunitlens.inspections
 
+import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.util.TextRange
@@ -65,6 +66,24 @@ class WithheldVerdictsTest : BasePlatformTestCase() {
         val dropped = pass(document, before, body)
 
         assertEquals(listOf(c), dropped.withheld.map { it.marker.textRange })
+    }
+
+    /**
+     * Deleting the element of the only withheld verdict invalidates its marker before the next pass, so the rules of
+     * the valid markers are the same before and after that pass; the pass must still report a change, which updates
+     * the banner. A pass that finds the same verdicts again reports none.
+     */
+    fun testPassAfterDeletingTheWithheldElementReportsAChange() {
+        val document = document()
+        val before = pass(document, EvaluationStatusStore.FileRecord(), classRange, memberRule to b)
+        assertFalse(before.changedFrom(pass(document, EvaluationStatusStore.FileRecord(), classRange, memberRule to b)))
+        WriteCommandAction.runWriteCommandAction(project) { document.deleteString(b.startOffset, b.endOffset) }
+        assertEmpty(before.withheldRules())
+
+        val after = pass(document, before, TextRange(0, document.textLength))
+
+        assertEmpty(after.withheldRules())
+        assertTrue(after.changedFrom(before))
     }
 
     fun testReplacedByVisitsOnlyRangesThatNestWithTheRestrictRange() {

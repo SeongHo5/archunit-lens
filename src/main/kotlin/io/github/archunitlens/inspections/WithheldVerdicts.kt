@@ -120,10 +120,10 @@ internal class EvaluationStatusStore(private val project: Project) : Disposable 
                 old?.dispose()
                 return@compute null
             }
-            // Read before the pass replaces, and disposes, the markers of the old record.
-            val withheldBefore = old?.withheldRules()
+            // Compared with the rules that the last pass recorded, not with the markers that are still valid: an edit that
+            // deletes the element of the only withheld verdict invalidates its marker before this pass runs.
             val updated = (old ?: FileRecord()).afterPass(document, restrictRange, collector)
-            changed = withheldBefore != updated.withheldRules() || old?.appliedRules != updated.appliedRules
+            changed = updated.changedFrom(old)
             updated
         }
         if (changed) EditorNotifications.getInstance(project).updateNotifications(virtualFile)
@@ -165,12 +165,18 @@ internal class EvaluationStatusStore(private val project: Project) : Disposable 
         files.clear()
     }
 
+    /**
+     * The withheld verdicts of a file with [recordedRules], their rules as the last pass left them, and what the last
+     * pass and status saw. [recordedRules] does not follow the edits after the pass, which is what tells the next pass
+     * that a withheld verdict whose element was deleted is gone.
+     */
     internal data class FileRecord(
         val withheld: List<WithheldMarker> = emptyList(),
         val appliedRules: AppliedRules? = null,
         val rulesEvaluated: Boolean? = null,
+        val recordedRules: Set<RuleId> = emptySet(),
     ) {
-        fun withheldRules(): Set<RuleId> = withheld.asSequence().filter { it.marker.isValid }.mapTo(HashSet()) { it.ruleId }
+        fun withheldRules(): Set<RuleId> = withheld.asSequence().filter { it.isPresent }.mapTo(HashSet()) { it.ruleId }
 
         fun afterPass(
             document: Document,
@@ -179,15 +185,23 @@ internal class EvaluationStatusStore(private val project: Project) : Disposable 
         ): FileRecord {
             val wholeFile = restrictRange.startOffset <= 0 && restrictRange.endOffset >= document.textLength
             val (replaced, kept) = withheld.partition { site ->
-                wholeFile || !site.marker.isValid || site.marker.textRange.replacedBy(restrictRange)
+                wholeFile || !site.isPresent || site.marker.textRange.replacedBy(restrictRange)
             }
             replaced.forEach { it.marker.dispose() }
             val found = collector.found.mapNotNull { site ->
                 site.range.takeIf { it.endOffset <= document.textLength }
                     ?.let { WithheldMarker(site.ruleId, document.createRangeMarker(it)) }
             }
-            return copy(withheld = kept + found, appliedRules = collector.appliedRules)
+            val withheld = kept + found
+            return copy(
+                withheld = withheld,
+                appliedRules = collector.appliedRules,
+                recordedRules = withheld.asSequence().filter { it.isPresent }.mapTo(HashSet()) { it.ruleId },
+            )
         }
+
+        /** Whether the evaluation status of the file can differ from what [old], the record before the pass, gave. */
+        fun changedFrom(old: FileRecord?): Boolean = old?.recordedRules.orEmpty() != recordedRules || old?.appliedRules != appliedRules
 
         fun dispose() {
             withheld.forEach { it.marker.dispose() }
@@ -197,7 +211,11 @@ internal class EvaluationStatusStore(private val project: Project) : Disposable 
     internal class WithheldMarker(
         val ruleId: RuleId,
         val marker: RangeMarker,
-    )
+    ) {
+        /** Whether the element is still in the document: a deletion of its whole text leaves an empty, or no, range. */
+        val isPresent: Boolean
+            get() = marker.isValid && !marker.textRange.isEmpty
+    }
 }
 
 /**
