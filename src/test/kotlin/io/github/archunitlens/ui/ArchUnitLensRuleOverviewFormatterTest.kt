@@ -547,6 +547,62 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertFalse(output, output.contains(ArchUnitLensBundle.message("overview.polarity", ArchUnitLensBundle.message("overview.polarity.positive"))))
     }
 
+    /**
+     * Issue #182: the details of a live rule list the known blind spots of its leaves; a rule whose leaves name nothing
+     * that javac generates, and a metadata-only rule, list none.
+     */
+    fun testShowsKnownBlindSpotsOnlyForAffectedRules() {
+        myFixture.addFileToProject(
+            "src/test/java/java/lang/Integer.java",
+            "package java.lang; public final class Integer { public static Integer valueOf(int i) { return null; } }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/com/example/BlindSpotRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class BlindSpotRules {
+                    @ArchTest static final ArchRule no_boxing = noClasses().should()
+                            .callMethod(java.lang.Integer.class, "valueOf", int.class);
+                    @ArchTest static final ArchRule no_legacy_dependency = noClasses().that().resideInAPackage("..order..").should()
+                            .dependOnClassesThat().resideInAPackage("..legacy..");
+                    @ArchTest static final ArchRule services_end_with_Service = classes().that().resideInAPackage("..service..")
+                            .should().haveSimpleNameEndingWith("Service");
+                    @ArchTest static void method_rule(Object classes) {}
+                }
+            """.trimIndent(),
+        )
+        val discoveries = project.service<ArchRuleProjectService>().discoveries().associateBy { it.id.name }
+        fun details(rule: String): String {
+            val discovery = discoveries.getValue(rule)
+            return ArchUnitLensRuleOverviewFormatter.render(listOf(RuleOverviewItem(discovery, "BlindSpotRules.java")), ArchRuleScanMetrics())
+        }
+        fun spot(key: String) = ArchUnitLensBundle.message("overview.blindSpot", ArchUnitLensBundle.message(key), "139")
+        val header = ArchUnitLensBundle.message("overview.blindSpots")
+
+        val boxing = details("no_boxing")
+        assertTrue(boxing, boxing.contains(header))
+        assertTrue(boxing, boxing.contains(spot("blindSpot.boxing")))
+        assertFalse(boxing, boxing.contains(ArchUnitLensBundle.message("blindSpot.enhancedFor")))
+
+        val dependency = details("no_legacy_dependency")
+        listOf("blindSpot.diamondAnonymousClass", "blindSpot.enclosingInstance", "blindSpot.recordPatternMerge").forEach { key ->
+            assertTrue(dependency, dependency.contains(ArchUnitLensBundle.message("overview.blindSpot", ArchUnitLensBundle.message(key), "251")))
+        }
+        assertFalse(dependency, dependency.contains(ArchUnitLensBundle.message("blindSpot.boxing")))
+
+        assertNotNull(discoveries.getValue("services_end_with_Service").liveRule)
+        assertFalse(details("services_end_with_Service").contains(header))
+        assertNull(discoveries.getValue("method_rule").liveRule)
+        assertFalse(details("method_rule").contains(header))
+    }
+
     /** Issue #160: the selector of a supported code access rule is shown as its predicate. */
     fun testFormatsCodeAccessRuleSelectorAsItsPredicate() {
         myFixture.addFileToProject(

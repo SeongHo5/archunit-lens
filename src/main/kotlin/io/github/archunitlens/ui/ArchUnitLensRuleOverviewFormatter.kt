@@ -3,6 +3,7 @@ package io.github.archunitlens.ui
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.KnownBlindSpots
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SubjectKind
@@ -389,11 +390,25 @@ internal object ArchUnitLensRuleOverviewFormatter {
             appendLine(indented("overview.condition", descriptor.condition.dslText()))
         }
         descriptor.reason?.let { appendLine(indented("overview.reason", it)) }
+        appendBlindSpots(discovery)
         appendLine(indented("overview.source", item.sourceFileName ?: item.shownName))
         if (includeDiagnostic) {
             appendLine(indented("overview.diagnostic", discovery.diagnostic()))
         }
         appendLine()
+    }
+
+    /**
+     * The known blind spots of the leaves of a live rule ([KnownBlindSpots]): code that javac generates, which ArchUnit
+     * checks and ArchUnit Lens does not evaluate. A metadata-only rule is not evaluated at all, so it lists none.
+     */
+    private fun StringBuilder.appendBlindSpots(discovery: DiscoveredArchRule) {
+        val blindSpots = discovery.liveRule?.let(KnownBlindSpots::of).orEmpty()
+        if (blindSpots.isEmpty()) return
+        appendLine(indented("overview.blindSpots"))
+        blindSpots.forEach { spot ->
+            appendLine("      " + ArchUnitLensBundle.message("overview.blindSpot", ArchUnitLensBundle.message(spot.descriptionKey), spot.issue.toString()))
+        }
     }
 
     /** Live rules first, then metadata-only rules, then rules that no test class runs. */

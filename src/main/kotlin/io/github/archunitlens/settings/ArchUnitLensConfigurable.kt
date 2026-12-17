@@ -25,7 +25,7 @@ import kotlin.reflect.KMutableProperty1
  * project switch is off, the rule family and scan exclusion fields edit the values for all projects; while it is on,
  * they edit the project's own values, and the other set of fields is hidden. For the default project behind the
  * Welcome screen and "Settings for New Projects", and without a project, the page shows only the values for all
- * projects. The Rule Overview and rule-file display values always apply to all projects.
+ * projects. The Rule Overview, rule-file, and Java file display values always apply to all projects.
  */
 class ArchUnitLensConfigurable(project: Project? = null) : BoundConfigurable(ArchUnitLensBundle.message("settings.display.name")) {
     private val project: Project? = project?.takeUnless { it.isDefault }
@@ -69,6 +69,9 @@ class ArchUnitLensConfigurable(project: Project? = null) : BoundConfigurable(Arc
         }
         group(ArchUnitLensBundle.message("settings.section.ruleFiles")) {
             displayRow("settings.ruleFiles.showStatus", ArchUnitLensSettingsState::showRuleStatusInRuleFiles)
+        }
+        group(ArchUnitLensBundle.message("settings.section.javaFiles")) {
+            displayRow("settings.javaFiles.showEvaluationStatus", ArchUnitLensSettingsState::showEvaluationStatusBanner)
         }
         row {
             browserLink(ArchUnitLensBundle.message("settings.readme.link"), README_SETTINGS_URL)
