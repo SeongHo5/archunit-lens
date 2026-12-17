@@ -164,6 +164,36 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
     }
 
     /**
+     * `areAssignableFrom(X)` counts X and its supertypes. ArchUnit finds X among the subclasses that it imports with the
+     * target, so a proper supertype counts when the rule imports X with this file.
+     */
+    fun testAssignableFromTargetCountsASupertypeOfAClassTheRuleImports() {
+        addRules("""noClasses().should().dependOnClassesThat().areAssignableFrom(com.example.infra.PortImpl.class)""")
+        val file = myFixture.configureByText("Ports.java", PORTS)
+
+        assertEquals(
+            listOf(
+                "Port port" to classDependency("com.example.infra.Port", ASSIGNABLE_FROM_PORT_IMPL),
+                "PortImpl implementation" to classDependency("com.example.infra.PortImpl", ASSIGNABLE_FROM_PORT_IMPL),
+            ),
+            warnings(),
+        )
+        assertEquals(emptySet<String>(), withheldTexts(file))
+    }
+
+    /** When the rule does not import X with this file, a proper supertype of X is undecided; X itself still counts. */
+    fun testAssignableFromTargetWithholdsASupertypeOfAClassTheRuleDoesNotImport() {
+        addRules(
+            """noClasses().should().dependOnClassesThat().areAssignableFrom(com.example.infra.PortImpl.class)""",
+            packages = "com.example.app",
+        )
+        val file = myFixture.configureByText("Ports.java", PORTS)
+
+        assertEquals(listOf("PortImpl implementation" to classDependency("com.example.infra.PortImpl", ASSIGNABLE_FROM_PORT_IMPL)), warnings())
+        assertEquals(setOf("Port"), withheldTexts(file))
+    }
+
+    /**
      * A selector that the facts of the class holding a dependency do not decide withholds the verdict on it. The control
      * rule selects the same anonymous class by its package and warns on the same dependency.
      */
@@ -183,7 +213,8 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
         assertEquals(setOf("Infra"), withheldTexts(file))
     }
 
-    private fun addRules(vararg initializers: String) {
+    /** Writes the rules file, replacing an earlier one; its test class imports [packages]. */
+    private fun addRules(vararg initializers: String, packages: String = "") {
         myFixture.addFileToProject(
             "src/test/java/com/example/rules/ArchitectureRules.java",
             """
@@ -191,7 +222,7 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
             import com.tngtech.archunit.junit.ArchTest;
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "$packages") class ArchitectureRules {
             """.trimIndent() + initializers.withIndex().joinToString("") { (index, initializer) ->
                 "\n    @ArchTest static final ArchRule rule$index = $initializer;"
             } + "\n}",
@@ -223,7 +254,11 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
 
     private fun packageDependency(target: String, pattern: String): String = ArchUnitLensBundle.message("inspection.problem.dependency", FIELD_TYPE, target, pattern)
 
+    private fun classDependency(target: String, predicate: PredicateExpr): String = ArchUnitLensBundle.message("inspection.problem.dependencyOnClasses", FIELD_TYPE, target, predicate.dslText())
+
     private companion object {
         val FIELD_TYPE = ArchUnitLensBundle.message("inspection.problem.dependency.fieldType")
+        val ASSIGNABLE_FROM_PORT_IMPL = PredicateExpr.AreAssignableFrom("com.example.infra.PortImpl", expected = true)
+        const val PORTS = "package com.example.app; import com.example.infra.*; class Ports { Port port; PortImpl implementation; Plain plain; }"
     }
 }

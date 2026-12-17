@@ -51,3 +51,16 @@ class UsesPlain {
 class UsesOwnPackage {
     Helper helper;
 }
+
+// Port is a supertype of PortImpl, which the rule imports.
+interface ReturnsPort {
+    Port port();
+}
+
+interface ReturnsPortImpl {
+    PortImpl implementation();
+}
+
+interface ReturnsPlain {
+    Plain plain();
+}

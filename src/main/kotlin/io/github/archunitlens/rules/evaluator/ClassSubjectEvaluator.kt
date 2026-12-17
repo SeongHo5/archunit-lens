@@ -100,14 +100,19 @@ object ClassSubjectEvaluator {
     ): Boolean = scopeIncludes(rule.analyzeScope, packageName, trace) &&
         evaluatePredicate(aClass, packageName, rule.predicate, imports, session, trace) == true
 
-    /** [trace], which only an explanation passes, records the steps of [predicate]. */
+    /**
+     * [trace], which only an explanation passes, records the steps of [predicate]. [imports] are the classes the rule
+     * imports together with [aClass], which decide `areAssignableFrom`; by default none, which leaves it unknown for a
+     * proper supertype.
+     */
     internal fun matchesPredicate(
         aClass: PsiClass,
         packageName: String,
         predicate: PredicateExpr,
         session: ClassHierarchySession = ClassHierarchySession(),
         trace: EvaluationTrace? = null,
-    ): Boolean? = evaluatePredicate(aClass, packageName, predicate, NO_IMPORTS, session, trace)
+        imports: ImportedClasses = NO_IMPORTS,
+    ): Boolean? = evaluatePredicate(aClass, packageName, predicate, imports, session, trace)
 
     /** [trace], which only an explanation passes, records the steps of the condition a selected class must satisfy. */
     internal fun violations(

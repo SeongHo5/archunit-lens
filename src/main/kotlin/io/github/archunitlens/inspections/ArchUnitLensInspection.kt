@@ -214,7 +214,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
         val catchCountingRules = dependencyRules.filterTo(HashSet()) { fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it) }
         val dependencies = dependencyRules.takeIf { it.isNotEmpty() }?.let { rules ->
-            val dependencyReporter = DependencyReporter(reporter, rules, removedCode, catchCountingRules, hierarchySession, ::dependencySelection, withheld)
+            val dependencyReporter = DependencyReporter(reporter, rules, removedCode, catchCountingRules, hierarchySession, ::dependencySelection, ::importsOf, withheld)
             DependencyEvidenceCollector(dependencyReporter::report, removedCode::isRemoved)
         }
         // Without a rule whose ArchUnit reads catch clauses, as with ArchUnit 1.4, no catch clause is read or resolved.
@@ -577,7 +577,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
  *
  * A target leaf that the package decides ([ClassSubjectEvaluator.packageValue]) reads only the package of the target.
  * Any other is evaluated on the class that the dependency resolved, or else on the class of its name in the resolve
- * scope of the element, looked up once per name through [session]; a target whose class is not found, such as an array
+ * scope of the element, looked up once per name through [session], with the classes that the rule imports together with
+ * this file ([imports]), which decide `areAssignableFrom`; a target whose class is not found, such as an array
  * type, leaves such a leaf undecided. Each target is decided once per rule. A selector or a target leaf that is not
  * decided reports nothing and is collected in [withheld]. A dependency that a rule counts is dropped
  * when javac removes its element for a constant condition ([removedCode]). A `catch` clause type counts only for the
@@ -590,6 +591,7 @@ private class DependencyReporter(
     private val catchCountingRules: Set<ClassConventionRule>,
     private val session: ClassHierarchySession,
     private val selection: (ClassConventionRule, PsiClass?) -> Boolean?,
+    private val imports: (LiveArchRule) -> ImportedClasses,
     private val withheld: WithheldVerdictCollector?,
 ) {
     private val conditions = rules.mapNotNull { rule -> (rule.condition as? ConditionExpr.Dependency)?.let { rule to it } }
@@ -625,7 +627,7 @@ private class DependencyReporter(
         }
         return conditions.mapNotNull { (rule, condition) ->
             val counts = ClassSubjectEvaluator.packageValue(condition.target, target.packageName)
-                ?: targetClass?.let { ClassSubjectEvaluator.matchesPredicate(it, target.packageName, condition.target, session) }
+                ?: targetClass?.let { ClassSubjectEvaluator.matchesPredicate(it, target.packageName, condition.target, session, imports = imports(rule)) }
                 ?: return@mapNotNull rule to null
             if (counts) rule to condition.target.matchOf(target.packageName) else null
         }
