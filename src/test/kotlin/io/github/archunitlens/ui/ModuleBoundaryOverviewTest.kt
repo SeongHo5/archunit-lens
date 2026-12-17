@@ -9,10 +9,8 @@ import com.intellij.openapi.project.ModuleListener
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import com.intellij.ui.components.JBList
 import com.intellij.util.Function
 import com.intellij.util.ui.UIUtil
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.testing.FixtureModule
 import io.github.archunitlens.testing.MultiModuleProjectDescriptor
@@ -23,10 +21,7 @@ import io.github.archunitlens.testing.renameModules
 import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withModuleDependency
-import java.awt.Component
-import java.awt.Container
 import java.util.concurrent.TimeUnit
-import javax.swing.JCheckBox
 import javax.swing.JPanel
 
 /** The Rule Overview's "current file only" list follows the module classpath of the selected file. */
@@ -59,7 +54,7 @@ class ModuleBoundaryOverviewTest : BasePlatformTestCase() {
         val panel = ArchUnitLensRuleOverviewPanel(project, isOverviewVisible = { true })
         try {
             awaitRefresh()
-            checkbox(panel).doClick()
+            clickOverviewFilter(panel, "currentFile")
             awaitCondition { rows(panel) == listOf(ROW) }
 
             FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, inB), true)
@@ -88,7 +83,7 @@ class ModuleBoundaryOverviewTest : BasePlatformTestCase() {
         val moduleB = FixtureModule.B.module(project)
         try {
             awaitRefresh()
-            checkbox(panel).doClick()
+            clickOverviewFilter(panel, "currentFile")
             awaitCondition { rows(panel) == listOf(ROW) }
 
             project.renameModules(moduleA to "a_renamed", moduleB to FixtureModule.A.moduleName)
@@ -126,17 +121,7 @@ class ModuleBoundaryOverviewTest : BasePlatformTestCase() {
         }
     }
 
-    private fun rows(panel: JPanel): List<String> {
-        val model = descendants(panel).filterIsInstance<JBList<*>>().single().model
-        return (0 until model.size).map { model.getElementAt(it).toString() }
-    }
-
-    private fun checkbox(panel: JPanel): JCheckBox = descendants(panel).filterIsInstance<JCheckBox>().single {
-        it.text == ArchUnitLensBundle.message("toolwindow.filter.currentFile")
-    }
-
-    private fun descendants(component: Component): List<Component> = listOf(component) +
-        if (component is Container) component.components.flatMap(::descendants) else emptyList()
+    private fun rows(panel: JPanel): List<String> = overviewRuleRows(panel)
 
     private fun awaitCondition(condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)

@@ -4,10 +4,12 @@ import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindowManager
-import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.UIUtil
 import javax.swing.JComponent
+import javax.swing.JTree
+import javax.swing.tree.TreeNode
+import javax.swing.tree.TreePath
 
 private const val TOOL_WINDOW_ID = "ArchUnit Lens"
 private const val RULE_FILE = "src/main/java/com/example/architecture/ArchitectureRules.java"
@@ -96,9 +98,9 @@ class RuleRefreshScenario {
             done = { state -> state.rows.any { RULE_NAME in it } },
         )
         onEdt("select the rule $RULE_NAME") {
-            val list = overview.list()
-            val index = (0 until list.model.size).first { RULE_NAME in list.model.getElementAt(it).toString() }
-            list.selectedIndex = index
+            val tree = overview.tree()
+            val node = overview.ruleNodes().first { RULE_NAME in it.toString() }
+            tree.selectionPath = pathOf(node)
         }
     }
 
@@ -123,25 +125,34 @@ class RuleRefreshScenario {
         return edited
     }
 
-    /** The Rule Overview, read through its Swing components as a user sees it. */
+    /**
+     * The Rule Overview, read through its Swing components as a user sees it: a tree of rule files whose children are
+     * the rules, each shown by its `toString()`.
+     */
     private class RuleOverview(
         private val component: JComponent,
     ) {
-        fun list(): JBList<*> = UIUtil.findComponentsOfType(component, JBList::class.java).singleOrNull()
-            ?: error("The Rule Overview has no single rule list")
+        fun tree(): JTree = UIUtil.findComponentsOfType(component, JTree::class.java).singleOrNull()
+            ?: error("The Rule Overview has no single rule tree")
+
+        fun ruleNodes(): List<TreeNode> {
+            val root = tree().model.root as? TreeNode ?: return emptyList()
+            return root.children().toList().flatMap { file -> file.children().toList() }
+        }
 
         private fun details(): JBTextArea = UIUtil.findComponentsOfType(component, JBTextArea::class.java).singleOrNull()
             ?: error("The Rule Overview has no single details area")
 
         fun state(): OverviewState = onEdt("read the Rule Overview") {
-            val list = list()
             OverviewState(
-                rows = (0 until list.model.size).map { list.model.getElementAt(it).toString() },
-                selectedRow = list.selectedValue?.toString(),
+                rows = ruleNodes().map { it.toString() },
+                selectedRow = (tree().selectionPath?.lastPathComponent as? TreeNode)?.takeIf { it.isLeaf }?.toString(),
                 details = details().text,
             )
         }
     }
+
+    private fun pathOf(node: TreeNode): TreePath = TreePath(generateSequence(node) { it.parent }.toList().asReversed().toTypedArray())
 
     private data class OverviewState(
         val rows: List<String>,

@@ -13,14 +13,11 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import org.jetbrains.org.objectweb.asm.ClassWriter
 import org.jetbrains.org.objectweb.asm.Opcodes
-import java.awt.Component
-import java.awt.Container
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import javax.swing.JPanel
-import javax.swing.JTextArea
 import javax.swing.Timer
 
 /**
@@ -155,10 +152,7 @@ class ArchUnitLensOverviewIndexingRefreshTest : BasePlatformTestCase() {
             (it.get(panel) as Timer).isRunning
         }
 
-    private fun overviewText(panel: JPanel): String = descendants(panel).filterIsInstance<JTextArea>().single().text
-
-    private fun descendants(component: Component): List<Component> = listOf(component) +
-        if (component is Container) component.components.flatMap(::descendants) else emptyList()
+    private fun overviewText(panel: JPanel): String = overviewDetailsText(panel)
 
     private companion object {
         const val ARCH_RULE_INTERNAL_NAME = "com/tngtech/archunit/lang/ArchRule"
