@@ -12,13 +12,16 @@ internal enum class BlindSpotLeaf {
 
 /**
  * A member that javac accesses in code it generates, named as a leaf of [BlindSpotLeaf] names its target. `null`
- * matches any value: any [owner] (the JVM binary name of the class), any [member] name, or any [parameterTypes]. A
+ * matches any value: any [owner] (the JVM binary name of the class), any [member] name, or any [parameterTypes]. An
+ * owner declared directly in one of [excludedOwnerPackages] does not match: a JDK type there that is known, by its name
+ * alone, not to be the kind of type javac generates the access on, such as `java.util.Map` for `values()`. A
  * [BlindSpotLeaf.DEPEND_ON_CLASSES_THAT] blind spot has no target.
  */
 internal data class BlindSpotTarget(
     val owner: String? = null,
     val member: String? = null,
     val parameterTypes: List<String>? = null,
+    val excludedOwnerPackages: Set<String> = emptySet(),
 )
 
 /**
@@ -40,6 +43,11 @@ internal data class KnownBlindSpot(
  * accesses or dependencies ArchUnit Lens does not evaluate at all are listed; a row whose verdict Lens decides, even
  * when it differs, is not a blind spot. An enum constant read in a `switch` label (`accessField(Color.class, "RED")`) is
  * not listed: the rule names the field, and only the PSI tells that its owner is an enum.
+ *
+ * The table holds no PSI, so it knows an owner by its name only. An entry that javac generates on an owner of a kind,
+ * an `Iterable` for `iterator()` or an enum for `values()` and `ordinal()`, matches any owner except the JDK packages
+ * whose types are known not to be of that kind; a project type of another kind that declares such a method still lists
+ * the entry.
  */
 internal object KnownBlindSpots {
     val TABLE: List<KnownBlindSpot> = listOf(
@@ -47,8 +55,9 @@ internal object KnownBlindSpots {
             "blindSpot.enhancedFor",
             BlindSpotLeaf.CALL_METHOD,
             listOf(
-                // javac calls iterator() on the static type of the iterated expression, which can be any Iterable.
-                BlindSpotTarget(member = "iterator", parameterTypes = emptyList()),
+                // javac calls iterator() on the static type of the iterated expression, which can be any Iterable; the
+                // streams declare iterator() without being Iterable.
+                BlindSpotTarget(member = "iterator", parameterTypes = emptyList(), excludedOwnerPackages = NOT_ITERABLE_PACKAGES),
                 BlindSpotTarget("java.util.Iterator", "hasNext", emptyList()),
                 BlindSpotTarget("java.util.Iterator", "next", emptyList()),
             ),
@@ -98,12 +107,16 @@ internal object KnownBlindSpots {
         KnownBlindSpot(
             "blindSpot.enumSwitchMap",
             BlindSpotLeaf.CALL_METHOD,
+            // The switch map calls values() and ordinal() of the enum, which can be any enum; the collections, maps, and
+            // streams declare values() without being enums.
             listOf(
-                BlindSpotTarget(member = "values", parameterTypes = emptyList()),
-                BlindSpotTarget(member = "ordinal", parameterTypes = emptyList()),
+                BlindSpotTarget(member = "values", parameterTypes = emptyList(), excludedOwnerPackages = NOT_ENUM_PACKAGES),
+                BlindSpotTarget(member = "ordinal", parameterTypes = emptyList(), excludedOwnerPackages = NOT_ENUM_PACKAGES),
             ),
             issue = 139,
         ),
+        // Any field can be initialized in its declaration, and only the PSI tells whether it is.
+        KnownBlindSpot("blindSpot.initializerWrite", BlindSpotLeaf.ACCESS_FIELD, listOf(BlindSpotTarget()), issue = 139),
         KnownBlindSpot("blindSpot.diamondAnonymousClass", BlindSpotLeaf.DEPEND_ON_CLASSES_THAT, emptyList(), issue = 251),
         KnownBlindSpot("blindSpot.enclosingInstance", BlindSpotLeaf.DEPEND_ON_CLASSES_THAT, emptyList(), issue = 251),
         KnownBlindSpot("blindSpot.recordPatternMerge", BlindSpotLeaf.DEPEND_ON_CLASSES_THAT, emptyList(), issue = 251),
@@ -137,9 +150,22 @@ internal object KnownBlindSpots {
         leafMember: String?,
         leafParameterTypes: List<String>?,
     ): Boolean = (owner == null || owner == leafOwner) &&
+        leafOwner.declaringPackage() !in excludedOwnerPackages &&
         (member == null || member == leafMember) &&
         (parameterTypes == null || parameterTypes == leafParameterTypes)
+
+    /** The package that declares the class of this binary name directly; `null` for a nested class. */
+    private fun String.declaringPackage(): String? = if ('$' in this) null else substringBeforeLast('.', "")
 }
+
+/** The JDK packages whose classes are not `Iterable`, by name: the streams, which declare `iterator()`. */
+private val NOT_ITERABLE_PACKAGES = setOf("java.util.stream")
+
+/**
+ * The JDK packages whose top-level classes are not enums, by name: the collections, maps, and streams, which declare
+ * `values()`. Nested classes, such as the enum `java.util.Locale$Category`, are not excluded.
+ */
+private val NOT_ENUM_PACKAGES = setOf("java.util", "java.util.stream")
 
 /** The wrapper classes with the primitive type each boxes. */
 private val WRAPPERS: List<Pair<String, String>> = listOf(

@@ -129,13 +129,13 @@ rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이
 | 적용되는 rule이 모두 metadata-only | 이 파일에 적용되는 rule N개를 ArchUnit Lens가 평가하지 않으며, ArchUnit 테스트만 검사합니다. |
 | 적용되는 rule 일부가 metadata-only | 이 파일에 적용되는 rule N개 중 M개를 ArchUnit Lens가 평가하지 않습니다. |
 | 판정 보류 | 타입, annotation 등 소스만으로 판정할 수 없는 사실이 있어 이 파일 일부에서 rule N개의 판정을 보류했습니다. |
-| Java source root 밖 | ArchUnit이 이 파일을 import하지 않으며, ArchUnit Lens도 이 패키지를 scope에 포함하는 rule N개를 평가하지 않습니다. |
+| Java source root 밖 | ArchUnit Lens가 이 패키지를 scope에 포함하는 rule N개를 평가하지 않습니다. ArchUnit은 빌드가 이 파일을 class로 컴파일하고 ArchUnit 테스트가 그 class를 import할 때만 검사합니다. |
 | inspection 꺼짐 | inspection profile 또는 highlighting level이 이 파일에서 inspection을 껐습니다. |
-| 인덱싱 중 | IDE가 인덱싱하는 동안 rule을 평가하지 않습니다(인덱싱 전에 rule이 적용되던 파일에만 표시). |
+| 인덱싱 중 | IDE가 인덱싱하는 동안 rule을 평가하지 않습니다(인덱싱 전에 inspection이 rule을 평가하던 파일에만 표시하며, 인덱싱 뒤에도 평가하지 않는 파일에는 아무것도 표시하지 않습니다). |
 
 파일에 적용되는 rule을 모두 평가했다면 경고 여부와 관계없이, 또 적용되는 rule이 없으면 배너를 표시하지 않습니다. 판정 보류는 에디터의 inspection 실행 결과를 그대로 쓰고 실행이 끝날 때 갱신하므로 배너가 평가를 더 하지 않습니다. selector나 condition을 판정할 수 없었던 class rule과 member rule, selector를 판정할 수 없었던 code access rule을 셉니다. 대상이 해석되지 않는 접근은 세지 않습니다. 배너에는 캐럿 위치 클래스의 **평가 설명**, **Current file only**를 켠 Rule Overview를 여는 **이 파일의 rule 보기**, **다시 표시 안 함** 링크가 있습니다. 다시 켜려면 [설정](#설정)에서 **적용되는 rule을 평가하지 못한 Java 파일 위쪽에 배너 표시**를 켭니다.
 
-Rule Overview에서 live rule의 상세에는 **알려진 사각지대**가 나옵니다. javac가 생성해 ArchUnit은 검사하지만 ArchUnit Lens는 평가하지 않는 코드입니다. 예를 들어 enhanced `for`의 `Iterable.iterator()`, `Iterator.hasNext()`, `Iterator.next()` 호출(그 호출을 지정한 rule에 한함), boxing과 unboxing의 `Integer.valueOf(int)`, `Integer.intValue()` 호출과 다른 wrapper class의 같은 호출, bound method reference의 `Objects.requireNonNull(Object)`, `int.class`의 `TYPE` field 읽기, `assert`의 `$assertionsDisabled` 읽기와 `AssertionError` 생성자, try-with-resources의 `Throwable.addSuppressed(Throwable)`, enum `switch`의 `values()`와 `ordinal()` 호출이 있습니다. dependency rule에는 diamond anonymous class의 추론된 type argument, inner class의 enclosing instance(`this$0`), 합쳐진 record `switch` case의 nested pattern이 나옵니다. 영향을 받는 호출, field, dependency를 condition에 지정한 rule에만 나옵니다. [ArchUnit과 알려진 차이](docs/rule-support-matrix.md#known-differences-from-archunit)를 참고하세요.
+Rule Overview에서 live rule의 상세에는 **알려진 사각지대**가 나옵니다. javac가 생성해 ArchUnit은 검사하지만 ArchUnit Lens는 평가하지 않는 코드입니다. 예를 들어 enhanced `for`의 `Iterable.iterator()`, `Iterator.hasNext()`, `Iterator.next()` 호출(그 호출을 지정한 rule에 한함), boxing과 unboxing의 `Integer.valueOf(int)`, `Integer.intValue()` 호출과 다른 wrapper class의 같은 호출, bound method reference의 `Objects.requireNonNull(Object)`, `int.class`의 `TYPE` field 읽기, `assert`의 `$assertionsDisabled` 읽기와 `AssertionError` 생성자, try-with-resources의 `Throwable.addSuppressed(Throwable)`, enum `switch`의 `values()`와 `ordinal()` 호출, 그리고 모든 `accessField` rule에서 선언에서 초기화한 field에 쓰는 코드가 있습니다. dependency rule에는 diamond anonymous class의 추론된 type argument, inner class의 enclosing instance(`this$0`), 합쳐진 record `switch` case의 nested pattern이 나옵니다. 영향을 받는 호출, field, dependency를 condition에 지정한 rule에만 나옵니다. class는 이름으로만 구분하므로, javac가 생성하지 않는 `java.util.Map`의 `values()`나 stream의 `iterator()`에는 나오지 않습니다. [ArchUnit과 알려진 차이](docs/rule-support-matrix.md#known-differences-from-archunit)를 참고하세요.
 
 ### 경고 억제
 

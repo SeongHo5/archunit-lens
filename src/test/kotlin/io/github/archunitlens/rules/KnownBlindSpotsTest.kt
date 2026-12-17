@@ -18,9 +18,41 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
             keysOf(ConditionExpr.CallMethod("java.lang.Throwable", "addSuppressed", listOf("java.lang.Throwable"))),
         )
         assertEquals(listOf("blindSpot.enumSwitchMap"), keysOf(ConditionExpr.CallMethod("com.example.Color", "ordinal", emptyList())))
-        assertEquals(listOf("blindSpot.primitiveClassLiteral"), keysOf(ConditionExpr.AccessField("java.lang.Integer", "TYPE")))
+        assertEquals(
+            listOf("blindSpot.primitiveClassLiteral", "blindSpot.initializerWrite"),
+            keysOf(ConditionExpr.AccessField("java.lang.Integer", "TYPE")),
+        )
         assertEquals(listOf("blindSpot.assert"), keysOf(ConditionExpr.CallConstructor("java.lang.AssertionError", listOf("java.lang.Object"))))
-        assertEquals(listOf("blindSpot.assert"), keysOf(ConditionExpr.AccessField("com.example.Service", "\$assertionsDisabled")))
+        assertEquals(
+            listOf("blindSpot.assert", "blindSpot.initializerWrite"),
+            keysOf(ConditionExpr.AccessField("com.example.Service", "\$assertionsDisabled")),
+        )
+    }
+
+    /**
+     * Any field can be initialized in its declaration, which javac compiles into a write that Lens does not synthesize
+     * (`constantFieldAccess/primitiveAndStringConstants` in the oracle's known differences), so every `accessField` rule
+     * lists it, and no other leaf does.
+     */
+    fun testEveryFieldAccessRuleListsTheInitializerWrite() {
+        assertEquals(listOf("blindSpot.initializerWrite"), keysOf(ConditionExpr.AccessField("com.example.constants.Constants", "INSTANCE")))
+        assertFalse("blindSpot.initializerWrite" in keysOf(ConditionExpr.CallMethod("com.example.Legacy", "call", emptyList())))
+        assertFalse("blindSpot.initializerWrite" in keysOf(ConditionExpr.CallConstructor("com.example.Legacy", emptyList())))
+    }
+
+    /**
+     * A JDK type known by its name not to be an enum or an `Iterable` does not get the blind spots that javac generates
+     * only on one; the enum and the `Iterable` of the same names do.
+     */
+    fun testOwnerOfAnotherKindHasNoBlindSpotOfThatKind() {
+        assertEmpty(keysOf(ConditionExpr.CallMethod("java.util.Map", "values", emptyList())))
+        assertEmpty(keysOf(ConditionExpr.CallMethod("java.util.HashMap", "values", emptyList())))
+        assertEmpty(keysOf(ConditionExpr.CallMethod("java.util.stream.Stream", "iterator", emptyList())))
+        assertEmpty(keysOf(ConditionExpr.CallMethod("java.util.stream.IntStream", "iterator", emptyList())))
+
+        assertEquals(listOf("blindSpot.enumSwitchMap"), keysOf(ConditionExpr.CallMethod("java.util.concurrent.TimeUnit", "values", emptyList())))
+        assertEquals(listOf("blindSpot.enumSwitchMap"), keysOf(ConditionExpr.CallMethod("java.util.Locale\$Category", "ordinal", emptyList())))
+        assertEquals(listOf("blindSpot.enhancedFor"), keysOf(ConditionExpr.CallMethod("java.util.Collection", "iterator", emptyList())))
     }
 
     /** Another overload, member, or owner of the same names is not what javac generates. */
@@ -28,7 +60,7 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         assertEmpty(keysOf(ConditionExpr.CallMethod("java.lang.Integer", "valueOf", listOf("java.lang.String"))))
         assertEmpty(keysOf(ConditionExpr.CallMethod("java.util.Objects", "requireNonNull", listOf("java.lang.Object", "java.lang.String"))))
         assertEmpty(keysOf(ConditionExpr.CallMethod("com.example.Legacy", "call", emptyList())))
-        assertEmpty(keysOf(ConditionExpr.AccessField("com.example.Legacy", "TYPE")))
+        assertEquals(listOf("blindSpot.initializerWrite"), keysOf(ConditionExpr.AccessField("com.example.Legacy", "TYPE")))
         assertEmpty(keysOf(ConditionExpr.CallConstructor("java.lang.IllegalStateException", emptyList())))
         assertEmpty(keysOf(ConditionExpr.HaveSimpleNameEndingWith("Service", required = true)))
     }
@@ -49,7 +81,7 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
                 ConditionExpr.AccessField("java.lang.Void", "TYPE"),
             ),
         )
-        assertEquals(listOf("blindSpot.boxing", "blindSpot.primitiveClassLiteral"), keysOf(condition))
+        assertEquals(listOf("blindSpot.boxing", "blindSpot.primitiveClassLiteral", "blindSpot.initializerWrite"), keysOf(condition))
     }
 
     fun testEveryBlindSpotHasAText() {
