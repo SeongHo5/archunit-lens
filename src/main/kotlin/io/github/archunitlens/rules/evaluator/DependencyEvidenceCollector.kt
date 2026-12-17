@@ -2,25 +2,31 @@ package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.CommonClassNames
 import com.intellij.psi.JavaElementVisitor
+import com.intellij.psi.JavaRecursiveElementWalkingVisitor
 import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnnotationMemberValue
 import com.intellij.psi.PsiAnnotationMethod
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiArrayInitializerMemberValue
 import com.intellij.psi.PsiArrayType
+import com.intellij.psi.PsiCapturedWildcardType
 import com.intellij.psi.PsiCaseLabelElementList
 import com.intellij.psi.PsiCatchSection
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassObjectAccessExpression
 import com.intellij.psi.PsiClassOwner
 import com.intellij.psi.PsiClassType
+import com.intellij.psi.PsiDiamondType
+import com.intellij.psi.PsiDisjunctionType
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiEnumConstant
 import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiForeachStatement
 import com.intellij.psi.PsiInstanceOfExpression
+import com.intellij.psi.PsiIntersectionType
 import com.intellij.psi.PsiJavaCodeReferenceElement
+import com.intellij.psi.PsiLocalVariable
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
@@ -29,6 +35,7 @@ import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiPackageStatement
+import com.intellij.psi.PsiParameter
 import com.intellij.psi.PsiPattern
 import com.intellij.psi.PsiPrimitiveType
 import com.intellij.psi.PsiRecordComponent
@@ -36,6 +43,7 @@ import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiResourceExpression
 import com.intellij.psi.PsiResourceList
 import com.intellij.psi.PsiResourceVariable
+import com.intellij.psi.PsiSubstitutor
 import com.intellij.psi.PsiSwitchBlock
 import com.intellij.psi.PsiSwitchExpression
 import com.intellij.psi.PsiSwitchLabelStatementBase
@@ -45,11 +53,15 @@ import com.intellij.psi.PsiTypeElement
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.PsiTypeParameterListOwner
 import com.intellij.psi.PsiTypeTestPattern
+import com.intellij.psi.PsiVariable
 import com.intellij.psi.PsiWildcardType
+import com.intellij.psi.controlFlow.ControlFlowUtil
 import com.intellij.psi.impl.source.tree.JavaElementType
 import com.intellij.psi.util.InheritanceUtil
 import com.intellij.psi.util.JavaPsiPatternUtil
+import com.intellij.psi.util.MethodSignatureUtil
 import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.psi.util.PsiTypesUtil
 import com.intellij.psi.util.PsiUtil
 import com.intellij.psi.util.TypeConversionUtil
 import io.github.archunitlens.rules.jvmBinaryName
@@ -69,17 +81,23 @@ private const val ITERATOR = "java.util.Iterator"
  * compiles ([ExactCodeAccessEvaluator.constructedClass], [ExactCodeAccessEvaluator.calledMethod],
  * [ExactCodeAccessEvaluator.accessedField]), `instanceof` checks, and class literals, plus the calls javac
  * generates without a written owner: `close()` of try-with-resources, `iterator()` of an enhanced `for`, `ordinal()`
- * of an enum `switch`, and the accessors of a record pattern. A method that overrides a method with another erased
- * signature contributes the signature of the bridge method javac generates for it. Anything else that names a type,
- * such as an import, Javadoc, a local variable type, a cast, a type argument in code, or an array creation, leaves no
- * dependency. The type of a `catch` clause, which only ArchUnit 1.5.0 and later read ([CatchClauseDependencies]), comes
- * as [DependencyCategory.CATCH_CLAUSE] for the caller to count or drop by the ArchUnit version.
+ * of an enum `switch`, and the accessors of a record pattern. Members that javac generates without a declaration
+ * contribute their types too: the bridge method of a method that overrides a method with another erased signature or
+ * of an implementation that a class inherits for an interface it implements, the constructor parameters that an
+ * anonymous class takes for its superclass constructor, and the fields in which a local or anonymous class keeps the
+ * variables it captures. Anything else that names a type, such as an import, Javadoc, a local variable type, a cast, a
+ * type argument in code, or an array creation, leaves no dependency. The type of a `catch` clause, which only ArchUnit
+ * 1.5.0 and later read ([CatchClauseDependencies]), comes as [DependencyCategory.CATCH_CLAUSE] for the caller to count
+ * or drop by the ArchUnit version.
  *
  * A dependency of a class on itself is dropped, as ArchUnit does, and so is every target without a stable binary
- * name or that does not resolve. Each element is resolved at most once per visit.
+ * name or that does not resolve. Each element is resolved at most once per visit, except that the variable references
+ * in a local or anonymous class are read again for its captured variables, from the resolve cache. [isRemoved] tells
+ * which code javac removes for a constant condition, so that a captured variable is reported on a read that remains.
  */
 internal class DependencyEvidenceCollector(
     private val sink: (DependencyEvidence) -> Unit,
+    private val isRemoved: (PsiElement) -> Boolean = { false },
 ) : JavaElementVisitor() {
     private val originNames = HashMap<PsiClass, String?>()
 
@@ -90,14 +108,19 @@ internal class DependencyEvidenceCollector(
             is PsiEnumConstantInitializer -> aClass.lBrace?.let { anchor ->
                 classTarget(aClass.baseClassType.resolve())?.let { emit(aClass, it, DependencyCategory.INHERITANCE, anchor) }
             }
-            is PsiAnonymousClass -> referencedType(aClass, aClass.baseClassReference, DependencyCategory.INHERITANCE)
+            is PsiAnonymousClass -> {
+                referencedType(aClass, aClass.baseClassReference, DependencyCategory.INHERITANCE)
+                anonymousConstructorParameters(aClass)
+            }
             else -> {
                 aClass.extendsList?.referenceElements?.forEach { referencedType(aClass, it, DependencyCategory.INHERITANCE) }
                 aClass.implementsList?.referenceElements?.forEach { referencedType(aClass, it, DependencyCategory.INHERITANCE) }
+                inheritedBridgeMethods(aClass)
             }
         }
         typeParameterBounds(aClass, aClass)
         annotations(aClass, aClass)
+        capturedVariables(aClass)
     }
 
     override fun visitField(field: PsiField) {
@@ -320,14 +343,136 @@ internal class DependencyEvidenceCollector(
         val overriddenMethods = overriddenMethods(method).ifEmpty { return }
         val descriptors = hashSetOf(method.erasedDescriptor() ?: return)
         overriddenMethods.forEach { overridden ->
-            if (!descriptors.add(overridden.erasedDescriptor() ?: return@forEach)) return@forEach
-            overridden.parameterList.parameters.forEach { parameter ->
-                erasedTargets(parameter.type).forEach { emit(origin, it, DependencyCategory.PARAMETER_TYPE, anchor) }
-            }
-            overridden.returnType?.let { type -> erasedTargets(type).forEach { emit(origin, it, DependencyCategory.RETURN_TYPE, anchor) } }
-            overridden.throwsList.referencedTypes.forEach { type ->
-                erasedTargets(type).forEach { emit(origin, it, DependencyCategory.THROWS_CLAUSE, anchor) }
-            }
+            if (descriptors.add(overridden.erasedDescriptor() ?: return@forEach)) bridgeSignature(origin, overridden, anchor)
+        }
+    }
+
+    /**
+     * The bridge methods javac (`TransTypes.addBridgeIfNeeded`) writes into the class [aClass] for a method of an
+     * interface that a superclass of [aClass] implements for it, as in `class C extends Base implements Sink<Thing>`
+     * where `Base` declares `accept(Thing)` and does not implement `Sink`. The implementation is the first method of the
+     * superclass chain that overrides the interface method in [aClass], as javac's `implementation` finds it; a bridge
+     * takes the erased types of the interface method as declared when they differ from those of the implementation.
+     *
+     * javac writes no bridge where a method with the same erased signature already exists in [aClass] or its superclass
+     * chain, declared or written by javac for that superclass. A superclass can only have such a method, declared or
+     * a bridge, when the superclass or one of its supertypes declares a method with the erased signature of the bridge,
+     * so any such method, one in [aClass], and an implementation that is abstract or not public give no bridge. The
+     * dependencies are reported on the name of [aClass].
+     */
+    private fun inheritedBridgeMethods(aClass: PsiClass) {
+        if (aClass.isInterface || aClass.extendsList?.referenceElements.isNullOrEmpty() || aClass.implementsList?.referenceElements.isNullOrEmpty()) return
+        val anchor = aClass.nameIdentifier ?: return
+        val superClass = aClass.superClass ?: return
+        // One bridge per name and erased descriptor: bridges of methods with other names can differ in their throws clauses.
+        val bridges = HashSet<Pair<String, List<String>>>()
+        aClass.allMethods.forEach { method ->
+            val owner = method.containingClass?.takeIf { it.isInterface } ?: return@forEach
+            if (method.hasModifierProperty(PsiModifier.STATIC) || method.hasModifierProperty(PsiModifier.PRIVATE)) return@forEach
+            // A superclass that implements the interface already holds the bridge or a method with its signature.
+            if (superClass.isInheritor(owner, true)) return@forEach
+            val implementation = inheritedImplementation(aClass, method) ?: return@forEach
+            val descriptor = method.erasedDescriptor() ?: return@forEach
+            if (descriptor == (implementation.erasedDescriptor() ?: return@forEach) || !bridges.add(method.name to descriptor)) return@forEach
+            val sameName = aClass.findMethodsByName(method.name, false).asSequence() + superClass.findMethodsByName(method.name, true).asSequence()
+            // A method whose erased signature does not resolve might be the same; javac would then write no bridge.
+            if (sameName.any { candidate -> candidate.erasedDescriptor()?.equals(descriptor) ?: true }) return@forEach
+            bridgeSignature(aClass, method, anchor)
+        }
+    }
+
+    /** A bridge method takes, returns, and throws the erased types of [bridged] as declared. */
+    private fun bridgeSignature(
+        origin: PsiClass,
+        bridged: PsiMethod,
+        anchor: PsiElement,
+    ) {
+        bridged.parameterList.parameters.forEach { parameter ->
+            erasedTargets(parameter.type).forEach { emit(origin, it, DependencyCategory.PARAMETER_TYPE, anchor) }
+        }
+        bridged.returnType?.let { type -> erasedTargets(type).forEach { emit(origin, it, DependencyCategory.RETURN_TYPE, anchor) } }
+        bridged.throwsList.referencedTypes.forEach { type ->
+            erasedTargets(type).forEach { emit(origin, it, DependencyCategory.THROWS_CLAUSE, anchor) }
+        }
+    }
+
+    /**
+     * The parameter types of the constructor that javac (`TypeEnter.AnonClassConstructorHelper`) generates for the
+     * anonymous class [aClass], other than its own enclosing instance and its captured variables ([capturedVariables]):
+     * the type of the qualifier of `outer.new Inner(args) { }`, and the parameter types of the superclass constructor
+     * that the arguments select, as members of the base type. A type argument of the base type replaces its type
+     * variable, any other type variable becomes its bound, and the types are erased; a parameter whose type depends on
+     * type arguments that a diamond infers gives nothing. Reported only for a creation that compiles
+     * ([ExactCodeAccessEvaluator.resolveAnonymousSuperCall]), on the base type reference. The enclosing instance of the
+     * anonymous class is the class around it, and its checked exceptions are not modeled.
+     */
+    private fun anonymousConstructorParameters(aClass: PsiAnonymousClass) {
+        ExactCodeAccessEvaluator.resolveAnonymousSuperCall(aClass) ?: return
+        val creation = aClass.parent as? PsiNewExpression ?: return
+        val anchor = ImplicitMembers.anonymousClassAnchor(aClass) ?: return
+        creation.qualifier?.type?.let { type -> provenErasedTargets(type).forEach { emit(aClass, it, DependencyCategory.PARAMETER_TYPE, anchor) } }
+        val constructor = creation.resolveConstructor()?.takeIf { it.containingClass?.constructors?.isNotEmpty() == true } ?: return
+        val baseClass = constructor.containingClass ?: return
+        val baseType = aClass.baseClassType
+        val inferredTypeParameters = if (aClass.baseClassReference.parameterList?.typeParameterElements?.any { it.type is PsiDiamondType } == true) {
+            PsiUtil.typeParametersIterable(baseClass).toHashSet()
+        } else {
+            emptySet()
+        }
+        val substitutor = if (baseType.isRaw) PsiSubstitutor.EMPTY else baseType.resolveGenerics().substitutor
+        constructor.parameterList.parameters.forEach { parameter ->
+            if (inferredTypeParameters.isNotEmpty() && PsiTypesUtil.mentionsTypeParameters(parameter.type, inferredTypeParameters)) return@forEach
+            val type = substitutor.substitute(parameter.type) ?: return@forEach
+            provenErasedTargets(type).forEach { emit(aClass, it, DependencyCategory.PARAMETER_TYPE, anchor) }
+        }
+    }
+
+    /**
+     * The variables that javac (`Lower.FreeVarCollector`) captures in the local or anonymous class [aClass], each in a
+     * synthetic field `val$name` of its erased type that its constructors take as a parameter: every local variable or
+     * parameter, other than a constant variable, that code inside [aClass], nested classes and lambdas included, reads,
+     * and that is declared outside [aClass] in the code of the class around it, so that no other class lies between the
+     * declaration and [aClass]. The arguments of `new Base(args) { }` are code of the class around the anonymous class.
+     *
+     * Each variable is reported once, as a field type, on its first read in the code of [aClass] itself that javac does
+     * not remove for a constant condition ([isRemoved]), or on the class name or the base type reference when only a
+     * nested class or removed code reads it: javac captures a variable that only removed code reads as well. A class nested in [aClass] that reads
+     * the variable reads it from [aClass] up to javac 21 and captures it as well in javac 25; it is not reported. A
+     * capture that only the creation of another local class causes is not reported either.
+     */
+    private fun capturedVariables(aClass: PsiClass) {
+        if (!PsiUtil.isLocalOrAnonymousClass(aClass) || aClass is PsiEnumConstantInitializer) return
+        // A local record, enum, or interface is static and captures nothing.
+        if (aClass.isInterface || aClass.isEnum || aClass.isRecord) return
+        val classOrigin = aClass.codeOrigin() ?: return
+        // Each captured variable with its first read in the code of aClass itself, if any.
+        val captured = LinkedHashMap<PsiVariable, PsiElement?>()
+        val notCaptured = HashSet<PsiVariable>()
+        aClass.accept(
+            object : JavaRecursiveElementWalkingVisitor() {
+                override fun visitReferenceExpression(expression: PsiReferenceExpression) {
+                    super.visitReferenceExpression(expression)
+                    if (expression.isQualified || expression.parent is PsiMethodCallExpression) return
+                    val variable = expression.resolve() as? PsiVariable ?: return
+                    if ((variable !is PsiLocalVariable && variable !is PsiParameter) || variable in notCaptured) return
+                    // The arguments of an anonymous class creation, its own included, are code of the class around it.
+                    val readingClass = expression.codeOrigin()?.takeIf { it.isInsideCodeOf(aClass) } ?: return
+                    if (variable !in captured) {
+                        if (PsiTreeUtil.isAncestor(aClass, variable, true) || variable.codeOrigin() != classOrigin || !variable.isCapturable()) {
+                            notCaptured += variable
+                            return
+                        }
+                        captured[variable] = null
+                    }
+                    if (captured[variable] == null && readingClass == aClass && !isRemoved(expression)) captured[variable] = expression
+                }
+            },
+        )
+        if (captured.isEmpty()) return
+        val classAnchor = if (aClass is PsiAnonymousClass) ImplicitMembers.anonymousClassAnchor(aClass) else aClass.nameIdentifier
+        captured.forEach { (variable, read) ->
+            val anchor = read ?: classAnchor ?: return@forEach
+            provenErasedTargets(variable.type).forEach { emit(aClass, it, DependencyCategory.FIELD_TYPE, anchor) }
         }
     }
 
@@ -514,6 +659,45 @@ internal fun PsiElement.codeOrigin(): PsiClass? {
     return candidate
 }
 
+/** True when this class is [aClass] or a class whose code lies in the code of [aClass], as [codeOrigin] tells. */
+private fun PsiClass.isInsideCodeOf(aClass: PsiClass): Boolean = generateSequence(this) { it.codeOrigin() }.any { it == aClass }
+
+/**
+ * True when javac captures this local variable or parameter in a class that reads it: it is effectively final, which
+ * javac requires, and not a constant variable (JLS 4.12.4), which javac inlines instead.
+ */
+private fun PsiVariable.isCapturable(): Boolean {
+    if (hasModifierProperty(PsiModifier.FINAL)) return computeConstantValue() == null
+    val scope = (this as? PsiParameter)?.declarationScope ?: PsiUtil.getVariableCodeBlock(this, null) ?: return false
+    return ControlFlowUtil.isEffectivelyFinal(this, scope)
+}
+
+/**
+ * The method that a superclass of [aClass] declares and that implements the interface method [method] in [aClass],
+ * the first one up the superclass chain, as javac's `MethodSymbol.implementation` finds it. `null` when [aClass]
+ * declares it, when none does, and when the implementation is abstract or not public.
+ */
+private fun inheritedImplementation(
+    aClass: PsiClass,
+    method: PsiMethod,
+): PsiMethod? {
+    val owner = method.containingClass ?: return null
+    val interfaceSignature = method.getSignature(TypeConversionUtil.getMaybeSuperClassSubstitutor(owner, aClass, PsiSubstitutor.EMPTY) ?: return null)
+    generateSequence(aClass) { it.superClass }.forEach { candidateClass ->
+        val substitutor = TypeConversionUtil.getMaybeSuperClassSubstitutor(candidateClass, aClass, PsiSubstitutor.EMPTY) ?: return null
+        val implementation = candidateClass.findMethodsByName(method.name, false).firstOrNull { candidate ->
+            !candidate.isConstructor &&
+                !candidate.hasModifierProperty(PsiModifier.STATIC) &&
+                MethodSignatureUtil.isSubsignature(interfaceSignature, candidate.getSignature(substitutor))
+        } ?: return@forEach
+        val inherited = candidateClass != aClass &&
+            implementation.hasModifierProperty(PsiModifier.PUBLIC) &&
+            !implementation.hasModifierProperty(PsiModifier.ABSTRACT)
+        return implementation.takeIf { inherited }
+    }
+    return null
+}
+
 /**
  * True for a pattern nested in the record pattern of a `switch` case that javac may merge with a neighboring case.
  *
@@ -602,6 +786,15 @@ private fun erasedTargets(type: PsiType): List<DependencyTarget> {
     val component = erased.deepComponentType
     val element = if (component is PsiPrimitiveType) null else classTarget(PsiUtil.resolveClassInClassTypeOnly(component)) ?: return emptyList()
     return arrayTargets(element, component, erased.arrayDimensions)
+}
+
+/**
+ * [erasedTargets] of [type], or nothing for an intersection, a union, or a captured wildcard, whose erasure by javac
+ * depends on an order or an inference that the PSI does not prove.
+ */
+private fun provenErasedTargets(type: PsiType): List<DependencyTarget> = when (type) {
+    is PsiIntersectionType, is PsiDisjunctionType, is PsiCapturedWildcardType -> emptyList()
+    else -> erasedTargets(type)
 }
 
 /** [element], unless the element is primitive, followed by the array type of every dimension from the outermost. */

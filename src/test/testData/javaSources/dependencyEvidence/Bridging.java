@@ -25,6 +25,11 @@ public final class Bridging {
     public static class SubFailure extends InfraSupport.Failure {
     }
 
+    public static class SubInfraSink {
+        public void accept(SubInfra value) {
+        }
+    }
+
     public static class Factory {
         public Infra make() {
             return null;
