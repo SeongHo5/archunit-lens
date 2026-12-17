@@ -502,10 +502,11 @@ internal class DependencyEvidenceCollector(
 }
 
 /**
- * The class whose code holds [this]: the innermost class around it, except that the arguments of an anonymous class
- * creation are evaluated in the class around the anonymous class.
+ * The class whose code holds [this], as javac compiles it: the innermost class around it, where a nested, local, or
+ * anonymous class is a class of its own, as in ArchUnit, except that the arguments of `new Base(args) { }`, which PSI
+ * puts in the anonymous class, are evaluated in the class around the anonymous class. A type parameter is no class.
  */
-private fun PsiElement.codeOrigin(): PsiClass? {
+internal fun PsiElement.codeOrigin(): PsiClass? {
     var candidate = PsiTreeUtil.getParentOfType(this, PsiClass::class.java)
     while (candidate is PsiTypeParameter || (candidate is PsiAnonymousClass && PsiTreeUtil.isAncestor(candidate.argumentList, this, false))) {
         candidate = PsiTreeUtil.getParentOfType(candidate, PsiClass::class.java)

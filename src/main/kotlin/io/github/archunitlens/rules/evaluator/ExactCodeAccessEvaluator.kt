@@ -1,12 +1,18 @@
 package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.CommonClassNames
+import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiAnnotation
+import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiCaseLabelElementList
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiCompiledElement
+import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiEnumConstant
+import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiErrorElement
+import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMember
@@ -16,10 +22,15 @@ import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiNewExpression
 import com.intellij.psi.PsiPrimitiveType
 import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.PsiResourceExpression
+import com.intellij.psi.PsiResourceListElement
+import com.intellij.psi.PsiResourceVariable
 import com.intellij.psi.PsiStatement
 import com.intellij.psi.PsiType
 import com.intellij.psi.PsiTypeParameter
+import com.intellij.psi.impl.light.LightRecordCanonicalConstructor
 import com.intellij.psi.util.InheritanceUtil
+import com.intellij.psi.util.JavaPsiRecordUtil
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.psi.util.PsiUtil
 import com.intellij.psi.util.TypeConversionUtil
@@ -85,6 +96,13 @@ internal data class ResolvedConstructorCall(
  * javac's recorded owner so inherited, overridden, and differently bounded
  * generic accesses differ from the exact owner named by the rule as they do in
  * ArchUnit.
+ *
+ * Of the calls that javac generates without an expression in the source (#139),
+ * only those whose form does not depend on the javac version are resolved: the
+ * implicit `super()` of a constructor, the superclass constructor call of an
+ * anonymous class, and the `close()` of a try-with-resources resource. The
+ * switch map of an enum `switch`, iterator calls of an enhanced `for`, boxing,
+ * `assert`, and the other generated accesses are not evaluated.
  */
 internal object ExactCodeAccessEvaluator {
     fun resolveFieldAccess(reference: PsiReferenceExpression): ResolvedFieldAccess? {
@@ -123,6 +141,96 @@ internal object ExactCodeAccessEvaluator {
         val parameterTypes = targetClass.constructorParameterTypeQualifiedNames(constructor) ?: return null
         return ResolvedConstructorCall(ownerQualifiedName, parameterTypes)
     }
+
+    /**
+     * The simple name of the class whose constructor the `super()` call that javac inserts into a constructor of
+     * [aClass] runs, read from the source without resolving anything, so that a caller can drop [aClass] before
+     * [resolveGeneratedConstructorSuperCall] or [resolveImplicitSuperCall] resolves it. For an anonymous class, the
+     * simple name of its base type, which is an interface when its constructor calls `Object()` instead.
+     */
+    fun implicitSuperClassName(aClass: PsiClass): String? = when {
+        aClass is PsiAnonymousClass -> aClass.baseClassReference.referenceName
+        aClass.isEnum -> "Enum"
+        aClass.isRecord -> "Record"
+        else -> aClass.extendsList?.referenceElements?.let { references ->
+            if (references.isEmpty()) "Object" else references.singleOrNull()?.referenceName
+        }
+    }
+
+    /**
+     * The `super()` call of the constructor that javac generates for [aClass] (JLS 8.8.9, 8.9.2, 8.10.4), or `null`
+     * when [aClass] declares the constructors that run, or the call is known not to compile. A record declares the
+     * constructor only with an explicit or compact canonical constructor; any other of its constructors must delegate.
+     */
+    fun resolveGeneratedConstructorSuperCall(aClass: PsiClass): ResolvedConstructorCall? {
+        if (aClass is PsiAnonymousClass || aClass is PsiTypeParameter || aClass.isInterface) return null
+        val place = aClass.nameIdentifier ?: return null
+        val constructors = aClass.constructors
+        val generated = if (aClass.isRecord) constructors.any { it is LightRecordCanonicalConstructor } else constructors.isEmpty()
+        return if (generated) aClass.implicitSuperCall(place) else null
+    }
+
+    /**
+     * The `super()` call that javac inserts into [constructor] because it neither delegates with `this(...)` nor calls
+     * `super(...)` (JLS 8.8.7), or `null` when it does, or the call is known not to compile.
+     */
+    fun resolveImplicitSuperCall(constructor: PsiMethod): ResolvedConstructorCall? {
+        if (!constructor.isConstructor || !constructor.isPhysical) return null
+        val body = constructor.body ?: return null
+        val aClass = constructor.containingClass?.takeUnless { it is PsiAnonymousClass || it.isInterface } ?: return null
+        if (JavaPsiConstructorUtil.findThisOrSuperCallInConstructor(constructor) != null) return null
+        // Any constructor of a record but the canonical or compact one must delegate, so javac rejects it without this(...).
+        if (aClass.isRecord && !JavaPsiRecordUtil.isCanonicalConstructor(constructor)) return null
+        return aClass.implicitSuperCall(body)
+    }
+
+    /**
+     * The superclass constructor call of the constructor that javac generates for the anonymous class [aClass] (JLS
+     * 15.9.5.1): the constructor of its base class that the arguments of the creation select, or `Object()` for an
+     * interface. `null` for the body of an enum constant, whose constructor call depends on the bytecode target (#325),
+     * and for a creation that is known not to compile.
+     */
+    fun resolveAnonymousSuperCall(aClass: PsiAnonymousClass): ResolvedConstructorCall? {
+        if (aClass is PsiEnumConstantInitializer) return null
+        val expression = aClass.parent as? PsiNewExpression ?: return null
+        val baseResult = aClass.baseClassReference.advancedResolve(false)
+        if (!baseResult.isValidResult || !baseResult.isAccessible) return null
+        val baseClass = (baseResult.element as? PsiClass)?.takeUnless { it is PsiTypeParameter } ?: return null
+        if (baseClass.isInterface) {
+            return if (expression.hasEmptyCompleteArgumentList()) ResolvedConstructorCall(CommonClassNames.JAVA_LANG_OBJECT, emptyList()) else null
+        }
+        if (!baseClass.isExtendable()) return null
+        val constructor = expression.resolveConstructor()?.takeIf { it.ownerDeclaresConstructors() }
+        if (constructor == null) {
+            if (baseClass.constructors.isNotEmpty() || !expression.hasEmptyCompleteArgumentList()) return null
+        } else if (!expression.resolveMethodGenerics().isValidResult || constructor.containingClass != baseClass) {
+            return null
+        }
+        if (!baseClass.hasEnclosingInstanceAt(expression, expression.qualifier)) return null
+        val parameterTypes = baseClass.constructorParameterTypeQualifiedNames(constructor) ?: return null
+        return ResolvedConstructorCall(baseClass.jvmBinaryName ?: return null, parameterTypes)
+    }
+
+    /**
+     * The `close()` call that javac (`Lower.makeTwrTry`) generates for [resource] of a try-with-resources statement,
+     * on the erased static type of the resource, or on `AutoCloseable` when that erasure is not one, as for a type
+     * variable whose first bound is not. `null` when javac's erasure is not proven, as for an intersection type that
+     * `var` infers, or the resource is known not to compile.
+     */
+    fun resolveResourceClose(resource: PsiResourceListElement): ResolvedMethodCall? {
+        val type = when (resource) {
+            is PsiResourceVariable -> resource.type
+            is PsiResourceExpression -> resource.expression.type
+            else -> null
+        } as? PsiClassType ?: return null
+        if (type.resolve()?.isAutoCloseable() != true) return null
+        val erasure = PsiUtil.resolveClassInClassTypeOnly(TypeConversionUtil.erasure(type)) ?: return null
+        val owner = if (erasure.isAutoCloseable()) erasure.jvmBinaryName else CommonClassNames.JAVA_LANG_AUTO_CLOSEABLE
+        return ResolvedMethodCall(owner ?: return null, "close", emptyList())
+    }
+
+    private fun PsiClass.isAutoCloseable(): Boolean = qualifiedName == CommonClassNames.JAVA_LANG_AUTO_CLOSEABLE ||
+        InheritanceUtil.isInheritor(this, true, CommonClassNames.JAVA_LANG_AUTO_CLOSEABLE)
 
     /**
      * The class whose constructor [expression] calls, through the same checks as [resolveNewExpression] but without
@@ -232,20 +340,50 @@ internal object ExactCodeAccessEvaluator {
         !isEnum &&
         !isRecord
 
-    private fun PsiClass.canInstantiateAt(expression: PsiNewExpression): Boolean {
-        if (hasModifierProperty(PsiModifier.ABSTRACT)) return false
-        if (!PsiUtil.isInnerClass(this)) return true
-        val enclosingClass = containingClass ?: return false
-        val qualifier = expression.qualifier
-            ?: return InheritanceUtil.hasEnclosingInstanceInScope(enclosingClass, expression, false, false)
-        return qualifier.type.isEnclosingInstanceOf(enclosingClass)
+    /**
+     * The `super()` call that javac inserts at [place], in the constructor of [this] that delegates to no other: the
+     * fixed `Enum(String, int)` of an enum and `Record()` of a record, otherwise the constructor of the direct
+     * superclass without parameters. A superclass whose only constructors take varargs gives `null`, like any call that
+     * is known not to compile: an inaccessible constructor, a superclass that cannot be extended, or a missing
+     * enclosing instance of an inner superclass.
+     */
+    private fun PsiClass.implicitSuperCall(place: PsiElement): ResolvedConstructorCall? {
+        if (isEnum) return ResolvedConstructorCall(CommonClassNames.JAVA_LANG_ENUM, listOf(CommonClassNames.JAVA_LANG_STRING, "int"))
+        if (isRecord) return ResolvedConstructorCall(CommonClassNames.JAVA_LANG_RECORD, emptyList())
+        val superClass = accessibleDirectSuperClass()?.takeIf { it.isExtendable() } ?: return null
+        val superConstructors = superClass.constructors
+        val constructor = if (superConstructors.isEmpty()) {
+            null
+        } else {
+            superConstructors.singleOrNull { it.parameterList.isEmpty }
+                ?.takeIf { JavaPsiFacade.getInstance(project).resolveHelper.isAccessible(it, place, null) }
+                ?: return null
+        }
+        if (!superClass.hasEnclosingInstanceAt(place, qualifier = null)) return null
+        val parameterTypes = superClass.constructorParameterTypeQualifiedNames(constructor) ?: return null
+        return ResolvedConstructorCall(superClass.jvmBinaryName ?: return null, parameterTypes)
     }
 
-    private fun PsiClass.hasValidSuperEnclosingInstance(call: PsiMethodCallExpression): Boolean {
+    /** True when a class can extend [this]: an ordinary class that is not `final`. */
+    private fun PsiClass.isExtendable(): Boolean = this !is PsiTypeParameter &&
+        !isInterface &&
+        !isEnum &&
+        !isRecord &&
+        !hasModifierProperty(PsiModifier.FINAL)
+
+    private fun PsiClass.canInstantiateAt(expression: PsiNewExpression): Boolean = !hasModifierProperty(PsiModifier.ABSTRACT) &&
+        hasEnclosingInstanceAt(expression, expression.qualifier)
+
+    private fun PsiClass.hasValidSuperEnclosingInstance(call: PsiMethodCallExpression): Boolean = hasEnclosingInstanceAt(call, call.methodExpression.qualifierExpression)
+
+    /**
+     * True when the constructor of [this] can be called at [place]: it is no inner class, or [qualifier] or, without
+     * one, an enclosing class of [place] provides its enclosing instance.
+     */
+    private fun PsiClass.hasEnclosingInstanceAt(place: PsiElement, qualifier: PsiExpression?): Boolean {
         if (!PsiUtil.isInnerClass(this)) return true
         val enclosingClass = containingClass ?: return false
-        val qualifier = call.methodExpression.qualifierExpression
-            ?: return InheritanceUtil.hasEnclosingInstanceInScope(enclosingClass, call, false, false)
+        if (qualifier == null) return InheritanceUtil.hasEnclosingInstanceInScope(enclosingClass, place, false, false)
         return qualifier.type.isEnclosingInstanceOf(enclosingClass)
     }
 

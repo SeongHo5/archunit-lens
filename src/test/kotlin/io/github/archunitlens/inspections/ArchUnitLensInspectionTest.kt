@@ -2135,12 +2135,17 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(2, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
         val warnings = allHighlights.archUnitLensWarnings()
-        assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 2, warnings.size)
-        assertEquals(listOf("PageImpl", "PageImpl"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
+        assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 3, warnings.size)
+        // The anonymous class calls PageImpl(List) from its constructor, reported on its base type reference (#139).
+        assertEquals(
+            listOf("PageImpl", "PageImpl", "org.springframework.data.domain.PageImpl<java.lang.String>"),
+            warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) },
+        )
         assertEquals(
             listOf(
                 "java.util.List",
                 "java.util.List, org.springframework.data.domain.Pageable, long",
+                "java.util.List",
             ).map { parameters ->
                 problemMessageOf("SignatureCodeAccessRules", "no_page_impl_constructors") + "\n" +
                     ArchUnitLensBundle.message("inspection.problem.constructorCall", "org.springframework.data.domain.PageImpl($parameters)")
