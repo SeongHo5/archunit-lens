@@ -25,6 +25,12 @@ fun CodeInsightTestFixture.addArchUnitImportOptionDeclaration() {
     addArchUnitStub("core/importer/ImportOption.java")
 }
 
+/** Installs the `GeneralCodingRules` and `DependencyRules` stubs with the predefined rule names of ArchUnit 1.4.1. */
+fun CodeInsightTestFixture.addArchUnitPredefinedRuleDeclarations() {
+    addArchUnitStub("library/GeneralCodingRules.java")
+    addArchUnitStub("library/DependencyRules.java")
+}
+
 private fun CodeInsightTestFixture.addArchUnitStub(relativePath: String) {
     addFileToProject(
         "com/tngtech/archunit/$relativePath",

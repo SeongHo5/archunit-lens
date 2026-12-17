@@ -139,9 +139,12 @@ IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가�
 인덱싱 전에 표시된 warning은 인덱싱이 끝날 때까지 갱신되지 않습니다.
 </p>
 <p>
-평가하는 것은 initializer가 rule call chain이고 <code>ArchRule</code>로 선언된 <code>static final</code> field뿐입니다.
+평가하는 것은 initializer가 rule call chain이거나 ArchUnit 사전 정의 rule이고 <code>ArchRule</code>로 선언된 <code>static final</code> field뿐입니다.
+사전 정의 rule은 resolve된 class의 qualified name으로 알아보며, 그중 <code>GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION</code>을 ArchUnit 1.3.0부터 1.5.1까지의 정의(ArchUnit 1.4.1 기준)로 평가합니다.
+Spring <code>@Autowired</code>·<code>@Value</code>, Guice·<code>javax</code>·<code>jakarta</code> <code>@Inject</code>, <code>javax</code>·<code>jakarta</code> <code>@Resource</code>가 붙은 field를 보고합니다.
+나머지 사전 정의 rule과, 다른 release의 ArchUnit JAR에서 쓴 이 rule은 Rule Overview에 평가하지 않는 ArchUnit 사전 정의 rule로 표시됩니다.
 <code>@ArchTest</code> 메서드, <code>@ArchTest ArchTests</code> 포함 field(포함된 rule은 선언된 위치에 표시), <code>static</code>이나 <code>final</code>이 아닌 field,
-<code>ArchRule</code>의 하위 타입으로 선언된 field, initializer가 참조이거나 cast 또는 조건 연산식인 field 같이 annotation이 ArchUnit의 <code>@ArchTest</code>로 resolve되는 나머지 선언은
+<code>ArchRule</code>의 하위 타입으로 선언된 field, initializer가 다른 field 참조이거나 cast 또는 조건 연산식인 field 같이 annotation이 ArchUnit의 <code>@ArchTest</code>로 resolve되는 나머지 선언은
 Rule Overview에 형태를 알려 주는 reason과 함께 표시되지만, 평가하지 않으며 warning을 만들지 않습니다.
 </p>
 <p>

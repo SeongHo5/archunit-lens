@@ -1,5 +1,6 @@
 package io.github.archunitlens.inspections
 
+import com.intellij.openapi.application.runReadAction
 import com.intellij.openapi.components.service
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiClass
@@ -19,6 +20,8 @@ import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSource
 import io.github.archunitlens.rules.ArchRuleSourceFinder
+import io.github.archunitlens.rules.ArchUnitVersion
+import io.github.archunitlens.rules.ProjectToolVersions
 import io.github.archunitlens.rules.RawCallExtractor
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
@@ -205,6 +208,33 @@ class RealLibraryInspectionTest : BasePlatformTestCase() {
         myFixture.configureFromExistingVirtualFile(infra.virtualFile)
         assertEquals(emptyList<String>(), warnings())
     }
+
+    /** The predefined rule resolves into the ArchUnit 1.4.1 JAR, whose definition of it ArchUnit Lens knows (#169). */
+    fun testPredefinedRuleOfTheArchUnitJarIsEvaluatedWithTheDefinitionOfItsRelease() {
+        listOf("Autowired.java", "Inject.java", "Resource.java", "PredefinedRules.java").forEach(::addPredefinedRuleFixture)
+        myFixture.addJavaFileAtPackagePath("GeneralCodingRules.java", predefinedRuleFixture("ProjectGeneralCodingRules.java"))
+        val targets = addPredefinedRuleFixture("InjectionTargets.java")
+
+        val discoveries = project.service<ArchRuleProjectService>().discoveries().associateBy { it.ruleName }
+        val constant = findClass("com.tngtech.archunit.library.GeneralCodingRules").findFieldByName("NO_CLASSES_SHOULD_USE_FIELD_INJECTION", false)!!
+        assertTrue(constant is PsiCompiledElement)
+        assertEquals(ArchUnitVersion(1, 4, 1), runReadAction { ProjectToolVersions.archUnitHolding(constant) })
+        assertEquals(SupportStatus.Supported, discoveries.getValue("no_field_injection").descriptor.supportStatus)
+        assertEquals(
+            SupportStatus.Unsupported(UnsupportedReason.PredefinedRule("com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_JODATIME")),
+            discoveries.getValue("no_jodatime").descriptor.supportStatus,
+        )
+        myFixture.configureFromExistingVirtualFile(targets.virtualFile)
+        // The injected fields are the positive control for the plain field, the constructor, and the setter.
+        assertEquals(
+            listOf("clock", "dataSource", "repository"),
+            warnings().filter { it.startsWith("no_field_injection on") }.map { it.substringAfter(" on ") },
+        )
+    }
+
+    private fun predefinedRuleFixture(name: String): String = Path.of("src/test/testData/predefinedRules", name).toFile().readText()
+
+    private fun addPredefinedRuleFixture(name: String) = myFixture.addJavaFileAtPackagePath(name, predefinedRuleFixture(name))
 
     private fun addFixture(path: String) = myFixture.addJavaFileAtPackagePath(
         path.substringAfterLast('/'),
