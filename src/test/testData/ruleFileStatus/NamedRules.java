@@ -11,7 +11,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
     static void rule(Object classes) {
     }
 
-    static class Nested {
+    @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") static class Nested {
         @ArchTest
         static final ArchRule rule = classes().that().resideInAPackage("shop...service")
                 .should().haveSimpleNameEndingWith("Service");

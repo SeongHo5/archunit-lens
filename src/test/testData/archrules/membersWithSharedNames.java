@@ -9,7 +9,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
     @ArchTest static final ArchRule rule = classes().should().haveSimpleNameEndingWith("D");
     @ArchTest static void rule(Object classes) {}
 
-    static class Nested {
+    @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") static class Nested {
         @ArchTest static final ArchRule rule = classes().should().haveSimpleNameEndingWith("E");
     }
 }
