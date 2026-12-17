@@ -20,17 +20,19 @@ import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.dslText
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.unresolvedSourcePointer
 
 /**
- * The same condition or predicate gets a display string in three places: `ArchRuleParser` (member rule
- * descriptors), `ArchUnitLensRuleOverviewFormatter` (class rules) and `MemberSubjectEvaluator` (the warning for
- * a satisfied forbidden member condition). This test drives real rules through discovery and compares the three
- * strings with the DSL notation: the method name plus its arguments, with class literals qualified. The only
- * accepted deviations are the documented [NORMALIZED_NOTATIONS] and the pinned known differences. A known
- * difference carries its actual value, so it fails once it is fixed and the entry must be deleted.
+ * The same condition or predicate reaches the screen in three places, all through the generator in `RuleDslText.kt`:
+ * `ArchRuleParser` (member rule descriptors), `ArchUnitLensRuleOverviewFormatter` (class rules) and the warning for a
+ * satisfied forbidden member condition, which names the condition `MemberSubjectEvaluator` reports. This test drives
+ * real rules through discovery and compares the three strings with the DSL notation: the method name plus its
+ * arguments, with class literals qualified. The only accepted deviations are the documented [NORMALIZED_NOTATIONS] and
+ * the pinned known differences. A known difference carries its actual value, so it fails once it is fixed and the
+ * entry must be deleted.
  */
 class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -58,7 +60,7 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
             val expected = case.expected
             listOf(
                 Source.PARSER to parserDisplay,
-                Source.EVALUATOR to violation.description,
+                Source.EVALUATOR to violation.condition.dslText(),
             ).forEach { (source, actual) ->
                 val known = KNOWN_DIFFERENCES[source to case.key]
                 when {
@@ -96,7 +98,7 @@ class ArchUnitLensDisplayStringAgreementTest : BasePlatformTestCase() {
             )
             return MemberSubjectEvaluator.violations(rule, member)
                 .filterIsInstance<MemberConditionViolation.ForbiddenCondition>()
-                .map { it.description }
+                .map { it.condition.dslText() }
         }
 
         assertEquals(listOf("haveNameNotMatching(x.*)"), forbiddenConditions("x.*"))
