@@ -223,6 +223,8 @@ class ArchRuleProjectService(private val project: Project) {
         var candidateFileCount = 0
         var parsedCandidateFileCount = 0
         var ruleSourceCount = 0
+        var archIgnoredMemberCount = 0
+        var unresolvedAnnotationMemberCount = 0
         val candidates = indexedArchTestJavaFiles(projectFileIndex, scanExclusions)
         val pendingFiles = candidates.files.mapNotNull { virtualFile ->
             val file = psiManager.findFile(virtualFile) as? PsiJavaFile ?: return@mapNotNull null
@@ -230,10 +232,10 @@ class ArchRuleProjectService(private val project: Project) {
             val contentStamp = file.viewProvider.modificationStamp
             val cached = cachedRuleFiles[virtualFile.path]?.revalidated(contentStamp, psiManager, environment, classLookups)
             when {
-                cached != null -> PendingRuleFile(virtualFile.path, virtualFile.url, file, cached, sources = null)
+                cached != null -> PendingRuleFile(virtualFile.path, virtualFile.url, file, cached, scan = null)
                 !ArchRuleSourceFinder.mayContainArchRuleSources(file) ->
-                    PendingRuleFile(virtualFile.path, virtualFile.url, file, CachedRuleFile(contentStamp, dependencies = null), sources = null)
-                else -> PendingRuleFile(virtualFile.path, virtualFile.url, file, cached = null, sources = ArchRuleSourceFinder.findInFile(file))
+                    PendingRuleFile(virtualFile.path, virtualFile.url, file, CachedRuleFile(contentStamp, dependencies = null), scan = null)
+                else -> PendingRuleFile(virtualFile.path, virtualFile.url, file, cached = null, scan = ArchRuleSourceFinder.scanFile(file))
             }
         }
         val executionGraph = CachedExecutionGraph.current(
@@ -255,16 +257,18 @@ class ArchRuleProjectService(private val project: Project) {
         pendingFiles.forEach { pending ->
             val cached = pending.cached
             val ruleFile = when {
-                pending.sources != null -> parseRuleFile(pending, pending.sources, graph, environment).also { parsedCandidateFileCount++ }
+                pending.scan != null -> parseRuleFile(pending, pending.scan, graph, environment).also { parsedCandidateFileCount++ }
                 cached == null || !cached.isCandidate -> cached
                 cached.memberStatuses == cached.members.map { graph.statusOf(it) } -> cached.withExecutionPaths(graph)
-                else -> parseRuleFile(pending, ArchRuleSourceFinder.findInFile(pending.file), graph, environment)
+                else -> parseRuleFile(pending, ArchRuleSourceFinder.scanFile(pending.file), graph, environment)
                     .also { parsedCandidateFileCount++ }
             } ?: return@forEach
             nextRuleFiles[pending.cacheKey] = ruleFile
             if (ruleFile.isCandidate) {
                 candidateFileCount++
                 ruleSourceCount += ruleFile.ruleSourceCount
+                archIgnoredMemberCount += ruleFile.archIgnoredMemberCount
+                unresolvedAnnotationMemberCount += ruleFile.unresolvedAnnotationMembers
                 rules += ruleFile.discoveries
             }
         }
@@ -283,6 +287,8 @@ class ArchRuleProjectService(private val project: Project) {
             excludedGeneratedSourceFiles = candidates.excludedGeneratedSourceFiles,
             excludedDirectoryFiles = candidates.excludedDirectoryFiles,
             ignoredOutsideSourceRootFiles = candidates.ignoredOutsideSourceRootFiles,
+            archIgnoredMembers = archIgnoredMemberCount,
+            unresolvedAnnotationMembers = unresolvedAnnotationMemberCount,
         )
         logMetrics {
             "ArchUnit Lens scan completed: indexedJavaCandidateFiles=${scanMetrics.indexedJavaCandidateFiles}, " +
@@ -293,6 +299,8 @@ class ArchRuleProjectService(private val project: Project) {
                 "archRuleCandidateFiles=${scanMetrics.archRuleCandidateFiles}, " +
                 "parsedRuleCandidateFiles=${scanMetrics.parsedRuleCandidateFiles}, " +
                 "archRuleSources=${scanMetrics.archRuleSources}, " +
+                "archIgnoredMembers=${scanMetrics.archIgnoredMembers}, " +
+                "unresolvedAnnotationMembers=${scanMetrics.unresolvedAnnotationMembers}, " +
                 "supportedRules=${scanMetrics.supportedRules}, " +
                 "unsupportedRules=${scanMetrics.unsupportedRules}, " +
                 "unconfirmedRules=${scanMetrics.unconfirmedRules}, " +
@@ -309,15 +317,17 @@ class ArchRuleProjectService(private val project: Project) {
     }
 
     /**
-     * Parses [sources] of [pending] with the effective scope of each member, leaving out the members [graph] ignores.
-     * A member without an execution path is parsed with the scope its own class declares, for its metadata only.
+     * Parses the sources of [scan] of [pending] with the effective scope of each member, leaving out the members [graph]
+     * ignores. A member without an execution path is parsed with the scope its own class declares, for its metadata only.
+     * The members that [scan] left out are counted in the result, so a reused result reports them too.
      */
     private fun parseRuleFile(
         pending: PendingRuleFile,
-        sources: List<ArchTestSource>,
+        scan: ArchTestScan,
         graph: ExecutionPathsWithModules,
         environment: ArchRuleFileEnvironment,
     ): CachedRuleFile {
+        val sources = scan.sources
         val members = sources.map { RuleMemberIdentity(it, pending.fileUrl) }
         val statuses = members.map { graph.statusOf(it) }
         val discoveries = ArrayList<DiscoveredArchRule>()
@@ -339,6 +349,8 @@ class ArchRuleProjectService(private val project: Project) {
             memberStatuses = statuses,
             discoveries = discoveries,
             discoveryMembers = discoveryMembers,
+            archIgnoredSourceMembers = scan.archIgnoredMembers,
+            unresolvedAnnotationMembers = scan.unresolvedAnnotationMembers,
         )
     }
 
@@ -522,6 +534,16 @@ internal data class ArchRuleScanMetrics(
     val excludedDirectoryFiles: Int = 0,
     /** Indexed Java candidates that the last scan ignored because they lie outside every Java source root. */
     val ignoredOutsideSourceRootFiles: Int = 0,
+    /**
+     * `@ArchTest` members left out because `@ArchIgnore` applies: the member carries it, or every class that would run
+     * it ignores it. They are not part of [archRuleSources].
+     */
+    val archIgnoredMembers: Int = 0,
+    /**
+     * `@ArchTest` members in a form that is not evaluated, left out because the annotation does not resolve to ArchUnit's
+     * `@ArchTest`, so they cannot be shown to be rules. They are not part of [archRuleSources].
+     */
+    val unresolvedAnnotationMembers: Int = 0,
 ) {
     /** Indexed Java candidates that the last scan skipped because of a scan exclusion. */
     val excludedCandidateFiles: Int
@@ -534,7 +556,9 @@ internal data class ArchRuleScanMetrics(
  * [dependencies] because only their content was read.
  *
  * [memberStatuses] holds, per member, whether and with which scope its rule was parsed; [discoveryMembers] holds the
- * member index of each discovery.
+ * member index of each discovery. The members that [ArchRuleSourceFinder] left out are not in [members], so their counts
+ * are kept here: [archIgnoredSourceMembers] for those that carry `@ArchIgnore` themselves, [unresolvedAnnotationMembers]
+ * for those in a form that is not evaluated under an annotation that does not resolve to ArchUnit's `@ArchTest`.
  */
 private class CachedRuleFile(
     val contentStamp: Long,
@@ -543,6 +567,8 @@ private class CachedRuleFile(
     val memberStatuses: List<MemberStatus> = emptyList(),
     val discoveries: List<DiscoveredArchRule> = emptyList(),
     private val discoveryMembers: List<Int> = emptyList(),
+    private val archIgnoredSourceMembers: Int = 0,
+    val unresolvedAnnotationMembers: Int = 0,
 ) {
     val isCandidate: Boolean
         get() = dependencies != null
@@ -550,6 +576,10 @@ private class CachedRuleFile(
     /** Members whose rules discovery reports; a member that every execution path ignores is not counted. */
     val ruleSourceCount: Int
         get() = memberStatuses.count { it != MemberStatus.Ignored }
+
+    /** Members left out because `@ArchIgnore` applies: the ones the finder dropped and the ones [memberStatuses] ignores. */
+    val archIgnoredMemberCount: Int
+        get() = archIgnoredSourceMembers + memberStatuses.count { it == MemberStatus.Ignored }
 
     /** Returns this entry, or a re-stamped copy, while it is valid; `null` when the file must be parsed again. */
     fun revalidated(
@@ -576,18 +606,27 @@ private class CachedRuleFile(
     private fun copy(
         dependencies: ArchRuleFileDependencies? = this.dependencies,
         discoveries: List<DiscoveredArchRule> = this.discoveries,
-    ) = CachedRuleFile(contentStamp, dependencies, members, memberStatuses, discoveries, discoveryMembers)
+    ) = CachedRuleFile(
+        contentStamp = contentStamp,
+        dependencies = dependencies,
+        members = members,
+        memberStatuses = memberStatuses,
+        discoveries = discoveries,
+        discoveryMembers = discoveryMembers,
+        archIgnoredSourceMembers = archIgnoredSourceMembers,
+        unresolvedAnnotationMembers = unresolvedAnnotationMembers,
+    )
 }
 
-/** A candidate file of one collection: a reusable [cached] entry, or the [sources] found in it to be parsed. */
+/** A candidate file of one collection: a reusable [cached] entry, or the [scan] of it to be parsed. */
 private class PendingRuleFile(
     val cacheKey: String,
     val fileUrl: String,
     val file: PsiJavaFile,
     val cached: CachedRuleFile?,
-    val sources: List<ArchTestSource>?,
+    val scan: ArchTestScan?,
 ) {
-    fun declaringClasses(): List<ClassRef> = sources?.mapNotNull { source -> source.id.declaringClass?.let { ClassRef(it, fileUrl) } }
+    fun declaringClasses(): List<ClassRef> = scan?.sources?.mapNotNull { source -> source.id.declaringClass?.let { ClassRef(it, fileUrl) } }
         ?: cached?.members?.mapNotNull { member -> member.key.id.declaringClass?.let { ClassRef(it, fileUrl) } }.orEmpty()
 }
 

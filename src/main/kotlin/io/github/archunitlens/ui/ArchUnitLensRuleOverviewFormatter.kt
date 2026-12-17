@@ -89,6 +89,12 @@ internal object ArchUnitLensRuleOverviewFormatter {
             if (metrics.unconfirmedRules > 0) {
                 appendLine(ArchUnitLensBundle.message("overview.scan.unconfirmed", metrics.unconfirmedRules))
             }
+            if (metrics.archIgnoredMembers > 0) {
+                appendLine(ArchUnitLensBundle.message("overview.scan.archIgnored", metrics.archIgnoredMembers))
+            }
+            if (metrics.unresolvedAnnotationMembers > 0) {
+                appendLine(ArchUnitLensBundle.message("overview.scan.unresolvedAnnotation", metrics.unresolvedAnnotationMembers))
+            }
             if (metrics.excludedCandidateFiles > 0) {
                 appendLine(
                     ArchUnitLensBundle.message(
@@ -186,6 +192,12 @@ internal object ArchUnitLensRuleOverviewFormatter {
             }
             if (metrics.indexedJavaCandidateFiles > 0 && metrics.archRuleSources == 0) {
                 add(ArchUnitLensBundle.message("overview.empty.cause.formMismatch", metrics.indexedJavaCandidateFiles))
+            }
+            if (metrics.archIgnoredMembers > 0) {
+                add(ArchUnitLensBundle.message("overview.empty.cause.archIgnored", metrics.archIgnoredMembers))
+            }
+            if (metrics.unresolvedAnnotationMembers > 0) {
+                add(ArchUnitLensBundle.message("overview.empty.cause.unresolvedAnnotation", metrics.unresolvedAnnotationMembers))
             }
         }
         if (causes.isEmpty()) return
