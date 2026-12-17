@@ -20,12 +20,13 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Collects, during one on-the-fly pass of the `ArchUnitLens` inspection, the rules whose verdict the pass withheld
- * because a selector or a condition could not be decided, each with the element whose visit decided it. The pass that
- * finds nothing undecided allocates nothing here besides the collector itself; the list is created on the first
- * withheld verdict. Holds raw PSI ranges only, never PSI, and lives as long as the pass.
+ * because a selector or a condition could not be decided, each with the element whose visit decided it, once per rule
+ * and element however many accesses of the element ask. The pass that finds nothing undecided allocates nothing here
+ * besides the collector itself; the set is created on the first withheld verdict. Holds raw PSI ranges only, never
+ * PSI, and lives as long as the pass.
  */
 internal class WithheldVerdictCollector {
-    private var sites: ArrayList<WithheldSite>? = null
+    private var sites: LinkedHashSet<WithheldSite>? = null
 
     /** The rules that the pass evaluated and the discoveries that apply to the file, compared between passes. */
     var appliedRules: AppliedRules? = null
@@ -35,17 +36,25 @@ internal class WithheldVerdictCollector {
         rule: LiveArchRule,
         owner: PsiElement,
     ) {
-        val found = sites ?: ArrayList<WithheldSite>().also { sites = it }
-        found += WithheldSite(rule.id, owner.textRange)
+        withhold(rule.id, owner.textRange)
+    }
+
+    /** The verdict of the rule [ruleId] on the element of [range] could not be decided. */
+    fun withhold(
+        ruleId: RuleId,
+        range: TextRange,
+    ) {
+        val found = sites ?: LinkedHashSet<WithheldSite>().also { sites = it }
+        found += WithheldSite(ruleId, range)
     }
 
     /** The withheld verdicts found so far; empty without allocating when there are none. */
-    val found: List<WithheldSite>
+    val found: Collection<WithheldSite>
         get() = sites ?: emptyList()
 }
 
 /** A withheld verdict of the rule [ruleId] found while visiting the element of [range]. */
-internal class WithheldSite(
+internal data class WithheldSite(
     val ruleId: RuleId,
     val range: TextRange,
 )
@@ -68,13 +77,14 @@ internal data class AppliedRules(
 
 /**
  * What the evaluation status of a file needs from the editor's inspection runs, kept per open file: the withheld
- * verdicts of the inspection, and whether rules applied to the file when its status was last computed in smart mode.
+ * verdicts of the inspection, and whether the inspection evaluated rules in the file when its status was last computed
+ * in smart mode.
  *
  * A pass of the inspection can cover only part of a file: after an edit inside a code block, the platform re-inspects
  * that range and the elements around it, and keeps the results of the rest. A withheld verdict is therefore kept with a
  * [RangeMarker] of the element whose visit found it, which follows the edits of the document. A pass over the whole
- * file replaces every withheld verdict; a pass over a range replaces those whose element lies in the range or around
- * it, which the pass visits again, and keeps the others. When the withheld rules or the rules that apply change, the
+ * file replaces every withheld verdict; a pass over a range replaces those whose element lies in the range or contains
+ * it, which the pass visits again, and keeps the others, also an element that only touches the range ([replacedBy]). When the withheld rules or the rules that apply change, the
  * editor notifications of the file are updated; nothing else triggers an update from here, and the platform merges
  * the updates of one file.
  *
@@ -97,12 +107,19 @@ internal class EvaluationStatusStore(private val project: Project) : Disposable 
         collector: WithheldVerdictCollector,
     ) {
         val virtualFile = file.virtualFile ?: return
-        if (!FileEditorManager.getInstance(project).isFileOpen(virtualFile)) return
+        val editors = FileEditorManager.getInstance(project)
+        if (!editors.isFileOpen(virtualFile)) return
         val documents = PsiDocumentManager.getInstance(project)
         val document = documents.getDocument(file) ?: return
         if (!documents.isCommitted(document)) return
         var changed = false
         files.compute(virtualFile) { _, old ->
+            // Checked again under the lock of the entry: a file closed since the check above was forgotten already, or
+            // is forgotten only after this, so no record and no marker of its document outlives its last editor.
+            if (!editors.isFileOpen(virtualFile)) {
+                old?.dispose()
+                return@compute null
+            }
             // Read before the pass replaces, and disposes, the markers of the old record.
             val withheldBefore = old?.withheldRules()
             val updated = (old ?: FileRecord()).afterPass(document, restrictRange, collector)
@@ -115,16 +132,27 @@ internal class EvaluationStatusStore(private val project: Project) : Disposable 
     /** The rules whose verdict the inspection withheld in [file] at some element that is still in the document. */
     fun withheldRules(file: VirtualFile): Set<RuleId> = files[file]?.withheldRules().orEmpty()
 
-    /** Whether rules applied to [file] when its status was last computed in smart mode; `null` when it never was. */
-    fun rulesApplied(file: VirtualFile): Boolean? = files[file]?.rulesApplied
+    /**
+     * Whether the inspection evaluated rules in [file] when its status was last computed in smart mode, so that
+     * indexing pauses their evaluation; `null` when the status was never computed.
+     */
+    fun rulesEvaluated(file: VirtualFile): Boolean? = files[file]?.rulesEvaluated
 
-    /** Remembers whether rules apply to [file], for the status shown while the IDE indexes. */
-    fun rememberRulesApplied(
+    /** Remembers whether the inspection evaluates rules in [file], for the status shown while the IDE indexes. */
+    fun rememberRulesEvaluated(
         file: VirtualFile,
-        applied: Boolean,
+        evaluated: Boolean,
     ) {
-        if (!FileEditorManager.getInstance(project).isFileOpen(file)) return
-        files.compute(file) { _, old -> (old ?: FileRecord()).copy(rulesApplied = applied) }
+        val editors = FileEditorManager.getInstance(project)
+        if (!editors.isFileOpen(file)) return
+        files.compute(file) { _, old ->
+            if (editors.isFileOpen(file)) {
+                (old ?: FileRecord()).copy(rulesEvaluated = evaluated)
+            } else {
+                old?.dispose()
+                null
+            }
+        }
     }
 
     /** Drops what is known about [file], whose last editor closed. */
@@ -137,10 +165,10 @@ internal class EvaluationStatusStore(private val project: Project) : Disposable 
         files.clear()
     }
 
-    private data class FileRecord(
+    internal data class FileRecord(
         val withheld: List<WithheldMarker> = emptyList(),
         val appliedRules: AppliedRules? = null,
-        val rulesApplied: Boolean? = null,
+        val rulesEvaluated: Boolean? = null,
     ) {
         fun withheldRules(): Set<RuleId> = withheld.asSequence().filter { it.marker.isValid }.mapTo(HashSet()) { it.ruleId }
 
@@ -150,8 +178,8 @@ internal class EvaluationStatusStore(private val project: Project) : Disposable 
             collector: WithheldVerdictCollector,
         ): FileRecord {
             val wholeFile = restrictRange.startOffset <= 0 && restrictRange.endOffset >= document.textLength
-            val (kept, replaced) = withheld.partition { site ->
-                !wholeFile && site.marker.isValid && !site.marker.textRange.intersects(restrictRange)
+            val (replaced, kept) = withheld.partition { site ->
+                wholeFile || !site.marker.isValid || site.marker.textRange.replacedBy(restrictRange)
             }
             replaced.forEach { it.marker.dispose() }
             val found = collector.found.mapNotNull { site ->
@@ -166,8 +194,18 @@ internal class EvaluationStatusStore(private val project: Project) : Disposable 
         }
     }
 
-    private class WithheldMarker(
+    internal class WithheldMarker(
         val ruleId: RuleId,
         val marker: RangeMarker,
     )
 }
+
+/**
+ * Whether a pass over [restrictRange] visits the element of this range again: an element inside the range, and an
+ * element around it, which the pass visits as a parent. Element ranges nest or do not overlap, so a strict overlap
+ * stands for both; an element that only touches the range, such as the method right before an edited one, is not
+ * visited, and neither is any other element outside it.
+ */
+internal fun TextRange.replacedBy(restrictRange: TextRange): Boolean = restrictRange.contains(this) ||
+    contains(restrictRange) ||
+    (startOffset < restrictRange.endOffset && restrictRange.startOffset < endOffset)

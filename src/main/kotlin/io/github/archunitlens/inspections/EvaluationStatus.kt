@@ -40,6 +40,10 @@ internal enum class EvaluationStatusKind {
     INSPECTION_OFF,
     ;
 
+    /** Whether the inspection evaluates at least one rule in a file of this status, which indexing pauses. */
+    val evaluatesRules: Boolean
+        get() = this == COMPLIANT || this == PARTLY_METADATA_ONLY || this == WITHHELD_UNKNOWN
+
     /** Whether the editor shows the status: only when something that applies to the file was not evaluated. */
     val isShown: Boolean
         get() = this != COMPLIANT && this != NO_APPLICABLE_RULE
@@ -66,8 +70,9 @@ internal data class EvaluationStatus(
 internal object EvaluationStatusResolver {
     /**
      * The status of [file], or `null` for a file that is not a Java source file of the project. While the IDE indexes
-     * it reads no index and no PSI: it reports [EvaluationStatusKind.SKIPPED_DURING_INDEXING] when rules applied to the
-     * file at its last status in smart mode, and `null` otherwise.
+     * it reads no index and no PSI: it reports [EvaluationStatusKind.SKIPPED_DURING_INDEXING] when the inspection
+     * evaluated rules in the file at its last status in smart mode, which indexing pauses, and `null` otherwise, also
+     * for a file whose rules are not evaluated after indexing either, such as one the inspection is turned off for.
      */
     @RequiresReadLock
     fun statusOf(
@@ -77,13 +82,13 @@ internal object EvaluationStatusResolver {
         if (!file.isValid || !FileTypeRegistry.getInstance().isFileOfType(file, JavaFileType.INSTANCE)) return null
         val store = project.service<EvaluationStatusStore>()
         if (DumbService.isDumb(project)) {
-            return EvaluationStatus(EvaluationStatusKind.SKIPPED_DURING_INDEXING).takeIf { store.rulesApplied(file) == true }
+            return EvaluationStatus(EvaluationStatusKind.SKIPPED_DURING_INDEXING).takeIf { store.rulesEvaluated(file) == true }
         }
         // Library sources and decompiled classes are not the project's code, whatever the scope of a rule says.
         if (!ProjectFileIndex.getInstance(project).isInContent(file)) return null
         val javaFile = PsiManager.getInstance(project).findFile(file) as? PsiJavaFile ?: return null
         if (javaFile is PsiCompiledElement) return null
-        return statusOf(project, file, javaFile, store).also { store.rememberRulesApplied(file, it.applicableRules > 0) }
+        return statusOf(project, file, javaFile, store).also { store.rememberRulesEvaluated(file, it.kind.evaluatesRules) }
     }
 
     private fun statusOf(
