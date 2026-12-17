@@ -60,13 +60,13 @@ cell | innerClass | dependency | constructCoverage/memberClassDependency
 cell | localClass | className | nestedTypeName/localClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | localClass | classAnnotation | constructCoverage/localClassAnnotation
 cell | localClass | member | constructCoverage/localClassMember
-cell | localClass | codeAccess | constructCoverage/localClassCodeAccess
+cell | localClass | codeAccess | constructCoverage/localClassCodeAccess, exactHandler/codeAccessAndShouldPerClass
 cell | localClass | dependency | constructCoverage/localClassDependency
 
 cell | anonymousClass | className | nestedTypeName/anonymousClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability, packageOutside/nestedPackages
 cell | anonymousClass | classAnnotation | constructCoverage/anonymousClassAnnotation
 cell | anonymousClass | member | constructCoverage/anonymousClassMember
-cell | anonymousClass | codeAccess | codeAccessOwner/anonymousClassReceiver, implicitMember/anonymousClassConstructorCall
+cell | anonymousClass | codeAccess | codeAccessOwner/anonymousClassReceiver, implicitMember/anonymousClassConstructorCall, exactHandler/codeAccessAndShouldPerClass
 cell | anonymousClass | dependency | dependencyBan/anonymousClassArgument, dependencyBan/anonymousClassBody, dependencyBan/capturedVariableType, dependencyBan/anonymousSuperConstructorParameter
 
 cell | record | className | constructCoverage/recordName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
@@ -78,7 +78,7 @@ cell | record | dependency | constructCoverage/recordDependency, dependencyBan/a
 cell | enum | className | constructCoverage/enumName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | enum | classAnnotation | constructCoverage/enumClassAnnotation
 cell | enum | member | implicitMember/enumImplicitMethods, constructCoverage/enumConstantBodyMember
-cell | enum | codeAccess | constantFieldAccess/enumConstantRead, constructCoverage/enumMandatedMethodCall
+cell | enum | codeAccess | constantFieldAccess/enumConstantRead, constructCoverage/enumMandatedMethodCall, exactHandler/codeAccessAndShouldPerClass
 cell | enum | dependency | constructCoverage/enumDependency, dependencyBan/enumSwitch, dependencyBan/enumSwitchWithoutConstants, dependencyBan/enumSwitchTypeVariableSelector
 
 cell | interface | className | constructCoverage/interfaceName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability

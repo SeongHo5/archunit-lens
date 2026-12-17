@@ -7,6 +7,7 @@ import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.roots.ProjectRootModificationTracker
+import com.intellij.openapi.util.SimpleModificationTracker
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.psi.PsiJavaFile
@@ -35,11 +36,16 @@ import java.util.concurrent.atomic.AtomicReference
  * refresh, are not dumb-aware, so the platform does not run them while the IDE indexes, and the inspection returns
  * an empty visitor at its entry when it is called during indexing anyway. A call during indexing returns the cached
  * snapshot while it is current and can throw `IndexNotReadyException` when it is stale.
+ *
+ * A snapshot stores the module of an execution path by name, so it is current only while the module set and the module
+ * names are the ones it was collected with. [moduleStructureChanged] records a change of either, which
+ * [ArchUnitLensModuleListener] reports, instead of relying on the platform to raise the PSI modification count for it.
  */
 @Service(Service.Level.PROJECT)
 class ArchRuleProjectService(private val project: Project) {
     private val cache = AtomicReference(ArchRuleCacheSnapshot())
     private val baselines = VerdictBaselines(project)
+    private val moduleStructureTracker = SimpleModificationTracker()
 
     /**
      * Returns live rules that apply to some file of [packageName]: an execution path includes the package, and the rule's
@@ -123,9 +129,19 @@ class ArchRuleProjectService(private val project: Project) {
         packageName: String,
     ): ArchRuleDiscoverySnapshot = fileRules(file, packageName).let { ArchRuleDiscoverySnapshot(it.discoveries, it.scanMetrics) }
 
+    /**
+     * Makes the cached snapshot stale because a module was added, removed, or renamed: the next lookup collects again,
+     * whether or not the platform raised the PSI modification count for the change. Safe to call from any thread, and
+     * it needs no read action.
+     */
+    internal fun moduleStructureChanged() {
+        moduleStructureTracker.incModificationCount()
+    }
+
     private fun currentDiscoverySnapshot(): ArchRuleCacheSnapshot {
         while (true) {
             val cachedSnapshot = cache.get()
+            val currentModuleStructureCount = moduleStructureTracker.modificationCount
             val psiModificationTracker = PsiModificationTracker.getInstance(project)
             val currentModificationCount = psiModificationTracker.modificationCount
             val currentProjectRootModificationCount = ProjectRootModificationTracker.getInstance(project).modificationCount
@@ -133,6 +149,7 @@ class ArchRuleProjectService(private val project: Project) {
             if (
                 currentModificationCount == cachedSnapshot.modificationCount &&
                 currentProjectRootModificationCount == cachedSnapshot.projectRootModificationCount &&
+                currentModuleStructureCount == cachedSnapshot.moduleStructureModificationCount &&
                 settingsFingerprint == cachedSnapshot.discoverySettingsFingerprint
             ) {
                 return cachedSnapshot
@@ -146,6 +163,7 @@ class ArchRuleProjectService(private val project: Project) {
             val nextSnapshot = ArchRuleCacheSnapshot(
                 modificationCount = currentModificationCount,
                 projectRootModificationCount = currentProjectRootModificationCount,
+                moduleStructureModificationCount = currentModuleStructureCount,
                 discoverySettingsFingerprint = settingsFingerprint,
                 discoveries = discoveryResult.discoveries,
                 ruleFiles = discoveryResult.ruleFiles,
@@ -373,6 +391,8 @@ class ArchRuleProjectService(private val project: Project) {
 private data class ArchRuleCacheSnapshot(
     val modificationCount: Long = -1,
     val projectRootModificationCount: Long = -1,
+    /** The count of [ArchRuleProjectService.moduleStructureChanged] calls when this snapshot was collected. */
+    val moduleStructureModificationCount: Long = -1,
     val discoverySettingsFingerprint: String = "",
     val discoveries: List<DiscoveredArchRule> = emptyList(),
     val ruleFiles: Map<String, CachedRuleFile> = emptyMap(),

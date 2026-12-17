@@ -50,14 +50,16 @@ declaration, whose target is not accessible, or that use an instance member from
 because ArchUnit does not see them. Neither does code that javac removes for a constant condition, for package dependency
 bans and exact access rules alike: the <code>if</code> branch and the <code>?:</code> operand that a constant condition
 does not select, and the right operand of <code>&amp;&amp;</code> after a constant <code>false</code> and of
-<code>||</code> after a constant <code>true</code>. A condition that is not a constant expression keeps the warning, also
-where javac's code generator skips code after a constant operand of it, such as the body of
-<code>if (call() &amp;&amp; DEBUG)</code>.
+<code>||</code> after a constant <code>true</code>. The same holds where javac's code generator skips code after a constant
+operand of a condition that is not a constant expression, such as the body of <code>if (call() &amp;&amp; DEBUG)</code>, the
+operand after <code>call() &amp;&amp; false</code>, and the body and update of a <code>while</code> or <code>for</code> loop with such
+a condition; the operands before the constant still warn. Any other condition that is not a constant expression keeps the
+warning.
 </p>
 <p>
 Class selectors and conditions on the simple name (<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>,
 <code>haveSimpleNameContaining</code>) and on the fully qualified name (<code>haveFullyQualifiedName</code>, <code>haveNameMatching</code>),
-and their negations, take one string literal and use the names that ArchUnit reads from the class file: the simple name of an
+and their negations, take one string literal or String constant and use the names that ArchUnit reads from the class file: the simple name of an
 anonymous class is empty, and the fully qualified name is the binary name, such as <code>com.example.Outer$Nested</code>.
 A top-level class whose name contains <code>$</code> gets no simple-name warning, and local and anonymous classes and the classes
 inside them get no full-name warning, because the source does not determine those names. A pattern that is not a valid Java
@@ -130,6 +132,14 @@ never change which declarations are reported. A <code>because</code> reason give
 expression is added to the warning; a non-constant reason keeps the rule live without reason text. As in ArchUnit's final
 rule text, <code>as(...)</code> replaces the description, so only <code>because</code> calls after the last <code>as(...)</code>
 provide the reason. A modifier followed by any other call keeps the whole rule metadata-only.
+</p>
+<p>
+Wherever a supported DSL method takes a String, such as a package identifier, a name, a suffix, a regular expression, or a
+type name, a compile-time constant expression is read like the same string literal: a <code>static final String</code>
+constant of the rule class, of another class, or of a library, and a concatenation of constants. A method call, a
+non-<code>final</code> field, or a <code>final</code> field whose initializer is not constant keeps the rule metadata-only
+with a reason that names the argument. Editing a constant, also in another file, re-evaluates the rule, and while the project
+is being indexed these rules report nothing. The description of <code>as(...)</code> is read only from a literal.
 </p>
 <p>
 When several rules report the same requirement on the same element, they share one warning that names every rule, shows
