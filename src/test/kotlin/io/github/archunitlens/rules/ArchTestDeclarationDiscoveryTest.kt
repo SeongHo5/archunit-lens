@@ -164,6 +164,25 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
         )
     }
 
+    fun testArchIgnoredMembersAreCountedWhetherTheMemberOrEveryRunningClassIgnoresThem() {
+        addArchTestAnnotation()
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchIgnore.java",
+            "package com.tngtech.archunit.junit; public @interface ArchIgnore { String reason() default \"\"; }",
+        )
+        addRules("IgnoredMemberRules.java")
+        val service = project.service<ArchRuleProjectService>()
+
+        service.discoveries()
+
+        // Two members carry @ArchIgnore themselves and two belong to an ignored class that nothing else runs.
+        // The listed rules are the positive control: library_rule and active_method are not counted as ignored.
+        val metrics = service.scanMetrics()
+        assertEquals(4, metrics.archIgnoredMembers)
+        assertEquals(2, metrics.archRuleSources)
+        assertEquals(0, metrics.unresolvedAnnotationMembers)
+    }
+
     fun testAnnotationThatDoesNotResolveToArchUnitAddsOnlyEvaluableFieldsAsBefore() {
         addRules("DeclarationShapeRules.java")
         val service = project.service<ArchRuleProjectService>()
@@ -172,6 +191,15 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
         assertEquals(setOf("library_rule", "live_rule"), service.discoveries().map { it.ruleName }.toSet())
         assertTrue(service.discoveries().all { it.liveRule != null })
         assertEquals(2, service.scanMetrics().archRuleSources)
+        // The members that the annotation would have listed are counted instead, one per member.
+        assertEquals(11, service.scanMetrics().unresolvedAnnotationMembers)
+        assertEquals(0, service.scanMetrics().archIgnoredMembers)
+
+        addArchTestAnnotation()
+
+        assertEquals(13, service.discoveries().size)
+        assertEquals(0, service.scanMetrics().unresolvedAnnotationMembers)
+        assertEquals(13, service.scanMetrics().archRuleSources)
     }
 
     fun testOverviewListsTheShapesThatWereMissingWithTheirReasonAndHint() {

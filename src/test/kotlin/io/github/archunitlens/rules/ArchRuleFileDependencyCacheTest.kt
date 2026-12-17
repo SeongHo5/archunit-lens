@@ -25,12 +25,14 @@ import java.nio.file.Path
  * a stale cache would get wrong.
  */
 class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
+    private lateinit var archTestFile: PsiFile
+
     override fun setUp() {
         super.setUp()
         useDefaultSettingsUntilDisposed(testRootDisposable)
         module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
-        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("ArchTest.java"))
+        archTestFile = myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("ArchTest.java"))
         // The rule classes of the fixtures carry @AnalyzeClasses(packages = ""), so a test class runs their rules.
         addAnalyzeClassesDeclaration()
     }
@@ -565,6 +567,76 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertEquals(listOf("active_rule"), service.discoveries().map { it.ruleName })
     }
 
+    fun testCountsOfLeftOutMembersSurviveEveryReuseOfTheRuleFile() {
+        val fixture = addMixedRules()
+        val service = project.service<ArchRuleProjectService>()
+        service.discoveries()
+        fixture.archTest.edit { ARCH_TEST_AS_CLASS }
+
+        val initial = service.recollect()
+
+        assertEquals(1, initial.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 1, listed = 1), initial.leftOut())
+
+        fixture.unrelated.edit { "// touched\n$it" }
+        val afterUnrelatedEdit = service.recollect()
+        assertEquals(0, afterUnrelatedEdit.parsedRuleCandidateFiles)
+        assertEquals(initial.leftOut(), afterUnrelatedEdit.leftOut())
+
+        // A new Java file re-stamps the dependencies of the reused entry, which copies it.
+        myFixture.addFileToProject("com/example/app/AnotherUnrelated.java", "package com.example.app; public class AnotherUnrelated {}")
+        val afterNewFile = service.recollect()
+        assertEquals(0, afterNewFile.parsedRuleCandidateFiles)
+        assertEquals(initial.leftOut(), afterNewFile.leftOut())
+
+        // Positive control: a member added to the rule file is counted once the file is parsed again.
+        fixture.mixedRules.edit { it.replace("    @ArchTest\n    void method_rule", "    @ArchTest\n    void another_method(Object classes) {}\n\n    @ArchTest\n    void method_rule") }
+        val afterRuleFileEdit = service.recollect()
+        assertEquals(1, afterRuleFileEdit.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 2, listed = 1), afterRuleFileEdit.leftOut())
+    }
+
+    fun testArchTestAnnotationEditMovesMembersBetweenTheListAndTheUnresolvedCount() {
+        val fixture = addMixedRules()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(listOf("evaluated", "method_rule"), service.discoveries().map { it.ruleName })
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 0, listed = 2), service.scanMetrics().leftOut())
+        fixture.unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        fixture.archTest.edit { ARCH_TEST_AS_CLASS }
+        val unresolved = service.recollect()
+        assertEquals(1, unresolved.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 1, listed = 1), unresolved.leftOut())
+        assertEquals(listOf("evaluated"), service.discoveries().map { it.ruleName })
+
+        fixture.archTest.edit { ARCH_TEST_AS_ANNOTATION }
+        val resolved = service.recollect()
+        assertEquals(1, resolved.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 0, listed = 2), resolved.leftOut())
+        assertEquals(listOf("evaluated", "method_rule"), service.discoveries().map { it.ruleName })
+    }
+
+    fun testArchIgnoreAnnotationEditMovesMembersBetweenTheListAndTheIgnoredCount() {
+        val fixture = addMixedRules()
+        val service = project.service<ArchRuleProjectService>()
+        service.discoveries()
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 0, listed = 2), service.scanMetrics().leftOut())
+        fixture.unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        fixture.archIgnore.edit { "package com.tngtech.archunit.junit;\n\npublic class ArchIgnore {}\n" }
+        val notIgnored = service.recollect()
+        assertEquals(1, notIgnored.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 0, unresolvedAnnotation = 0, listed = 3), notIgnored.leftOut())
+        assertEquals(listOf("evaluated", "method_rule", "ignored_rule"), service.discoveries().map { it.ruleName })
+
+        fixture.archIgnore.edit { ARCH_IGNORE_AS_ANNOTATION }
+        val ignored = service.recollect()
+        assertEquals(1, ignored.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 0, listed = 2), ignored.leftOut())
+    }
+
     fun testExcludingClassLiteralTargetRootReparsesRuleFile() {
         myFixture.addFileToProject(
             "extra-source/com/example/extra/ExtraTarget.java",
@@ -666,6 +738,16 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
             ownershipBase = ownershipBase,
             helpers = helpers,
         )
+    }
+
+    /**
+     * Adds `MixedRules`: one evaluated rule, an `@ArchTest` method that is listed only while `@ArchTest` resolves to an
+     * annotation, and an evaluated rule that `@ArchIgnore` leaves out only while it resolves to an annotation.
+     */
+    private fun addMixedRules(): MixedRules {
+        val archIgnore = myFixture.addFileToProject("com/tngtech/archunit/junit/ArchIgnore.java", ARCH_IGNORE_AS_ANNOTATION)
+        val mixedRules = myFixture.addFileToProject("com/example/rules/MixedRules.java", testData("MixedRules.java"))
+        return MixedRules(mixedRules, addUnrelatedJavaFile(), archTestFile, archIgnore)
     }
 
     private fun addSharedTarget(index: Int) {
@@ -801,6 +883,22 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
 
     private fun archRulesData(fileName: String): String = Path.of("src/test/testData/archrules", fileName).toFile().readText()
 
+    private class MixedRules(
+        val mixedRules: PsiFile,
+        val unrelated: PsiFile,
+        val archTest: PsiFile,
+        val archIgnore: PsiFile,
+    )
+
+    /** The members of one scan that the Rule Overview lists, leaves out for `@ArchIgnore`, or leaves out for an unresolved annotation. */
+    private data class LeftOut(
+        val archIgnored: Int,
+        val unresolvedAnnotation: Int,
+        val listed: Int,
+    )
+
+    private fun ArchRuleScanMetrics.leftOut() = LeftOut(archIgnoredMembers, unresolvedAnnotationMembers, archRuleSources)
+
     private class ThirtyRuleFiles(
         val firstRuleFile: PsiFile,
         val unrelated: PsiFile,
@@ -811,6 +909,9 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     )
 
     private companion object {
+        const val ARCH_TEST_AS_CLASS = "package com.tngtech.archunit.junit;\n\npublic class ArchTest {}\n"
+        val ARCH_TEST_AS_ANNOTATION: String = Path.of("src/test/testData/ruleFileDependencies/ArchTest.java").toFile().readText()
+        val ARCH_IGNORE_AS_ANNOTATION: String = Path.of("src/test/testData/archIgnore/ArchIgnore.java").toFile().readText()
         const val RULE_FILES = 30
         const val RULES_PER_FILE = 15
         const val SHARED_TARGETS = 5
