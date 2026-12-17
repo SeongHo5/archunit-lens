@@ -9,6 +9,7 @@ import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.util.TextRange
 import com.intellij.psi.JavaElementVisitor
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.JavaResolveResult
@@ -32,20 +33,28 @@ import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
-import io.github.archunitlens.rules.ClassNameSuffixRule
+import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.ForbiddenAnnotationRule
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.NoClassesCodeAccessRule
 import io.github.archunitlens.rules.PackageDependencyBanRule
+import io.github.archunitlens.rules.PredicateExpr
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
+import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
+import io.github.archunitlens.rules.requiredSuffix
+import io.github.archunitlens.rules.suffixConventionRule
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
+import io.github.archunitlens.settings.ArchUnitLensProjectSettings
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.nio.file.Path
 import javax.swing.JCheckBox
@@ -96,6 +105,43 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         }
     }
 
+    fun testProjectSettingsApplyRestartsActiveDiagnosticsWithoutSourceEdit() {
+        useDefaultProjectSettingsUntilDisposed(project, testRootDisposable)
+        val projectSettings = project.service<ArchUnitLensProjectSettings>()
+        addControllerSuffixRule()
+        configureJavaFixture("UserApi.java", "javaSources/settingsRefresh/UserApi.java")
+        assertEquals(1, warningHighlights().size)
+        val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
+        assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
+        val sourceStamp = myFixture.file.modificationStamp
+
+        projectSettings.update { it.classNamingRulesEnabled = false }
+        assertTrue("Project values that do not hold do not restart", daemon.isAllAnalysisFinished(myFixture.file))
+
+        projectSettings.update { it.useProjectSettings = true }
+        assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+        assertTrue(warningHighlights().isEmpty())
+
+        service<ArchUnitLensSettings>().update { it.classNamingRulesEnabled = false }
+        assertTrue("Application values do not hold for the project", daemon.isAllAnalysisFinished(myFixture.file))
+
+        projectSettings.update {
+            it.classNamingRulesEnabled = true
+            it.excludedPathFragments = "src/test/java"
+        }
+        assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+        assertTrue(warningHighlights().isEmpty())
+
+        projectSettings.update { it.excludedPathFragments = "generated" }
+        assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+        assertEquals(1, warningHighlights().size)
+
+        projectSettings.update { it.useProjectSettings = false }
+        assertFalse(daemon.isAllAnalysisFinished(myFixture.file))
+        assertTrue(warningHighlights().isEmpty())
+        assertEquals(sourceStamp, myFixture.file.modificationStamp)
+    }
+
     fun testPresentationSettingsApplyDoesNotRestartActiveDiagnostics() {
         val configurable = ArchUnitLensConfigurable()
         try {
@@ -105,7 +151,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             assertTrue(daemon.isAllAnalysisFinished(myFixture.file))
             val component = configurable.createComponent() as JPanel
             component.components.filterIsInstance<JCheckBox>().single {
-                it.text == ArchUnitLensBundle.message("settings.metrics.logging")
+                it.text == ArchUnitLensBundle.message("settings.overview.showDiagnostics")
             }.isSelected = false
             component.components.filterIsInstance<JCheckBox>().single {
                 it.text == ArchUnitLensBundle.message("settings.overview.showSupported")
@@ -129,7 +175,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         }
         myFixture.configureByText("Target.java", target)
         assertEquals(1, warningDescriptions().size)
-        assertTrue(warningDescriptions().single().startsWith(problemMessage("active_sibling")))
+        assertTrue(warningDescriptions().single().startsWith(problemMessageOf("FieldRules", "active_sibling")))
     }
 
     fun testArchIgnoreRemovalRestoresWarningsAfterWarmCache() {
@@ -139,7 +185,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         val documentManager = PsiDocumentManager.getInstance(project)
         val document = documentManager.getDocument(ruleFile) ?: error("Expected rule document")
         myFixture.configureByText("Target.java", testData("archIgnore/Target.java"))
-        assertEquals(2, warningDescriptions().size)
+        assertEquals(2, warnedRuleNames().size)
 
         listOf("// FIELD_IGNORE", "// CLASS_IGNORE").forEach { marker ->
             WriteCommandAction.runWriteCommandAction(project) {
@@ -147,12 +193,12 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 documentManager.commitDocument(document)
             }
             val expectedCount = if (marker == "// FIELD_IGNORE") 1 else 0
-            assertEquals(expectedCount, warningDescriptions().size)
+            assertEquals(expectedCount, warnedRuleNames().size)
             WriteCommandAction.runWriteCommandAction(project) {
                 document.setText(initialSource)
                 documentManager.commitDocument(document)
             }
-            assertEquals(2, warningDescriptions().size)
+            assertEquals(2, warnedRuleNames().size)
         }
     }
 
@@ -161,10 +207,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         myFixture.addFileToProject("src/test/java/com/example/fake/ArchIgnore.java", testData("archIgnore/UnrelatedArchIgnore.java"))
         addArchitectureRules(testData("archIgnore/UnrelatedRules.java"))
         myFixture.configureByText("Target.java", testData("archIgnore/Target.java"))
-        val warnings = warningDescriptions()
-        assertEquals(2, warnings.size)
-        assertTrue(warnings.any { it.startsWith(problemMessage("active_unrelated")) })
-        assertTrue(warnings.any { it.startsWith(problemMessage("active_shadowed")) })
+        assertEquals(listOf("active_shadowed", "active_unrelated"), warnedRuleNames().sorted())
     }
 
     private fun addArchIgnoreAnnotation() {
@@ -174,7 +217,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    fun testPackageDependencyBanHighlightsForbiddenImport() {
+    fun testPackageDependencyBanHighlightsTheUseOfAForbiddenClassAndNotItsImport() {
         addArchitectureRulesFixture("packageDependencyBan")
         addDependencyReferenceStubs()
 
@@ -187,12 +230,15 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import java.util.List;
 
                 class OrderService {
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
 
-        val warnings = warningDescriptions()
-        assertTrue(warnings.any { it.startsWith(problemMessage("domain_should_not_depend_on_infrastructure")) })
+        val warnings = warningHighlights()
+        assertEquals(listOf("OrderJpaRepository"), warnings.map(::highlightedText))
+        assertTrue(myFixture.file.text.indexOf("private OrderJpaRepository") < warnings.single().startOffset)
+        assertTrue(warnings.single().description.orEmpty().startsWith(problemMessage("domain_should_not_depend_on_infrastructure")))
         assertTrue(
             myFixture.getAllQuickFixes().any {
                 it.text.contains(goToRuleFixText("domain_should_not_depend_on_infrastructure"))
@@ -211,6 +257,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             import com.example.infrastructure.persistence.OrderJpaRepository;
 
             class OrderService {
+                private OrderJpaRepository repository;
             }
         """.trimIndent()
         try {
@@ -238,13 +285,17 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
                 class OrderController {
                     private List<String> orders;
+
+                    int count() {
+                        return orders.size();
+                    }
                 }
             """.trimIndent(),
         ) as PsiJavaFile
         val activeRules = project
             .service<ArchRuleProjectService>()
             .rulesForPackage(file.packageName)
-        assertTrue(activeRules.any { it is ClassNameSuffixRule })
+        assertTrue(activeRules.any { it.requiredSuffix == "Controller" })
         assertFalse(activeRules.any { it is PackageDependencyBanRule })
 
         val references = PsiTreeUtil.findChildrenOfType(file, PsiJavaCodeReferenceElement::class.java)
@@ -264,6 +315,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         }
 
         assertEquals(0, resolutionCount)
+        assertEquals(0, countInspectionResolutions(file).total)
     }
 
     fun testGoToArchUnitRuleQuickFixNavigatesToRuleFile() {
@@ -274,7 +326,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule domain_should_not_depend_on_infrastructure =
                             noClasses().that().resideInAPackage("..domain..")
@@ -291,6 +343,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.infrastructure.persistence.OrderJpaRepository;
 
                 class OrderService {
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
@@ -316,6 +369,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.infrastructure.persistence.OrderJpaRepository;
 
                 class DomainService {
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
@@ -329,6 +383,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.infrastructure.persistence.OrderJpaRepository;
 
                 class NotDomainService {
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
@@ -336,7 +391,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningDescriptions().isEmpty())
     }
 
-    fun testPackageDependencyBanIgnoresAllowedImports() {
+    fun testPackageDependencyBanIgnoresAllowedTargets() {
         addPackageDependencyBanRule()
         addDependencyReferenceStubs()
         myFixture.addFileToProject(
@@ -353,6 +408,8 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.infrastructure.persistence.OrderJpaRepository;
 
                 class OrderService {
+                    private Money total;
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
@@ -369,6 +426,8 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import java.util.List;
 
                 class OrderService {
+                    private Money total;
+                    private List<Money> payments;
                 }
             """.trimIndent(),
         )
@@ -376,7 +435,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningDescriptions().isEmpty())
     }
 
-    fun testPackageDependencyBanIgnoresWildcardImportsForV01() {
+    fun testPackageDependencyBanReportsClassesImportedOnDemandOnlyWhereTheyAreUsed() {
         addPackageDependencyBanRule()
         myFixture.addFileToProject(
             "com/example/infrastructure/persistence/OrderJpaRepository.java",
@@ -389,13 +448,14 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """
                 package com.example.domain.order;
 
-                import com.example.infrastructure.persistence.OrderJpaRepository;
+                import com.example.infrastructure.persistence.*;
 
                 class OrderService {
+                    private OrderJpaRepository repository;
                 }
             """.trimIndent(),
         )
-        assertTrue(warningDescriptions().any { it.startsWith(problemMessage("domain_should_not_depend_on_infrastructure")) })
+        assertEquals(listOf("OrderJpaRepository"), warningHighlights().map(::highlightedText))
 
         myFixture.configureByText(
             "OrderService.java",
@@ -427,6 +487,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.adapter.http.OrderController;
 
                 class OrderService {
+                    private OrderController controller;
                 }
             """.trimIndent(),
         )
@@ -451,7 +512,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warnings.any { it.contains("com.example.adapter.ExternalRequest") })
     }
 
-    fun testPackageDependencyBanDeduplicatesExplicitImportAndResolvedReference() {
+    fun testPackageDependencyBanReportsEachElementOncePerRequirement() {
         addPackageDependencyBanRule()
         addDependencyReferenceStubs()
 
@@ -463,15 +524,66 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.infrastructure.persistence.OrderJpaRepository;
 
                 class OrderService {
-                    private OrderJpaRepository repository;
+                    private OrderJpaRepository[] repositories;
                 }
             """.trimIndent(),
         )
 
-        val warnings = warningDescriptions()
-        assertEquals(1, warnings.size)
-        assertTrue(warnings.single().contains("import"))
-        assertTrue(warnings.single().contains("com.example.infrastructure.persistence.OrderJpaRepository"))
+        // The field type is a dependency on both OrderJpaRepository and OrderJpaRepository[], reported once.
+        val warnings = warningHighlights()
+        assertEquals(listOf("OrderJpaRepository"), warnings.map(::highlightedText))
+        assertTrue(warnings.single().description.orEmpty().contains(dependencyKind("fieldType")))
+        assertTrue(warnings.single().description.orEmpty().contains("com.example.infrastructure.persistence.OrderJpaRepository "))
+
+        addArchitectureRules(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class SecondRules {
+                    @ArchTest
+                    static final ArchRule order_should_not_depend_on_persistence =
+                            noClasses().that().resideInAPackage("..order..")
+                                    .should().dependOnClassesThat().resideInAPackage("..persistence..");
+                }
+            """.trimIndent(),
+            "SecondRules.java",
+        )
+        // The rules ban the dependency through different packages, so the warnings differ in detail and stay apart.
+        val warningsOfTwoRules = warningHighlights()
+        assertEquals(listOf("OrderJpaRepository", "OrderJpaRepository"), warningsOfTwoRules.map(::highlightedText))
+        assertEquals(
+            setOf(listOf("domain_should_not_depend_on_infrastructure"), listOf("order_should_not_depend_on_persistence")),
+            warningsOfTwoRules.mapTo(mutableSetOf()) { violatedRuleNames(it.description) },
+        )
+
+        addArchitectureRules(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ThirdRules {
+                    @ArchTest
+                    static final ArchRule order_should_not_depend_on_infrastructure =
+                            noClasses().that().resideInAPackage("..order..")
+                                    .should().dependOnClassesThat().resideInAPackage("..infrastructure..");
+                }
+            """.trimIndent(),
+            "ThirdRules.java",
+        )
+        // A rule that bans the same dependency through the same package shares the warning of the first rule.
+        val warningsOfThreeRules = warningHighlights()
+        assertOneWarningPerElementAndRequirement(warningsOfThreeRules)
+        assertEquals(listOf("OrderJpaRepository", "OrderJpaRepository"), warningsOfThreeRules.map(::highlightedText))
+        assertEquals(
+            setOf(
+                listOf("domain_should_not_depend_on_infrastructure", "order_should_not_depend_on_infrastructure"),
+                listOf("order_should_not_depend_on_persistence"),
+            ),
+            warningsOfThreeRules.mapTo(mutableSetOf()) { violatedRuleNames(it.description) },
+        )
     }
 
     fun testPackageDependencyBanIgnoresUnresolvedReferences() {
@@ -618,31 +730,34 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
         val sourcePointer = SmartPointerManager.createPointer<PsiElement>(file)
-        val suffixRule = ClassNameSuffixRule(
-            ruleName = "sample_rule",
-            sourcePackagePattern = "..controller..",
-            requiredSuffix = "Controller",
-            sourcePointer = sourcePointer,
-            analyzeScope = AnalyzeScope.All,
+        val suffixRule = suffixConventionRule(
+            RuleId("com.example.ArchitectureRules", RuleMemberKind.FIELD, "sample_rule"),
+            "..controller..",
+            "Controller",
+            sourcePointer,
         )
-        val annotationRule = ForbiddenAnnotationRule(
-            ruleName = "sample_rule",
-            sourcePackagePattern = "..domain..",
-            forbiddenAnnotationQualifiedName = "org.springframework.stereotype.Service",
+        val annotationRule = ClassConventionRule(
+            id = RuleId("com.example.ArchitectureRules", RuleMemberKind.FIELD, "sample_rule"),
+            predicate = PredicateExpr.ResideInPackages(listOf("..domain..")),
+            condition = ConditionExpr.BeAnnotatedWith("org.springframework.stereotype.Service", required = true),
             sourcePointer = sourcePointer,
             analyzeScope = AnalyzeScope.All,
+            polarity = RulePolarity.NEGATIVE,
         )
 
-        val suffixFixes = ArchUnitViolation.MissingClassNameSuffix(suffixRule, "Controller").quickFixes()
+        val suffixFixes = ArchUnitViolation.ClassConvention(
+            suffixRule,
+            ClassConditionViolation.MissingSuffix("Controller"),
+            canAppendSuffix = true,
+        ).quickFixes()
         assertTrue(suffixFixes.first().name.contains(appendControllerSuffixFixText()))
         assertTrue(suffixFixes.last() is LowPriorityAction)
         assertTrue(suffixFixes.last().name.contains(goToRuleFixText("sample_rule")))
 
-        val annotationFixes = ArchUnitViolation.ForbiddenAnnotation(
+        val annotationFixes = ArchUnitViolation.ClassConvention(
             annotationRule,
-            "Service",
-            ForbiddenAnnotationKind.CLASS_ANNOTATION,
-            "Service",
+            ClassConditionViolation.ForbiddenAnnotation("org.springframework.stereotype.Service"),
+            removableAnnotation = "Service",
         ).quickFixes()
         assertTrue(annotationFixes.first().name.contains(removeAnnotationFixText("Service")))
         assertTrue(annotationFixes.last() is LowPriorityAction)
@@ -964,6 +1079,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 problemMessage(
                     "query_mappers_should_be_interfaces",
                     ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface"),
+                ),
+                problemMessage(
+                    "query_mappers_should_be_interfaces",
+                    ArchUnitLensBundle.message("inspection.problem.class.assignableTo", "com.example.QueryMapper"),
                 ),
             ),
             warningDescriptions(),
@@ -1319,6 +1438,35 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warnings[2].contains(ArchUnitLensBundle.message("inspection.problem.class.missingAnnotation", "com.example.Mapper")))
     }
 
+    fun testClassConventionWithADefaultPackageAnnotationClassLiteralIsLive() {
+        myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", testData("realLibrary/junit/AnalyzeClasses.java"))
+        myFixture.addFileToProject("DefaultMarker.java", "public @interface DefaultMarker {}")
+        myFixture.addFileToProject(
+            "DefaultPackageRules.java",
+            """
+                import com.tngtech.archunit.junit.AnalyzeClasses;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                @AnalyzeClasses(packages = "")
+                class DefaultPackageRules {
+                    @ArchTest
+                    static final ArchRule orders_are_not_marked = classes().that().haveSimpleNameEndingWith("Order")
+                            .should().notBeAnnotatedWith(DefaultMarker.class);
+                }
+            """.trimIndent(),
+        )
+
+        assertSingleClassWarning(
+            "@DefaultMarker class Order {}",
+            "Order",
+            ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "DefaultMarker"),
+            expectedText = "@DefaultMarker",
+        )
+        assertNoClassWarning("class PlainOrder {}")
+    }
+
     fun testClassConventionRequiresEveryLeafFamilySetting() {
         myFixture.addFileToProject(
             "src/test/java/com/example/Mapper.java",
@@ -1385,6 +1533,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
             "BadCase2",
             ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.Forbidden"),
+            expectedText = "@com.example.Forbidden",
         )
         assertNoClassWarning("package com.example.case3.required; class GoodCase3 {}")
         assertSingleClassWarning(
@@ -1513,7 +1662,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule unresolved = classes().that().areNotEnums()
                             .should().beAssignableTo("com.example.Missing");
@@ -1563,7 +1712,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule service_enums = classes().that()
                             .resideInAPackage("..service..")
                             .should().beEnums();
@@ -1582,7 +1731,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     static String dynamicPackage = "..service..";
                     @ArchTest static final ArchRule dynamic_predicate = classes().that()
                             .resideInAnyPackage("..api..", dynamicPackage)
@@ -1602,7 +1751,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule invalid_middle_predicate = classes().that()
                             .resideInAPackage("com...service").should().beEnums();
                     @ArchTest static final ArchRule invalid_star_condition = classes().that().areNotEnums()
@@ -1634,7 +1783,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule consecutive = classes().that()
                             .resideInAPackage("..service..").haveSimpleNameNotEndingWith("Never")
                             .should().beEnums();
@@ -1658,7 +1807,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule selectorless = classes()
                             .areNotEnums().should().beEnums();
                 }
@@ -1692,11 +1841,11 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("out", "err", "printStackTrace"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         assertEquals(
             listOf(
-                ArchUnitLensBundle.message("inspection.problem.message", "no_system_streams") + "\n" +
+                problemMessage("no_system_streams") + "\n" +
                     ArchUnitLensBundle.message("inspection.problem.fieldAccess", "java.lang.System", "out"),
-                ArchUnitLensBundle.message("inspection.problem.message", "no_system_streams") + "\n" +
+                problemMessage("no_system_streams") + "\n" +
                     ArchUnitLensBundle.message("inspection.problem.fieldAccess", "java.lang.System", "err"),
-                ArchUnitLensBundle.message("inspection.problem.message", "no_print_stack_trace") + "\n" +
+                problemMessage("no_print_stack_trace") + "\n" +
                     ArchUnitLensBundle.message(
                         "inspection.problem.methodCall",
                         "java.lang.Throwable",
@@ -1902,7 +2051,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("error", "warn", "info"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         assertEquals(
             listOf("error", "warn", "info").map { methodName ->
-                ArchUnitLensBundle.message("inspection.problem.message", "no_logger_failures") + "\n" +
+                problemMessageOf("SignatureCodeAccessRules", "no_logger_failures") + "\n" +
                     ArchUnitLensBundle.message(
                         "inspection.problem.methodCall",
                         "org.slf4j.Logger",
@@ -1921,7 +2070,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_vararg_logging = noClasses().should()
                             .callMethod(org.slf4j.Logger.class, "error", java.lang.String.class, java.lang.Object[].class);
                 }
@@ -1992,7 +2141,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .single { it.ruleName == "no_page_impl_constructors" }
         assertEquals(2, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
-        val warnings = allHighlights.filter { it.description?.startsWith(problemMessage("")) == true }
+        val warnings = allHighlights.archUnitLensWarnings()
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 2, warnings.size)
         assertEquals(listOf("PageImpl", "PageImpl"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         assertEquals(
@@ -2000,7 +2149,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 "java.util.List",
                 "java.util.List, org.springframework.data.domain.Pageable, long",
             ).map { parameters ->
-                ArchUnitLensBundle.message("inspection.problem.message", "no_page_impl_constructors") + "\n" +
+                problemMessageOf("SignatureCodeAccessRules", "no_page_impl_constructors") + "\n" +
                     ArchUnitLensBundle.message(
                         "inspection.problem.constructorCall",
                         "org.springframework.data.domain.PageImpl",
@@ -2020,7 +2169,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule mixed_accesses = noClasses().should()
                             .callMethod(org.slf4j.Logger.class, "error", java.lang.String.class, java.lang.Throwable.class)
                             .andShould().callConstructor(org.springframework.data.domain.PageImpl.class, java.util.List.class)
@@ -2083,7 +2232,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule exact_owners = noClasses().should()
                             .callMethod(java.lang.Throwable.class, "printStackTrace")
                             .orShould().callMethod(com.example.TraceSupport.class, "staticTrace")
@@ -2131,7 +2280,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .single { it.ruleName == "exact_owners" }
         assertEquals(3, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
-        val warnings = allHighlights.filter { it.description?.startsWith(problemMessage("")) == true }
+        val warnings = allHighlights.archUnitLensWarnings()
             .sortedWith(compareBy({ it.startOffset }, { it.description }))
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 8, warnings.size)
         val document = myFixture.editor.document
@@ -2149,7 +2298,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             warnings.map { warning ->
                 val line = document.getLineNumber(warning.startOffset)
                 document.text.substring(document.getLineStartOffset(line), document.getLineEndOffset(line)).trim() to
-                    warning.description.orEmpty().removePrefix(problemMessage("")).substringBefore('\n')
+                    violatedRuleNames(warning.description).orEmpty().joinToString()
             },
         )
     }
@@ -2172,7 +2321,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule exact_constructor_delegation = noClasses().should()
                             .callConstructor(org.example.ChildRecord.class, java.lang.String.class)
                             .orShould().callConstructor(java.lang.Exception.class, java.lang.String.class);
@@ -2186,7 +2335,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .single { it.ruleName == "exact_constructor_delegation" }
         assertEquals(2, liveRule.condition.testCodeAccessLeaves().size)
         val allHighlights = myFixture.doHighlighting()
-        val warnings = allHighlights.filter { it.description?.startsWith(problemMessage("")) == true }
+        val warnings = allHighlights.archUnitLensWarnings()
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 2, warnings.size)
         assertEquals(listOf("this", "super"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
     }
@@ -2210,7 +2359,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule implicit_default_constructor = noClasses().should()
                             .callConstructor(org.example.ImplicitParent.class);
                 }
@@ -2333,7 +2482,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule implicit_default_constructors = noClasses().should()
                             .callConstructor(org.example.ImplicitTarget.class)
                             .orShould().callConstructor(org.example.AbstractImplicit.class)
@@ -2373,6 +2522,345 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertEquals(1, warningHighlights().size)
     }
 
+    fun testImplicitDefaultConstructorCallsWarnOnlyWhereTheyCompile() {
+        addSignatureCodeAccessStubs()
+        myFixture.addFileToProject(
+            "src/test/java/org/example/ImplicitTarget.java",
+            "package org.example; public class ImplicitTarget {}",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/AbstractImplicit.java",
+            "package org.example; public abstract class AbstractImplicit {}",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/PackageTarget.java",
+            "package org.example; class PackageTarget {}",
+        )
+        addArchitectureRules(
+            """
+                package com.example;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
+                    @ArchTest static final ArchRule implicit_default_constructors = noClasses().should()
+                            .callConstructor(org.example.ImplicitTarget.class)
+                            .orShould().callConstructor(org.example.AbstractImplicit.class)
+                            .orShould().callConstructor(org.example.PackageTarget.class);
+                }
+            """.trimIndent(),
+        )
+        val otherPackage = myFixture.addFileToProject(
+            "src/test/java/com/example/OtherPackageCalls.java",
+            """
+                package com.example;
+                import org.example.AbstractImplicit;
+                import org.example.ImplicitTarget;
+                class OtherPackageCalls {
+                    static class InvalidSuper extends ImplicitTarget { InvalidSuper() { super(1); } }
+                    static class ValidSuper extends ImplicitTarget { ValidSuper() { super(); } }
+                    void run() {
+                        new ImplicitTarget(1);
+                        new ImplicitTarget();
+                        new AbstractImplicit();
+                        new org.example.PackageTarget();
+                    }
+                }
+            """.trimIndent(),
+        )
+        val samePackage = myFixture.addFileToProject(
+            "src/test/java/org/example/SamePackageCalls.java",
+            """
+                package org.example;
+                class SamePackageCalls {
+                    static class ValidAbstractSuper extends org.example.AbstractImplicit { ValidAbstractSuper() { super(); } }
+                    void run() {
+                        new org.example.PackageTarget();
+                    }
+                }
+            """.trimIndent(),
+        )
+
+        fun warnedLines(file: PsiFile): List<String> {
+            myFixture.configureFromExistingVirtualFile(file.virtualFile)
+            val document = myFixture.editor.document
+            return warningHighlights().sortedBy { it.startOffset }.map { warning ->
+                val line = document.getLineNumber(warning.startOffset)
+                document.getText(TextRange(document.getLineStartOffset(line), document.getLineEndOffset(line))).trim()
+            }
+        }
+
+        assertEquals(
+            listOf(
+                "static class ValidSuper extends ImplicitTarget { ValidSuper() { super(); } }",
+                "new ImplicitTarget();",
+            ),
+            warnedLines(otherPackage),
+        )
+        assertEquals(
+            listOf(
+                "static class ValidAbstractSuper extends org.example.AbstractImplicit { ValidAbstractSuper() { super(); } }",
+                "new org.example.PackageTarget();",
+            ),
+            warnedLines(samePackage),
+        )
+    }
+
+    /**
+     * Issue #299: a call or field access that does not compile is not recorded, whatever the platform resolves it to,
+     * so a code-access rule gives no warning that ArchUnit cannot report. Each invalid form has a valid control.
+     */
+    fun testCodeAccessesWarnOnlyWhereTheyCompile() {
+        addCodeAccessTargetsThatDoNotAllCompile()
+        addArchitectureRules(
+            """
+                package com.example;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
+                    @ArchTest static final ArchRule declared_constructors = noClasses().should()
+                            .callConstructor(org.example.Target.class, java.lang.String.class)
+                            .orShould().callConstructor(org.example.HiddenTarget.class, java.lang.String.class)
+                            .orShould().callConstructor(org.example.AbstractTarget.class)
+                            .orShould().callConstructor(org.example.Base.class, java.lang.String.class)
+                            .orShould().callConstructor(com.example.Chained.class, java.lang.String.class)
+                            .orShould().callConstructor(org.example.Guarded.class, java.lang.String.class)
+                            .orShould().callConstructor(com.example.Nest.class, java.lang.String.class);
+                    @ArchTest static final ArchRule methods = noClasses().should()
+                            .callMethod(org.example.Target.class, "call", java.lang.String.class)
+                            .orShould().callMethod(org.example.Target.class, "hidden")
+                            .orShould().callMethod(org.example.Target.class, "instanceMethod")
+                            .orShould().callMethod(com.example.Sub.class, "guardedMethod")
+                            .orShould().callMethod(org.example.Visible.class, "shared");
+                    @ArchTest static final ArchRule fields = noClasses().should()
+                            .accessField(org.example.Target.class, "open")
+                            .orShould().accessField(org.example.Target.class, "secret")
+                            .orShould().accessField(org.example.Target.class, "instanceField")
+                            .orShould().accessField(com.example.Sub.class, "guardedField")
+                            .orShould().accessField(org.example.Visible.class, "sharedField");
+                }
+            """.trimIndent(),
+        )
+        val calls = myFixture.addFileToProject(
+            "src/test/java/com/example/Calls.java",
+            """
+                package com.example;
+                class Calls {
+                    static class InvalidSuper extends org.example.Base { InvalidSuper() { super(1); } }
+                    static class ValidSuper extends org.example.Base { ValidSuper() { super("x"); } }
+                    void constructors() {
+                        new org.example.Target();
+                        new org.example.Target(1.5);
+                        new org.example.Target("x");
+                        new org.example.HiddenTarget("x");
+                        new org.example.AbstractTarget();
+                    }
+                    static void methods(org.example.Target target) {
+                        org.example.Target.call(1);
+                        org.example.Target.hidden();
+                        org.example.Target.instanceMethod();
+                        org.example.Target.call("x");
+                        target.instanceMethod();
+                        org.example.Visible.shared();
+                    }
+                    static void fields(org.example.Target target) {
+                        org.example.Target.secret = 1;
+                        int instance = org.example.Target.instanceField;
+                        org.example.Target.open = 1;
+                        int read = target.instanceField;
+                        org.example.Visible.sharedField = 1;
+                    }
+                }
+            """.trimIndent(),
+        )
+        val chained = myFixture.addFileToProject(
+            "src/test/java/com/example/Chained.java",
+            """
+                package com.example;
+                class Chained {
+                    Chained(java.lang.String value) {}
+                    Chained() { this(1); }
+                    Chained(boolean flag) { this("x"); }
+                }
+            """.trimIndent(),
+        )
+        val samePackage = myFixture.addFileToProject(
+            "src/test/java/org/example/SamePackageCalls.java",
+            """
+                package org.example;
+                class SamePackageCalls {
+                    void run() {
+                        new org.example.HiddenTarget("x");
+                    }
+                }
+            """.trimIndent(),
+        )
+
+        // Valid accesses whose access check is not trivial still warn; the rules name these classes, so they exist first.
+        val subclass = myFixture.addFileToProject(
+            "src/test/java/com/example/Sub.java",
+            """
+                package com.example;
+                class Sub extends org.example.Guarded {
+                    Sub() { super("x"); }
+                    void run(Sub other) {
+                        other.guardedMethod();
+                        int value = other.guardedField;
+                    }
+                }
+            """.trimIndent(),
+        )
+        val nest = myFixture.addFileToProject(
+            "src/test/java/com/example/Nest.java",
+            """
+                package com.example;
+                class Nest {
+                    private Nest(java.lang.String value) {}
+                    static class Mate {
+                        Object make() { return new Nest("x"); }
+                    }
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(
+                "static class ValidSuper extends org.example.Base { ValidSuper() { super(\"x\"); } }",
+                "new org.example.Target(\"x\");",
+                "org.example.Target.call(\"x\");",
+                "target.instanceMethod();",
+                "org.example.Visible.shared();",
+                "org.example.Target.open = 1;",
+                "int read = target.instanceField;",
+                "org.example.Visible.sharedField = 1;",
+            ),
+            warnedLines(calls),
+        )
+        assertEquals(
+            listOf("Sub() { super(\"x\"); }", "other.guardedMethod();", "int value = other.guardedField;"),
+            warnedLines(subclass),
+        )
+        assertEquals(listOf("Object make() { return new Nest(\"x\"); }"), warnedLines(nest))
+        assertEquals(listOf("Chained(boolean flag) { this(\"x\"); }"), warnedLines(chained))
+        assertEquals(listOf("new org.example.HiddenTarget(\"x\");"), warnedLines(samePackage))
+    }
+
+    /** Issue #299: a package dependency ban reads no dependency from a call or field access that does not compile. */
+    fun testPackageDependenciesAreReadOnlyFromCodeThatCompiles() {
+        addCodeAccessTargetsThatDoNotAllCompile()
+        addArchitectureRules(
+            """
+                package com.example;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
+                    @ArchTest static final ArchRule callers_do_not_use_example = noClasses()
+                            .that().resideInAPackage("com.example.callers..")
+                            .should().dependOnClassesThat().resideInAPackage("org.example..");
+                }
+            """.trimIndent(),
+        )
+        val invalid = myFixture.addFileToProject(
+            "src/test/java/com/example/callers/InvalidCalls.java",
+            """
+                package com.example.callers;
+                class InvalidCalls {
+                    static class BadSuper extends org.example.Base { BadSuper() { super(1); } }
+                    void run() {
+                        new org.example.Target();
+                        new org.example.HiddenTarget("x");
+                        new org.example.AbstractTarget();
+                        org.example.Target.call(1);
+                        org.example.Target.hidden();
+                        org.example.Target.instanceMethod();
+                        org.example.Target.secret = 1;
+                        int instance = org.example.Target.instanceField;
+                    }
+                }
+            """.trimIndent(),
+        )
+        val valid = myFixture.addFileToProject(
+            "src/test/java/com/example/callers/ValidCalls.java",
+            """
+                package com.example.callers;
+                class ValidCalls {
+                    static class GoodSuper extends org.example.Base { GoodSuper() { super("x"); } }
+                    void run() {
+                        new org.example.Target("x");
+                        org.example.Target.call("x");
+                        org.example.Target.open = 1;
+                    }
+                }
+            """.trimIndent(),
+        )
+
+        // The superclass is a dependency either way; only the valid super(...) adds a constructor call.
+        val badSuper = "static class BadSuper extends org.example.Base { BadSuper() { super(1); } }"
+        assertEquals(listOf(badSuper), warnedLines(invalid))
+        val goodSuper = "static class GoodSuper extends org.example.Base { GoodSuper() { super(\"x\"); } }"
+        assertEquals(
+            listOf(goodSuper, goodSuper, "new org.example.Target(\"x\");", "org.example.Target.call(\"x\");", "org.example.Target.open = 1;"),
+            warnedLines(valid),
+        )
+    }
+
+    /** Targets whose members the code-access tests of #299 call both validly and in ways that do not compile. */
+    private fun addCodeAccessTargetsThatDoNotAllCompile() {
+        addSignatureCodeAccessStubs()
+        myFixture.addFileToProject(
+            "src/test/java/org/example/Target.java",
+            """
+                package org.example;
+                public class Target {
+                    public static int open;
+                    private static int secret;
+                    public int instanceField;
+                    public Target(java.lang.String value) {}
+                    public static void call(java.lang.String value) {}
+                    private static void hidden() {}
+                    public void instanceMethod() {}
+                }
+            """.trimIndent(),
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/HiddenTarget.java",
+            "package org.example; public class HiddenTarget { HiddenTarget(java.lang.String value) {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/AbstractTarget.java",
+            "package org.example; public abstract class AbstractTarget { public AbstractTarget() {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/Base.java",
+            "package org.example; public class Base { public Base(java.lang.String value) {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/Guarded.java",
+            "package org.example; public class Guarded { protected int guardedField; " +
+                "protected Guarded(java.lang.String value) {} protected void guardedMethod() {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/Hidden.java",
+            "package org.example; class Hidden { public static int sharedField; public static void shared() {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/org/example/Visible.java",
+            "package org.example; public class Visible extends org.example.Hidden {}",
+        )
+    }
+
+    /** The trimmed source line of each warning in [file], in file order. */
+    private fun warnedLines(file: PsiFile): List<String> {
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+        val document = myFixture.editor.document
+        return warningHighlights().sortedBy { it.startOffset }.map { warning ->
+            val line = document.getLineNumber(warning.startOffset)
+            document.getText(TextRange(document.getLineStartOffset(line), document.getLineEndOffset(line))).trim()
+        }
+    }
+
     fun testOfflineResultsViewerRerunDuringIndexingReportsNothingWithStaleRuleCache() {
         addControllerSuffixRule()
         val file = myFixture.configureByText(
@@ -2386,7 +2874,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class MoreArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MoreArchitectureRules {
                     @ArchTest static final ArchRule services_should_end_with_service = classes().that()
                             .resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
                 }
@@ -2469,7 +2957,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule custom_sibling = noClasses().should()
                             .callMethod(org.slf4j.Logger.class, "error", java.lang.String.class, java.lang.Throwable.class)
                             .orShould().callMethodWhere(customPredicate());
@@ -2575,7 +3063,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule implicit_default_constructor = noClasses().should()
                             .callConstructor(org.example.ImplicitTarget.class);
                 }
@@ -2717,7 +3205,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     private static final String[] RECORD_PACKAGES = {"..util.."};
                     private static final String[] META_PACKAGES = {"..util.."};
                     @ArchTest static final ArchRule record_types = classes().that()
@@ -2772,7 +3260,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     private static final String[] MUTABLE = {"..util.."};
                     private static final String[] PACKAGES = {"..util.."};
                     static { MUTABLE[0] = "..changed.."; }
@@ -2887,7 +3375,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule unresolved_target = methods().that()
                             .areMetaAnnotatedWith(com.example.RequestMapping.class)
                             .should().haveRawReturnType(com.example.MissingResponse.class);
@@ -2920,7 +3408,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.example.ResponseEntity;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule unresolved_candidate = methods().that()
                             .areMetaAnnotatedWith(RequestMapping.class)
                             .or().areDeclaredInClassesThat().areAnnotatedWith(RestController.class)
@@ -2951,7 +3439,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     static String dynamicPackage = "..util..";
                     @ArchTest static final ArchRule dynamic = methods().that()
                             .areDeclaredInClassesThat().resideInAPackage(dynamicPackage)
@@ -2975,7 +3463,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_value_fields = noFields().should()
                             .beAnnotatedWith(com.example.Value.class);
                     @ArchTest static final ArchRule no_setters = noMethods().that()
@@ -3011,7 +3499,8 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             "rules=$rules class=${candidate.qualifiedName} implements=${candidate.implementsListTypes.toList()} method=${candidate.methods.first().name}",
             rules.any { MemberSubjectEvaluator.matches(it, candidate.methods.first(), "com.example") },
         )
-        assertEquals(listOf("secret", "setName"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
+        // The annotation rule reports on the annotation that it forbids; the name rule on the method name.
+        assertEquals(listOf("@com.example.Value", "setName"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
     }
 
     fun testNegativeRootNegatesEntireConditionTreeExactlyOnce() {
@@ -3022,7 +3511,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_unannotated = noFields().should()
                             .notBeAnnotatedWith(com.example.Value.class);
                     @ArchTest static final ArchRule no_public_or_static = noMethods().should()
@@ -3050,6 +3539,47 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    fun testForbiddenMemberModifierWarningNamesTheDslMethod() {
+        addArchitectureRules(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
+                    @ArchTest static final ArchRule no_package_private_methods = noMethods().should().bePackagePrivate();
+                    @ArchTest static final ArchRule no_non_final_fields = noFields().should().notBeFinal();
+                }
+            """.trimIndent(),
+        )
+        myFixture.configureByText(
+            "Candidate.java",
+            """
+                package com.example;
+                public class Candidate {
+                    private final String fixed = "";
+                    String mutable;
+                    void internal() {}
+                    public void exposed() {}
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(
+                problemMessage(
+                    "no_non_final_fields",
+                    ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", "notBeFinal"),
+                ),
+                problemMessage(
+                    "no_package_private_methods",
+                    ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", "bePackagePrivate"),
+                ),
+            ),
+            warningDescriptions(),
+        )
+    }
+
     fun testConstructorEntryPointArgumentsProduceNoWarningsWhileOrdinaryConstructorRuleStillApplies() {
         addArchitectureRules(
             """
@@ -3057,7 +3587,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     static String dynamicPackage = "..util..";
                     static String dynamicPackage() { return dynamicPackage; }
 
@@ -3090,7 +3620,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule unresolved = noFields().should()
                             .beAnnotatedWith(com.example.Missing.class);
                 }
@@ -3114,7 +3644,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule helper_backed = noFields().should(customCondition());
                 }
             """.trimIndent(),
@@ -3140,7 +3670,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_setters = noMethods().that()
                             .areDeclaredInClassesThat().implement(com.example.QueryModel.class)
                             .should().haveNameMatching("^set[A-Z].*");
@@ -3163,7 +3693,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule no_field_injection = noFields().that()
                             .areDeclaredInClassesThat().areMetaAnnotatedWith(com.example.Component.class)
                             .should().beMetaAnnotatedWith(com.example.Autowired.class);
@@ -3179,7 +3709,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertEquals(listOf("dependency"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
+        assertEquals(listOf("@com.example.Inject"), warningHighlights().map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
     }
 
     private fun addPackageDependencyBanRule() {
@@ -3193,7 +3723,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule controller_classes_should_end_with_controller =
                             classes().that().resideInAPackage("..controller..")
@@ -3212,7 +3742,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 import org.springframework.stereotype.Service;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule domain_should_not_be_service =
                             noClasses().that().resideInAPackage("..domain..")
@@ -3505,22 +4035,34 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    private fun warningHighlights(): List<HighlightInfo> = myFixture.doHighlighting()
-        .filter { it.description?.startsWith(problemMessage("")) == true }
+    private fun warningHighlights(): List<HighlightInfo> = myFixture.doHighlighting().archUnitLensWarnings()
+
+    /** The rules of every warning, once for each warning that names them. */
+    private fun warnedRuleNames(): List<String> {
+        val warnings = warningHighlights()
+        assertOneWarningPerElementAndRequirement(warnings)
+        return warnings.flatMap { violatedRuleNames(it.description).orEmpty() }
+    }
 
     private fun warningDescriptions(): List<String> = warningHighlights().mapNotNull { it.description }
 
+    private fun highlightedText(highlight: HighlightInfo): String = myFixture.file.text.substring(highlight.startOffset, highlight.endOffset)
+
+    private fun dependencyKind(key: String): String = ArchUnitLensBundle.message("inspection.problem.dependency.$key")
+
+    /** [expectedText] is the reported range, the class name unless the warning is on another element such as an annotation. */
     private fun assertSingleClassWarning(
         code: String,
         expectedIdentifier: String,
         expectedDetail: String,
+        expectedText: String = expectedIdentifier,
     ) {
         myFixture.configureByText("$expectedIdentifier.java", code)
         val warnings = warningHighlights()
         assertEquals(warnings.mapNotNull { it.description }.toString(), 1, warnings.size)
         val warning = warnings.single()
         assertTrue(warning.description.orEmpty().contains(expectedDetail))
-        assertEquals(expectedIdentifier, myFixture.file.text.substring(warning.startOffset, warning.endOffset))
+        assertEquals(expectedText, myFixture.file.text.substring(warning.startOffset, warning.endOffset))
     }
 
     private fun assertNoClassWarning(code: String) {
@@ -3528,12 +4070,15 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         assertTrue(warningHighlights().isEmpty())
     }
 
-    private fun problemMessage(ruleName: String): String = ArchUnitLensBundle.message("inspection.problem.message", ruleName)
+    /** The first line of a warning of [ruleName], declared in [RULE_CLASS]. */
+    private fun problemMessage(ruleName: String): String = problemMessageOf(RULE_CLASS, ruleName)
+
+    private fun problemMessageOf(ruleClass: String, ruleName: String): String = ArchUnitLensBundle.message("inspection.problem.message", "$ruleClass.$ruleName")
 
     private fun problemMessage(ruleName: String, vararg lines: String): String = listOf(problemMessage(ruleName), *lines)
         .joinToString(separator = "\n")
 
-    private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", ruleName)
+    private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", "$RULE_CLASS.$ruleName")
 
     private fun appendControllerSuffixFixText(): String = ArchUnitLensBundle.message("quickfix.appendSuffix.name", "Controller")
 
@@ -3551,3 +4096,6 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
 /** Shared with the ArchUnit oracle corpus, so real ArchUnit evaluates the same inputs as these tests. */
 private const val CONSTANT_FIELD_ACCESS_SCENARIO = "archunitOracle/scenarios/constantFieldAccess/primitiveAndStringConstants"
+
+/** The rule class that declares the rules of most fixtures of this test. */
+private const val RULE_CLASS = "ArchitectureRules"

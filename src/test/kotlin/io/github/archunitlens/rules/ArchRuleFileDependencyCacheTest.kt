@@ -25,12 +25,16 @@ import java.nio.file.Path
  * a stale cache would get wrong.
  */
 class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
+    private lateinit var archTestFile: PsiFile
+
     override fun setUp() {
         super.setUp()
         useDefaultSettingsUntilDisposed(testRootDisposable)
         module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
-        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("ArchTest.java"))
+        archTestFile = myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("ArchTest.java"))
+        // The rule classes of the fixtures carry @AnalyzeClasses(packages = ""), so a test class runs their rules.
+        addAnalyzeClassesDeclaration()
     }
 
     fun testUnrelatedJavaAndNonJavaEditsReuseAllThirtyRuleFiles() {
@@ -63,13 +67,13 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     fun testRuleFileEditReparsesOnlyThatRuleFile() {
         val fixture = addThirtyRuleFiles()
         val service = project.service<ArchRuleProjectService>()
-        assertEquals("Service", (service.discovery("rule_0_0").liveRule as ClassNameSuffixRule).requiredSuffix)
+        assertEquals("Service", service.discovery("rule_0_0").liveRule.requiredSuffix)
 
         fixture.firstRuleFile.edit { it.replace("haveSimpleNameEndingWith(\"Service\")", "haveSimpleNameEndingWith(\"Handler\")") }
 
         assertEquals(1, service.recollect().parsedRuleCandidateFiles)
-        assertEquals("Handler", (service.discovery("rule_0_0").liveRule as ClassNameSuffixRule).requiredSuffix)
-        assertEquals("Service", (service.discovery("rule_1_0").liveRule as ClassNameSuffixRule).requiredSuffix)
+        assertEquals("Handler", service.discovery("rule_0_0").liveRule.requiredSuffix)
+        assertEquals("Service", service.discovery("rule_1_0").liveRule.requiredSuffix)
     }
 
     fun testClassLiteralTargetEditReparsesOnlyItsRuleFile() {
@@ -105,6 +109,51 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         fixture.ownershipBase.edit { it.replace("{ public static Object classes() { return null; } }", "{}") }
         assertEquals(1, service.recollect().parsedRuleCandidateFiles)
         assertEquals(rulesWithRoot(7, "noClasses"), service.metadataOnlyRuleNames())
+    }
+
+    fun testDeclaredTypeSupertypeEditReparsesRuleFileAndChangesTheUnsupportedShape() {
+        val base = myFixture.addFileToProject(
+            "com/example/types/RuleBase.java",
+            "package com.example.types;\n\npublic interface RuleBase extends com.tngtech.archunit.lang.ArchRule {}\n",
+        )
+        myFixture.addFileToProject("com/example/types/CustomRule.java", "package com.example.types; public interface CustomRule extends RuleBase {}")
+        myFixture.addFileToProject(
+            "com/example/rules/CustomTypeRules.java",
+            """
+                package com.example.rules;
+
+                import com.example.types.CustomRule;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class CustomTypeRules {
+                    @ArchTest
+                    static final CustomRule custom = classes().should().haveSimpleNameEndingWith("Service");
+
+                    @ArchTest
+                    static final ArchRule live = classes().that().resideInAPackage("..service..")
+                            .should().haveSimpleNameEndingWith("Service");
+                }
+            """.trimIndent(),
+        )
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE, service.declarationShape("custom"))
+        assertNotNull(service.discovery("live").liveRule)
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        // The declared type stays the same; only a supertype two levels up changes.
+        base.edit { it.replace(" extends com.tngtech.archunit.lang.ArchRule", "") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(UnsupportedDeclarationShape.NOT_AN_ARCH_RULE_TYPE, service.declarationShape("custom"))
+
+        base.edit { it.replace("interface RuleBase", "interface RuleBase extends com.tngtech.archunit.lang.ArchRule") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE, service.declarationShape("custom"))
+        assertNotNull(service.discovery("live").liveRule)
     }
 
     fun testSamePackageClassRenamedToShadowOnDemandImportReparsesRuleFile() {
@@ -180,6 +229,26 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertNull(service.discoveries().single().liveRule)
     }
 
+    /** The class inheritance leaves look up a String type argument while parsing, like `beAssignableTo`. */
+    fun testStringTypeTargetsOfClassInheritanceLeavesReparseWhenTheyAppearAndChange() {
+        myFixture.addFileToProject("com/example/rules/InheritanceStringTargetRules.java", testData("InheritanceStringTargetRules.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(5, service.discoveries().size)
+        assertTrue(service.discoveries().all { it.liveRule == null })
+
+        val target = myFixture.addFileToProject("com/example/targets/StringTarget.java", "package com.example.targets; public interface StringTarget {}")
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertTrue(service.discoveries().all { it.liveRule is ClassConventionRule })
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        target.edit { it.replace("interface StringTarget", "interface RenamedStringTarget") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertTrue(service.discoveries().all { it.liveRule == null })
+    }
+
     fun testDefaultPackageInterfaceTargetReparsesWhenItAppearsAndChanges() {
         myFixture.addFileToProject("InterfaceTargetRules.java", testData("InterfaceTargetRules.java"))
         val service = project.service<ArchRuleProjectService>()
@@ -221,7 +290,6 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     }
 
     fun testExternalConstantEditsReparseAnalyzeClassesScope() {
-        addAnalyzeClassesDeclaration()
         myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
         // ScopeConstants.ROOT = Prefixes.ROOT + ".allowed"; Prefixes.ROOT = Roots.BASE; Roots.BASE = "com".
         val roots = myFixture.addFileToProject("com/rules/Roots.java", testData("Roots.java"))
@@ -263,6 +331,46 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertEquals("Why: Services keep their suffix.", service.discoveries().single().descriptor.reason)
     }
 
+    /** Issue #156: a DSL argument read from a constant of another file is parsed again with the edited value. */
+    fun testOtherFileConstantArgumentEditReparsesRuleFileWithTheNewValue() {
+        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        val constants = myFixture.addFileToProject("com/example/rules/SuffixConstants.java", testData("SuffixConstants.java"))
+        myFixture.addFileToProject("com/example/rules/ConstantSuffixRules.java", testData("ConstantSuffixRules.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals("Controller", service.requiredSuffix())
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        constants.edit { it.replace("\"Controller\"", "\"Handler\"") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals("Handler", service.requiredSuffix())
+    }
+
+    /** Issue #156: a type named by a constant String is looked up by its value, so its class is tracked like a literal's. */
+    fun testConstantStringTypeTargetReparsesWhenItAppearsAndChanges() {
+        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        myFixture.addFileToProject("com/example/rules/ConstantStringTargetRules.java", testData("ConstantStringTargetRules.java"))
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(
+            SupportStatus.Unsupported(UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.targets.StringTarget")),
+            service.discoveries().single().descriptor.supportStatus,
+        )
+
+        val target = myFixture.addFileToProject("com/example/targets/StringTarget.java", "package com.example.targets; public class StringTarget {}")
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals("com.example.targets.StringTarget", service.assignableTarget())
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        target.edit { it.replace("class StringTarget", "class RenamedStringTarget") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNull(service.discoveries().single().liveRule)
+    }
+
     fun testNewSamePackageClassShadowingCastTypeReparsesRuleFile() {
         myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
         myFixture.addFileToProject("com/example/reasons/CastReasons.java", testData("CastReasons.java"))
@@ -293,7 +401,7 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
             assertTrue(service.discoveries().all { it.liveRule is ClassConventionRule })
 
             // A module import makes every package of the module visible on demand, and those packages are not
-            // enumerated, so only the file with the module import follows Java-wide changes.
+            // enumerated, so only the file with the module import follows Java-wide changes (and every other PSI change).
             unrelated.edit { "// touched\n$it" }
             assertEquals(1, service.recollect().parsedRuleCandidateFiles)
 
@@ -421,7 +529,6 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     }
 
     fun testPackagesOfTargetEditReparsesAnalyzeClassesScope() {
-        addAnalyzeClassesDeclaration()
         val anchor = myFixture.addFileToProject("com/allowed/domain/ScopeAnchor.java", archRulesData("analyzeScopeAnchor.java"))
         myFixture.addFileToProject("com/rules/PackagesOfScopeRules.java", testData("PackagesOfScopeRules.java"))
         val unrelated = addUnrelatedJavaFile()
@@ -458,6 +565,76 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         archIgnore.edit { annotationSource }
         assertEquals(1, service.recollect().parsedRuleCandidateFiles)
         assertEquals(listOf("active_rule"), service.discoveries().map { it.ruleName })
+    }
+
+    fun testCountsOfLeftOutMembersSurviveEveryReuseOfTheRuleFile() {
+        val fixture = addMixedRules()
+        val service = project.service<ArchRuleProjectService>()
+        service.discoveries()
+        fixture.archTest.edit { ARCH_TEST_AS_CLASS }
+
+        val initial = service.recollect()
+
+        assertEquals(1, initial.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 1, listed = 1), initial.leftOut())
+
+        fixture.unrelated.edit { "// touched\n$it" }
+        val afterUnrelatedEdit = service.recollect()
+        assertEquals(0, afterUnrelatedEdit.parsedRuleCandidateFiles)
+        assertEquals(initial.leftOut(), afterUnrelatedEdit.leftOut())
+
+        // A new Java file re-stamps the dependencies of the reused entry, which copies it.
+        myFixture.addFileToProject("com/example/app/AnotherUnrelated.java", "package com.example.app; public class AnotherUnrelated {}")
+        val afterNewFile = service.recollect()
+        assertEquals(0, afterNewFile.parsedRuleCandidateFiles)
+        assertEquals(initial.leftOut(), afterNewFile.leftOut())
+
+        // Positive control: a member added to the rule file is counted once the file is parsed again.
+        fixture.mixedRules.edit { it.replace("    @ArchTest\n    void method_rule", "    @ArchTest\n    void another_method(Object classes) {}\n\n    @ArchTest\n    void method_rule") }
+        val afterRuleFileEdit = service.recollect()
+        assertEquals(1, afterRuleFileEdit.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 2, listed = 1), afterRuleFileEdit.leftOut())
+    }
+
+    fun testArchTestAnnotationEditMovesMembersBetweenTheListAndTheUnresolvedCount() {
+        val fixture = addMixedRules()
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(listOf("evaluated", "method_rule"), service.discoveries().map { it.ruleName })
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 0, listed = 2), service.scanMetrics().leftOut())
+        fixture.unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        fixture.archTest.edit { ARCH_TEST_AS_CLASS }
+        val unresolved = service.recollect()
+        assertEquals(1, unresolved.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 1, listed = 1), unresolved.leftOut())
+        assertEquals(listOf("evaluated"), service.discoveries().map { it.ruleName })
+
+        fixture.archTest.edit { ARCH_TEST_AS_ANNOTATION }
+        val resolved = service.recollect()
+        assertEquals(1, resolved.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 0, listed = 2), resolved.leftOut())
+        assertEquals(listOf("evaluated", "method_rule"), service.discoveries().map { it.ruleName })
+    }
+
+    fun testArchIgnoreAnnotationEditMovesMembersBetweenTheListAndTheIgnoredCount() {
+        val fixture = addMixedRules()
+        val service = project.service<ArchRuleProjectService>()
+        service.discoveries()
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 0, listed = 2), service.scanMetrics().leftOut())
+        fixture.unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        fixture.archIgnore.edit { "package com.tngtech.archunit.junit;\n\npublic class ArchIgnore {}\n" }
+        val notIgnored = service.recollect()
+        assertEquals(1, notIgnored.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 0, unresolvedAnnotation = 0, listed = 3), notIgnored.leftOut())
+        assertEquals(listOf("evaluated", "method_rule", "ignored_rule"), service.discoveries().map { it.ruleName })
+
+        fixture.archIgnore.edit { ARCH_IGNORE_AS_ANNOTATION }
+        val ignored = service.recollect()
+        assertEquals(1, ignored.parsedRuleCandidateFiles)
+        assertEquals(LeftOut(archIgnored = 1, unresolvedAnnotation = 0, listed = 2), ignored.leftOut())
     }
 
     fun testExcludingClassLiteralTargetRootReparsesRuleFile() {
@@ -563,6 +740,16 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * Adds `MixedRules`: one evaluated rule, an `@ArchTest` method that is listed only while `@ArchTest` resolves to an
+     * annotation, and an evaluated rule that `@ArchIgnore` leaves out only while it resolves to an annotation.
+     */
+    private fun addMixedRules(): MixedRules {
+        val archIgnore = myFixture.addFileToProject("com/tngtech/archunit/junit/ArchIgnore.java", ARCH_IGNORE_AS_ANNOTATION)
+        val mixedRules = myFixture.addFileToProject("com/example/rules/MixedRules.java", testData("MixedRules.java"))
+        return MixedRules(mixedRules, addUnrelatedJavaFile(), archTestFile, archIgnore)
+    }
+
     private fun addSharedTarget(index: Int) {
         myFixture.addFileToProject("com/example/targets/Target$index.java", "package com.example.targets; public class Target$index {}")
     }
@@ -597,6 +784,7 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         }
         appendLine()
         val superclass = if (index == INHERITED_ROOTS_RULE_FILE) " extends OwnershipBase" else ""
+        appendLine("@com.tngtech.archunit.junit.AnalyzeClasses(packages = \"\")")
         appendLine("class Rules$index$superclass {")
         repeat(RULES_PER_FILE) { rule ->
             val target = if (index == UNIQUE_TARGET_RULE_FILE && rule == 2) "OnlyInRules3" else "Target${rule % SHARED_TARGETS}"
@@ -628,7 +816,7 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class DumbRules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class DumbRules {
                 @ArchTest
                 static final ArchRule assignable_to_dumb_target = classes().that().areNotEnums()
                         .should().beAssignableTo(DumbTarget.class);
@@ -643,7 +831,7 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class SuffixRules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class SuffixRules {
                 @ArchTest
                 static final ArchRule controllers = classes().that().resideInAPackage("..controller..")
                         .should().haveSimpleNameEndingWith("$suffix");
@@ -675,6 +863,11 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
 
     private fun ArchRuleProjectService.discovery(ruleName: String): DiscoveredArchRule = discoveries().single { it.ruleName == ruleName }
 
+    private fun ArchRuleProjectService.declarationShape(ruleName: String): UnsupportedDeclarationShape? {
+        val status = discovery(ruleName).descriptor.supportStatus as? SupportStatus.Unsupported ?: return null
+        return (status.reason as UnsupportedReason.UnsupportedDeclaration).shape
+    }
+
     private fun ArchRuleProjectService.metadataOnlyRuleNames(): List<String> = discoveries()
         .filter { it.liveRule == null }
         .map { it.ruleName }
@@ -684,11 +877,27 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         return (rule.condition as ConditionExpr.BeAssignableTo).qualifiedName
     }
 
-    private fun ArchRuleProjectService.requiredSuffix(): String = (discoveries().single().liveRule as ClassNameSuffixRule).requiredSuffix
+    private fun ArchRuleProjectService.requiredSuffix(): String? = discoveries().single().liveRule.requiredSuffix
 
     private fun testData(fileName: String): String = Path.of("src/test/testData/ruleFileDependencies", fileName).toFile().readText()
 
     private fun archRulesData(fileName: String): String = Path.of("src/test/testData/archrules", fileName).toFile().readText()
+
+    private class MixedRules(
+        val mixedRules: PsiFile,
+        val unrelated: PsiFile,
+        val archTest: PsiFile,
+        val archIgnore: PsiFile,
+    )
+
+    /** The members of one scan that the Rule Overview lists, leaves out for `@ArchIgnore`, or leaves out for an unresolved annotation. */
+    private data class LeftOut(
+        val archIgnored: Int,
+        val unresolvedAnnotation: Int,
+        val listed: Int,
+    )
+
+    private fun ArchRuleScanMetrics.leftOut() = LeftOut(archIgnoredMembers, unresolvedAnnotationMembers, archRuleSources)
 
     private class ThirtyRuleFiles(
         val firstRuleFile: PsiFile,
@@ -700,6 +909,9 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
     )
 
     private companion object {
+        const val ARCH_TEST_AS_CLASS = "package com.tngtech.archunit.junit;\n\npublic class ArchTest {}\n"
+        val ARCH_TEST_AS_ANNOTATION: String = Path.of("src/test/testData/ruleFileDependencies/ArchTest.java").toFile().readText()
+        val ARCH_IGNORE_AS_ANNOTATION: String = Path.of("src/test/testData/archIgnore/ArchIgnore.java").toFile().readText()
         const val RULE_FILES = 30
         const val RULES_PER_FILE = 15
         const val SHARED_TARGETS = 5

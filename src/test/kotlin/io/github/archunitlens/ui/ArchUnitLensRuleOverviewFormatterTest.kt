@@ -5,7 +5,9 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleScanMetrics
+import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.VerdictBaseline
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.settings.ArchUnitLensSettings
@@ -90,7 +92,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 statusLine(
                     ArchUnitLensBundle.message(
                         "overview.status.unsupported",
-                        ArchUnitLensBundle.message("overview.unsupported.customOrMetaAnnotationPredicates"),
+                        ArchUnitLensBundle.message("overview.unsupported.argument", "notBeMetaAnnotatedWith", 1, "helper call"),
                     ),
                 ),
             ),
@@ -129,7 +131,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule services_should_have_suffix =
                             classes().that().resideInAnyPackage("..service..", "..application..")
@@ -177,7 +179,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest static final ArchRule exact_signatures = noClasses().should()
                             .callMethod(org.slf4j.Logger.class, "error", java.lang.String.class, java.lang.Throwable.class)
                             .orShould().callConstructor(org.springframework.data.domain.PageImpl.class, java.util.List.class);
@@ -216,7 +218,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     private static final String[] UTIL_PACKAGES = {"..util.."};
                     @ArchTest static final ArchRule utility_records = classes().that()
                             .resideInAnyPackage(UTIL_PACKAGES)
@@ -303,7 +305,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule services_should_end_with_service =
                             classes().that().resideInAPackage("..service..")
@@ -333,7 +335,65 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertEquals(2, discoveries.size)
         assertFalse(output.contains("services_should_end_with_service"))
         assertTrue(output.contains("custom_proxy_helper_is_unsupported"))
-        assertTrue(output.contains(ArchUnitLensBundle.message("overview.diagnostic.unsupported", "custom")))
+        assertTrue(
+            output.contains(
+                ArchUnitLensBundle.message(
+                    "overview.diagnostic.unsupported",
+                    ArchUnitLensBundle.message("overview.unsupported.argument", "notBeMetaAnnotatedWith", 1, "helper call"),
+                ),
+            ),
+        )
+    }
+
+    /**
+     * A rule that no test class runs has a status of its own: its own group, count, filter, and search text, apart from
+     * the unsupported rules, and it keeps its `Class.member` row name.
+     */
+    fun testUnconfirmedRulesHaveTheirOwnGroupCountAndFilter() {
+        myFixture.addFileToProject(
+            "src/test/java/com/example/ArchitectureRules.java",
+            """
+                package com.example;
+
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class RunRules {
+                    @ArchTest
+                    static final ArchRule run_rule = classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
+                }
+
+                class UnrunRules {
+                    @ArchTest
+                    static final ArchRule unrun_rule = classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
+                }
+            """.trimIndent(),
+        )
+        val service = project.service<ArchRuleProjectService>()
+        val items = service.discoveries().toOverviewItems("ArchitectureRules.java").withShownNames()
+        val unconfirmedStatus = ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.unconfirmed"))
+
+        val all = ArchUnitLensRuleOverviewFormatter.render(items, service.scanMetrics())
+        assertTrue(all, all.contains(ArchUnitLensBundle.message("overview.group.unconfirmed")))
+        assertTrue(all, all.contains(ArchUnitLensBundle.message("overview.scan.unconfirmed", 1)))
+        assertTrue(all, all.contains("UnrunRules.unrun_rule\n   $unconfirmedStatus"))
+        // Control: the rule of the annotated class is listed as supported, not unconfirmed.
+        assertTrue(all, all.contains("RunRules.run_rule\n   " + ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.supported"))))
+        assertEquals(1, service.scanMetrics().unconfirmedRules)
+        assertEquals(0, service.scanMetrics().unsupportedRules)
+
+        val hidden = ArchUnitLensRuleOverviewFormatter.render(items, service.scanMetrics(), RuleOverviewFilter(showUnconfirmed = false))
+        assertFalse(hidden, hidden.contains("unrun_rule"))
+        assertTrue(hidden, hidden.contains("run_rule"))
+        val unsupportedHidden = ArchUnitLensRuleOverviewFormatter.render(items, service.scanMetrics(), RuleOverviewFilter(showUnsupported = false))
+        assertTrue("hiding unsupported rules keeps unconfirmed ones", unsupportedHidden.contains("unrun_rule"))
+
+        fun search(query: String) = ArchUnitLensRuleOverviewFormatter.filteredDiscoveries(items, RuleOverviewFilter(searchQuery = query))
+            .map { it.shownName }
+        assertEquals(listOf("UnrunRules.unrun_rule"), search(ArchUnitLensBundle.message("overview.status.unconfirmed")))
+        // An unconfirmed rule applies in no package, so the current-package lookup leaves it out.
+        assertEquals(listOf("run_rule"), service.discoveriesForPackage("com.example.service").map { it.ruleName })
     }
 
     fun testFormatsNegativeMemberSubjectAndPolarity() {
@@ -347,7 +407,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-                class NegativeMemberRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class NegativeMemberRules {
                     @ArchTest static final ArchRule no_value_fields = noFields().should()
                             .beAnnotatedWith(com.example.Value.class);
                 }
@@ -362,6 +422,137 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
 
         assertTrue(output.contains(ArchUnitLensBundle.message("overview.subject", ArchUnitLensBundle.message("overview.subject.fields"))))
         assertTrue(output.contains(ArchUnitLensBundle.message("overview.polarity", ArchUnitLensBundle.message("overview.polarity.negative"))))
+    }
+
+    fun testListsEveryTestClassThatRunsARuleWithItsScope() {
+        listOf("AnalyzeClasses", "ArchTest", "ArchTests").forEach { name ->
+            myFixture.addFileToProject(
+                "com/tngtech/archunit/junit/$name.java",
+                Path.of("src/test/testData/executionScope/stubs/$name.java").toFile().readText()
+                    .replace("import java.lang.annotation.Retention;\nimport java.lang.annotation.RetentionPolicy;\n", "")
+                    .replace("@Retention(RetentionPolicy.RUNTIME)\n", ""),
+            )
+        }
+        val header = """
+            package ev.tests;
+            import com.tngtech.archunit.junit.AnalyzeClasses;
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.junit.ArchTests;
+            import com.tngtech.archunit.lang.ArchRule;
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+        """.trimIndent()
+        myFixture.addFileToProject(
+            "ev/tests/BaseRules.java",
+            "$header\npublic class BaseRules { @ArchTest static final ArchRule base_rule = classes().should().beInterfaces(); }",
+        )
+        myFixture.addFileToProject(
+            "ev/tests/SubTest.java",
+            "$header\n@AnalyzeClasses(packages = \"ev.target.b\") public class SubTest extends BaseRules {}",
+        )
+        myFixture.addFileToProject(
+            "ev/tests/IncludingTest.java",
+            "$header\n@AnalyzeClasses(packages = \"ev.target.a\") public class IncludingTest { " +
+                "@ArchTest static final ArchTests included = ArchTests.in(BaseRules.class); " +
+                "@ArchTest static final ArchRule own_rule = classes().should().beInterfaces(); }",
+        )
+        myFixture.addFileToProject(
+            "ev/tests/Unreached.java",
+            "$header\npublic class Unreached { @ArchTest static final ArchRule unreached_rule = classes().should().beInterfaces(); }",
+        )
+        val service = project.service<ArchRuleProjectService>()
+        val items = service.discoveries().toOverviewItems("Rules.java")
+        val output = ArchUnitLensRuleOverviewFormatter.render(discoveries = items, metrics = service.scanMetrics())
+
+        // Each rule is listed as `N. Class.member`.
+        fun section(ruleName: String) = output.substringAfter(".$ruleName\n").substringBefore("\n\n")
+        fun runBy(
+            testClass: String,
+            how: String,
+            scope: String,
+        ) = "   " + ArchUnitLensBundle.message("overview.executionPath", testClass, how, ArchUnitLensBundle.message("overview.scope.packages", scope))
+
+        val base = section("base_rule")
+        assertTrue(base, base.contains(ArchUnitLensBundle.message("overview.scope", ArchUnitLensBundle.message("overview.scope.packages", "ev.target.a,ev.target.b"))))
+        assertTrue(
+            base,
+            base.contains(
+                runBy(
+                    "ev.tests.IncludingTest",
+                    ArchUnitLensBundle.message("overview.executionPath.included", "IncludingTest.included"),
+                    "ev.target.a",
+                ),
+            ),
+        )
+        assertTrue(base, base.contains(runBy("ev.tests.SubTest", ArchUnitLensBundle.message("overview.executionPath.inherited"), "ev.target.b")))
+        val own = section("own_rule")
+        assertTrue(own, own.contains(runBy("ev.tests.IncludingTest", ArchUnitLensBundle.message("overview.executionPath.declared"), "ev.target.a")))
+        assertFalse(own, own.contains("ev.tests.SubTest"))
+        val unreached = section("unreached_rule")
+        assertTrue(unreached, unreached.contains(ArchUnitLensBundle.message("overview.executionPath.none")))
+        // A rule that no test class runs is not evaluated, so it shows no scope.
+        assertTrue(unreached, unreached.contains(ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.unconfirmed"))))
+        assertFalse(unreached, unreached.contains(ArchUnitLensBundle.message("overview.scope", ArchUnitLensBundle.message("overview.scope.all"))))
+
+        fun search(query: String): List<String> = ArchUnitLensRuleOverviewFormatter
+            .filteredDiscoveries(items, RuleOverviewFilter(searchQuery = query))
+            .map { it.discovery.ruleName }
+        assertEquals(listOf("base_rule"), search("ev.tests.SubTest"))
+        // The inclusion field is an @ArchTest member of IncludingTest as well.
+        assertEquals(listOf("base_rule", "included", "own_rule"), search("ev.tests.IncludingTest").sorted())
+    }
+
+    fun testFormatsSupportedNoClassesCodeAccessRuleWithNegativePolarity() {
+        myFixture.addFileToProject(
+            "src/test/java/com/example/Util.java",
+            "package com.example; public class Util { public static void reset() {} }",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/com/example/CodeAccessRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class CodeAccessRules {
+                    @ArchTest static final ArchRule no_reset_calls = noClasses().should()
+                            .callMethod(com.example.Util.class, "reset");
+                }
+            """.trimIndent(),
+        )
+
+        val service = project.service<ArchRuleProjectService>()
+        val output = ArchUnitLensRuleOverviewFormatter.render(
+            service.discoveries().toOverviewItems("CodeAccessRules.java"),
+            service.scanMetrics(),
+        )
+
+        assertTrue(output, output.contains(statusLine(ArchUnitLensBundle.message("overview.status.supported"))))
+        assertTrue(output, output.contains(ArchUnitLensBundle.message("overview.polarity", ArchUnitLensBundle.message("overview.polarity.negative"))))
+        assertFalse(output, output.contains(ArchUnitLensBundle.message("overview.polarity", ArchUnitLensBundle.message("overview.polarity.positive"))))
+    }
+
+    fun testFormatsMemberModifierConditionsWithTheirDslMethodNames() {
+        myFixture.addFileToProject(
+            "src/test/java/com/example/MemberModifierRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MemberModifierRules {
+                    @ArchTest static final ArchRule no_package_private_methods = noMethods().should().bePackagePrivate();
+                    @ArchTest static final ArchRule no_non_final_methods = noMethods().should().notBeFinal();
+                }
+            """.trimIndent(),
+        )
+
+        val service = project.service<ArchRuleProjectService>()
+        val output = ArchUnitLensRuleOverviewFormatter.render(
+            service.discoveries().toOverviewItems("MemberModifierRules.java"),
+            service.scanMetrics(),
+        )
+
+        assertTrue(output, output.contains(ArchUnitLensBundle.message("overview.condition", "bePackagePrivate")))
+        assertTrue(output, output.contains(ArchUnitLensBundle.message("overview.condition", "notBeFinal")))
+        assertFalse(output, output.contains("bePackage-private"))
     }
 
     fun testSearchMatchesDisplayedPredicateConditionAndSourceFileName() {
@@ -389,6 +580,52 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertEmpty(search("HaveSimpleNameEndingWith(suffix="))
     }
 
+    fun testSearchSkipsThePlaceholdersOfAnEntryWithoutARuleCallChain() {
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/com/example/MixedRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class MixedRules {
+                    @ArchTest
+                    static void method_rule(Object classes) {}
+
+                    // A chain without should() shows the condition "unknown".
+                    @ArchTest
+                    final ArchRule instance_rule = classes().that().areInterfaces();
+                }
+            """.trimIndent(),
+        )
+        val items = project.service<ArchRuleProjectService>().discoveries().toOverviewItems("MixedRules.java")
+        fun search(query: String): List<String> = ArchUnitLensRuleOverviewFormatter
+            .filteredDiscoveries(items, RuleOverviewFilter(searchQuery = query))
+            .map { it.discovery.ruleName }
+        val methodDetails = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = items.filter { it.discovery.ruleName == "method_rule" },
+            metrics = ArchRuleScanMetrics(),
+            filter = RuleOverviewFilter(showDiagnostics = false),
+        )
+
+        assertEquals(listOf("instance_rule", "method_rule"), search("").sorted())
+        assertTrue(methodDetails.contains(ArchUnitLensBundle.message("overview.subject.notDetermined")))
+        assertFalse(methodDetails.contains("unknown", ignoreCase = true))
+        val instanceDetails = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = items.filter { it.discovery.ruleName == "instance_rule" },
+            metrics = ArchRuleScanMetrics(),
+            filter = RuleOverviewFilter(showDiagnostics = false),
+        )
+        assertTrue(instanceDetails.contains(ArchUnitLensBundle.message("overview.condition", "unknown")))
+        assertEquals(listOf("instance_rule"), search("unknown"))
+        assertEquals(listOf("method_rule"), search(ArchUnitLensBundle.message("overview.unsupported.declaration.archTestMethod")))
+        assertEquals(listOf("method_rule"), search(ArchUnitLensBundle.message("overview.hint.declaration.archTestMethod")))
+    }
+
     private fun structuredPredicateRule(
         className: String,
         ruleName: String,
@@ -400,7 +637,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class $className {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class $className {
                 @ArchTest
                 static final ArchRule $ruleName = classes().that().resideInAPackage("$packagePattern").and().areNotInterfaces()
                         .should().haveSimpleNameEndingWith("$suffix");
@@ -521,6 +758,92 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertFalse(renderEmpty(ignored = 0).contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
     }
 
+    fun testEmptyStateCountsArchIgnoredAndUnresolvedAnnotationMembersOnlyWhenThereAreSome() {
+        fun renderEmpty(metrics: ArchRuleScanMetrics) = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = emptyList(),
+            metrics = metrics,
+            filter = RuleOverviewFilter(showDiagnostics = false),
+            emptyStateDiagnosis = RuleOverviewEmptyStateDiagnosis(archUnitOnClasspath = true),
+        )
+        val ignoredCause = ArchUnitLensBundle.message("overview.empty.cause.archIgnored", 3)
+        val unresolvedCause = ArchUnitLensBundle.message("overview.empty.cause.unresolvedAnnotation", 2)
+
+        val both = renderEmpty(ArchRuleScanMetrics(archIgnoredMembers = 3, unresolvedAnnotationMembers = 2))
+        assertTrue(both.contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
+        assertEquals(listOf(ignoredCause, unresolvedCause).joinToString("\n", postfix = "\n"), both.substring(both.indexOf(ignoredCause)))
+
+        val onlyIgnored = renderEmpty(ArchRuleScanMetrics(archIgnoredMembers = 3))
+        assertTrue(onlyIgnored.contains(ignoredCause))
+        assertFalse(onlyIgnored.contains(unresolvedCause))
+        val onlyUnresolved = renderEmpty(ArchRuleScanMetrics(unresolvedAnnotationMembers = 2))
+        assertTrue(onlyUnresolved.contains(unresolvedCause))
+        assertFalse(onlyUnresolved.contains(ignoredCause))
+        assertFalse(renderEmpty(ArchRuleScanMetrics()).contains(ArchUnitLensBundle.message("overview.empty.cause.header")))
+    }
+
+    fun testScanDiagnosticsCountArchIgnoredAndUnresolvedAnnotationMembersBesideListedRules() {
+        myFixture.addFileToProject("src/test/java/com/example/KeptRules.java", controllerSuffixRule("KeptRules", "kept_rule"))
+        val service = project.service<ArchRuleProjectService>()
+        val items = service.discoveries().toOverviewItems("KeptRules.java")
+        val ignoredLine = ArchUnitLensBundle.message("overview.scan.archIgnored", 3)
+        val unresolvedLine = ArchUnitLensBundle.message("overview.scan.unresolvedAnnotation", 2)
+        fun render(
+            metrics: ArchRuleScanMetrics,
+            showDiagnostics: Boolean = true,
+        ): List<String> = ArchUnitLensRuleOverviewFormatter.render(
+            discoveries = items,
+            metrics = metrics,
+            filter = RuleOverviewFilter(showDiagnostics = showDiagnostics),
+        ).lines()
+        val metrics = service.scanMetrics().copy(archIgnoredMembers = 3, unresolvedAnnotationMembers = 2)
+
+        val output = render(metrics)
+        assertEquals(1, output.count { it == ignoredLine })
+        assertEquals(1, output.count { it == unresolvedLine })
+        assertTrue(output.any { it.contains("kept_rule") })
+        assertFalse(render(metrics, showDiagnostics = false).any { it == ignoredLine || it == unresolvedLine })
+        // Positive control: without left-out members neither line appears.
+        val withoutLeftOut = render(service.scanMetrics())
+        assertTrue(withoutLeftOut.any { it.startsWith(scanLabelPrefix()) })
+        assertFalse(withoutLeftOut.any { it == ignoredLine || it == unresolvedLine })
+    }
+
+    fun testShowsTheVerdictBaselineOfALiveRuleOverAllTestClassesThatRunIt() {
+        myFixture.addFileToProject("com/example/ArchitectureRules.java", controllerSuffixRule("ArchitectureRules", "controllers_end_with_controller"))
+        val discovery = project.service<ArchRuleProjectService>().discoveries().single()
+        val path = discovery.executionPaths.single()
+        val prefix = ArchUnitLensBundle.message("overview.baseline", "", "").substringBefore(":")
+        fun baselineLines(
+            liveRule: Boolean,
+            vararg baselines: VerdictBaseline,
+        ): List<String> {
+            val shown = discovery.copy(
+                liveRule = discovery.liveRule?.takeIf { liveRule },
+                executionPaths = baselines.map { path.copy(baseline = it) },
+            )
+            val output = ArchUnitLensRuleOverviewFormatter.render(listOf(RuleOverviewItem(shown, "ArchitectureRules.java")), ArchRuleScanMetrics())
+            return output.lines().map { it.trim() }.filter { it.startsWith(prefix) }
+        }
+        fun unverified(version: String) = ArchUnitLensBundle.message("overview.baseline.unverified", version)
+        val unknown = ArchUnitLensBundle.message("overview.baseline.unknown")
+
+        assertEquals(
+            listOf(ArchUnitLensBundle.message("overview.baseline", "1.5.1", "17, 21")),
+            baselineLines(true, VerdictBaseline(ArchUnitVersion(1, 5, 1), listOf(17, 21))),
+        )
+        assertEquals(
+            listOf(ArchUnitLensBundle.message("overview.baseline", "1.4.1, 1.5.1", "21")),
+            baselineLines(true, VerdictBaseline(ArchUnitVersion(1, 5, 1), listOf(21)), VerdictBaseline(ArchUnitVersion(1, 4, 1), listOf(21))),
+        )
+        assertEquals(
+            listOf(ArchUnitLensBundle.message("overview.baseline", unverified("1.6.0"), "21, ${unverified("26")}, $unknown")),
+            baselineLines(true, VerdictBaseline(ArchUnitVersion(1, 6, 0), listOf(21, 26, null))),
+        )
+        assertEquals(listOf(ArchUnitLensBundle.message("overview.baseline", unknown, unknown)), baselineLines(true, VerdictBaseline.UNKNOWN))
+        // A metadata-only rule gives no verdict, so it has no baseline.
+        assertEquals(emptyList<String>(), baselineLines(false, VerdictBaseline(ArchUnitVersion(1, 5, 1), listOf(21))))
+    }
+
     private fun controllerSuffixRule(
         className: String,
         ruleName: String,
@@ -530,7 +853,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class $className {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class $className {
                 @ArchTest
                 static final ArchRule $ruleName = classes().that().resideInAPackage("..controller..")
                         .should().haveSimpleNameEndingWith("Controller");

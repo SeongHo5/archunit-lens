@@ -6,6 +6,7 @@ import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiLiteralExpression
 import com.intellij.psi.PsiMethodCallExpression
+import java.util.regex.PatternSyntaxException
 
 internal val ARCHUNIT_SUBJECT_ENTRY_POINTS = setOf(
     "classes",
@@ -49,12 +50,6 @@ private val PRIMITIVE_TYPE_NAMES = setOf(
 
 internal enum class ExactHandlerFamily {
     PACKAGE_DEPENDENCY_BAN,
-    CLASS_NAME_SUFFIX,
-    FORBIDDEN_ANNOTATION,
-    ANNOTATION_EXCLUSIVITY,
-    INTERFACE_NAMING,
-    CLASS_META_ANNOTATION,
-    METHOD_META_ANNOTATION,
     CODE_ACCESS,
 }
 
@@ -70,13 +65,23 @@ internal sealed interface ExactHandlerDecision {
  * Unsupported or ambiguous chains return `null` rather than partially guessing.
  */
 object ArchRuleParser {
+    /**
+     * Returns the discovery entry of [source]. An [UnsupportedArchTestSource] always becomes a metadata-only entry
+     * with its declaration shape as the reason and is never parsed into a live rule. Returns `null` only for an
+     * [ArchRuleSource] whose initializer has no method call.
+     */
+    fun discover(source: ArchTestSource): DiscoveredArchRule? = when (source) {
+        is ArchRuleSource -> discover(source)
+        is UnsupportedArchTestSource -> discoverUnsupportedDeclaration(source)
+    }
+
     fun discover(source: ArchRuleSource): DiscoveredArchRule? {
         val callsWithSource = RawCallExtractor.callsWithSource(source.initializer)
         if (callsWithSource.isEmpty()) return null
         val chain = callsWithSource.splitTrailingRuleModifiers()
         if (source.analyzeScope == AnalyzeScope.Unknown) {
             return DiscoveredArchRule(
-                ruleName = source.ruleName,
+                id = source.id,
                 descriptor = unsupportedDescriptor(
                     source,
                     chain,
@@ -100,7 +105,7 @@ object ArchRuleParser {
                 !RawCallExtractor.isArchUnitEntryPoint(callsWithSource.first().second)
             ) {
                 return DiscoveredArchRule(
-                    ruleName = source.ruleName,
+                    id = source.id,
                     descriptor = unsupportedDescriptor(
                         source,
                         chain,
@@ -112,7 +117,7 @@ object ArchRuleParser {
             if (calls.first().name in ARCHUNIT_SUBJECT_ENTRY_POINTS) {
                 chain.modifierFailure?.let { reason ->
                     return DiscoveredArchRule(
-                        ruleName = source.ruleName,
+                        id = source.id,
                         descriptor = unsupportedDescriptor(source, chain, reason),
                         liveRule = null,
                     )
@@ -120,7 +125,7 @@ object ArchRuleParser {
             }
             calls.helperBackedCustomCondition()?.let { helper ->
                 return DiscoveredArchRule(
-                    ruleName = source.ruleName,
+                    id = source.id,
                     descriptor = unsupportedDescriptor(
                         source = source,
                         chain = chain,
@@ -139,18 +144,18 @@ object ArchRuleParser {
                 is ExactHandlerDecision.Matched -> {
                     val rule = decision.rule.withReason(chain.reason)
                     DiscoveredArchRule(
-                        ruleName = source.ruleName,
+                        id = source.id,
                         descriptor = rule.toDescriptor(calls, source).copy(ruleModifiers = chain.modifiers),
                         liveRule = rule,
                     )
                 }
                 is ExactHandlerDecision.Unsupported -> DiscoveredArchRule(
-                    ruleName = source.ruleName,
+                    id = source.id,
                     descriptor = unsupportedDescriptor(source, chain, decision.reason),
                     liveRule = null,
                 )
                 ExactHandlerDecision.NotApplicable -> DiscoveredArchRule(
-                    ruleName = source.ruleName,
+                    id = source.id,
                     descriptor = unsupportedDescriptor(source, chain),
                     liveRule = null,
                 )
@@ -209,14 +214,14 @@ object ArchRuleParser {
 
     /**
      * Reads modifier values without executing user code. Only `because` is constant-folded; `as`
-     * and `allowEmptyShould` keep literal values and record anything else as unknown.
+     * and `allowEmptyShould` keep literal values and record anything else, a constant included, as unknown.
      */
     private fun ruleModifier(
         call: RawCall,
         sourceCall: PsiMethodCallExpression,
     ): RuleModifier {
         val argument = sourceCall.argumentList.expressions.singleOrNull()
-        val literalString = (call.arguments.singleOrNull() as? RawArgument.StringLiteral)?.value
+        val literalString = (call.arguments.singleOrNull() as? RawArgument.StringLiteral)?.takeUnless { it.fromConstant }?.value
         return when (call.name) {
             "because" -> RuleModifier.Because(literalString ?: argument?.constantString())
             "as" -> RuleModifier.As(literalString)
@@ -231,12 +236,6 @@ object ArchRuleParser {
     private fun LiveArchRule.withReason(reason: String?): LiveArchRule = when (this) {
         is ClassConventionRule -> copy(reason = reason)
         is PackageDependencyBanRule -> copy(reason = reason)
-        is ClassNameSuffixRule -> copy(reason = reason)
-        is ForbiddenAnnotationRule -> copy(reason = reason)
-        is AnnotationExclusivityRule -> copy(reason = reason)
-        is InterfaceNamingRule -> copy(reason = reason)
-        is ClassMetaAnnotationRule -> copy(reason = reason)
-        is MethodMetaAnnotationRule -> copy(reason = reason)
         is NoClassesCodeAccessRule -> copy(reason = reason)
         is MemberConventionRule -> copy(reason = reason)
     }
@@ -277,14 +276,7 @@ object ArchRuleParser {
     ): ExactHandlerDecision {
         if (!family.owns(calls)) return ExactHandlerDecision.NotApplicable
         calls.validateStaticArguments()?.let { reason ->
-            val metaAnnotationFamily = family == ExactHandlerFamily.CLASS_META_ANNOTATION ||
-                family == ExactHandlerFamily.METHOD_META_ANNOTATION
-            val stableReason = if (metaAnnotationFamily && reason !is UnsupportedReason.UnresolvedSymbol) {
-                UnsupportedReason.CustomOrMetaAnnotationPredicates
-            } else {
-                reason
-            }
-            return ExactHandlerDecision.Unsupported(stableReason)
+            return ExactHandlerDecision.Unsupported(reason)
         }
         exactHandlerPackagePatternReason(family, calls)?.let { reason ->
             return ExactHandlerDecision.Unsupported(reason)
@@ -292,12 +284,6 @@ object ArchRuleParser {
 
         val rule = when (family) {
             ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN -> parsePackageDependencyBan(source, calls)
-            ExactHandlerFamily.CLASS_NAME_SUFFIX -> parseClassNameSuffix(source, calls)
-            ExactHandlerFamily.FORBIDDEN_ANNOTATION -> parseForbiddenAnnotation(source, calls)
-            ExactHandlerFamily.ANNOTATION_EXCLUSIVITY -> parseAnnotationExclusivity(source, calls)
-            ExactHandlerFamily.INTERFACE_NAMING -> parseInterfaceNaming(source, calls)
-            ExactHandlerFamily.CLASS_META_ANNOTATION -> parseClassMetaAnnotation(source, calls)
-            ExactHandlerFamily.METHOD_META_ANNOTATION -> parseMethodMetaAnnotation(source, calls)
             ExactHandlerFamily.CODE_ACCESS -> parseNoClassesCodeAccess(source, calls)
         }
         return rule?.let(ExactHandlerDecision::Matched)
@@ -308,17 +294,13 @@ object ArchRuleParser {
         family: ExactHandlerFamily,
         calls: List<RawCall>,
     ): UnsupportedReason? = when (family) {
-        ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN,
-        ExactHandlerFamily.CLASS_NAME_SUFFIX,
-        ExactHandlerFamily.FORBIDDEN_ANNOTATION,
-        -> calls.invalidPackageIdentifierReason()
-
+        ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN -> calls.invalidPackageIdentifierReason()
         else -> null
     }
 
     private fun List<RawCall>.invalidPackageIdentifierReason(): UnsupportedReason? {
         for (call in this) {
-            if (call.name != "resideInAPackage" && call.name != "resideInAnyPackage") continue
+            if (call.name !in PACKAGE_IDENTIFIER_METHOD_NAMES) continue
             for (argument in call.arguments.filterIsInstance<RawArgument.StringLiteral>()) {
                 invalidPackageIdentifierReason(call.name, argument.position, argument.value)?.let { return it }
             }
@@ -339,7 +321,13 @@ object ArchRuleParser {
         calls: List<RawCall>,
         callsWithSource: List<Pair<RawCall, com.intellij.psi.PsiMethodCallExpression>>,
     ): ExactHandlerDecision = when (calls.firstOrNull()?.name) {
-        "classes" -> parseClassConvention(source, calls, callsWithSource)
+        "classes" -> parseClassConvention(source, calls, callsWithSource, RulePolarity.POSITIVE)
+        // Of the noClasses() conditions, only a single beAnnotatedWith(...) is evaluated as a class convention.
+        "noClasses" -> if (calls.dropAfterShould().map { it.name } == listOf("beAnnotatedWith")) {
+            parseClassConvention(source, calls, callsWithSource, RulePolarity.NEGATIVE)
+        } else {
+            ExactHandlerDecision.NotApplicable
+        }
         "noFields", "methods", "noMethods", "constructors" -> parseMemberConvention(source, calls)
         else -> ExactHandlerDecision.NotApplicable
     }
@@ -348,8 +336,8 @@ object ArchRuleParser {
         source: ArchRuleSource,
         calls: List<RawCall>,
         callsWithSource: List<Pair<RawCall, com.intellij.psi.PsiMethodCallExpression>>,
+        polarity: RulePolarity,
     ): ExactHandlerDecision {
-        if (calls.firstOrNull()?.name != "classes") return ExactHandlerDecision.NotApplicable
         val factResolver = StaticClassFactResolver(source, callsWithSource)
         calls.validateStaticClassArguments(factResolver)?.let { return ExactHandlerDecision.Unsupported(it) }
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
@@ -363,11 +351,12 @@ object ArchRuleParser {
 
         return ExactHandlerDecision.Matched(
             ClassConventionRule(
-                ruleName = source.ruleName,
+                id = source.id,
                 predicate = predicate,
                 condition = condition,
                 sourcePointer = source.fieldPointer,
                 analyzeScope = source.analyzeScope,
+                polarity = polarity,
             ),
         )
     }
@@ -401,7 +390,7 @@ object ArchRuleParser {
             ?: return ExactHandlerDecision.Unsupported(calls.memberFallbackReason(source.initializer))
         return ExactHandlerDecision.Matched(
             MemberConventionRule(
-                ruleName = source.ruleName,
+                id = source.id,
                 subject = subject,
                 predicate = predicate,
                 condition = condition,
@@ -432,197 +421,9 @@ object ArchRuleParser {
         if (forbiddenPatterns.isEmpty()) return null
 
         return PackageDependencyBanRule(
-            ruleName = source.ruleName,
+            id = source.id,
             sourcePackagePatterns = sourcePatterns,
             forbiddenPackagePatterns = forbiddenPatterns,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
-    }
-
-    private fun parseClassNameSuffix(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): ClassNameSuffixRule? {
-        if (calls.firstOrNull()?.name != "classes") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return null
-        if (!calls.matchesExactShape(
-                predicateNames = listOf("classes", "that", "resideInAPackage"),
-                conditionNames = listOf("haveSimpleNameEndingWith"),
-            )
-        ) {
-            return null
-        }
-
-        val sourcePattern = calls.take(shouldIndex)
-            .firstStringArg("resideInAPackage") ?: return null
-        val suffix = calls.firstStringArg("haveSimpleNameEndingWith") ?: return null
-
-        return ClassNameSuffixRule(
-            ruleName = source.ruleName,
-            sourcePackagePattern = sourcePattern,
-            requiredSuffix = suffix,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
-    }
-
-    private fun parseForbiddenAnnotation(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): ForbiddenAnnotationRule? {
-        if (calls.firstOrNull()?.name != "noClasses") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return null
-        if (!calls.matchesExactShape(
-                predicateNames = listOf("noClasses", "that", "resideInAPackage"),
-                conditionNames = listOf("beAnnotatedWith"),
-            )
-        ) {
-            return null
-        }
-
-        val sourcePattern = calls.take(shouldIndex)
-            .firstStringArg("resideInAPackage") ?: return null
-        val annotationLiteral = calls.firstOrNull { it.name == "beAnnotatedWith" }
-            ?.arguments
-            ?.filterIsInstance<RawArgument.ClassLiteral>()
-            ?.firstOrNull()
-            ?: return null
-
-        return ForbiddenAnnotationRule(
-            ruleName = source.ruleName,
-            sourcePackagePattern = sourcePattern,
-            forbiddenAnnotationQualifiedName = annotationLiteral.resolvedQualifiedName ?: return null,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
-    }
-
-    private fun parseAnnotationExclusivity(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): AnnotationExclusivityRule? {
-        if (calls.firstOrNull()?.name != "classes") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return null
-        if (!calls.matchesExactShape(
-                predicateNames = listOf("classes", "that", "areAnnotatedWith"),
-                conditionNames = listOf("notBeAnnotatedWith"),
-            )
-        ) {
-            return null
-        }
-
-        val requiredAnnotation = calls
-            .take(shouldIndex)
-            .firstAnnotationArg("areAnnotatedWith", source.initializer)
-            ?: return null
-        val forbiddenAnnotation = calls
-            .drop(shouldIndex + 1)
-            .firstAnnotationArg("notBeAnnotatedWith", source.initializer)
-            ?: return null
-
-        return AnnotationExclusivityRule(
-            ruleName = source.ruleName,
-            requiredAnnotationQualifiedName = requiredAnnotation,
-            forbiddenAnnotationQualifiedName = forbiddenAnnotation,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
-    }
-
-    private fun parseInterfaceNaming(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): InterfaceNamingRule? {
-        if (calls.firstOrNull()?.name != "classes") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return null
-        if (!calls.matchesExactShape(
-                predicateNames = listOf("classes", "that", "haveSimpleNameEndingWith"),
-                conditionNames = listOf("beInterfaces", "andShould", "beAssignableTo"),
-            )
-        ) {
-            return null
-        }
-
-        val requiredSuffix = calls
-            .take(shouldIndex)
-            .firstStringArg("haveSimpleNameEndingWith")
-            ?: return null
-        val conditionCalls = calls.drop(shouldIndex + 1)
-        if (conditionCalls.none { it.name == "beInterfaces" }) return null
-        val assignableTo = conditionCalls
-            .firstAnnotationArg("beAssignableTo", source.initializer)
-            ?.let { findClassByBinaryName(source.initializer.project, it, source.initializer.resolveScope)?.jvmBinaryName }
-            ?: return null
-
-        return InterfaceNamingRule(
-            ruleName = source.ruleName,
-            requiredSuffix = requiredSuffix,
-            assignableToQualifiedName = assignableTo,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
-    }
-
-    private fun parseClassMetaAnnotation(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): ClassMetaAnnotationRule? {
-        if (calls.firstOrNull()?.name != "classes") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return null
-        if (!calls.matchesExactShape(
-                predicateNames = listOf("classes", "that", "areInterfaces"),
-                conditionNames = listOf("notBeMetaAnnotatedWith"),
-            )
-        ) {
-            return null
-        }
-        if (calls.take(shouldIndex).none { it.name == "areInterfaces" }) return null
-
-        val forbiddenMetaAnnotation = calls
-            .drop(shouldIndex + 1)
-            .firstAnnotationArg("notBeMetaAnnotatedWith", source.initializer)
-            ?: return null
-
-        return ClassMetaAnnotationRule(
-            ruleName = source.ruleName,
-            forbiddenMetaAnnotationQualifiedName = forbiddenMetaAnnotation,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
-    }
-
-    private fun parseMethodMetaAnnotation(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): MethodMetaAnnotationRule? {
-        if (calls.firstOrNull()?.name != "methods") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return null
-        if (!calls.matchesExactShape(
-                predicateNames = listOf("methods", "that", "areDeclaredInClassesThat", "areInterfaces"),
-                conditionNames = listOf("notBeMetaAnnotatedWith"),
-            )
-        ) {
-            return null
-        }
-        val predicateCalls = calls.take(shouldIndex)
-        if (predicateCalls.none { it.name == "areDeclaredInClassesThat" }) return null
-        if (predicateCalls.none { it.name == "areInterfaces" }) return null
-
-        val forbiddenMetaAnnotation = calls
-            .drop(shouldIndex + 1)
-            .firstAnnotationArg("notBeMetaAnnotatedWith", source.initializer)
-            ?: return null
-
-        return MethodMetaAnnotationRule(
-            ruleName = source.ruleName,
-            forbiddenMetaAnnotationQualifiedName = forbiddenMetaAnnotation,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
         )
@@ -659,7 +460,7 @@ object ArchRuleParser {
         if (pendingOperator != null) return null
 
         return NoClassesCodeAccessRule(
-            ruleName = source.ruleName,
+            id = source.id,
             condition = condition ?: return null,
             sourcePointer = source.fieldPointer,
             analyzeScope = source.analyzeScope,
@@ -711,19 +512,6 @@ object ArchRuleParser {
                             listOf("dependOnClassesThat", "resideInAnyPackage"),
                         )
                     )
-            ExactHandlerFamily.CLASS_NAME_SUFFIX -> predicateNames == listOf("classes", "that", "resideInAPackage") &&
-                conditionNames == listOf("haveSimpleNameEndingWith")
-            ExactHandlerFamily.FORBIDDEN_ANNOTATION -> predicateNames == listOf("noClasses", "that", "resideInAPackage") &&
-                conditionNames == listOf("beAnnotatedWith")
-            ExactHandlerFamily.ANNOTATION_EXCLUSIVITY -> predicateNames == listOf("classes", "that", "areAnnotatedWith") &&
-                conditionNames == listOf("notBeAnnotatedWith")
-            ExactHandlerFamily.INTERFACE_NAMING -> predicateNames == listOf("classes", "that", "haveSimpleNameEndingWith") &&
-                conditionNames == listOf("beInterfaces", "andShould", "beAssignableTo")
-            ExactHandlerFamily.CLASS_META_ANNOTATION -> predicateNames == listOf("classes", "that", "areInterfaces") &&
-                conditionNames == listOf("notBeMetaAnnotatedWith")
-            ExactHandlerFamily.METHOD_META_ANNOTATION ->
-                predicateNames == listOf("methods", "that", "areDeclaredInClassesThat", "areInterfaces") &&
-                    conditionNames == listOf("notBeMetaAnnotatedWith")
             ExactHandlerFamily.CODE_ACCESS ->
                 predicateNames.firstOrNull() in setOf("classes", "noClasses") &&
                     conditionNames.any { it in CODE_ACCESS_CONDITION_NAMES }
@@ -740,11 +528,12 @@ object ArchRuleParser {
         if (call.name in RULE_MODIFIER_NAMES && call.arguments.size != 1) {
             add(UnsupportedReason.InvalidArity(call.name, "1", call.arguments.size))
         }
-        if (call.name == "resideInAPackage" || call.name == "resideInAnyPackage") {
+        if (call.name in PACKAGE_IDENTIFIER_METHOD_NAMES) {
             call.arguments.filterIsInstance<RawArgument.StringLiteral>().forEach { argument ->
                 invalidPackageIdentifierReason(call.name, argument.position, argument.value)?.let(::add)
             }
         }
+        call.invalidClassNameRegexReason()?.let(::add)
         call.arguments.filterIsInstance<RawArgument.ClassLiteral>()
             .filter { it.resolvedQualifiedName == null }
             .forEach { add(UnsupportedReason.UnresolvedSymbol(call.name, it.canonicalName)) }
@@ -759,18 +548,74 @@ object ArchRuleParser {
     }
 
     /** Names the parser accepts as leaves of each position. Every leaf name needs an entry in [ARGUMENT_EXPECTATIONS]. */
+    private val PACKAGE_IDENTIFIER_METHOD_NAMES = setOf("resideInAPackage", "resideInAnyPackage", "resideOutsideOfPackage", "resideOutsideOfPackages")
+
+    private val IMPLEMENT_LEAF_NAMES = setOf("implement", "doNotImplement", "notImplement")
+
+    /** Class predicates and conditions whose argument names a type that must resolve, apart from the annotation leaves. */
+    private val CLASS_TYPE_ARGUMENT_LEAF_NAMES = setOf(
+        "areAssignableTo", "areNotAssignableTo", "areAssignableFrom", "areNotAssignableFrom", "implement", "doNotImplement",
+        "notBeAssignableTo", "beAssignableFrom", "notBeAssignableFrom", "notImplement",
+    )
+
+    private val CLASS_POSITION_PREDICATE_NAMES: Map<String, Pair<ClassPosition, Boolean>> = ClassPosition.entries
+        .flatMap { listOf(positionPredicateName(it, true) to (it to true), positionPredicateName(it, false) to (it to false)) }
+        .toMap()
+
+    private val CLASS_POSITION_CONDITION_NAMES: Map<String, Pair<ClassPosition, Boolean>> = ClassPosition.entries
+        .flatMap { listOf(positionConditionName(it, true) to (it to true), positionConditionName(it, false) to (it to false)) }
+        .toMap()
+
+    private val CLASS_VISIBILITY_PREDICATE_NAMES: Map<String, Pair<ClassVisibility, Boolean>> = ClassVisibility.entries
+        .flatMap { listOf(visibilityPredicateName(it, true) to (it to true), visibilityPredicateName(it, false) to (it to false)) }
+        .toMap()
+
+    private val CLASS_VISIBILITY_CONDITION_NAMES: Map<String, Pair<ClassVisibility, Boolean>> = ClassVisibility.entries
+        .flatMap { listOf(visibilityConditionName(it, true) to (it to true), visibilityConditionName(it, false) to (it to false)) }
+        .toMap()
+
+    internal fun visibilityPredicateName(
+        visibility: ClassVisibility,
+        expected: Boolean,
+    ): String = "${if (expected) "are" else "areNot"}${visibility.dslName}"
+
+    internal fun visibilityConditionName(
+        visibility: ClassVisibility,
+        required: Boolean,
+    ): String = "${if (required) "be" else "notBe"}${visibility.dslName}"
+
+    internal fun positionPredicateName(
+        position: ClassPosition,
+        expected: Boolean,
+    ): String = "${if (expected) "are" else "areNot"}${position.dslName}Classes"
+
+    internal fun positionConditionName(
+        position: ClassPosition,
+        required: Boolean,
+    ): String = "${if (required) "be" else "notBe"}${position.dslName}Classes"
+
     internal val CLASS_PREDICATE_LEAF_NAMES = setOf(
         "areAnnotatedWith", "areNotAnnotatedWith", "areMetaAnnotatedWith", "areNotMetaAnnotatedWith",
         "resideInAPackage", "resideInAnyPackage", "haveSimpleNameEndingWith", "haveSimpleNameNotEndingWith",
         "areInterfaces", "areNotInterfaces", "areEnums", "areNotEnums", "areRecords", "areNotRecords",
-    )
+        "haveSimpleName", "doNotHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
+        "haveSimpleNameContaining", "haveSimpleNameNotContaining",
+        "haveFullyQualifiedName", "doNotHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
+        "haveModifier", "doNotHaveModifier", "areAnnotations", "areNotAnnotations", "resideOutsideOfPackage", "resideOutsideOfPackages",
+        "areAssignableTo", "areNotAssignableTo", "areAssignableFrom", "areNotAssignableFrom", "implement", "doNotImplement",
+    ) + CLASS_POSITION_PREDICATE_NAMES.keys + CLASS_VISIBILITY_PREDICATE_NAMES.keys
 
     internal val CLASS_CONDITION_LEAF_NAMES = setOf(
         "beAnnotatedWith", "notBeAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
         "resideInAPackage", "resideInAnyPackage", "haveSimpleNameEndingWith", "haveSimpleNameNotEndingWith",
         "beInterfaces", "notBeInterfaces", "beEnums", "notBeEnums", "beRecords", "notBeRecords",
         "haveModifier", "notHaveModifier", "beAssignableTo",
-    )
+        "haveSimpleName", "notHaveSimpleName", "haveSimpleNameStartingWith", "haveSimpleNameNotStartingWith",
+        "haveSimpleNameContaining", "haveSimpleNameNotContaining",
+        "haveFullyQualifiedName", "notHaveFullyQualifiedName", "haveNameMatching", "haveNameNotMatching",
+        "notBeAssignableTo", "beAssignableFrom", "notBeAssignableFrom", "implement", "notImplement",
+        "resideOutsideOfPackage", "resideOutsideOfPackages",
+    ) + CLASS_POSITION_CONDITION_NAMES.keys + CLASS_VISIBILITY_CONDITION_NAMES.keys
 
     internal val MEMBER_PREDICATE_LEAF_NAMES = setOf("areAnnotatedWith", "areMetaAnnotatedWith")
 
@@ -784,7 +629,7 @@ object ArchRuleParser {
         "bePrivate", "notBePrivate", "bePublic", "notBePublic", "beProtected", "notBeProtected",
         "bePackagePrivate", "notBePackagePrivate", "beStatic", "notBeStatic", "beFinal", "notBeFinal",
         "beAnnotatedWith", "notBeAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
-        "haveName", "notHaveName", "haveNameMatching", "notHaveNameMatching", "haveRawReturnType",
+        "haveName", "notHaveName", "haveNameMatching", "haveRawReturnType",
     )
 
     private val ARGUMENT_EXPECTATIONS: Map<String, ArgumentExpectation> = buildMap {
@@ -797,21 +642,38 @@ object ArchRuleParser {
             "bePrivate", "notBePrivate", "bePublic", "notBePublic", "beProtected", "notBeProtected",
             "bePackagePrivate", "notBePackagePrivate", "beStatic", "notBeStatic", "beFinal", "notBeFinal",
         ).forEach { put(it, ArgumentExpectation.None) }
+        (CLASS_POSITION_PREDICATE_NAMES.keys + CLASS_POSITION_CONDITION_NAMES.keys + CLASS_VISIBILITY_PREDICATE_NAMES.keys)
+            .forEach { put(it, ArgumentExpectation.None) }
+        listOf("areAnnotations", "areNotAnnotations").forEach { put(it, ArgumentExpectation.None) }
         put("resideInAnyPackage", ArgumentExpectation.Strings(minimum = 1))
+        put("resideOutsideOfPackages", ArgumentExpectation.Strings(minimum = 1))
         listOf(
             "resideInAPackage",
+            "resideOutsideOfPackage",
             "haveSimpleNameEndingWith",
             "haveSimpleNameNotEndingWith",
             "haveName",
             "notHaveName",
             "haveNameMatching",
-            "notHaveNameMatching",
+            "haveSimpleName",
+            "doNotHaveSimpleName",
+            "notHaveSimpleName",
+            "haveSimpleNameStartingWith",
+            "haveSimpleNameNotStartingWith",
+            "haveSimpleNameContaining",
+            "haveSimpleNameNotContaining",
+            "haveFullyQualifiedName",
+            "doNotHaveFullyQualifiedName",
+            "notHaveFullyQualifiedName",
+            "haveNameNotMatching",
         ).forEach { put(it, ArgumentExpectation.Strings(exact = 1)) }
         listOf(
             "areAnnotatedWith", "areNotAnnotatedWith", "beAnnotatedWith", "notBeAnnotatedWith",
             "areMetaAnnotatedWith", "areNotMetaAnnotatedWith", "beMetaAnnotatedWith", "notBeMetaAnnotatedWith",
             "beAssignableTo",
             "areAssignableTo", "areNotAssignableTo", "implement", "doNotImplement", "haveRawReturnType",
+            "notBeAssignableTo", "areAssignableFrom", "areNotAssignableFrom", "beAssignableFrom", "notBeAssignableFrom",
+            "notImplement",
         ).forEach { put(it, ArgumentExpectation.Annotation) }
         put("accessField", ArgumentExpectation.ExactOwnerAndName)
         put("callMethod", ArgumentExpectation.ExactMethodTarget)
@@ -819,6 +681,9 @@ object ArchRuleParser {
     }
 
     internal val ARGUMENT_EXPECTATION_NAMES: Set<String> get() = ARGUMENT_EXPECTATIONS.keys
+
+    /** DSL methods whose argument names a type, which the parser may look up as a qualified class name. */
+    internal val TYPE_NAME_ARGUMENT_NAMES: Set<String> = ARGUMENT_EXPECTATIONS.filterValues { it == ArgumentExpectation.Annotation }.keys
 
     private sealed interface ArgumentExpectation {
         fun validate(call: RawCall): UnsupportedReason?
@@ -939,7 +804,7 @@ object ArchRuleParser {
     ): UnsupportedReason? {
         forEachIndexed { index, call ->
             val reason = when (call.name) {
-                "resideInAnyPackage" -> {
+                "resideInAnyPackage", "resideOutsideOfPackages" -> {
                     if (call.arguments.all { it is RawArgument.StringLiteral }) {
                         ArgumentExpectation.Strings(minimum = 1).validate(call)
                     } else {
@@ -955,7 +820,7 @@ object ArchRuleParser {
                         }
                     }
                 }
-                "haveModifier", "notHaveModifier" -> {
+                "haveModifier", "notHaveModifier", "doNotHaveModifier" -> {
                     if (call.arguments.size != 1) {
                         UnsupportedReason.InvalidArity(call.name, "1", call.arguments.size)
                     } else {
@@ -978,7 +843,7 @@ object ArchRuleParser {
     }
 
     private fun RawArgument.kindName(): String = when (this) {
-        is RawArgument.StringLiteral -> "string literal"
+        is RawArgument.StringLiteral -> if (fromConstant) "string constant" else "string literal"
         is RawArgument.ClassLiteral -> "class literal"
         is RawArgument.Reference -> "dynamic reference"
         is RawArgument.NestedCall -> "helper call"
@@ -1012,7 +877,7 @@ object ArchRuleParser {
         context: PsiExpression,
         factResolver: StaticClassFactResolver,
     ): PredicateExpr? {
-        if (firstOrNull()?.call?.name != "classes") return null
+        if (firstOrNull()?.call?.name !in setOf("classes", "noClasses")) return null
         val remaining = drop(1)
         if (remaining.isEmpty()) return PredicateExpr.All
         if (remaining.first().call.name != "that") return null
@@ -1039,16 +904,50 @@ object ArchRuleParser {
         factResolver: StaticClassFactResolver,
     ): PredicateExpr? = when (call.name) {
         !in CLASS_PREDICATE_LEAF_NAMES -> null
-        "areAnnotatedWith" -> call.staticQualifiedType(context)?.let(PredicateExpr::AreAnnotatedWith)
-        "areNotAnnotatedWith" -> call.staticQualifiedType(context)?.let(PredicateExpr::AreNotAnnotatedWith)
+        "areAnnotatedWith" -> call.staticQualifiedType()?.let(PredicateExpr::AreAnnotatedWith)
+        "areNotAnnotatedWith" -> call.staticQualifiedType()?.let(PredicateExpr::AreNotAnnotatedWith)
         "areMetaAnnotatedWith" -> call.staticallyResolvableType(context)
             ?.let { PredicateExpr.AreMetaAnnotatedWith(it, expected = true) }
         "areNotMetaAnnotatedWith" -> call.staticallyResolvableType(context)
             ?.let { PredicateExpr.AreMetaAnnotatedWith(it, expected = false) }
         "resideInAPackage" -> call.supportedPackagePatterns()?.let(PredicateExpr::ResideInPackages)
         "resideInAnyPackage" -> resolvedPackagePatterns(factResolver)?.let(PredicateExpr::ResideInPackages)
+        "resideOutsideOfPackage" -> call.supportedPackagePatterns()?.let(PredicateExpr::ResideOutsideOfPackages)
+        "resideOutsideOfPackages" -> resolvedPackagePatterns(factResolver)?.let(PredicateExpr::ResideOutsideOfPackages)
         "haveSimpleNameEndingWith" -> call.stringArgs.singleOrNull()?.let(PredicateExpr::HaveSimpleNameEndingWith)
         "haveSimpleNameNotEndingWith" -> call.stringArgs.singleOrNull()?.let(PredicateExpr::HaveSimpleNameNotEndingWith)
+        "haveSimpleName" -> call.stringArgs.singleOrNull()?.let { PredicateExpr.HaveSimpleName(it, expected = true) }
+        "doNotHaveSimpleName" -> call.stringArgs.singleOrNull()?.let { PredicateExpr.HaveSimpleName(it, expected = false) }
+        "haveSimpleNameStartingWith" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveSimpleNameStartingWith(it, expected = true) }
+        "haveSimpleNameNotStartingWith" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveSimpleNameStartingWith(it, expected = false) }
+        "haveSimpleNameContaining" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveSimpleNameContaining(it, expected = true) }
+        "haveSimpleNameNotContaining" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveSimpleNameContaining(it, expected = false) }
+        "haveFullyQualifiedName" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveFullyQualifiedName(it, expected = true) }
+        "doNotHaveFullyQualifiedName" -> call.stringArgs.singleOrNull()
+            ?.let { PredicateExpr.HaveFullyQualifiedName(it, expected = false) }
+        "haveNameMatching" -> call.stringArgs.singleOrNull()?.takeIf(::isValidRegex)
+            ?.let { PredicateExpr.HaveNameMatching(it, expected = true) }
+        "haveNameNotMatching" -> call.stringArgs.singleOrNull()?.takeIf(::isValidRegex)
+            ?.let { PredicateExpr.HaveNameMatching(it, expected = false) }
+        in CLASS_POSITION_PREDICATE_NAMES -> CLASS_POSITION_PREDICATE_NAMES.getValue(call.name)
+            .let { (position, expected) -> PredicateExpr.HavePosition(position, expected) }
+        in CLASS_VISIBILITY_PREDICATE_NAMES -> CLASS_VISIBILITY_PREDICATE_NAMES.getValue(call.name)
+            .let { (visibility, expected) -> PredicateExpr.HaveVisibility(visibility, expected) }
+        "haveModifier" -> factResolver.modifier(index).resolvedOrNull()?.let { PredicateExpr.HaveModifier(it, expected = true) }
+        "doNotHaveModifier" -> factResolver.modifier(index).resolvedOrNull()?.let { PredicateExpr.HaveModifier(it, expected = false) }
+        "areAnnotations" -> PredicateExpr.AreAnnotations(expected = true)
+        "areNotAnnotations" -> PredicateExpr.AreAnnotations(expected = false)
+        "areAssignableTo" -> call.staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableTo(it, expected = true) }
+        "areNotAssignableTo" -> call.staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableTo(it, expected = false) }
+        "areAssignableFrom" -> call.staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableFrom(it, expected = true) }
+        "areNotAssignableFrom" -> call.staticallyResolvableType(context)?.let { PredicateExpr.AreAssignableFrom(it, expected = false) }
+        "implement" -> call.implementTarget(context)?.let { PredicateExpr.Implement(it, expected = true) }
+        "doNotImplement" -> call.implementTarget(context)?.let { PredicateExpr.Implement(it, expected = false) }
         "areInterfaces" -> PredicateExpr.AreInterfaces(expected = true)
         "areNotInterfaces" -> PredicateExpr.AreInterfaces(expected = false)
         "areEnums" -> PredicateExpr.AreEnums(expected = true)
@@ -1084,31 +983,60 @@ object ArchRuleParser {
         factResolver: StaticClassFactResolver,
     ): ConditionExpr? = when (call.name) {
         !in CLASS_CONDITION_LEAF_NAMES -> null
-        "beAnnotatedWith" -> call.staticQualifiedType(context)?.let { ConditionExpr.BeAnnotatedWith(it, required = true) }
-        "notBeAnnotatedWith" -> call.staticQualifiedType(context)?.let { ConditionExpr.BeAnnotatedWith(it, required = false) }
+        "beAnnotatedWith" -> call.staticQualifiedType()?.let { ConditionExpr.BeAnnotatedWith(it, required = true) }
+        "notBeAnnotatedWith" -> call.staticQualifiedType()?.let { ConditionExpr.BeAnnotatedWith(it, required = false) }
         "beMetaAnnotatedWith" -> call.staticallyResolvableType(context)
             ?.let { ConditionExpr.BeMetaAnnotatedWith(it, required = true) }
         "notBeMetaAnnotatedWith" -> call.staticallyResolvableType(context)
             ?.let { ConditionExpr.BeMetaAnnotatedWith(it, required = false) }
         "resideInAPackage" -> call.supportedPackagePatterns()?.let(ConditionExpr::ResideInPackages)
         "resideInAnyPackage" -> resolvedPackagePatterns(factResolver)?.let(ConditionExpr::ResideInPackages)
+        "resideOutsideOfPackage" -> call.supportedPackagePatterns()?.let(ConditionExpr::ResideOutsideOfPackages)
+        "resideOutsideOfPackages" -> resolvedPackagePatterns(factResolver)?.let(ConditionExpr::ResideOutsideOfPackages)
         "haveSimpleNameEndingWith" -> call.stringArgs.singleOrNull()?.let {
             ConditionExpr.HaveSimpleNameEndingWith(it, required = true)
         }
         "haveSimpleNameNotEndingWith" -> call.stringArgs.singleOrNull()?.let {
             ConditionExpr.HaveSimpleNameEndingWith(it, required = false)
         }
+        "haveSimpleName" -> call.stringArgs.singleOrNull()?.let { ConditionExpr.HaveSimpleName(it, required = true) }
+        "notHaveSimpleName" -> call.stringArgs.singleOrNull()?.let { ConditionExpr.HaveSimpleName(it, required = false) }
+        "haveSimpleNameStartingWith" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveSimpleNameStartingWith(it, required = true) }
+        "haveSimpleNameNotStartingWith" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveSimpleNameStartingWith(it, required = false) }
+        "haveSimpleNameContaining" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveSimpleNameContaining(it, required = true) }
+        "haveSimpleNameNotContaining" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveSimpleNameContaining(it, required = false) }
+        "haveFullyQualifiedName" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveFullyQualifiedName(it, required = true) }
+        "notHaveFullyQualifiedName" -> call.stringArgs.singleOrNull()
+            ?.let { ConditionExpr.HaveFullyQualifiedName(it, required = false) }
+        "haveNameMatching" -> call.stringArgs.singleOrNull()?.takeIf(::isValidRegex)
+            ?.let { ConditionExpr.HaveNameMatching(it, required = true) }
+        "haveNameNotMatching" -> call.stringArgs.singleOrNull()?.takeIf(::isValidRegex)
+            ?.let { ConditionExpr.HaveNameMatching(it, required = false) }
         "beInterfaces" -> ConditionExpr.BeInterfaces(required = true)
         "notBeInterfaces" -> ConditionExpr.BeInterfaces(required = false)
         "beEnums" -> ConditionExpr.BeEnums(required = true)
         "notBeEnums" -> ConditionExpr.BeEnums(required = false)
+        in CLASS_POSITION_CONDITION_NAMES -> CLASS_POSITION_CONDITION_NAMES.getValue(call.name)
+            .let { (position, required) -> ConditionExpr.HavePosition(position, required) }
+        in CLASS_VISIBILITY_CONDITION_NAMES -> CLASS_VISIBILITY_CONDITION_NAMES.getValue(call.name)
+            .let { (visibility, required) -> ConditionExpr.HaveVisibility(visibility, required) }
         "beRecords" -> ConditionExpr.BeRecords(required = true)
         "notBeRecords" -> ConditionExpr.BeRecords(required = false)
         "haveModifier" -> factResolver.modifier(index).resolvedOrNull()
             ?.let { ConditionExpr.HaveModifier(it, required = true) }
         "notHaveModifier" -> factResolver.modifier(index).resolvedOrNull()
             ?.let { ConditionExpr.HaveModifier(it, required = false) }
-        "beAssignableTo" -> call.staticallyResolvableType(context)?.let(ConditionExpr::BeAssignableTo)
+        "beAssignableTo" -> call.staticallyResolvableType(context)?.let { ConditionExpr.BeAssignableTo(it, required = true) }
+        "notBeAssignableTo" -> call.staticallyResolvableType(context)?.let { ConditionExpr.BeAssignableTo(it, required = false) }
+        "beAssignableFrom" -> call.staticallyResolvableType(context)?.let { ConditionExpr.BeAssignableFrom(it, required = true) }
+        "notBeAssignableFrom" -> call.staticallyResolvableType(context)?.let { ConditionExpr.BeAssignableFrom(it, required = false) }
+        "implement" -> call.implementTarget(context)?.let { ConditionExpr.Implement(it, required = true) }
+        "notImplement" -> call.implementTarget(context)?.let { ConditionExpr.Implement(it, required = false) }
         else -> null
     }
 
@@ -1240,11 +1168,11 @@ object ArchRuleParser {
         "beAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, false, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "notBeAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, false, false) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "beMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, true, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
-        "notBeMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, true, false) }.takeIf { polarity == RulePolarity.NEGATIVE }
+        "notBeMetaAnnotatedWith" -> staticallyResolvableType(context)?.let { MemberConditionExpr.BeAnnotatedWith(it, true, false) }
+            .takeIf { polarity == RulePolarity.NEGATIVE || subject == MemberSubjectKind.Methods }
         "haveName" -> stringArgs.singleOrNull()?.let { MemberConditionExpr.HaveName(it, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "notHaveName" -> stringArgs.singleOrNull()?.let { MemberConditionExpr.HaveName(it, false) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "haveNameMatching" -> stringArgs.singleOrNull()?.takeIf(::isValidRegex)?.let { MemberConditionExpr.HaveNameMatching(it, true) }.takeIf { polarity == RulePolarity.NEGATIVE }
-        "notHaveNameMatching" -> stringArgs.singleOrNull()?.takeIf(::isValidRegex)?.let { MemberConditionExpr.HaveNameMatching(it, false) }.takeIf { polarity == RulePolarity.NEGATIVE }
         "haveRawReturnType" -> staticallyResolvableType(context)
             ?.takeIf { subject == MemberSubjectKind.Methods }
             ?.let(MemberConditionExpr::HaveRawReturnType)
@@ -1253,11 +1181,16 @@ object ArchRuleParser {
 
     private fun isValidRegex(pattern: String): Boolean = runCatching { Regex(pattern) }.isSuccess
 
-    private fun RawCall.staticQualifiedType(context: PsiExpression): String? = stringArgs.singleOrNull()?.takeIf { it.contains('.') }
-        ?: arguments.singleOrNull()
-            ?.let { it as? RawArgument.ClassLiteral }
-            ?.resolvedQualifiedName
-            ?.let { qualifyClassLiteral(it, context) }
+    /** ArchUnit compiles the pattern of a class name leaf when the rule is created, so an invalid one fails the rule. */
+    private fun RawCall.invalidClassNameRegexReason(): UnsupportedReason? {
+        if (name != "haveNameMatching" && name != "haveNameNotMatching") return null
+        val pattern = arguments.singleOrNull() as? RawArgument.StringLiteral ?: return null
+        val error = runCatching { Regex(pattern.value) }.exceptionOrNull() as? PatternSyntaxException ?: return null
+        return UnsupportedReason.UnsupportedArgument(name, 0, "invalid regular expression: ${error.description}")
+    }
+
+    private fun RawCall.staticQualifiedType(): String? = stringArgs.singleOrNull()?.takeIf { it.contains('.') }
+        ?: (arguments.singleOrNull() as? RawArgument.ClassLiteral)?.resolvedQualifiedName
 
     private fun RawCall.supportedPackagePatterns(): List<String>? = stringArgs.takeIf { patterns ->
         patterns.isNotEmpty() && patterns.all { PackagePattern.isSupported(it) }
@@ -1272,13 +1205,29 @@ object ArchRuleParser {
             ?.takeIf { patterns -> patterns.all { PackagePattern.isSupported(it) } }
     }
 
+    /** The type argument of a class `implement` leaf, or `null` when it does not resolve or ArchUnit rejects it. */
+    private fun RawCall.implementTarget(context: PsiExpression): String? = staticallyResolvableType(context)?.takeIf { nonInterfaceImplementTargetReason(context) == null }
+
+    /**
+     * ArchUnit's `implement(Class)` throws when the rule is created if the class is not an interface. A String names a
+     * type that is never implemented instead, so only a class literal is rejected.
+     */
+    private fun RawCall.nonInterfaceImplementTargetReason(context: PsiExpression): UnsupportedReason? {
+        if (name !in IMPLEMENT_LEAF_NAMES || arguments.singleOrNull() !is RawArgument.ClassLiteral) return null
+        val binaryName = staticallyResolvableType(context) ?: return null
+        val target = findClassByBinaryName(context.project, binaryName, context.resolveScope) ?: return null
+        return if (target.isInterface) null else UnsupportedReason.UnsupportedArgument(name, 0, "$binaryName is not an interface")
+    }
+
     private fun RawCall.staticallyResolvableType(context: PsiExpression): String? {
-        val binaryName = staticQualifiedType(context) ?: return null
+        val binaryName = staticQualifiedType() ?: return null
         return findClassByBinaryName(context.project, binaryName, context.resolveScope)?.jvmBinaryName
     }
 
     private fun List<RawCall>.classFallbackReason(context: PsiExpression): UnsupportedReason {
         invalidPackageIdentifierReason()?.let { return it }
+        firstNotNullOfOrNull { call -> call.invalidClassNameRegexReason() }?.let { return it }
+        firstNotNullOfOrNull { call -> call.nonInterfaceImplementTargetReason(context) }?.let { return it }
         val typeCall = firstOrNull {
             it.name in setOf(
                 "areAnnotatedWith",
@@ -1290,18 +1239,18 @@ object ArchRuleParser {
                 "beMetaAnnotatedWith",
                 "notBeMetaAnnotatedWith",
                 "beAssignableTo",
-            ) &&
+            ) + CLASS_TYPE_ARGUMENT_LEAF_NAMES &&
                 if (it.name in setOf(
                         "beAssignableTo",
                         "areMetaAnnotatedWith",
                         "areNotMetaAnnotatedWith",
                         "beMetaAnnotatedWith",
                         "notBeMetaAnnotatedWith",
-                    )
+                    ) + CLASS_TYPE_ARGUMENT_LEAF_NAMES
                 ) {
                     it.staticallyResolvableType(context) == null
                 } else {
-                    it.staticQualifiedType(context) == null
+                    it.staticQualifiedType() == null
                 }
         }
         if (typeCall != null) {
@@ -1346,6 +1295,34 @@ object ArchRuleParser {
         return UnsupportedReason.UnsupportedOrAmbiguousRuleChain
     }
 
+    /**
+     * The rule call chain of a declaration that is not evaluated still shows its subject, predicate, and condition;
+     * a method, an `ArchTests` inclusion, or an initializer without a call chain shows only the reason.
+     */
+    private fun discoverUnsupportedDeclaration(source: UnsupportedArchTestSource): DiscoveredArchRule {
+        val reason = UnsupportedReason.UnsupportedDeclaration(source.shape)
+        val initializer = source.initializer
+            ?.takeIf {
+                source.shape != UnsupportedDeclarationShape.RULE_LIBRARY_INCLUSION &&
+                    source.shape != UnsupportedDeclarationShape.UNRESOLVED_RULE_LIBRARY_INCLUSION
+            }
+        val callsWithSource = initializer?.let(RawCallExtractor::callsWithSource).orEmpty()
+        val descriptor = if (initializer != null && callsWithSource.isNotEmpty()) {
+            unsupportedDescriptor(source, initializer, callsWithSource.splitTrailingRuleModifiers(), reason)
+        } else {
+            RuleDescriptor(
+                subject = SubjectKind.NotDetermined,
+                sourcePointer = source.memberPointer,
+                scope = source.analyzeScope,
+                predicate = PredicateExpr.Leaf("unknown"),
+                condition = ConditionExpr.Leaf("unknown"),
+                reason = null,
+                supportStatus = SupportStatus.Unsupported(reason),
+            )
+        }
+        return DiscoveredArchRule(id = source.id, descriptor = descriptor, liveRule = null)
+    }
+
     private fun unsupportedDescriptor(
         source: ArchRuleSource,
         chain: RuleChain,
@@ -1353,11 +1330,21 @@ object ArchRuleParser {
         condition: ConditionExpr = ConditionExpr.Leaf(
             chain.calls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
         ),
+    ): RuleDescriptor = unsupportedDescriptor(source, source.initializer, chain, reason, condition)
+
+    private fun unsupportedDescriptor(
+        source: ArchTestSource,
+        initializer: PsiExpression,
+        chain: RuleChain,
+        reason: UnsupportedReason,
+        condition: ConditionExpr = ConditionExpr.Leaf(
+            chain.calls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
+        ),
     ): RuleDescriptor = RuleDescriptor(
         subject = chain.calls.subjectKind(),
-        sourcePointer = source.fieldPointer,
+        sourcePointer = source.memberPointer,
         scope = source.analyzeScope,
-        predicate = chain.calls.predicateExpr(source.initializer)
+        predicate = chain.calls.predicateExpr(initializer)
             ?: PredicateExpr.Leaf(chain.calls.takeUntilShould().joinToString(".") { it.name }.ifBlank { "unknown" }),
         condition = condition,
         reason = chain.reason,
@@ -1378,6 +1365,7 @@ object ArchRuleParser {
             condition = condition,
             reason = reason,
             supportStatus = SupportStatus.Supported,
+            polarity = polarity,
         )
         is PackageDependencyBanRule -> RuleDescriptor(
             subject = SubjectKind.Classes,
@@ -1390,64 +1378,6 @@ object ArchRuleParser {
             supportStatus = SupportStatus.Supported,
             polarity = calls.rootPolarity(),
         )
-        is ClassNameSuffixRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = calls.predicateExpr(source.initializer) ?: PredicateExpr.Leaf("resideInAPackage($sourcePackagePattern)"),
-            condition = ConditionExpr.Leaf("haveSimpleNameEndingWith($requiredSuffix)"),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
-        )
-        is ForbiddenAnnotationRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = calls.predicateExpr(source.initializer) ?: PredicateExpr.Leaf("resideInAPackage($sourcePackagePattern)"),
-            condition = ConditionExpr.Leaf("beAnnotatedWith($forbiddenAnnotationQualifiedName)"),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
-            polarity = calls.rootPolarity(),
-        )
-        is AnnotationExclusivityRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = calls.predicateExpr(source.initializer) ?: PredicateExpr.Leaf("areAnnotatedWith($requiredAnnotationQualifiedName)"),
-            condition = ConditionExpr.Leaf("notBeAnnotatedWith($forbiddenAnnotationQualifiedName)"),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
-        )
-        is InterfaceNamingRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = calls.predicateExpr(source.initializer) ?: PredicateExpr.Leaf("haveSimpleNameEndingWith($requiredSuffix)"),
-            condition = ConditionExpr.And(
-                ConditionExpr.Leaf("beInterfaces"),
-                ConditionExpr.Leaf("beAssignableTo($assignableToQualifiedName)"),
-            ),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
-        )
-        is ClassMetaAnnotationRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = calls.predicateExpr(source.initializer) ?: PredicateExpr.Leaf("areInterfaces"),
-            condition = ConditionExpr.Leaf("notBeMetaAnnotatedWith($forbiddenMetaAnnotationQualifiedName)"),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
-        )
-        is MethodMetaAnnotationRule -> RuleDescriptor(
-            subject = SubjectKind.Methods,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = PredicateExpr.Leaf("areDeclaredInClassesThat.areInterfaces"),
-            condition = ConditionExpr.Leaf("notBeMetaAnnotatedWith($forbiddenMetaAnnotationQualifiedName)"),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
-        )
         is NoClassesCodeAccessRule -> RuleDescriptor(
             subject = SubjectKind.Classes,
             sourcePointer = sourcePointer,
@@ -1456,6 +1386,7 @@ object ArchRuleParser {
             condition = condition,
             reason = reason,
             supportStatus = SupportStatus.Supported,
+            polarity = RulePolarity.NEGATIVE,
         )
         is MemberConventionRule -> RuleDescriptor(
             subject = when (subject) {
@@ -1495,9 +1426,9 @@ object ArchRuleParser {
         MemberConditionExpr.BeStatic -> "beStatic"
         is MemberConditionExpr.HaveRawReturnType -> "haveRawReturnType($qualifiedName)"
         is MemberConditionExpr.BeAnnotatedWith -> "${if (required) "be" else "notBe"}${if (metaAnnotated) "Meta" else ""}AnnotatedWith($qualifiedName)"
-        is MemberConditionExpr.HaveModifier -> "${if (required) "be" else "notBe"}${modifier.replaceFirstChar(Char::uppercase)}"
+        is MemberConditionExpr.HaveModifier -> dslMethodName
         is MemberConditionExpr.HaveName -> "${if (required) "haveName" else "notHaveName"}($name)"
-        is MemberConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "notHaveNameMatching"}($pattern)"
+        is MemberConditionExpr.HaveNameMatching -> "${if (required) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
         is MemberConditionExpr.And -> "(${left.display()} AND ${right.display()})"
         is MemberConditionExpr.Or -> "(${left.display()} OR ${right.display()})"
     }
@@ -1511,8 +1442,22 @@ object ArchRuleParser {
         is PredicateExpr.AreAssignableTo -> "${if (expected) "are" else "areNot"}AssignableTo($qualifiedName)"
         is PredicateExpr.Implement -> "${if (expected) "implement" else "doNotImplement"}($qualifiedName)"
         is PredicateExpr.ResideInPackages -> "resideInPackages(${patterns.joinToString()})"
+        is PredicateExpr.ResideOutsideOfPackages -> "resideOutsideOfPackages(${patterns.joinToString()})"
         is PredicateExpr.HaveSimpleNameEndingWith -> "haveSimpleNameEndingWith($suffix)"
         is PredicateExpr.HaveSimpleNameNotEndingWith -> "haveSimpleNameNotEndingWith($suffix)"
+        is PredicateExpr.HaveSimpleName -> "${if (expected) "haveSimpleName" else "doNotHaveSimpleName"}($name)"
+        is PredicateExpr.HaveSimpleNameStartingWith ->
+            "${if (expected) "haveSimpleNameStartingWith" else "haveSimpleNameNotStartingWith"}($prefix)"
+        is PredicateExpr.HaveSimpleNameContaining ->
+            "${if (expected) "haveSimpleNameContaining" else "haveSimpleNameNotContaining"}($infix)"
+        is PredicateExpr.HaveFullyQualifiedName ->
+            "${if (expected) "haveFullyQualifiedName" else "doNotHaveFullyQualifiedName"}($name)"
+        is PredicateExpr.HaveNameMatching -> "${if (expected) "haveNameMatching" else "haveNameNotMatching"}($pattern)"
+        is PredicateExpr.HavePosition -> positionPredicateName(position, expected)
+        is PredicateExpr.HaveVisibility -> visibilityPredicateName(visibility, expected)
+        is PredicateExpr.HaveModifier -> "${if (expected) "haveModifier" else "doNotHaveModifier"}(${modifier.name})"
+        is PredicateExpr.AreAnnotations -> if (expected) "areAnnotations" else "areNotAnnotations"
+        is PredicateExpr.AreAssignableFrom -> "${if (expected) "are" else "areNot"}AssignableFrom($qualifiedName)"
         is PredicateExpr.AreInterfaces -> if (expected) "areInterfaces" else "areNotInterfaces"
         is PredicateExpr.AreEnums -> if (expected) "areEnums" else "areNotEnums"
         is PredicateExpr.AreRecords -> if (expected) "areRecords" else "areNotRecords"
@@ -1549,19 +1494,6 @@ object ArchRuleParser {
         else -> UnsupportedReason.UnsupportedOrAmbiguousRuleChain
     }
 
-    private fun List<RawCall>.firstStringArg(methodName: String): String? = firstOrNull { it.name == methodName }?.stringArgs?.firstOrNull()
-
-    private fun List<RawCall>.matchesExactShape(
-        predicateNames: List<String>,
-        conditionNames: List<String>,
-    ): Boolean {
-        val shouldIndex = indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return false
-        val actualPredicateNames = take(shouldIndex).map { it.name }
-        val actualConditionNames = drop(shouldIndex + 1).map { it.name }
-        return actualPredicateNames == predicateNames && actualConditionNames == conditionNames
-    }
-
     private fun List<RawCall>.matchesPackagePredicateShape(): Boolean {
         val names = map { it.name }
         return names == listOf("noClasses", "that", "resideInAPackage") ||
@@ -1579,15 +1511,6 @@ object ArchRuleParser {
             "resideInAPackage", "resideInAnyPackage" -> call.stringArgs
             else -> emptyList()
         }
-    }
-
-    private fun List<RawCall>.firstAnnotationArg(
-        methodName: String,
-        context: PsiExpression,
-    ): String? {
-        val call = firstOrNull { it.name == methodName } ?: return null
-        return call.stringArgs.firstOrNull()
-            ?: call.arguments.filterIsInstance<RawArgument.ClassLiteral>().firstOrNull()?.resolvedQualifiedName
     }
 
     private fun List<RawCall>.predicateExpr(context: PsiExpression): PredicateExpr? {

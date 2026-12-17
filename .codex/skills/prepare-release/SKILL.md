@@ -32,6 +32,7 @@ Prepare a release PR only. Do not create tags or publish the plugin from this sk
    - `./gradlew ktlintCheck --no-daemon`
    - `./gradlew test --no-daemon`
    - `./gradlew check --no-daemon`
+   - `./gradlew verifyChangelogLinks -PcheckChangelogVersionSection=true --no-daemon`
    - `./gradlew buildPlugin --no-daemon`
    - `./gradlew verifyPlugin --no-daemon`
 7. Commit only the release-prep slice:
@@ -51,6 +52,8 @@ Not-tested: <only if a required check was skipped>
 ## Release Notes Rules
 
 - Keep changelog entries user-facing because Marketplace release notes can use them.
+- Write every link in `CHANGELOG.md` as an absolute `https://` URL, because relative links break in the Marketplace change notes and the GitHub Release notes.
+- Point a link to a repository file at the release tag, such as `https://github.com/SeongHo5/archunit-lens/blob/VERSION/docs/FILE.md`.
 - Exclude dependency, CI, or workflow maintenance unless it changes user-visible distribution behavior.
 - Keep unsupported/custom/helper ArchUnit rules described as metadata-only unless implementation and tests prove live-warning support.
 - Match existing tag convention when referencing release tags: bare semver such as `0.1.1`, not `v0.1.1`.

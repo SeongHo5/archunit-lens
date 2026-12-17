@@ -5,7 +5,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class IgnoredRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class IgnoredRules {
     @ArchIgnore
     @ArchTest
     static final ArchRule ignored_rule = classes().should().beInterfaces();

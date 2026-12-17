@@ -161,9 +161,7 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
     ) {
         val file = myFixture.findFileInTempDir("src/test/java/$path") ?: error("Missing Java fixture $path")
         myFixture.configureFromExistingVirtualFile(file)
-        val warnings = myFixture.doHighlighting().mapNotNull { info ->
-            info.description?.takeIf { it.startsWith(ArchUnitLensBundle.message("inspection.problem.message", "")) }
-        }
+        val warnings = myFixture.doHighlighting().archUnitLensWarnings().mapNotNull { it.description }
         assertEquals("$path: $warnings", expected.size, warnings.size)
         expected.forEach { fragments ->
             assertTrue("$path: $warnings must contain $fragments", warnings.any { warning -> fragments.all { warning.contains(it) } })
@@ -173,12 +171,18 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
     private fun warning(
         ruleName: String,
         vararg details: String,
-    ): List<String> = listOf(ArchUnitLensBundle.message("inspection.problem.message", ruleName)) + details
+    ): List<String> = listOf(ArchUnitLensBundle.message("inspection.problem.message", "ArchitectureRules.$ruleName")) + details
 
+    /** Every dependency in the fixtures is a field type. */
     private fun dependency(
         targetQualifiedName: String,
         forbiddenPackagePattern: String,
-    ): String = ArchUnitLensBundle.message("inspection.problem.dependency", "import", targetQualifiedName, forbiddenPackagePattern)
+    ): String = ArchUnitLensBundle.message(
+        "inspection.problem.dependency",
+        ArchUnitLensBundle.message("inspection.problem.dependency.fieldType"),
+        targetQualifiedName,
+        forbiddenPackagePattern,
+    )
 
     private fun invalidPackageIdentifier(
         methodName: String,

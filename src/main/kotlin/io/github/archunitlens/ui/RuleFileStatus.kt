@@ -9,8 +9,8 @@ import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.psi.PsiField
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethodCallExpression
-import com.intellij.psi.PsiModifier
 import com.intellij.psi.util.CachedValue
 import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
@@ -18,6 +18,7 @@ import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.util.concurrency.annotations.RequiresEdt
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.rules.ArchRuleParser
+import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.RawArgument
@@ -26,27 +27,45 @@ import io.github.archunitlens.rules.RawCallExtractor
 import io.github.archunitlens.rules.ScanExclusions
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.isInJavaSourceRoot
-import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.settings.archUnitLensSettingsFor
 
 /**
- * Evaluation status of the rule fields in one Java rule file, shared by the rule-file gutter icons and call highlights.
- *
- * It runs the source finder and parser that project discovery uses, but only on the file that contains the field, so
- * showing the status never starts a project-wide scan. Files that discovery skips (outside Java source roots, in a
- * library, or matched by a scan exclusion) show no status, and nothing is computed while the setting is off.
+ * Evaluation status of the `@ArchTest` fields and methods in one Java rule file, for the rule-file gutter icons and
+ * call highlights. Files that discovery skips (outside Java source roots, in a library, or matched by a scan
+ * exclusion) show no status, and nothing is computed while the setting is off.
  */
 internal object RuleFileStatus {
-    /** Returns the discovered rule declared by [field], or null when the field shows no rule-file status. */
+    /**
+     * Returns the rule declared by [member] as the project scan that the inspection and the Rule Overview use lists it,
+     * with the status and scope that the test classes running it give, or null when the member shows no rule-file
+     * status. It shares that scan, collecting when the cached one is not current; with the setting off it collects
+     * nothing.
+     */
     @RequiresReadLock
-    fun discoveryFor(field: PsiField): DiscoveredArchRule? {
-        val state = service<ArchUnitLensSettings>().state
-        if (!state.showRuleStatusInRuleFiles || !field.mayDeclareRule()) return null
-        val file = field.containingFile as? PsiJavaFile ?: return null
-        val virtualFile = file.virtualFile ?: return null
+    fun projectDiscoveryFor(member: PsiMember): DiscoveredArchRule? {
+        if (!member.showsRuleFileStatus()) return null
+        return member.project.service<ArchRuleProjectService>().discoveryOf(member)
+    }
+
+    /**
+     * Returns the discovered rule declared by [member], or null when the member shows no rule-file status. It runs the
+     * source finder and parser on the member's file only, so it gives the support status of the rule call chain without
+     * the scope or status that the test classes running the rule give.
+     */
+    @RequiresReadLock
+    fun discoveryFor(member: PsiMember): DiscoveredArchRule? {
+        if (!member.showsRuleFileStatus()) return null
+        return discoveriesByMember(member.containingFile as PsiJavaFile)[member]
+    }
+
+    private fun PsiMember.showsRuleFileStatus(): Boolean {
+        val state = archUnitLensSettingsFor(project)
+        if (!state.showRuleStatusInRuleFiles || !mayDeclareRule()) return false
+        val file = containingFile as? PsiJavaFile ?: return false
+        val virtualFile = file.virtualFile ?: return false
         val fileIndex = ProjectFileIndex.getInstance(file.project)
-        if (!fileIndex.isInJavaSourceRoot(virtualFile) || fileIndex.isInLibrary(virtualFile)) return null
-        if (ScanExclusions.parse(state.excludedPathFragments).exclusionReason(virtualFile, fileIndex) != null) return null
-        return discoveriesByField(file)[field]
+        if (!fileIndex.isInJavaSourceRoot(virtualFile) || fileIndex.isInLibrary(virtualFile)) return false
+        return ScanExclusions.parse(state.excludedPathFragments).exclusionReason(virtualFile, fileIndex) == null
     }
 
     /**
@@ -92,11 +111,11 @@ internal object RuleFileStatus {
         else -> false
     }
 
-    private fun discoveriesByField(file: PsiJavaFile): Map<PsiField, DiscoveredArchRule> = CachedValuesManager.getCachedValue(file, RULE_FILE_DISCOVERIES) {
+    private fun discoveriesByMember(file: PsiJavaFile): Map<PsiMember, DiscoveredArchRule> = CachedValuesManager.getCachedValue(file, RULE_FILE_DISCOVERIES) {
         val discoveries = if (ArchRuleSourceFinder.mayContainArchRuleSources(file)) {
-            ArchRuleSourceFinder.findInFile(file).mapNotNull { source ->
-                val field = source.fieldPointer.element ?: return@mapNotNull null
-                ArchRuleParser.discover(source)?.let { field to it }
+            ArchRuleSourceFinder.findInFile(file).filterNot { it.declaringClassIgnored }.mapNotNull { source ->
+                val member = source.memberPointer.element ?: return@mapNotNull null
+                ArchRuleParser.discover(source)?.let { member to it }
             }.toMap()
         } else {
             emptyMap()
@@ -109,9 +128,7 @@ internal object RuleFileStatus {
         )
     }
 
-    private fun PsiField.mayDeclareRule(): Boolean = hasModifierProperty(PsiModifier.STATIC) &&
-        hasModifierProperty(PsiModifier.FINAL) &&
-        modifierList?.annotations?.any { it.nameReferenceElement?.referenceName == ARCH_TEST_NAME } == true
+    private fun PsiMember.mayDeclareRule(): Boolean = modifierList?.annotations?.any { it.nameReferenceElement?.referenceName == ARCH_TEST_NAME } == true
 }
 
 /** Range of [this] call from its method name to its closing parenthesis, leaving out the qualifier chain. */
@@ -139,4 +156,4 @@ internal const val ARCH_UNIT_LENS_TOOL_WINDOW_ID = "ArchUnit Lens"
 
 private const val ARCH_TEST_NAME = "ArchTest"
 
-private val RULE_FILE_DISCOVERIES = Key.create<CachedValue<Map<PsiField, DiscoveredArchRule>>>("archUnitLens.ruleFileDiscoveries")
+private val RULE_FILE_DISCOVERIES = Key.create<CachedValue<Map<PsiMember, DiscoveredArchRule>>>("archUnitLens.ruleFileDiscoveries")

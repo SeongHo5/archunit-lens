@@ -7,19 +7,28 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiExpression
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiSwitchBlock
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.util.ClassUtil
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.ARCHUNIT_JAR_PROPERTY
+import io.github.archunitlens.COMPARED_ARCHUNIT_JAR_PROPERTY
 import io.github.archunitlens.RealJdkProjectDescriptor
+import io.github.archunitlens.oracleArchUnitJar
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.registerTestJdk
+import io.github.archunitlens.testing.withJarLibrary
+import io.github.archunitlens.testing.withSdk
 import java.io.File
 import java.nio.file.Path
 
@@ -31,6 +40,10 @@ import java.nio.file.Path
  * puts the same sources into an IntelliJ fixture, derives `(rule, class, violated)` facts from the inspection
  * highlights, and fails for every difference that `known-differences.txt` does not list, as well as for
  * every listed difference that no longer occurs.
+ *
+ * A warning counts for the class around it in the source. A warning on the selector of an enum `switch` counts for the
+ * synthetic switch map class of its top-level class as well, which javac compiles without a source and whose
+ * dependencies on the enum ArchUnit reports for that class ([switchMapClass]).
  */
 class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
@@ -82,24 +95,59 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     }
 
     /**
-     * Pins which javac version ArchUnit Lens agrees with for every row of the version table. Lens gives one verdict
-     * per rule and class, so the verdict is compared with the oracle verdict of each javac version.
+     * Pins which javac version ArchUnit Lens agrees with for every row of the version table. Lens reads the javac version
+     * from the module SDK (#142), so each row is evaluated once per javac version, with a module SDK that reports that
+     * version, and compared with the oracle verdict of that version.
      */
     fun testLensMatchesTheJavacVersionsListedInTheVersionTable() {
         val table = JavacMatrix.parseTable(versionTableFile.readLines())
         val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
-        val lensViolations = table.map { it.scenario }.distinct().associateWith { id ->
-            val (violations, harnessProblems) = lensVerdicts(checkNotNull(scenarios[id]) { "$id is not an oracle scenario" })
-            assertTrue("$id: $harnessProblems", harnessProblems.isEmpty())
-            violations
+        val lensViolationsByJavac = JavacMatrix.VERSIONS.associateWith { version ->
+            val jdk = registerTestJdk(testRootDisposable, "JDK $version (test)", "java version \"$version.0.1\"")
+            module.withSdk(jdk) { lensViolationsOf(table.map { it.scenario }.distinct(), scenarios) }
         }
 
-        val failures = JavacMatrix.lensMatchFailures(table, lensViolations)
+        val failures = JavacMatrix.lensMatchFailures(table, lensViolationsByJavac)
 
         println("ArchUnit Lens against the javac versions of $JAVAC_MATRIX_TABLE:\n${JavacMatrix.summary(table)}")
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
         val partiallyMatched = table.any { it.lensMatchesJavac.isNotEmpty() && it.lensMatchesJavac.size < JavacMatrix.VERSIONS.size }
         assertTrue("$JAVAC_MATRIX_TABLE must hold a row that Lens matches for some javac versions only", partiallyMatched)
+        val followed = table.any { it.isVersionDependent && it.lensMatchesJavac == JavacMatrix.VERSIONS.toSet() }
+        assertTrue("$JAVAC_MATRIX_TABLE must hold a version-dependent row that Lens matches for every javac version", followed)
+    }
+
+    /**
+     * Pins which ArchUnit release ArchUnit Lens agrees with for every row of the ArchUnit version table (#142): each row
+     * is evaluated with the JAR of the reference and of the compared release as the module's ArchUnit library.
+     */
+    fun testLensMatchesTheArchUnitVersionsListedInTheVersionTable() {
+        val table = ArchUnitVersionMatrix.parseTable(archUnitVersionTableFile.readLines())
+        val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
+        val jars = mapOf(
+            ArchUnitRelease.REFERENCE to oracleArchUnitJar(ARCHUNIT_JAR_PROPERTY),
+            ArchUnitRelease.COMPARED to oracleArchUnitJar(COMPARED_ARCHUNIT_JAR_PROPERTY),
+        )
+        val lensViolationsByRelease = ArchUnitRelease.entries.associateWith { release ->
+            module.withJarLibrary(testRootDisposable, "ArchUnit", jars.getValue(release)) {
+                lensViolationsOf(table.map { it.scenario }.distinct(), scenarios)
+            }
+        }
+
+        val failures = ArchUnitVersionMatrix.lensMatchFailures(table, lensViolationsByRelease)
+
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        val followed = table.any { it.isVersionDependent && it.lensMatches == ArchUnitRelease.entries.toSet() }
+        assertTrue("${ArchUnitVersionMatrix.VERSION_TABLE_FILE} must hold a version-dependent row that Lens matches for both releases", followed)
+    }
+
+    private fun lensViolationsOf(
+        ids: List<String>,
+        scenarios: Map<String, OracleScenario>,
+    ): Map<String, Set<RuleClass>> = ids.associateWith { id ->
+        val (violations, harnessProblems) = lensVerdicts(checkNotNull(scenarios[id]) { "$id is not an oracle scenario" })
+        assertTrue("$id: $harnessProblems", harnessProblems.isEmpty())
+        violations
     }
 
     private fun scenarioFailures(
@@ -152,29 +200,56 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     ): Set<RuleClass> {
         myFixture.configureFromExistingVirtualFile(target)
         val file = myFixture.file as PsiJavaFile
-        val ruleByMessage = scenario.rules.associateBy { ArchUnitLensBundle.message("inspection.problem.message", it) }
-        val anyRuleMessage = ArchUnitLensBundle.message("inspection.problem.message", "")
         val violations = mutableSetOf<RuleClass>()
         myFixture.doHighlighting().forEach { info ->
             val description = info.description.orEmpty()
             if (info.severity == HighlightSeverity.ERROR) {
                 harnessProblems += "${target.name} does not compile in the fixture although javac accepted it: $description"
             }
-            if (!description.startsWith(anyRuleMessage)) return@forEach
-            val rule = ruleByMessage[description.lineSequence().first()]
-            if (rule == null) {
+            val rules = violatedRuleNames(description) ?: return@forEach
+            if (rules.any { it !in scenario.rules }) {
                 harnessProblems += "${target.name}: warning of a rule outside the scenario: $description"
                 return@forEach
             }
             file.blamedClassNames(info.startOffset).forEach { className ->
                 // A type parameter is a class for PSI only, so it never has a compiled counterpart.
                 if (className !in scenario.classNames && TYPE_PARAMETER_MARKER !in className) {
-                    harnessProblems += "${target.name}: warning of $rule in $className, which javac did not compile to a class"
+                    harnessProblems += "${target.name}: warning of ${rules.joinToString()} in $className, which javac did not compile to a class"
                 }
-                violations += RuleClass(rule, className)
+                rules.forEach { rule -> violations += RuleClass(rule, className) }
+            }
+            file.switchMapClass(info.startOffset, info.endOffset, scenario)?.let { switchMap ->
+                rules.forEach { rule -> violations += RuleClass(rule, switchMap) }
             }
         }
         return violations
+    }
+
+    /**
+     * Names the synthetic switch map class of the enum `switch` whose selector a warning from [start] to [end]
+     * highlights, or null when the warning highlights no such selector or javac compiled no switch map.
+     *
+     * javac reads `ordinal()` of the selector in the class that holds the `switch`, through the array of a switch map
+     * class (`Outer$1`) that it generates once per top-level class, in the same package, and whose initializer calls
+     * `values()` and `ordinal()` of the enum. ArchUnit reports that class as an origin of its own. It has no source, so
+     * ArchUnit Lens reports its dependencies on the selector of the `switch`, together with those of the class that holds it.
+     */
+    private fun PsiJavaFile.switchMapClass(
+        start: Int,
+        end: Int,
+        scenario: OracleScenario,
+    ): String? {
+        val selector = generateSequence(findElementAt(start)) { it.parent }
+            .takeWhile { it !is PsiFile && it.textRange.startOffset >= start && it.textRange.endOffset <= end }
+            .lastOrNull() as? PsiExpression ?: return null
+        val block = selector.parent as? PsiSwitchBlock ?: return null
+        if (block.expression !== selector || selector.textRange.endOffset != end) return null
+        if ((selector.type as? PsiClassType)?.resolve()?.isEnum != true) return null
+        val topLevel = PsiTreeUtil.getTopmostParentOfType(block, PsiClass::class.java) ?: return null
+        val sourceClasses = (PsiTreeUtil.findChildrenOfType(topLevel, PsiClass::class.java) + topLevel)
+            .filterNot { it is PsiTypeParameter }
+            .mapTo(mutableSetOf()) { it.oracleName() }
+        return ArchUnitOracleComparison.switchMapClass(topLevel.oracleName(), scenario.classNames, sourceClasses)
     }
 
     /**
@@ -208,6 +283,9 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     }
 
     private fun PsiClass.oracleName(): String {
+        // ClassUtil numbers a member of a local or anonymous class like a local class (Outer$1Local$1Member).
+        val outer = containingClass
+        if (outer != null && this !is PsiTypeParameter) return "${outer.oracleName()}$$name"
         if (this !is PsiTypeParameter) return checkNotNull(ClassUtil.getBinaryClassName(this)) { "No binary name for $this" }
         val owner = owner
         val ownerName = if (owner is PsiMethod) "${owner.containingClass?.oracleName()}.${owner.name}" else (owner as PsiClass).oracleName()

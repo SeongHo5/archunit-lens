@@ -2,6 +2,7 @@ package io.github.archunitlens.ui
 
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.impl.NonBlockingReadActionImpl
+import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.roots.ModuleRootModificationUtil
 import com.intellij.openapi.roots.ProjectFileIndex
@@ -9,6 +10,8 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiDocumentManager
+import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.ui.components.JBList
 import com.intellij.util.ui.UIUtil
@@ -64,6 +67,9 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
 
             val libraryRoot = compileArchRuleLibrary()
             ModuleRootModificationUtil.addModuleLibrary(module, "archunit-stub", listOf(libraryRoot.url), emptyList())
+            // The new library is scanned and indexed asynchronously; until then the project can still be in smart
+            // mode, and a lookup by name finds nothing (issue #306). PsiTestUtil.addLibrary waits the same way.
+            IndexingTestUtil.waitUntilIndexesAreReady(project)
             refresh(panel)
 
             assertTrue(ProjectFileIndex.getInstance(project).isInLibrary(requireNotNull(libraryRoot.findFileByRelativePath("com/tngtech/archunit/lang/ArchRule.class"))))
@@ -113,6 +119,9 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
             val mismatched = overviewText(panel)
             assertEquals(0, ruleCount(panel))
             assertTrue(mismatched.contains(ArchUnitLensBundle.message("overview.empty.cause.formMismatch", 1)))
+            // Both members sit under an annotation that does not resolve, so each is counted.
+            assertTrue(mismatched.contains(ArchUnitLensBundle.message("overview.empty.cause.unresolvedAnnotation", 2)))
+            assertTrue(mismatched.contains(ArchUnitLensBundle.message("overview.scan.unresolvedAnnotation", 2)))
             assertFalse(mismatched.contains(noArchUnitLine))
             assertFalse(mismatched.contains(ArchUnitLensBundle.message("overview.empty.cause.excluded", 1, 0, 1)))
 
@@ -121,6 +130,77 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
 
             assertEquals(1, ruleCount(panel))
             assertFalse(overviewText(panel).contains(causeHeader))
+        }
+    }
+
+    fun testArchTestMethodAndInstanceFieldAreListedOnceTheAnnotationResolves() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject(
+            "src/test/java/com/example/MismatchedRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                class MismatchedRules {
+                    @ArchTest
+                    void rule_method(Object classes) {}
+
+                    @ArchTest
+                    ArchRule instance_field = classes().should().haveSimpleNameEndingWith("Rules");
+                }
+            """.trimIndent(),
+        )
+        withOverview { panel ->
+            // Without ArchUnit's @ArchTest only static final ArchRule fields are read, so neither member is listed yet.
+            assertEquals(0, ruleCount(panel))
+            assertTrue(overviewText(panel).contains(ArchUnitLensBundle.message("overview.empty.cause.formMismatch", 1)))
+            assertTrue(overviewText(panel).contains(ArchUnitLensBundle.message("overview.empty.cause.unresolvedAnnotation", 2)))
+
+            myFixture.addFileToProject(
+                "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+                "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+            )
+            refresh(panel)
+
+            assertEquals(2, ruleCount(panel))
+            assertFalse(overviewText(panel).contains(causeHeader))
+            assertFalse(overviewText(panel).contains(ArchUnitLensBundle.message("overview.scan.unresolvedAnnotation", 2)))
+        }
+    }
+
+    fun testArchIgnoredMembersAreCountedUntilTheIgnoreIsRemoved() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+        )
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchIgnore.java",
+            "package com.tngtech.archunit.junit; public @interface ArchIgnore {}",
+        )
+        val rules = myFixture.addFileToProject(
+            "src/test/java/com/example/IgnoredRules.java",
+            archRuleFile("IgnoredRules", "ignored_rule").replace("    @ArchTest\n", "    @com.tngtech.archunit.junit.ArchIgnore\n    @ArchTest\n"),
+        )
+        withOverview { panel ->
+            val ignored = overviewText(panel)
+            assertEquals(0, ruleCount(panel))
+            assertTrue(ignored.contains(causeHeader))
+            assertTrue(ignored.contains(ArchUnitLensBundle.message("overview.empty.cause.archIgnored", 1)))
+            assertTrue(ignored.contains(ArchUnitLensBundle.message("overview.scan.archIgnored", 1)))
+            assertFalse(ignored.contains(ArchUnitLensBundle.message("overview.empty.cause.unresolvedAnnotation", 1)))
+
+            // Positive control: the same rule without @ArchIgnore is listed and nothing is counted.
+            WriteCommandAction.runWriteCommandAction(project) {
+                val document = PsiDocumentManager.getInstance(project).getDocument(rules) ?: error("Expected a document for the rule file")
+                document.setText(document.text.replace("    @com.tngtech.archunit.junit.ArchIgnore\n", ""))
+                PsiDocumentManager.getInstance(project).commitDocument(document)
+            }
+            refresh(panel)
+
+            assertEquals(1, ruleCount(panel))
+            assertFalse(overviewText(panel).contains(ArchUnitLensBundle.message("overview.scan.archIgnored", 1)))
         }
     }
 

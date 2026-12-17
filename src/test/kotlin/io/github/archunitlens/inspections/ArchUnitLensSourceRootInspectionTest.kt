@@ -9,7 +9,6 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
@@ -36,7 +35,7 @@ class ArchUnitLensSourceRootInspectionTest : BasePlatformTestCase() {
             import com.tngtech.archunit.lang.ArchRule;
             import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-            class ArchitectureRules {
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                 @ArchTest
                 static final ArchRule controller_classes_should_end_with_controller =
                         classes().that().resideInAPackage("..controller..")
@@ -117,8 +116,7 @@ class ArchUnitLensSourceRootInspectionTest : BasePlatformTestCase() {
             element.accept(visitor)
             true
         }
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
-        return holder.results.count { it.descriptionTemplate.startsWith(prefix) }
+        return holder.results.count { violatedRuleNames(it.descriptionTemplate) != null }
     }
 
     private fun violatingClass(name: String): String = "package com.example.controller;\n\nclass $name {\n}\n"

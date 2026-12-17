@@ -1,7 +1,6 @@
 package io.github.archunitlens.inspections
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 
 class ClassRuleTypeParameterInspectionTest : BasePlatformTestCase() {
@@ -75,7 +74,7 @@ class ClassRuleTypeParameterInspectionTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-                class ArchitectureRules {
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
                     @ArchTest
                     static final ArchRule svc_rule =
                             classes().that().resideInAPackage("..svc..")
@@ -86,6 +85,6 @@ class ClassRuleTypeParameterInspectionTest : BasePlatformTestCase() {
     }
 
     private fun warningTargets(): List<String> = myFixture.doHighlighting()
-        .filter { it.description?.startsWith(ArchUnitLensBundle.message("inspection.problem.message", "")) == true }
+        .archUnitLensWarnings()
         .map { myFixture.file.text.substring(it.startOffset, it.endOffset) }
 }

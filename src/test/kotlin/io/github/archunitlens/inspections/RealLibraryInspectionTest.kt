@@ -13,11 +13,11 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ArchRuleSource
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.RawCallExtractor
 import io.github.archunitlens.rules.SupportStatus
@@ -179,7 +179,7 @@ class RealLibraryInspectionTest : BasePlatformTestCase() {
         assertNull(forged.liveRule)
         assertEquals(SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint("classes")), forged.descriptor.supportStatus)
 
-        val entryPoints = ArchRuleSourceFinder.findInFile(rules).associate { source ->
+        val entryPoints = ArchRuleSourceFinder.findInFile(rules).filterIsInstance<ArchRuleSource>().associate { source ->
             source.ruleName to RawCallExtractor.callsWithSource(source.initializer).first().second
         }
         assertTrue(RawCallExtractor.isArchUnitEntryPoint(entryPoints.getValue("types_are_final")))
@@ -227,12 +227,10 @@ class RealLibraryInspectionTest : BasePlatformTestCase() {
 
     /** Each warning as `rule on enclosing member or class`, sorted, keeping duplicates. */
     private fun warnings(): List<String> {
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
         val file = myFixture.file
         return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(prefix) == true }
-            .map { info ->
-                val rule = info.description!!.lineSequence().first().removePrefix(prefix)
+            .archUnitLensWarningsByRule()
+            .map { (rule, info) ->
                 val owner = PsiTreeUtil.getParentOfType(file.findElementAt(info.startOffset), PsiMember::class.java)
                 "$rule on ${owner?.name}"
             }

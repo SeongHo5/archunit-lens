@@ -1,6 +1,7 @@
 package io.github.archunitlens.inspections
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,6 +41,87 @@ class ArchUnitOracleComparisonTest {
         ).scenarios
 
         assertEquals(listOf(emptySet(), setOf("rule")), scenarios.map { it.emptyShouldRules })
+    }
+
+    @Test
+    fun parsesPackageIdentifierResults() {
+        val verdicts = ArchUnitOracleComparison.parseVerdicts(
+            listOf(
+                "a/b\trule\tcom.example.A\tfalse",
+                "package-identifier\t\"..domain..\"\taccepted",
+                "package-identifier\t\"\"\taccepted",
+                "package-identifier\t\"com.(service\"\trejected\tUnclosed group",
+            ),
+        )
+
+        assertEquals(mapOf("..domain.." to null, "" to null, "com.(service" to "Unclosed group"), verdicts.packageIdentifiers)
+        assertEquals(listOf("a/b"), verdicts.scenarios.map { it.id })
+        listOf(
+            "package-identifier\t..domain..\taccepted",
+            "package-identifier\t\"com.(service\"\trejected",
+            "package-identifier\t\"x\"\tmaybe",
+        ).forEach { line ->
+            assertThrows(line, IllegalArgumentException::class.java) { ArchUnitOracleComparison.parseVerdicts(listOf(line)) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ArchUnitOracleComparison.parseVerdicts(listOf("package-identifier\t\"x\"\taccepted", "package-identifier\t\"x\"\taccepted"))
+        }
+    }
+
+    @Test
+    fun parsesImportOptionResults() {
+        val verdicts = ArchUnitOracleComparison.parseVerdicts(
+            listOf(
+                "import-option\t\"file:/p/target/test-classes/A.class\"\tDoNotIncludeTests\tfalse",
+                "import-option\t\"file:/p/target/test-classes/A.class\"\tOnlyIncludeTests\ttrue",
+            ),
+        )
+
+        assertEquals(
+            mapOf("file:/p/target/test-classes/A.class" to mapOf("DoNotIncludeTests" to false, "OnlyIncludeTests" to true)),
+            verdicts.importOptions,
+        )
+        listOf(
+            listOf("import-option\tfile:/p/A.class\tDoNotIncludeTests\tfalse"),
+            listOf("import-option\t\"file:/p/A.class\"\t\tfalse"),
+            listOf("import-option\t\"file:/p/A.class\"\tDoNotIncludeTests\tmaybe"),
+            listOf("import-option\t\"file:/p/A.class\"\tDoNotIncludeTests\ttrue", "import-option\t\"file:/p/A.class\"\tDoNotIncludeTests\ttrue"),
+        ).forEach { lines ->
+            assertThrows(lines.toString(), IllegalArgumentException::class.java) { ArchUnitOracleComparison.parseVerdicts(lines) }
+        }
+    }
+
+    @Test
+    fun parsesGeneratedPackageIdentifierResults() {
+        val verdicts = ArchUnitOracleComparison.parseVerdicts(
+            listOf(
+                "generated-package-seed\t42",
+                "generated-package-pattern\t0\t\"..a..\"\taccepted",
+                "generated-package-match\t0\t\"x.a\"\ttrue",
+                "generated-package-match\t0\t\"\"\tfalse",
+                "generated-package-pattern\t1\t\"(\"\trejected\tUnclosed group",
+            ),
+        )
+
+        assertEquals(42L, verdicts.generatedPackageSeed)
+        assertEquals(
+            listOf(
+                GeneratedPackagePattern(0, "..a..", null, mapOf("x.a" to true, "" to false)),
+                GeneratedPackagePattern(1, "(", "Unclosed group", emptyMap()),
+            ),
+            verdicts.generatedPackagePatterns,
+        )
+        listOf(
+            listOf("generated-package-pattern\t1\t\"a\"\taccepted"),
+            listOf("generated-package-pattern\t0\ta\taccepted"),
+            listOf("generated-package-match\t0\t\"a\"\ttrue"),
+            listOf("generated-package-pattern\t0\t\"(\"\trejected\tdetail", "generated-package-match\t0\t\"a\"\ttrue"),
+            listOf("generated-package-pattern\t0\t\"a\"\taccepted", "generated-package-match\t0\t\"a\"\tmaybe"),
+            listOf("generated-package-pattern\t0\t\"a\"\taccepted", "generated-package-match\t0\t\"a\"\ttrue", "generated-package-match\t0\t\"a\"\ttrue"),
+            listOf("generated-package-seed\tx"),
+        ).forEach { lines ->
+            assertThrows(lines.toString(), IllegalArgumentException::class.java) { ArchUnitOracleComparison.parseVerdicts(lines) }
+        }
     }
 
     @Test
@@ -156,6 +238,27 @@ class ArchUnitOracleComparisonTest {
             assertThrows(lines.toString(), IllegalArgumentException::class.java) {
                 ArchUnitOracleComparison.parseKnownDifferences(lines)
             }
+        }
+    }
+
+    @Test
+    fun findsTheSwitchMapClassAsTheNumberedClassOfTheTopLevelClassWithoutSource() {
+        val compiled = setOf(
+            "com.example.Outer",
+            "com.example.Outer\$1",
+            "com.example.Outer\$2",
+            "com.example.Outer\$1Local",
+            "com.example.Outer\$Inner",
+            "com.example.Outer\$Inner\$1",
+            "com.example.Outer2",
+        )
+        val sources = setOf("com.example.Outer", "com.example.Outer\$1", "com.example.Outer\$1Local", "com.example.Outer\$Inner")
+
+        assertEquals("com.example.Outer\$2", ArchUnitOracleComparison.switchMapClass("com.example.Outer", compiled, sources))
+        // Every numbered class has a source, as without an enum switch: there is no switch map class.
+        assertNull(ArchUnitOracleComparison.switchMapClass("com.example.Outer", compiled - "com.example.Outer\$2", sources))
+        assertThrows(IllegalArgumentException::class.java) {
+            ArchUnitOracleComparison.switchMapClass("com.example.Outer", compiled + "com.example.Outer\$3", sources)
         }
     }
 

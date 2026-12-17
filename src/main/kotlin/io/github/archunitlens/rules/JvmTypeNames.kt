@@ -29,23 +29,47 @@ internal val PsiClass.jvmBinaryName: String?
         return ClassUtil.getBinaryClassName(this)
     }
 
+/**
+ * The qualified names [findClassByBinaryName] looks up for [binaryName]: the name itself, then every prefix that ends
+ * before a `$` of the simple name.
+ */
+internal fun binaryNameLookups(binaryName: String): List<String> {
+    val names = mutableListOf(binaryName)
+    var separator = binaryName.indexOf('$', binaryName.lastIndexOf('.') + 2)
+    while (separator >= 0) {
+        names += binaryName.substring(0, separator)
+        separator = binaryName.indexOf('$', separator + 1)
+    }
+    return names
+}
+
 /** Finds the class whose JVM binary name is exactly [binaryName], so a dotted nested name finds nothing. */
 internal fun findClassByBinaryName(
     project: Project,
     binaryName: String,
     scope: GlobalSearchScope,
+): PsiClass? = findClassByBinaryName(binaryName) { name -> JavaPsiFacade.getInstance(project).findClass(name, scope)?.let(::listOf).orEmpty() }
+
+/** Finds the class [ref] stands for: the class with its binary name that is declared in its file. */
+internal fun findClassByRef(
+    project: Project,
+    ref: ClassRef,
+    scope: GlobalSearchScope,
+): PsiClass? = findClassByBinaryName(ref.binaryName) { name ->
+    JavaPsiFacade.getInstance(project).findClasses(name, scope).filter { ClassRef.of(it)?.fileUrl == ref.fileUrl }
+}
+
+private fun findClassByBinaryName(
+    binaryName: String,
+    findClasses: (String) -> List<PsiClass>,
 ): PsiClass? {
-    val facade = JavaPsiFacade.getInstance(project)
-    facade.findClass(binaryName, scope)?.takeIf { it.jvmBinaryName == binaryName }?.let { return it }
+    findClasses(binaryName).firstOrNull { it.jvmBinaryName == binaryName }?.let { return it }
 
     // A dollar can belong to a legal identifier. Follow only declared member classes, never javac's
     // numbered local/anonymous classes (ClassUtil.findPsiClass parses their suffix as an Int).
     val candidates = ArrayDeque<PsiClass>()
-    var separator = binaryName.indexOf('$', binaryName.lastIndexOf('.') + 2)
-    while (separator >= 0) {
-        val prefix = binaryName.substring(0, separator)
-        facade.findClass(prefix, scope)?.takeIf { it.jvmBinaryName == prefix }?.let(candidates::addLast)
-        separator = binaryName.indexOf('$', separator + 1)
+    binaryNameLookups(binaryName).drop(1).forEach { prefix ->
+        findClasses(prefix).filter { it.jvmBinaryName == prefix }.forEach(candidates::addLast)
     }
     while (candidates.isNotEmpty()) {
         for (nested in candidates.removeFirst().innerClasses) {

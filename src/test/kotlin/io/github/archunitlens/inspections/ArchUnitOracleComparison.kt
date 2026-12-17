@@ -25,11 +25,34 @@ internal data class OracleScenario(
 /**
  * Parsed output of the `generateArchUnitOracleVerdicts` Gradle task.
  *
- * [toolchain] names the ArchUnit and javac versions that produced the verdicts.
+ * [toolchain] names the ArchUnit and javac versions that produced the verdicts. [skippedScenarios] names the
+ * scenarios that need a newer javac than the one that produced them, so they have no verdicts.
+ * [packageIdentifiers] maps every identifier of `package-identifiers.txt`, in file order, to null when
+ * ArchUnit's `PackageMatcher.of` accepts it and to the exception detail when it throws.
+ * [generatedPackagePatterns] are the identifiers that the oracle generates from [generatedPackageSeed], in index
+ * order, with ArchUnit's results. [importOptions] maps every class file location of `import-option-locations.txt`, in
+ * file order, to what each built-in `ImportOption` class, by simple name, decides for it.
  */
 internal data class OracleVerdicts(
     val toolchain: String,
     val scenarios: List<OracleScenario>,
+    val skippedScenarios: Set<String> = emptySet(),
+    val packageIdentifiers: Map<String, String?> = emptyMap(),
+    val generatedPackageSeed: Long? = null,
+    val generatedPackagePatterns: List<GeneratedPackagePattern> = emptyList(),
+    val importOptions: Map<String, Map<String, Boolean>> = emptyMap(),
+)
+
+/**
+ * A package identifier that the oracle generated as case [index], with ArchUnit's results: [rejection] is the
+ * exception detail of `PackageMatcher.of`, or null when it accepts [identifier], and [matches] maps each generated
+ * package name to the result of `PackageMatcher.matches`. A rejected identifier has no package names.
+ */
+internal data class GeneratedPackagePattern(
+    val index: Int,
+    val identifier: String,
+    val rejection: String?,
+    val matches: Map<String, Boolean>,
 )
 
 /** Direction in which an ArchUnit Lens verdict differs from the ArchUnit verdict. */
@@ -70,14 +93,79 @@ internal object ArchUnitOracleComparison {
     private const val COMMENT_PREFIX = "#"
     private const val TOOLCHAIN_PREFIX = "# archunit="
     private const val EMPTY_SHOULD_MARKER = "empty-should"
+    private const val REQUIRES_JAVAC_MARKER = "requires-javac"
+    private const val PACKAGE_IDENTIFIER_MARKER = "package-identifier"
+    private const val GENERATED_PACKAGE_SEED_MARKER = "generated-package-seed"
+    private const val GENERATED_PACKAGE_PATTERN_MARKER = "generated-package-pattern"
+    private const val GENERATED_PACKAGE_MATCH_MARKER = "generated-package-match"
+    private const val IMPORT_OPTION_MARKER = "import-option"
 
     fun parseVerdicts(lines: List<String>): OracleVerdicts {
         val verdictsByScenario = linkedMapOf<String, MutableMap<RuleClass, Boolean>>()
         val emptyShouldRules = mutableMapOf<String, MutableSet<String>>()
+        val skippedScenarios = sortedSetOf<String>()
+        val packageIdentifiers = linkedMapOf<String, String?>()
+        var generatedSeed: Long? = null
+        val generatedPatterns = mutableListOf<GeneratedPackagePattern>()
+        val generatedMatches = mutableMapOf<Int, MutableMap<String, Boolean>>()
+        val importOptions = linkedMapOf<String, MutableMap<String, Boolean>>()
         lines.filterNot { it.isBlank() || it.startsWith(COMMENT_PREFIX) }.forEach { line ->
             val fields = line.split('\t')
+            when (fields[0]) {
+                IMPORT_OPTION_MARKER -> {
+                    require(fields.size == 4 && fields[1].isQuoted() && fields[2].isNotEmpty() && fields[3] in setOf("true", "false")) {
+                        "Malformed oracle import option line: $line"
+                    }
+                    val previous = importOptions.getOrPut(fields[1].unquoted(), ::linkedMapOf).put(fields[2], fields[3].toBoolean())
+                    require(previous == null) { "Duplicate oracle import option line: $line" }
+                    return@forEach
+                }
+                GENERATED_PACKAGE_SEED_MARKER -> {
+                    require(fields.size == 2 && generatedSeed == null) { "Malformed or repeated oracle seed line: $line" }
+                    generatedSeed = requireNotNull(fields[1].toLongOrNull()) { "Malformed oracle seed line: $line" }
+                    return@forEach
+                }
+                GENERATED_PACKAGE_PATTERN_MARKER -> {
+                    val accepted = fields.size == 4 && fields[3] == "accepted"
+                    val rejected = fields.size == 5 && fields[3] == "rejected" && fields[4].isNotEmpty()
+                    require(fields[1].toIntOrNull() == generatedPatterns.size && fields[2].isQuoted() && (accepted || rejected)) {
+                        "Malformed or out-of-order generated package identifier line: $line"
+                    }
+                    generatedPatterns += GeneratedPackagePattern(
+                        index = generatedPatterns.size,
+                        identifier = fields[2].unquoted(),
+                        rejection = if (rejected) fields[4] else null,
+                        matches = generatedMatches.getOrPut(generatedPatterns.size, ::linkedMapOf),
+                    )
+                    return@forEach
+                }
+                GENERATED_PACKAGE_MATCH_MARKER -> {
+                    val pattern = fields.getOrNull(1)?.toIntOrNull()?.let(generatedPatterns::getOrNull)
+                    require(fields.size == 4 && pattern != null && pattern.rejection == null && fields[2].isQuoted() && fields[3] in setOf("true", "false")) {
+                        "Malformed generated package match line: $line"
+                    }
+                    val previous = generatedMatches.getValue(pattern.index).put(fields[2].unquoted(), fields[3].toBoolean())
+                    require(previous == null) { "Duplicate generated package match line: $line" }
+                    return@forEach
+                }
+            }
             if (fields.size == 3 && fields[0] == EMPTY_SHOULD_MARKER) {
                 emptyShouldRules.getOrPut(fields[1], ::mutableSetOf) += fields[2]
+                return@forEach
+            }
+            if (fields.size == 3 && fields[0] == REQUIRES_JAVAC_MARKER) {
+                skippedScenarios += fields[1]
+                return@forEach
+            }
+            if (fields[0] == PACKAGE_IDENTIFIER_MARKER) {
+                val accepted = fields.size == 3 && fields[2] == "accepted"
+                val rejected = fields.size == 4 && fields[2] == "rejected" && fields[3].isNotEmpty()
+                require(fields[1].length >= 2 && fields[1].startsWith('"') && fields[1].endsWith('"') && (accepted || rejected)) {
+                    "Malformed oracle package identifier line: $line"
+                }
+                val identifier = fields[1].substring(1, fields[1].length - 1)
+                require(identifier !in packageIdentifiers) { "Duplicate oracle package identifier line: $line" }
+                packageIdentifiers[identifier] = if (rejected) fields[3] else null
                 return@forEach
             }
             require(fields.size == 4 && fields[3] in setOf("true", "false")) { "Malformed oracle verdict line: $line" }
@@ -88,8 +176,17 @@ internal object ArchUnitOracleComparison {
         return OracleVerdicts(
             toolchain = lines.firstOrNull { it.startsWith(TOOLCHAIN_PREFIX) }?.removePrefix("# ") ?: "unknown toolchain",
             scenarios = verdictsByScenario.map { (id, verdicts) -> OracleScenario(id, verdicts, emptyShouldRules[id].orEmpty()) },
+            skippedScenarios = skippedScenarios,
+            packageIdentifiers = packageIdentifiers,
+            generatedPackageSeed = generatedSeed,
+            generatedPackagePatterns = generatedPatterns,
+            importOptions = importOptions,
         )
     }
+
+    private fun String.isQuoted(): Boolean = length >= 2 && startsWith('"') && endsWith('"')
+
+    private fun String.unquoted(): String = substring(1, length - 1)
 
     fun parseKnownDifferences(lines: List<String>): List<KnownOracleDifference> {
         val known = lines.withIndex()
@@ -145,6 +242,25 @@ internal object ArchUnitOracleComparison {
                 "    ${difference.toEntry()}"
         }
         return unlisted + stale
+    }
+
+    /**
+     * Returns the synthetic switch map class that javac compiled for the top-level class [topLevelClass]: the class of
+     * [compiledClasses] named `<topLevelClass>$<number>` that none of the [sourceClasses] of the same top-level class
+     * stands for, or null when javac compiled none. javac generates at most one such class per top-level class
+     * (`Lower.outerCacheClass`) and numbers it after the anonymous classes of the top-level class.
+     */
+    fun switchMapClass(
+        topLevelClass: String,
+        compiledClasses: Set<String>,
+        sourceClasses: Set<String>,
+    ): String? {
+        val prefix = "$topLevelClass$"
+        val candidates = compiledClasses.filter { name ->
+            name.startsWith(prefix) && name.length > prefix.length && name.substring(prefix.length).all(Char::isDigit) && name !in sourceClasses
+        }
+        require(candidates.size <= 1) { "javac compiled more than one class without source for $topLevelClass: $candidates" }
+        return candidates.singleOrNull()
     }
 
     /** Returns the entries of [known] that name a scenario outside [scenarioIds]. */

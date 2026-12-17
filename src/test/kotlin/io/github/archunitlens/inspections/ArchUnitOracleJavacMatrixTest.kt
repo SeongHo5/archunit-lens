@@ -1,5 +1,6 @@
 package io.github.archunitlens.inspections
 
+import io.github.archunitlens.rules.VersionBehaviorTable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,6 +39,15 @@ class ArchUnitOracleJavacMatrixTest {
 
         assertEquals("Runnable.toString() is owned by java.lang.Object only before javac 18", mapOf(17 to true, 21 to false, 25 to false), onObject)
         assertEquals("Runnable.toString() is owned by java.lang.Runnable since javac 18", mapOf(17 to false, 21 to true, 25 to true), onRunnable)
+    }
+
+    @Test
+    fun versionTableKnowsTheJavacVersionsOfTheMatrix() {
+        val onRunnable = verdictsByJavacOf("codeAccessOwner/objectMethodOnInterfaceReceiver", "no_Runnable_toString", RECEIVER_CLASS)
+        val fromTable = JavacMatrix.VERSIONS.associateWith { VersionBehaviorTable.JavacBehavior.INTERFACE_OWNS_OBJECT_METHOD.isPresentIn(it) }
+
+        assertEquals(JavacMatrix.VERSIONS.max(), VersionBehaviorTable.NEWEST_KNOWN_JAVAC)
+        assertEquals("VersionBehaviorTable agrees with the oracle on the owner of Runnable.toString()", onRunnable, fromTable)
     }
 
     @Test

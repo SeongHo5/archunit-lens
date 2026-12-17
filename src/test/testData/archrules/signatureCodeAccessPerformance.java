@@ -3,7 +3,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-class SignatureCodeAccessPerformanceRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class SignatureCodeAccessPerformanceRules {
     @ArchTest
     static final ArchRule no_system_out = noClasses().should()
             .accessField(java.lang.System.class, "out");

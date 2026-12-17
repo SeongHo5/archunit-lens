@@ -6,13 +6,18 @@ import io.github.archunitlens.assertSamplesCoverSealedLeaves
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ClassModifier
+import io.github.archunitlens.rules.ClassPosition
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleDescriptor
+import io.github.archunitlens.rules.RuleId
+import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.unresolvedSourcePointer
 
@@ -33,6 +38,7 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             SubjectKind.Methods,
             SubjectKind.CustomTransformer("custom description"),
             SubjectKind.CustomTransformer(null),
+            SubjectKind.NotDetermined,
         )
         assertSamplesCoverSealedLeaves(SubjectKind::class.java, subjects)
 
@@ -49,7 +55,7 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             UnsupportedReason.UnsupportedArgument("method", 0, "kind"),
             UnsupportedReason.UnresolvedSymbol("method", "symbol"),
             UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
-        )
+        ) + UnsupportedDeclarationShape.entries.map(UnsupportedReason::UnsupportedDeclaration)
         assertSamplesCoverSealedLeaves(UnsupportedReason::class.java, reasons)
 
         assertDistinctDisplayedLines(reasons, "status") { descriptor(supportStatus = SupportStatus.Unsupported(it)) }
@@ -81,9 +87,60 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             PredicateExpr.AreAssignableTo("com.example.A", true),
             PredicateExpr.Implement("com.example.A", true),
             PredicateExpr.ResideInPackages(listOf("..p..")),
+            PredicateExpr.ResideOutsideOfPackages(listOf("..p..", "com.(*)")),
             PredicateExpr.HaveSimpleNameEndingWith("Suffix"),
             PredicateExpr.HaveSimpleNameNotEndingWith("Suffix"),
+            PredicateExpr.HaveSimpleName("Name", true),
+            PredicateExpr.HaveSimpleName("Name", false),
+            PredicateExpr.HaveSimpleNameStartingWith("Prefix", true),
+            PredicateExpr.HaveSimpleNameStartingWith("Prefix", false),
+            PredicateExpr.HaveSimpleNameContaining("Infix", true),
+            PredicateExpr.HaveSimpleNameContaining("Infix", false),
+            PredicateExpr.HaveFullyQualifiedName("a.B", true),
+            PredicateExpr.HaveFullyQualifiedName("a.B", false),
+            PredicateExpr.HaveNameMatching(".*B", true),
+            PredicateExpr.HaveNameMatching(".*B", false),
+            PredicateExpr.HavePosition(ClassPosition.TOP_LEVEL, true),
+            PredicateExpr.HavePosition(ClassPosition.TOP_LEVEL, false),
+            PredicateExpr.HavePosition(ClassPosition.NESTED, true),
+            PredicateExpr.HavePosition(ClassPosition.NESTED, false),
+            PredicateExpr.HavePosition(ClassPosition.MEMBER, true),
+            PredicateExpr.HavePosition(ClassPosition.MEMBER, false),
+            PredicateExpr.HavePosition(ClassPosition.INNER, true),
+            PredicateExpr.HavePosition(ClassPosition.INNER, false),
+            PredicateExpr.HavePosition(ClassPosition.ANONYMOUS, true),
+            PredicateExpr.HavePosition(ClassPosition.ANONYMOUS, false),
+            PredicateExpr.HavePosition(ClassPosition.LOCAL, true),
+            PredicateExpr.HavePosition(ClassPosition.LOCAL, false),
+            PredicateExpr.HaveVisibility(ClassVisibility.PUBLIC, true),
+            PredicateExpr.HaveVisibility(ClassVisibility.PUBLIC, false),
+            PredicateExpr.HaveVisibility(ClassVisibility.PROTECTED, true),
+            PredicateExpr.HaveVisibility(ClassVisibility.PROTECTED, false),
+            PredicateExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, true),
+            PredicateExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, false),
+            PredicateExpr.HaveVisibility(ClassVisibility.PRIVATE, true),
+            PredicateExpr.HaveVisibility(ClassVisibility.PRIVATE, false),
+            PredicateExpr.HaveModifier(ClassModifier.PUBLIC, true),
+            PredicateExpr.HaveModifier(ClassModifier.PUBLIC, false),
+            PredicateExpr.HaveModifier(ClassModifier.PROTECTED, true),
+            PredicateExpr.HaveModifier(ClassModifier.PROTECTED, false),
+            PredicateExpr.HaveModifier(ClassModifier.PRIVATE, true),
+            PredicateExpr.HaveModifier(ClassModifier.PRIVATE, false),
+            PredicateExpr.HaveModifier(ClassModifier.STATIC, true),
+            PredicateExpr.HaveModifier(ClassModifier.STATIC, false),
+            PredicateExpr.HaveModifier(ClassModifier.FINAL, true),
+            PredicateExpr.HaveModifier(ClassModifier.FINAL, false),
+            PredicateExpr.HaveModifier(ClassModifier.ABSTRACT, true),
+            PredicateExpr.HaveModifier(ClassModifier.ABSTRACT, false),
+            PredicateExpr.HaveModifier(ClassModifier.SYNTHETIC, true),
+            PredicateExpr.HaveModifier(ClassModifier.SYNTHETIC, false),
             PredicateExpr.AreInterfaces(true),
+            PredicateExpr.AreAnnotations(true),
+            PredicateExpr.AreAnnotations(false),
+            PredicateExpr.AreAssignableTo("com.example.A", false),
+            PredicateExpr.AreAssignableFrom("com.example.A", true),
+            PredicateExpr.AreAssignableFrom("com.example.A", false),
+            PredicateExpr.Implement("com.example.A", false),
             PredicateExpr.AreEnums(true),
             PredicateExpr.AreRecords(true),
             PredicateExpr.And(leaf, PredicateExpr.All),
@@ -100,13 +157,49 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             leaf,
             ConditionExpr.BeAnnotatedWith("com.example.A", true),
             ConditionExpr.ResideInPackages(listOf("..p..")),
+            ConditionExpr.ResideOutsideOfPackages(listOf("..p..", "com.(*)")),
             ConditionExpr.HaveSimpleNameEndingWith("Suffix", true),
+            ConditionExpr.HaveSimpleName("Name", true),
+            ConditionExpr.HaveSimpleName("Name", false),
+            ConditionExpr.HaveSimpleNameStartingWith("Prefix", true),
+            ConditionExpr.HaveSimpleNameStartingWith("Prefix", false),
+            ConditionExpr.HaveSimpleNameContaining("Infix", true),
+            ConditionExpr.HaveSimpleNameContaining("Infix", false),
+            ConditionExpr.HaveFullyQualifiedName("a.B", true),
+            ConditionExpr.HaveFullyQualifiedName("a.B", false),
+            ConditionExpr.HaveNameMatching(".*B", true),
+            ConditionExpr.HaveNameMatching(".*B", false),
+            ConditionExpr.HavePosition(ClassPosition.TOP_LEVEL, true),
+            ConditionExpr.HavePosition(ClassPosition.TOP_LEVEL, false),
+            ConditionExpr.HavePosition(ClassPosition.NESTED, true),
+            ConditionExpr.HavePosition(ClassPosition.NESTED, false),
+            ConditionExpr.HavePosition(ClassPosition.MEMBER, true),
+            ConditionExpr.HavePosition(ClassPosition.MEMBER, false),
+            ConditionExpr.HavePosition(ClassPosition.INNER, true),
+            ConditionExpr.HavePosition(ClassPosition.INNER, false),
+            ConditionExpr.HavePosition(ClassPosition.ANONYMOUS, true),
+            ConditionExpr.HavePosition(ClassPosition.ANONYMOUS, false),
+            ConditionExpr.HavePosition(ClassPosition.LOCAL, true),
+            ConditionExpr.HavePosition(ClassPosition.LOCAL, false),
+            ConditionExpr.HaveVisibility(ClassVisibility.PUBLIC, true),
+            ConditionExpr.HaveVisibility(ClassVisibility.PUBLIC, false),
+            ConditionExpr.HaveVisibility(ClassVisibility.PROTECTED, true),
+            ConditionExpr.HaveVisibility(ClassVisibility.PROTECTED, false),
+            ConditionExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, true),
+            ConditionExpr.HaveVisibility(ClassVisibility.PACKAGE_PRIVATE, false),
+            ConditionExpr.HaveVisibility(ClassVisibility.PRIVATE, true),
+            ConditionExpr.HaveVisibility(ClassVisibility.PRIVATE, false),
             ConditionExpr.BeInterfaces(true),
             ConditionExpr.BeEnums(true),
             ConditionExpr.BeRecords(true),
             ConditionExpr.HaveModifier(ClassModifier.FINAL, true),
             ConditionExpr.BeMetaAnnotatedWith("com.example.A", true),
-            ConditionExpr.BeAssignableTo("com.example.A"),
+            ConditionExpr.BeAssignableTo("com.example.A", required = true),
+            ConditionExpr.BeAssignableTo("com.example.A", required = false),
+            ConditionExpr.BeAssignableFrom("com.example.A", true),
+            ConditionExpr.BeAssignableFrom("com.example.A", false),
+            ConditionExpr.Implement("com.example.A", true),
+            ConditionExpr.Implement("com.example.A", false),
             ConditionExpr.AccessField("com.example.A", "field"),
             ConditionExpr.CallMethod("com.example.A", "method", listOf("java.lang.String")),
             ConditionExpr.CallConstructor("com.example.A", listOf("java.lang.String")),
@@ -136,7 +229,7 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
 
     private fun renderedLine(descriptor: RuleDescriptor, labelKey: String): String {
         val output = ArchUnitLensRuleOverviewFormatter.render(
-            discoveries = listOf(RuleOverviewItem(DiscoveredArchRule("rule", descriptor, liveRule = null), "Rules.java")),
+            discoveries = listOf(RuleOverviewItem(DiscoveredArchRule(RuleId(null, RuleMemberKind.FIELD, "rule"), descriptor, liveRule = null), "Rules.java")),
             metrics = ArchRuleScanMetrics(),
         )
         val labelPrefix = ArchUnitLensBundle.message("overview.$labelKey", "").trim()

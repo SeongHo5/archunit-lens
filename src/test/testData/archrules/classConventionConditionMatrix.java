@@ -3,7 +3,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
-class ArchitectureRules {
+@com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     @ArchTest static final ArchRule case1 = classes().that().resideInAPackage("..case1..").and().haveSimpleNameNotEndingWith("Never").should().beAnnotatedWith("com.example.Required");
     @ArchTest static final ArchRule case2 = classes().that().resideInAPackage("..case2..").and().haveSimpleNameNotEndingWith("Never").should().notBeAnnotatedWith("com.example.Forbidden");
     @ArchTest static final ArchRule case3 = classes().that().resideInAPackage("..case3..").and().haveSimpleNameNotEndingWith("Never").should().resideInAPackage("..required..");

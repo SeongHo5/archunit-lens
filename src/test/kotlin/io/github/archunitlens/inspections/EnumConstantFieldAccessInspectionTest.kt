@@ -5,7 +5,6 @@ import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
@@ -58,16 +57,13 @@ class EnumConstantFieldAccessInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("counter", "counter"), names.filter { it == "counter" })
     }
 
-    private fun warnings(): List<Pair<Int, String>> {
-        val prefix = ArchUnitLensBundle.message("inspection.problem.message", "")
-        return myFixture.doHighlighting()
-            .filter { it.description?.startsWith(prefix) == true }
-            .sortedBy { it.startOffset }
-            .map {
-                myFixture.editor.document.getLineNumber(it.startOffset) to
-                    myFixture.file.text.substring(it.startOffset, it.endOffset)
-            }
-    }
+    private fun warnings(): List<Pair<Int, String>> = myFixture.doHighlighting()
+        .archUnitLensWarnings()
+        .sortedBy { it.startOffset }
+        .map {
+            myFixture.editor.document.getLineNumber(it.startOffset) to
+                myFixture.file.text.substring(it.startOffset, it.endOffset)
+        }
 
     private fun lineOf(snippet: String): Int = myFixture.editor.document.getLineNumber(myFixture.file.text.indexOf(snippet))
 
