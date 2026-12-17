@@ -264,11 +264,19 @@ internal fun ExecutionPath.importsFile(
     file: FileContext,
     classpaths: ModuleClasspaths,
 ): Boolean {
-    val pathModule = module ?: return false
-    val root = file.sourceRootUrl ?: return false
-    if (!scope.includes(file.packageName) || !classpaths.contains(pathModule, root)) return false
+    if (!scope.includes(file.packageName) || !holdsOnClasspath(file, classpaths)) return false
     val importOptions = (scope as? AnalyzeScope.Packages)?.importOptions.orEmpty()
     return importOptions.isEmpty() || file.isIncludedBy(importOptions, classpaths.layoutOf(runnableFileUrl), baseline.archUnit)
+}
+
+/** Whether the source root of [file] is on the classpath of this path's module, whatever the path's scope imports. */
+internal fun ExecutionPath.holdsOnClasspath(
+    file: FileContext,
+    classpaths: ModuleClasspaths,
+): Boolean {
+    val pathModule = module ?: return false
+    val root = file.sourceRootUrl ?: return false
+    return classpaths.contains(pathModule, root)
 }
 
 /**
@@ -277,12 +285,22 @@ internal fun ExecutionPath.importsFile(
  *
  * ArchUnit evaluates a rule once per execution path, on the classes that path imports. A verdict that depends on a
  * second imported class therefore needs one path that imports both files; the union of a rule's package scopes may
- * come from different test classes. The module side of this check cannot decide a verdict yet: `areAssignableFrom`
- * looks the named subclass up from the module of the checked class, so a subclass it finds lies in that module and is
- * on every classpath that holds the checked class ([#333](https://github.com/SeongHo5/archunit-lens/issues/333)).
+ * come from different test classes, and the classpaths of their modules may differ. A subclass that the module of the
+ * checked class does not see can still lie on the classpath of a path that imports the checked class
+ * ([#333](https://github.com/SeongHo5/archunit-lens/issues/333)), which [includesAlone] answers.
  */
 fun interface ImportedClasses {
     fun includes(aClass: PsiClass): Boolean
+
+    /**
+     * Whether one path that imports the inspected file imports [aClass] too, while its classpath holds no other class of
+     * [namesakes], the classes of the same binary name, so that the class the path loads by that name is [aClass].
+     * `false` when that cannot be proven, as without execution paths.
+     */
+    fun includesAlone(
+        aClass: PsiClass,
+        namesakes: Collection<PsiClass>,
+    ): Boolean = false
 
     companion object {
         /** By package alone: a class whose package [scope] includes. */
