@@ -13,7 +13,6 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import com.intellij.ui.components.JBList
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
@@ -22,12 +21,8 @@ import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import org.jetbrains.org.objectweb.asm.ClassWriter
 import org.jetbrains.org.objectweb.asm.Opcodes
-import java.awt.Component
-import java.awt.Container
 import java.io.File
-import javax.swing.JButton
 import javax.swing.JPanel
-import javax.swing.JTextArea
 
 /**
  * Pins the causes that the empty Rule Overview names for a project in which discovery finds no rule.
@@ -50,7 +45,7 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
             assertTrue(withoutArchUnit.contains(causeHeader))
             assertTrue(withoutArchUnit.contains(noArchUnitLine))
             // The empty-state text above says why there is nothing to count, so the header stays hidden.
-            assertFalse(descendants(panel).filterIsInstance<JPanel>().single { it.name == RULE_OVERVIEW_SUMMARY_NAME }.isVisible)
+            assertFalse(overviewDescendants(panel).filterIsInstance<JPanel>().single { it.name == RULE_OVERVIEW_SUMMARY_NAME }.isVisible)
 
             myFixture.addArchUnitEntryPointDeclarations()
             refresh(panel)
@@ -260,9 +255,7 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
         """.trimIndent()
 
     private fun refresh(panel: JPanel) {
-        descendants(panel).filterIsInstance<JButton>().single {
-            it.text == ArchUnitLensBundle.message("toolwindow.refresh")
-        }.doClick()
+        refreshOverview(panel)
         awaitRefresh()
     }
 
@@ -271,12 +264,9 @@ class ArchUnitLensOverviewEmptyStateTest : BasePlatformTestCase() {
         UIUtil.dispatchAllInvocationEvents()
     }
 
-    private fun overviewText(panel: JPanel): String = descendants(panel).filterIsInstance<JTextArea>().single().text
+    private fun overviewText(panel: JPanel): String = overviewDetailsText(panel)
 
-    private fun ruleCount(panel: JPanel): Int = descendants(panel).filterIsInstance<JBList<*>>().single().model.size
-
-    private fun descendants(component: Component): List<Component> = listOf(component) +
-        if (component is Container) component.components.flatMap(::descendants) else emptyList()
+    private fun ruleCount(panel: JPanel): Int = overviewRuleCount(panel)
 }
 
 private const val ARCH_RULE_INTERNAL_NAME = "com/tngtech/archunit/lang/ArchRule"
