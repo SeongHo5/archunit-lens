@@ -56,7 +56,8 @@ import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
  *   reported element. Only elements that a rule reports are walked, each condition is evaluated once per pass, and
  *   more dependency rules add none.
  * - `annotationResolves` (`countMethodAnnotationWork`): resolutions of the annotation types written on the methods of
- *   one file during one inspection pass, the first step of every annotation fact of a method.
+ *   one file during one inspection pass, the first step of every annotation fact of a method. Each annotation is
+ *   resolved once per pass, however many member rules read it and however many of them report it.
  *
  * A low reparse count is only correct if reuse was safe, so after each re-collection the tests also compare the cached
  * discoveries with those of a freshly constructed service (`assertCachedDiscoveriesMatchFreshCollection`).
@@ -632,7 +633,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
 
     private class HierarchyWork(var problems: Int = 0, var inheritorChecks: Int = 0, var hierarchyWalks: Int = 0)
 
-    fun testMethodMetaAnnotationRulesResolveTheAnnotationsOfAMethodPerRuleAndAgainForTheWarning() {
+    fun testMethodMetaAnnotationRulesResolveTheAnnotationsOfAMethodOncePerVisitor() {
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
         myFixture.addFileToProject(
@@ -659,9 +660,9 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         // Every rule reports each @Legacy method; the rules share one warning on the annotation.
         assertEquals(violating, oneRule.problems)
         assertEquals(3 * violating, threeRules.problems)
-        // The condition resolves each annotation once per rule, and the warning of each rule resolves it again.
-        assertEquals(2 * violating, oneRule.annotationResolves)
-        assertEquals(6 * violating, threeRules.annotationResolves)
+        // The conditions of every rule and their warnings share the annotations of a method, resolved once per visitor.
+        assertEquals(violating, oneRule.annotationResolves)
+        assertEquals(violating, threeRules.annotationResolves)
     }
 
     private fun addMethodMetaAnnotationRules(className: String, names: List<String>) {

@@ -56,7 +56,7 @@ import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
 import io.github.archunitlens.rules.evaluator.ConstantConditionBranches
-import io.github.archunitlens.rules.evaluator.DeclarationAnnotationFacts
+import io.github.archunitlens.rules.evaluator.DeclarationAnnotationCache
 import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.DependencyEvidence
 import io.github.archunitlens.rules.evaluator.DependencyEvidenceCollector
@@ -146,6 +146,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val memberClassPredicateCache = ClassPredicateEvaluationCache { aClass, classPackageName, predicate ->
             ClassSubjectEvaluator.matchesPredicate(aClass, classPackageName, predicate, hierarchySession)
         }
+        // The member rules and the warnings of one declaration resolve its annotations once (#328).
+        val declarationAnnotations = DeclarationAnnotationCache()
 
         return object : JavaElementVisitor() {
             override fun visitReferenceExpression(expression: PsiReferenceExpression) {
@@ -339,9 +341,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 }
                 implicitMembers.forEach { implicit ->
                     memberConventionRules
-                        .filter { MemberSubjectEvaluator.matches(it, implicit.member, packageName, memberClassPredicateCache::evaluate) }
+                        .filter { MemberSubjectEvaluator.matches(it, implicit.member, packageName, memberClassPredicateCache::evaluate, declarationAnnotations) }
                         .forEach { rule ->
-                            MemberSubjectEvaluator.violations(rule, implicit.member).forEach { detail ->
+                            MemberSubjectEvaluator.violations(rule, implicit.member, declarationAnnotations).forEach { detail ->
                                 reportUndeclared(
                                     implicit.anchor,
                                     ArchUnitViolation.MemberConvention(rule, detail),
@@ -363,8 +365,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 detail: ClassConditionViolation,
             ) {
                 val offending = when (detail) {
-                    is ClassConditionViolation.ForbiddenAnnotation -> offendingAnnotations(aClass, detail.qualifiedName, metaAnnotated = false)
-                    is ClassConditionViolation.ForbiddenMetaAnnotation -> offendingAnnotations(aClass, detail.qualifiedName, metaAnnotated = true)
+                    is ClassConditionViolation.ForbiddenAnnotation -> offendingAnnotations(aClass, detail.qualifiedName, metaAnnotated = false, declarationAnnotations)
+                    is ClassConditionViolation.ForbiddenMetaAnnotation -> offendingAnnotations(aClass, detail.qualifiedName, metaAnnotated = true, declarationAnnotations)
                     else -> emptyList()
                 }
                 if (offending.isEmpty()) {
@@ -399,9 +401,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         condition is MemberConditionExpr.BeAnnotatedWith &&
                         condition.required &&
                         detail is MemberConditionViolation.ForbiddenCondition ->
-                        offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated)
+                        offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated, declarationAnnotations)
                     detail is MemberConditionViolation.ForbiddenMetaAnnotation ->
-                        offendingAnnotations(member, detail.qualifiedName, metaAnnotated = true)
+                        offendingAnnotations(member, detail.qualifiedName, metaAnnotated = true, declarationAnnotations)
                     else -> emptyList()
                 }
                 if (offending.isEmpty()) {
@@ -434,10 +436,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                                 method,
                                 packageName,
                                 memberClassPredicateCache::evaluate,
+                                declarationAnnotations,
                             )
                         }
                         .forEach { rule ->
-                            MemberSubjectEvaluator.violations(rule, method).forEach { detail ->
+                            MemberSubjectEvaluator.violations(rule, method, declarationAnnotations).forEach { detail ->
                                 reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
                             }
                         }
@@ -450,10 +453,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                                 method,
                                 packageName,
                                 memberClassPredicateCache::evaluate,
+                                declarationAnnotations,
                             )
                         }
                         .forEach { rule ->
-                            MemberSubjectEvaluator.violations(rule, method).forEach { detail ->
+                            MemberSubjectEvaluator.violations(rule, method, declarationAnnotations).forEach { detail ->
                                 reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
                             }
                         }
@@ -470,10 +474,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             field,
                             packageName,
                             memberClassPredicateCache::evaluate,
+                            declarationAnnotations,
                         )
                     }
                     .forEach { rule ->
-                        MemberSubjectEvaluator.violations(rule, field).forEach { detail ->
+                        MemberSubjectEvaluator.violations(rule, field, declarationAnnotations).forEach { detail ->
                             reportMemberConvention(field, field.nameIdentifier ?: field, rule, detail)
                         }
                     }
@@ -524,12 +529,14 @@ private fun offendingAnnotations(
     owner: PsiModifierListOwner,
     qualifiedName: String,
     metaAnnotated: Boolean,
+    annotations: DeclarationAnnotationCache,
 ): List<Pair<PsiAnnotation, String>> = owner.modifierList?.annotations.orEmpty().mapNotNull { annotation ->
     if (!PsiTreeUtil.isAncestor(owner, annotation, false)) return@mapNotNull null
+    val declared = annotations.of(owner, annotation)
     val matches = if (metaAnnotated) {
-        MetaAnnotationFacts.matches(annotation, qualifiedName)
+        declared?.let { MetaAnnotationFacts.matches(it, qualifiedName) }
     } else {
-        DeclarationAnnotationFacts.of(annotation)?.matches(qualifiedName)
+        declared?.matches(qualifiedName)
     }
     annotation.qualifiedName?.takeIf { matches == true }?.let { annotation to it }
 }

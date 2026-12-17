@@ -10,12 +10,18 @@ import io.github.archunitlens.rules.jvmBinaryName
 internal object MetaAnnotationFacts {
     fun matches(annotation: PsiAnnotation, qualifiedName: String): Boolean? {
         val declared = DeclarationAnnotationFacts.of(annotation) ?: return null
-        return matches(declared, qualifiedName, mutableSetOf())
+        return matches(declared, qualifiedName)
     }
 
     fun matches(owner: PsiModifierListOwner, qualifiedName: String): Boolean? = matchesAny(DeclarationAnnotationFacts.of(owner), qualifiedName)
 
     fun matches(packageStatement: PsiPackageStatement, qualifiedName: String): Boolean? = matchesAny(DeclarationAnnotationFacts.of(packageStatement), qualifiedName)
+
+    /** Whether one of [declared], the entries of one declaration, carries [qualifiedName]. */
+    fun matches(declared: List<DeclarationAnnotation>, qualifiedName: String): Boolean? = matchesAny(declared, qualifiedName)
+
+    /** Whether the single entry [declared] carries [qualifiedName]. */
+    fun matches(declared: DeclarationAnnotation, qualifiedName: String): Boolean? = matches(declared, qualifiedName, mutableSetOf())
 
     private fun matchesAny(declared: List<DeclarationAnnotation>, qualifiedName: String): Boolean? = declared
         .map { matches(it, qualifiedName, mutableSetOf()) }
