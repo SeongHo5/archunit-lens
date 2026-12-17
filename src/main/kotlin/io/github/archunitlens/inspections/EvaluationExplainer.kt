@@ -33,7 +33,6 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.conditionEvidence
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
-import io.github.archunitlens.rules.evaluator.codeOrigin
 import io.github.archunitlens.rules.evaluator.DeclarationAnnotationCache
 import io.github.archunitlens.rules.evaluator.EvaluationStep
 import io.github.archunitlens.rules.evaluator.EvaluationStepKind
@@ -41,6 +40,7 @@ import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.rules.evaluator.ImplicitMembers
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.rules.evaluator.StepVerdict
+import io.github.archunitlens.rules.evaluator.codeOrigin
 import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.rules.jvmBinaryName
 import io.github.archunitlens.rules.mayMatchPackage
