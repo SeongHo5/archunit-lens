@@ -146,20 +146,59 @@ sealed interface ConditionExpr {
         val ownerQualifiedName: String,
         val parameterTypeQualifiedNames: List<String>,
     ) : ConditionExpr
+
+    /**
+     * A dependency condition, such as `dependOnClassesThat().resideInAnyPackage(...)`: the dependencies of [kind] of a
+     * class, counted by [mode], whose target class resides in a package that matches one of [targetPackagePatterns].
+     * The patterns must be package identifiers that [PackagePattern.of] accepts; they are compiled once here. The
+     * inspection decides this leaf dependency by dependency, so it has no negation as a class fact.
+     */
+    data class Dependency(
+        val kind: DependencyKind,
+        val mode: DependencyMode,
+        val targetPackagePatterns: List<String>,
+    ) : ConditionExpr {
+        internal val compiledTargetPackagePatterns = targetPackagePatterns.map { PackagePattern.of(it) }
+
+        /** The DSL method that selects the target classes, such as `dependOnClassesThat`. */
+        val dslMethodName: String
+            get() = when (kind) {
+                DependencyKind.DEPEND_ON -> when (mode) {
+                    DependencyMode.ANY -> "dependOnClassesThat"
+                }
+            }
+    }
+
     data class And(val left: ConditionExpr, val right: ConditionExpr) : ConditionExpr
     data class Or(val left: ConditionExpr, val right: ConditionExpr) : ConditionExpr
 }
 
 /**
+ * Which relation between a class and other classes a [ConditionExpr.Dependency] leaf reads. Only the relation that the
+ * parser accepts today is listed; a new one must be handled wherever a `when` over this type decides a dependency.
+ */
+enum class DependencyKind {
+    /** The dependencies of the class on other classes, as ArchUnit reads them from its class file (`dependOnClassesThat`). */
+    DEPEND_ON,
+}
+
+/** How many of the dependencies that a [ConditionExpr.Dependency] leaf reads must have a matching target. */
+enum class DependencyMode {
+    /** At least one; a `noClasses()` rule is violated by each dependency whose target matches. */
+    ANY,
+}
+
+/**
  * The condition a class satisfies exactly when it does not satisfy this one: every leaf flips its requirement and
  * `And` and `Or` swap. `null` when a leaf has no negation as a class fact: an unparsed [ConditionExpr.Leaf], or an
- * access leaf, which is evaluated per access rather than per class.
+ * access or dependency leaf, which is evaluated per access or dependency rather than per class.
  */
 internal fun ConditionExpr.negated(): ConditionExpr? = when (this) {
     is ConditionExpr.Leaf,
     is ConditionExpr.AccessField,
     is ConditionExpr.CallMethod,
     is ConditionExpr.CallConstructor,
+    is ConditionExpr.Dependency,
     -> null
     is ConditionExpr.BeAnnotatedWith -> copy(required = !required)
     is ConditionExpr.ResideInPackages -> ConditionExpr.ResideOutsideOfPackages(patterns)

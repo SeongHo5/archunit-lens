@@ -52,14 +52,14 @@ private val PRIMITIVE_TYPE_NAMES = setOf(
     "void",
 )
 
-internal enum class ExactHandlerFamily {
-    PACKAGE_DEPENDENCY_BAN,
-}
-
-internal sealed interface ExactHandlerDecision {
-    data class Matched(val rule: LiveArchRule) : ExactHandlerDecision
-    data class Unsupported(val reason: UnsupportedReason) : ExactHandlerDecision
-    data object NotApplicable : ExactHandlerDecision
+/**
+ * What the parser decided for a rule call chain: a live rule, an unsupported shape with its reason, or a chain that no
+ * shape takes, whose reason [ArchRuleParser] guesses from its calls.
+ */
+private sealed interface RuleParseDecision {
+    data class Matched(val rule: LiveArchRule) : RuleParseDecision
+    data class Unsupported(val reason: UnsupportedReason) : RuleParseDecision
+    data object NotApplicable : RuleParseDecision
 }
 
 /**
@@ -121,7 +121,7 @@ object ArchRuleParser {
             )
         }
         val rule = definition.liveRule(source).withReason(definition.reason)
-        val descriptor = rule.toDescriptor(emptyList(), source).copy(ruleModifiers = definition.modifiers)
+        val descriptor = rule.toDescriptor().copy(ruleModifiers = definition.modifiers)
         if (source.analyzeScope == AnalyzeScope.Unknown) {
             val reason = UnsupportedReason.UnsupportedArgument("AnalyzeClasses", 0, "unresolved or unsupported import scope")
             return DiscoveredArchRule(id = source.id, descriptor = descriptor.copy(supportStatus = SupportStatus.Unsupported(reason)), liveRule = null)
@@ -171,25 +171,21 @@ object ArchRuleParser {
                 )
             }
 
-            return when (
-                val decision = routeExactHandlers(source, calls) {
-                    parseConvention(source, calls, callsWithSource)
-                }
-            ) {
-                is ExactHandlerDecision.Matched -> {
+            return when (val decision = parseConvention(source, calls, callsWithSource)) {
+                is RuleParseDecision.Matched -> {
                     val rule = decision.rule.withReason(chain.reason)
                     DiscoveredArchRule(
                         id = source.id,
-                        descriptor = rule.toDescriptor(calls, source).copy(ruleModifiers = chain.modifiers),
+                        descriptor = rule.toDescriptor().copy(ruleModifiers = chain.modifiers),
                         liveRule = rule,
                     )
                 }
-                is ExactHandlerDecision.Unsupported -> DiscoveredArchRule(
+                is RuleParseDecision.Unsupported -> DiscoveredArchRule(
                     id = source.id,
                     descriptor = unsupportedDescriptor(source, chain, decision.reason),
                     liveRule = null,
                 )
-                ExactHandlerDecision.NotApplicable -> DiscoveredArchRule(
+                RuleParseDecision.NotApplicable -> DiscoveredArchRule(
                     id = source.id,
                     descriptor = unsupportedDescriptor(source, chain),
                     liveRule = null,
@@ -270,7 +266,6 @@ object ArchRuleParser {
 
     private fun LiveArchRule.withReason(reason: String?): LiveArchRule = when (this) {
         is ClassConventionRule -> copy(reason = reason)
-        is PackageDependencyBanRule -> copy(reason = reason)
         is MemberConventionRule -> copy(reason = reason)
     }
 
@@ -283,52 +278,6 @@ object ArchRuleParser {
     }
 
     private fun RawArgument.NestedCall.conditionMarker(): String = "${methodName ?: "helper"}()"
-
-    /** [calls] must already exclude the trailing rule modifier run that [discover] splits off. */
-    internal fun routeExactHandlers(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-        fallback: () -> ExactHandlerDecision,
-    ): ExactHandlerDecision {
-        ExactHandlerFamily.entries.forEach { family ->
-            when (val decision = classifyExactHandler(family, source, calls)) {
-                ExactHandlerDecision.NotApplicable -> Unit
-                else -> return decision
-            }
-        }
-        return fallback()
-    }
-
-    /**
-     * [calls] must already exclude the trailing rule modifier run; a matched rule carries no reason
-     * until [discover] attaches it.
-     */
-    internal fun classifyExactHandler(
-        family: ExactHandlerFamily,
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): ExactHandlerDecision {
-        if (!family.owns(calls)) return ExactHandlerDecision.NotApplicable
-        calls.validateStaticArguments()?.let { reason ->
-            return ExactHandlerDecision.Unsupported(reason)
-        }
-        exactHandlerPackagePatternReason(family, calls)?.let { reason ->
-            return ExactHandlerDecision.Unsupported(reason)
-        }
-
-        val rule = when (family) {
-            ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN -> parsePackageDependencyBan(source, calls)
-        }
-        return rule?.let(ExactHandlerDecision::Matched)
-            ?: ExactHandlerDecision.Unsupported(calls.unresolvedReason())
-    }
-
-    private fun exactHandlerPackagePatternReason(
-        family: ExactHandlerFamily,
-        calls: List<RawCall>,
-    ): UnsupportedReason? = when (family) {
-        ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN -> calls.invalidPackageIdentifierReason()
-    }
 
     private fun List<RawCall>.invalidPackageIdentifierReason(): UnsupportedReason? {
         for (call in this) {
@@ -348,11 +297,17 @@ object ArchRuleParser {
         UnsupportedReason.UnsupportedArgument(methodName, position, "invalid package identifier '$identifier': $detail")
     }
 
+    /**
+     * [calls] must already exclude the trailing rule modifier run; a matched rule carries no reason until [discover]
+     * attaches it.
+     */
     private fun parseConvention(
         source: ArchRuleSource,
         calls: List<RawCall>,
         callsWithSource: List<Pair<RawCall, com.intellij.psi.PsiMethodCallExpression>>,
-    ): ExactHandlerDecision {
+    ): RuleParseDecision {
+        // A package dependency ban decides its shape by its call names alone, whatever its arguments are.
+        if (calls.hasPackageDependencyBanShape()) return parseDependencyConvention(source, calls)
         val entryPoint = calls.firstOrNull()?.name
         // A code access condition decides the shape of a class rule, whatever its other calls are.
         if ((entryPoint == "classes" || entryPoint == "noClasses") && calls.hasCodeAccessCondition()) {
@@ -364,11 +319,54 @@ object ArchRuleParser {
             "noClasses" -> if (calls.dropAfterShould().map { it.name } == listOf("beAnnotatedWith")) {
                 parseClassConvention(source, calls, callsWithSource, RulePolarity.NEGATIVE)
             } else {
-                ExactHandlerDecision.NotApplicable
+                RuleParseDecision.NotApplicable
             }
             "noFields", "methods", "noMethods", "constructors" -> parseMemberConvention(source, calls)
-            else -> ExactHandlerDecision.NotApplicable
+            else -> RuleParseDecision.NotApplicable
         }
+    }
+
+    /**
+     * Whether the call names of [this] are those of a package dependency ban:
+     * `noClasses().that().resideInAPackage(...)` or `resideInAnyPackage(...)`, then `should()`, then a
+     * [DEPENDENCY_CONDITION_LEAF_NAMES] leaf with a [DEPENDENCY_TARGET_LEAF_NAMES] target, and nothing else.
+     */
+    private fun List<RawCall>.hasPackageDependencyBanShape(): Boolean {
+        val names = map { it.name }
+        return names.size == 6 &&
+            names[0] == "noClasses" &&
+            names[1] == "that" &&
+            names[2] in DEPENDENCY_TARGET_LEAF_NAMES &&
+            names[3] == "should" &&
+            names[4] in DEPENDENCY_CONDITION_LEAF_NAMES &&
+            names[5] in DEPENDENCY_TARGET_LEAF_NAMES
+    }
+
+    /**
+     * A chain with [hasPackageDependencyBanShape] becomes a `noClasses()` class convention whose selector is the package
+     * leaf before `should()` and whose condition is a [ConditionExpr.Dependency] leaf. Its arguments must be String
+     * literals or constants; otherwise, and for an invalid package identifier, the rule is unsupported with the first
+     * reason of [validateStaticArguments], then of [invalidPackageIdentifierReason], then [unresolvedReason].
+     */
+    private fun parseDependencyConvention(
+        source: ArchRuleSource,
+        calls: List<RawCall>,
+    ): RuleParseDecision {
+        calls.validateStaticArguments()?.let { return RuleParseDecision.Unsupported(it) }
+        calls.invalidPackageIdentifierReason()?.let { return RuleParseDecision.Unsupported(it) }
+        val sourcePatterns = calls[2].stringArgs.takeIf { it.isNotEmpty() }
+        val targetPatterns = calls[5].stringArgs.takeIf { it.isNotEmpty() }
+        if (sourcePatterns == null || targetPatterns == null) return RuleParseDecision.Unsupported(calls.unresolvedReason())
+        return RuleParseDecision.Matched(
+            ClassConventionRule(
+                id = source.id,
+                predicate = PredicateExpr.ResideInPackages(sourcePatterns),
+                condition = ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, targetPatterns),
+                sourcePointer = source.fieldPointer,
+                analyzeScope = source.analyzeScope,
+                polarity = RulePolarity.NEGATIVE,
+            ),
+        )
     }
 
     private fun List<RawCall>.hasCodeAccessCondition(): Boolean = dropAfterShould().any { it.name in CODE_ACCESS_CONDITION_NAMES }
@@ -384,21 +382,21 @@ object ArchRuleParser {
         source: ArchRuleSource,
         calls: List<RawCall>,
         callsWithSource: List<Pair<RawCall, PsiMethodCallExpression>>,
-    ): ExactHandlerDecision {
+    ): RuleParseDecision {
         // A code access condition follows a should() call, so the selector is never the whole chain.
         val selectorCalls = calls.take(calls.indexOfFirst { it.name == "should" }.coerceAtLeast(0))
         val factResolver = StaticClassFactResolver(source, callsWithSource)
         // The selector takes the arguments of the convention path, such as a constant array of package identifiers.
         (selectorCalls.validateStaticClassArguments(factResolver) ?: calls.drop(selectorCalls.size).validateStaticArguments())
-            ?.let { return ExactHandlerDecision.Unsupported(it) }
-        val condition = calls.codeAccessCondition() ?: return ExactHandlerDecision.Unsupported(calls.unresolvedReason())
+            ?.let { return RuleParseDecision.Unsupported(it) }
+        val condition = calls.codeAccessCondition() ?: return RuleParseDecision.Unsupported(calls.unresolvedReason())
         val predicate = selectorCalls.withIndexes().classPredicate(source.initializer, factResolver)
-            ?: return ExactHandlerDecision.Unsupported(
+            ?: return RuleParseDecision.Unsupported(
                 calls.classFallbackReason(source.initializer)
                     .takeUnless { it == UnsupportedReason.UnsupportedOrAmbiguousRuleChain }
                     ?: calls.unresolvedReason(),
             )
-        return ExactHandlerDecision.Matched(
+        return RuleParseDecision.Matched(
             ClassConventionRule(
                 id = source.id,
                 predicate = predicate,
@@ -415,19 +413,19 @@ object ArchRuleParser {
         calls: List<RawCall>,
         callsWithSource: List<Pair<RawCall, com.intellij.psi.PsiMethodCallExpression>>,
         polarity: RulePolarity,
-    ): ExactHandlerDecision {
+    ): RuleParseDecision {
         val factResolver = StaticClassFactResolver(source, callsWithSource)
-        calls.validateStaticClassArguments(factResolver)?.let { return ExactHandlerDecision.Unsupported(it) }
+        calls.validateStaticClassArguments(factResolver)?.let { return RuleParseDecision.Unsupported(it) }
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 1) return ExactHandlerDecision.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain)
+        if (shouldIndex < 1) return RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain)
         val predicate = calls.take(shouldIndex).withIndexes().classPredicate(source.initializer, factResolver)
-            ?: return ExactHandlerDecision.Unsupported(calls.classFallbackReason(source.initializer))
+            ?: return RuleParseDecision.Unsupported(calls.classFallbackReason(source.initializer))
         val condition = calls.drop(shouldIndex + 1)
             .withIndexes(shouldIndex + 1)
             .classCondition(source.initializer, factResolver)
-            ?: return ExactHandlerDecision.Unsupported(calls.classFallbackReason(source.initializer))
+            ?: return RuleParseDecision.Unsupported(calls.classFallbackReason(source.initializer))
 
-        return ExactHandlerDecision.Matched(
+        return RuleParseDecision.Matched(
             ClassConventionRule(
                 id = source.id,
                 predicate = predicate,
@@ -442,31 +440,31 @@ object ArchRuleParser {
     private fun parseMemberConvention(
         source: ArchRuleSource,
         calls: List<RawCall>,
-    ): ExactHandlerDecision {
-        calls.validateStaticArguments()?.let { return ExactHandlerDecision.Unsupported(it) }
+    ): RuleParseDecision {
+        calls.validateStaticArguments()?.let { return RuleParseDecision.Unsupported(it) }
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
         if (shouldIndex < 1 || calls.count { it.name == "should" } != 1) {
-            return ExactHandlerDecision.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain)
+            return RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain)
         }
         val subject = when (calls.first().name) {
             "noFields" -> MemberSubjectKind.Fields
             "methods", "noMethods" -> MemberSubjectKind.Methods
             "constructors" -> MemberSubjectKind.Constructors
-            else -> return ExactHandlerDecision.NotApplicable
+            else -> return RuleParseDecision.NotApplicable
         }
         val polarity = when (calls.first().name) {
             "noFields", "noMethods" -> RulePolarity.NEGATIVE
             else -> RulePolarity.POSITIVE
         }
         val predicate = calls.take(shouldIndex).memberPredicate(source.initializer, subject)
-            ?: return ExactHandlerDecision.Unsupported(calls.memberFallbackReason(source.initializer))
+            ?: return RuleParseDecision.Unsupported(calls.memberFallbackReason(source.initializer))
         val condition = calls.drop(shouldIndex + 1).memberCondition(
             source.initializer,
             subject,
             polarity,
         )
-            ?: return ExactHandlerDecision.Unsupported(calls.memberFallbackReason(source.initializer))
-        return ExactHandlerDecision.Matched(
+            ?: return RuleParseDecision.Unsupported(calls.memberFallbackReason(source.initializer))
+        return RuleParseDecision.Matched(
             MemberConventionRule(
                 id = source.id,
                 subject = subject,
@@ -476,34 +474,6 @@ object ArchRuleParser {
                 sourcePointer = source.fieldPointer,
                 analyzeScope = source.analyzeScope,
             ),
-        )
-    }
-
-    private fun parsePackageDependencyBan(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): PackageDependencyBanRule? {
-        if (calls.firstOrNull()?.name != "noClasses") return null
-
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        val dependencyIndex = calls.indexOfFirst { it.name == "dependOnClassesThat" }
-        if (shouldIndex < 0 || dependencyIndex < 0 || dependencyIndex < shouldIndex) return null
-        val predicateCalls = calls.take(shouldIndex)
-        val conditionCalls = calls.drop(shouldIndex + 1)
-        if (!predicateCalls.matchesPackagePredicateShape()) return null
-        if (!conditionCalls.matchesDependencyConditionShape()) return null
-
-        val sourcePatterns = predicateCalls.packagePatternArgs()
-        if (sourcePatterns.isEmpty()) return null
-        val forbiddenPatterns = conditionCalls.drop(1).packagePatternArgs()
-        if (forbiddenPatterns.isEmpty()) return null
-
-        return PackageDependencyBanRule(
-            id = source.id,
-            sourcePackagePatterns = sourcePatterns,
-            forbiddenPackagePatterns = forbiddenPatterns,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
         )
     }
 
@@ -567,26 +537,6 @@ object ArchRuleParser {
 
     private fun RawArgument.ClassLiteral.resolvedOwnerQualifiedName(): String? = resolvedQualifiedName?.takeUnless { name ->
         name.endsWith("[]") || name in PRIMITIVE_TYPE_NAMES
-    }
-
-    private fun ExactHandlerFamily.owns(calls: List<RawCall>): Boolean {
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex < 0) return false
-        val predicateNames = calls.take(shouldIndex).map { it.name }
-        val conditionNames = calls.drop(shouldIndex + 1).map { it.name }
-        return when (this) {
-            ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN ->
-                (
-                    predicateNames in listOf(
-                        listOf("noClasses", "that", "resideInAPackage"),
-                        listOf("noClasses", "that", "resideInAnyPackage"),
-                    ) &&
-                        conditionNames in listOf(
-                            listOf("dependOnClassesThat", "resideInAPackage"),
-                            listOf("dependOnClassesThat", "resideInAnyPackage"),
-                        )
-                    )
-        }
     }
 
     /**
@@ -690,6 +640,18 @@ object ArchRuleParser {
 
     /** Class conditions that [codeAccessConditionLeaf] converts; a class rule never mixes them with other conditions. */
     internal val CODE_ACCESS_CONDITION_LEAF_NAMES = setOf("accessField", "callMethod", "callConstructor")
+
+    /**
+     * Class conditions that select the target classes of a [ConditionExpr.Dependency] leaf for the next call, as
+     * [hasPackageDependencyBanShape] accepts them; a class rule never mixes them with other conditions.
+     */
+    internal val DEPENDENCY_CONDITION_LEAF_NAMES = setOf("dependOnClassesThat")
+
+    /**
+     * Package leaves of a package dependency ban, after `that()` for the classes it checks and after a
+     * [DEPENDENCY_CONDITION_LEAF_NAMES] call for the target classes, as [hasPackageDependencyBanShape] accepts them.
+     */
+    internal val DEPENDENCY_TARGET_LEAF_NAMES = setOf("resideInAPackage", "resideInAnyPackage")
 
     internal val MEMBER_PREDICATE_LEAF_NAMES = setOf("areAnnotatedWith", "areMetaAnnotatedWith")
 
@@ -1427,10 +1389,7 @@ object ArchRuleParser {
         ruleModifiers = chain.modifiers,
     )
 
-    private fun LiveArchRule.toDescriptor(
-        calls: List<RawCall>,
-        source: ArchRuleSource,
-    ): RuleDescriptor = when (this) {
+    private fun LiveArchRule.toDescriptor(): RuleDescriptor = when (this) {
         is ClassConventionRule -> RuleDescriptor(
             subject = SubjectKind.Classes,
             sourcePointer = sourcePointer,
@@ -1440,17 +1399,6 @@ object ArchRuleParser {
             reason = reason,
             supportStatus = SupportStatus.Supported,
             polarity = polarity,
-        )
-        is PackageDependencyBanRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = calls.predicateExpr(source.initializer)
-                ?: PredicateExpr.Leaf("resideInPackages(${sourcePackagePatterns.joinToString()})"),
-            condition = ConditionExpr.Leaf("dependOnClassesThat.resideInPackages(${forbiddenPackagePatterns.joinToString()})"),
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
-            polarity = calls.rootPolarity(),
         )
         is MemberConventionRule -> RuleDescriptor(
             subject = when (subject) {
@@ -1556,25 +1504,6 @@ object ArchRuleParser {
             UnsupportedReason.UnsupportedEntryPoint(firstOrNull()?.name ?: "unknown")
         any { it.name == "resideInAnyPackage" } -> UnsupportedReason.UnsupportedMultiPackageRuleShape
         else -> UnsupportedReason.UnsupportedOrAmbiguousRuleChain
-    }
-
-    private fun List<RawCall>.matchesPackagePredicateShape(): Boolean {
-        val names = map { it.name }
-        return names == listOf("noClasses", "that", "resideInAPackage") ||
-            names == listOf("noClasses", "that", "resideInAnyPackage")
-    }
-
-    private fun List<RawCall>.matchesDependencyConditionShape(): Boolean {
-        val names = map { it.name }
-        return names == listOf("dependOnClassesThat", "resideInAPackage") ||
-            names == listOf("dependOnClassesThat", "resideInAnyPackage")
-    }
-
-    private fun List<RawCall>.packagePatternArgs(): List<String> = flatMap { call ->
-        when (call.name) {
-            "resideInAPackage", "resideInAnyPackage" -> call.stringArgs
-            else -> emptyList()
-        }
     }
 
     private fun List<RawCall>.predicateExpr(context: PsiExpression): PredicateExpr? {

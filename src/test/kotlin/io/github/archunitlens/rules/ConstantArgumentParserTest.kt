@@ -40,7 +40,7 @@ class ConstantArgumentParserTest : BasePlatformTestCase() {
         )
         assertEquals(
             listOf("com.example.web..", "com.example.persistence.."),
-            (discoveries.getValue("concatenation_constant").liveRule as PackageDependencyBanRule).forbiddenPackagePatterns,
+            discoveries.getValue("concatenation_constant").liveRule.dependencyTargetPackagePatterns,
         )
         assertEquals(
             ConditionExpr.HaveSimpleNameEndingWith("META-INF/MANIFEST.MF", required = false),
@@ -95,7 +95,6 @@ class ConstantArgumentParserTest : BasePlatformTestCase() {
 
     private fun LiveArchRule.withIdentityOf(other: LiveArchRule): LiveArchRule = when (this) {
         is ClassConventionRule -> copy(id = other.id, sourcePointer = other.sourcePointer)
-        is PackageDependencyBanRule -> copy(id = other.id, sourcePointer = other.sourcePointer)
         is MemberConventionRule -> copy(id = other.id, sourcePointer = other.sourcePointer)
     }
 

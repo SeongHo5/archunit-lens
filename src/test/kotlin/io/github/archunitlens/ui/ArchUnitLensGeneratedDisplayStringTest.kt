@@ -32,8 +32,8 @@ import java.nio.file.Path
  *
  * The places, by the site names of that file:
  * - `formatter`: the Rule Overview renders the typed predicate and condition of class rules and code-access rules;
- * - `descriptor-member` and `descriptor-exact`: the parser stores strings in the descriptor of member rules and of the
- *   fixed rule shapes of the exact handlers, which the Rule Overview shows unchanged;
+ * - `descriptor-member`: the parser stores strings in the descriptor of member rules, which the Rule Overview shows
+ *   unchanged;
  * - `evaluator`: the warning of a satisfied `noMethods()` condition names the condition.
  * The other warning texts name facts of the violation (a suffix, an annotation, a package list), and the quick fix
  * names show a suffix, an annotation, a binary name, or the rule name; none of them renders a node. A code-access
@@ -217,8 +217,8 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
     }
 
     /**
-     * The fixed rule shapes that the exact handlers own, with catalogue arguments. A shape that a later parser treats
-     * as a class rule is still checked, against the formatter rows instead.
+     * The fixed rule shapes that exact handlers once owned and that are class or member conventions now, with catalogue
+     * arguments, so the sites they reach stay checked whatever the random cases pick.
      */
     private fun exactHandlerChains(catalogue: Map<Position, List<Leaf>>): List<GeneratedChain> {
         fun leaf(position: Position, name: String) = catalogue.getValue(position).filter { it.name == name }
@@ -253,7 +253,6 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
             val site = when (live) {
                 is ClassConventionRule -> "formatter"
                 is MemberConventionRule -> "descriptor-member"
-                else -> "descriptor-exact"
             }
             val (predicateLine, conditionLine) = overviewLines(rule)
             val expectedPredicate = chain.predicate?.let { predicate ->

@@ -36,7 +36,6 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
-import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
@@ -46,6 +45,7 @@ import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.rules.asCodeAccessRule
+import io.github.archunitlens.rules.asDependencyRule
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
@@ -296,7 +296,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .service<ArchRuleProjectService>()
             .rulesForPackage(file.packageName)
         assertTrue(activeRules.any { it.requiredSuffix == "Controller" })
-        assertFalse(activeRules.any { it is PackageDependencyBanRule })
+        assertFalse(activeRules.any { it.asDependencyRule != null })
 
         val references = PsiTreeUtil.findChildrenOfType(file, PsiJavaCodeReferenceElement::class.java)
         assertTrue(references.isNotEmpty())

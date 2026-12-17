@@ -16,6 +16,7 @@ import io.github.archunitlens.rules.effectiveCondition
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
+import io.github.archunitlens.rules.leaves
 import io.github.archunitlens.rules.shownRuleNames
 
 /**
@@ -165,12 +166,6 @@ private fun ArchUnitViolation.ClassConvention.classConventionFixes(): List<Local
         )
         else -> emptyList()
     }
-}
-
-private fun ConditionExpr.leaves(): List<ConditionExpr> = when (this) {
-    is ConditionExpr.And -> left.leaves() + right.leaves()
-    is ConditionExpr.Or -> left.leaves() + right.leaves()
-    else -> listOf(this)
 }
 
 /** Whether appending [suffix] to the simple name may change the verdict of this leaf other than by satisfying it. */

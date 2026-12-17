@@ -15,8 +15,9 @@ import java.nio.file.Path
 import java.util.Locale
 
 /**
- * Pins what the ArchUnit oracle cannot see for the rule families that exact handlers make live: where each
- * warning is anchored, its full description, its quick fixes, and how many warnings an element gets.
+ * Pins what the ArchUnit oracle cannot see for the rule families that exact handlers once made live, all of them class
+ * or member conventions now: where each warning is anchored, its full description, its quick fixes, and how many
+ * warnings an element gets. The names keep the scenario and golden paths stable.
  *
  * Every scenario under `archunitOracle/scenarios/exactHandler` is compared with a golden file in
  * `inspectionGolden/exactHandler`. Rewrite the goldens with `-Darchunitlens.updateGolden=true` or, because

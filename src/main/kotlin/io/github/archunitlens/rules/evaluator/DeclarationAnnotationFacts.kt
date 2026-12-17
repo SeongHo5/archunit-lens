@@ -17,6 +17,7 @@ import com.intellij.psi.PsiParameter
 import com.intellij.psi.PsiRecordComponent
 import com.intellij.psi.PsiReferenceExpression
 import io.github.archunitlens.rules.jvmBinaryName
+import java.util.IdentityHashMap
 
 private const val RETENTION_ANNOTATION = "java.lang.annotation.Retention"
 private const val RETENTION_POLICY = "java.lang.annotation.RetentionPolicy"
@@ -76,6 +77,20 @@ internal fun Iterable<Boolean?>.anyMatch(): Boolean? {
         }
     }
     return if (unknown) null else false
+}
+
+/**
+ * Memoizes [DeclarationAnnotationFacts.of] per declaration for one inspection visitor, so the rules that read the
+ * annotations of one declaration and their warnings resolve those annotations once. Instances must not outlive that
+ * visitor because the keys are raw PSI declarations.
+ */
+internal class DeclarationAnnotationCache {
+    private val entries = IdentityHashMap<PsiModifierListOwner, List<DeclarationAnnotation>>()
+
+    fun of(owner: PsiModifierListOwner): List<DeclarationAnnotation> = entries.getOrPut(owner) { DeclarationAnnotationFacts.of(owner) }
+
+    /** The entry of [owner] compiled from [annotation], or `null` when [annotation] is not one of its annotations. */
+    fun of(owner: PsiModifierListOwner, annotation: PsiAnnotation): DeclarationAnnotation? = of(owner).firstOrNull { entry -> entry.sources.any { it === annotation } }
 }
 
 /** Derives the declaration annotations that remain in the class file, shared by direct and meta-annotation matching. */
