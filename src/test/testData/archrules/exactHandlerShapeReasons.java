@@ -4,8 +4,11 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
 /** Chains with the call names of an exact handler shape that the shape rejects, and chains next to those shapes. */
 @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ExactHandlerShapeReasons {
@@ -102,4 +105,29 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
             .should().notBeMetaAnnotatedWith("com.example.missing.Proxy");
     @ArchTest static final ArchRule convention_meta_helper_target = classes().that().areInterfaces().and().resideInAPackage("..api..")
             .should().notBeMetaAnnotatedWith(forbiddenAnnotation());
+
+    // A meta-annotation String target that names no class, in every position that takes one (BUG-43)
+    @ArchTest static final ArchRule missing_meta_class_condition_required = classes().that().areInterfaces()
+            .should().beMetaAnnotatedWith("com.example.missing.Proxy");
+    @ArchTest static final ArchRule missing_meta_class_condition_forbidden = noClasses().that().resideInAPackage("..domain..")
+            .should().beMetaAnnotatedWith("com.example.missing.Proxy");
+    @ArchTest static final ArchRule missing_meta_class_condition_combined = classes().that().areInterfaces()
+            .should().beInterfaces().orShould().notBeMetaAnnotatedWith("com.example.missing.Proxy");
+    @ArchTest static final ArchRule missing_meta_class_predicate = classes().that().areMetaAnnotatedWith("com.example.missing.Proxy")
+            .should().beInterfaces();
+    @ArchTest static final ArchRule missing_meta_class_predicate_negated = classes().that().areNotMetaAnnotatedWith("com.example.missing.Proxy")
+            .should().beInterfaces();
+    @ArchTest static final ArchRule missing_meta_method_condition_required = methods().that().areDeclaredInClassesThat().areInterfaces()
+            .should().beMetaAnnotatedWith("com.example.missing.Proxy");
+    @ArchTest static final ArchRule missing_meta_method_condition_forbidden = noMethods()
+            .should().beMetaAnnotatedWith("com.example.missing.Proxy");
+    @ArchTest static final ArchRule missing_meta_method_predicate = methods().that().areMetaAnnotatedWith("com.example.missing.Proxy")
+            .should().beStatic();
+    @ArchTest static final ArchRule missing_meta_declaring_class_predicate = methods().that().areDeclaredInClassesThat()
+            .areMetaAnnotatedWith("com.example.missing.Proxy")
+            .should().beStatic();
+    @ArchTest static final ArchRule missing_meta_field_condition = noFields()
+            .should().beMetaAnnotatedWith("com.example.missing.Proxy");
+    @ArchTest static final ArchRule missing_meta_constructor_condition = constructors()
+            .should().notBeMetaAnnotatedWith("com.example.missing.Proxy");
 }

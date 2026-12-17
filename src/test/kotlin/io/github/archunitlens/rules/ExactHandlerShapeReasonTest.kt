@@ -6,8 +6,9 @@ import java.nio.file.Path
 
 /**
  * Pins, through discovery, whether each chain is live and otherwise its unsupported reason by value: chains with the
- * call names of an exact handler shape that the shape rejects, chains next to those shapes, `noClasses()` chains
- * whose condition has no negation, and annotation targets written without a package.
+ * call names of a fixed rule shape that the shape rejects, chains next to those shapes, `noClasses()` chains whose
+ * condition has no negation, annotation targets written without a package, and meta-annotation String targets that
+ * name no class in every position.
  */
 class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -68,9 +69,26 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
                 "convention_undotted_string" to UnsupportedReason.UnresolvedSymbol("notBeAnnotatedWith", "Transient"),
                 "convention_meta_unresolved_string" to UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
                 "convention_meta_helper_target" to UnsupportedReason.UnsupportedArgument("notBeMetaAnnotatedWith", 0, "helper call"),
-            ),
+                "missing_meta_class_condition_required" to missingMetaTarget("beMetaAnnotatedWith"),
+                // Of the noClasses() conditions only beAnnotatedWith(...) is supported, so the shape decides first.
+                "missing_meta_class_condition_forbidden" to UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+                "missing_meta_class_condition_combined" to missingMetaTarget("notBeMetaAnnotatedWith"),
+                "missing_meta_class_predicate" to missingMetaTarget("areMetaAnnotatedWith"),
+                "missing_meta_class_predicate_negated" to missingMetaTarget("areNotMetaAnnotatedWith"),
+                "missing_meta_method_condition_required" to missingMetaTarget("beMetaAnnotatedWith"),
+                "missing_meta_method_condition_forbidden" to missingMetaTarget("beMetaAnnotatedWith"),
+                "missing_meta_method_predicate" to missingMetaTarget("areMetaAnnotatedWith"),
+                "missing_meta_declaring_class_predicate" to missingMetaTarget("areMetaAnnotatedWith"),
+                "missing_meta_field_condition" to missingMetaTarget("beMetaAnnotatedWith"),
+                "missing_meta_constructor_condition" to missingMetaTarget("notBeMetaAnnotatedWith"),            ),
         )
     }
+
+    /**
+     * ArchUnit cannot read the meta-annotations of an annotation class that is not on the class path, so a meta-annotation
+     * String target that names no class keeps every rule metadata-only, wherever the target is written (BUG-43).
+     */
+    private fun missingMetaTarget(methodName: String): UnsupportedReason = UnsupportedReason.UnresolvedSymbol(methodName, "com.example.missing.Proxy")
 
     /** A resolved class literal names its class by the binary name, which for the default package has no dot. */
     fun testAnnotationTargetsInTheDefaultPackage() {
