@@ -26,7 +26,8 @@ record canonical 생성자, accessor, component field, <code>equals</code>/<code
 dependency rule은 <code>that()</code> 뒤에 지원되는 class selector가 있거나 없는 <code>noClasses()</code> rule로, <code>dependOnClassesThat()</code> 뒤에
 지원되는 class predicate 하나가 옵니다. selector는 각 dependency를 class 파일에 가진 class에 평가하며, nested, local, 익명 class는 각각 별도의 class입니다.
 target은 dependency가 가리키는 class에 평가하고, package target은 package만 읽습니다. JDK나 library의 target은
-ArchUnit처럼 class 파일의 flag로 판정하고, Kotlin target은 이름과 package만 판정합니다. 배열 타입에 대한 package가 아닌 target처럼 판정할 수 없는 selector나 target은 경고하지 않습니다.
+ArchUnit처럼 class 파일의 flag로 판정하고, Kotlin target은 이름과 package만 판정합니다. 배열 타입은 ArchUnit이 class 파일 없이 만드는 사실로 판정합니다. simple name은 element 이름 뒤에 <code>[]</code>를 붙인 것이고,
+visibility는 element를 따르며, <code>abstract</code>·<code>final</code>이고 supertype이 없습니다. 판정할 수 없는 selector나 target은 경고하지 않습니다.
 javac가 이름에 번호를 붙이는 local·익명 target class도 target이 제외하지 않으면 경고하지 않습니다.
 </p>
 <p>

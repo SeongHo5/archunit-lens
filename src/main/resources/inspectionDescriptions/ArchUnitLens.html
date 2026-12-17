@@ -48,9 +48,11 @@ Dependency rules are <code>noClasses()</code> rules with any supported class sel
 and <code>dependOnClassesThat()</code> followed by one supported class predicate. The selector is evaluated on the class whose
 class file holds each dependency, where a nested, local, or anonymous class is a class of its own, and the target on the
 class that the dependency points to; a package target reads only its package. A target in the JDK or a library is
-read from the flags of its class file, as ArchUnit reads it, and a Kotlin target decides only its name and package. A selector or target that cannot be decided,
-such as a target that is not a package predicate on an array type, gives no warning, and so does a local or
-anonymous target class that the target does not exclude, since javac numbers its name.
+read from the flags of its class file, as ArchUnit reads it, and a Kotlin target decides only its name and package. An
+array type has the facts that ArchUnit gives it without a class file: the simple name of its element followed by
+<code>[]</code>, the visibility of its element, <code>abstract</code> and <code>final</code>, and no supertype. A selector
+or target that cannot be decided gives no warning, and so does a local or anonymous target class that the target does
+not exclude, since javac numbers its name.
 </p>
 <p>
 Dependency rules warn where ArchUnit 1.4.1 reads a dependency from the class file: supertypes; field, return,

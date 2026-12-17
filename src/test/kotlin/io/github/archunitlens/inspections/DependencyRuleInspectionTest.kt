@@ -140,11 +140,11 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
     }
 
     /**
-     * ArchUnit does not import an array type as a class, so a target leaf that its package does not decide is undecided
-     * for it: no warning, and the verdict is withheld. The element class of the array is decided on its own.
+     * ArchUnit does not import an array type from a class file but stubs it, with the simple name of its element followed
+     * by `[]`. The element class of the array is decided on its own.
      */
-    fun testArrayTargetOfAClassLeafIsWithheld() {
-        addRules("""noClasses().should().dependOnClassesThat().haveSimpleNameEndingWith("Adapter")""")
+    fun testArrayTargetIsDecidedOnTheFactsThatArchUnitStubsForIt() {
+        addRules("""noClasses().should().dependOnClassesThat().haveSimpleNameEndingWith("Adapter[]")""")
         val file = myFixture.configureByText(
             "Arrays.java",
             "package com.example.app; import com.example.infra.*; class Arrays { Plain[] plains; FooAdapter[] adapters; }",
@@ -155,14 +155,39 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
                 "FooAdapter[] adapters" to ArchUnitLensBundle.message(
                     "inspection.problem.dependencyOnClasses",
                     FIELD_TYPE,
-                    "com.example.infra.FooAdapter",
-                    PredicateExpr.HaveSimpleNameEndingWith("Adapter").dslText(),
+                    "com.example.infra.FooAdapter[]",
+                    PredicateExpr.HaveSimpleNameEndingWith("Adapter[]").dslText(),
                 ),
             ),
             warnings(),
         )
-        // Both dependencies of an array type lie on its element type; the warning of the element decides its own.
-        assertEquals(setOf("Plain"), withheldTexts(file))
+        assertEquals(emptySet<String>(), withheldTexts(file))
+    }
+
+    /** An array type that ArchUnit stubs has no supertype, so it is not even assignable to `Object`, and is `final`. */
+    fun testArrayTargetIsAssignableToNoClass() {
+        myFixture.addArchUnitJavaModifierDeclaration()
+        addRules(
+            "noClasses().should().dependOnClassesThat().areNotAssignableTo(java.lang.Object.class)",
+            "noClasses().should().dependOnClassesThat().haveModifier(com.tngtech.archunit.core.domain.JavaModifier.FINAL)",
+        )
+        val file = myFixture.configureByText(
+            "Arrays.java",
+            "package com.example.app; import com.example.infra.*; class Arrays { Plain[] plains; int[] numbers; }",
+        )
+
+        val notAssignable = PredicateExpr.AreAssignableTo("java.lang.Object", expected = false)
+        val final = PredicateExpr.HaveModifier(ClassModifier.FINAL, expected = true)
+        assertEquals(
+            setOf(
+                "Plain[] plains" to classDependency("com.example.infra.Plain[]", notAssignable),
+                "Plain[] plains" to classDependency("com.example.infra.Plain[]", final),
+                "int[] numbers" to classDependency("int[]", notAssignable),
+                "int[] numbers" to classDependency("int[]", final),
+            ),
+            warnings().toSet(),
+        )
+        assertEquals(emptySet<String>(), withheldTexts(file))
     }
 
     /**

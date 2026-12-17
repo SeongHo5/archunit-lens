@@ -18,6 +18,12 @@ dependencyBan/recordPatternSwitch | domain_must_not_depend_on_infrastructure | c
 
 # Dependency rules: what javac writes for a class without a source element of its own (#167)
 dependencyRule/implicitObject | app_must_not_depend_on_Object | com.example.app.Implicit | archunit-only | #167: javac writes java.lang.Object as the implicit superclass and calls its constructor from the implicit super(), with no source element to report them on
+dependencyRule/implicitSupertypes | app_must_not_depend_on_Enum | com.example.app.Mode | archunit-only | #167: javac writes java.lang.Enum as the implicit superclass of an enum and calls its constructor, with no source element to report them on
+dependencyRule/implicitSupertypes | app_must_not_depend_on_Mode_arrays | com.example.app.Mode | archunit-only | #167: javac writes values() of an enum, which returns Mode[], with no source element to report it on
+dependencyRule/implicitSupertypes | app_must_not_depend_on_Object | com.example.app.Point | archunit-only | #167: javac writes equals(Object) of a record, with no source element to report it on
+dependencyRule/implicitSupertypes | app_must_not_depend_on_Record | com.example.app.Point | archunit-only | #167: javac writes java.lang.Record as the implicit superclass of a record and calls its constructor, with no source element to report them on
+dependencyRule/implicitSupertypes | app_must_not_depend_on_String | com.example.app.Mode | archunit-only | #167: javac writes valueOf(String) and the constructor of an enum, which take a String, with no source element to report them on
+dependencyRule/implicitSupertypes | app_must_not_depend_on_String | com.example.app.Point | archunit-only | #167: javac writes toString() of a record, which returns a String, with no source element to report it on
 dependencyRule/unnamedTargets | app_must_not_depend_on_implementations | com.example.app.Factory | archunit-only | #165: javac numbers local and anonymous classes, so a warning cannot name the class that the dependency points to and Lens withholds the verdict
 dependencyRule/unnamedTargets | app_must_not_depend_on_tasks | com.example.app.Starter | archunit-only | #165: javac numbers local and anonymous classes, so a warning cannot name the class that the dependency points to and Lens withholds the verdict
 

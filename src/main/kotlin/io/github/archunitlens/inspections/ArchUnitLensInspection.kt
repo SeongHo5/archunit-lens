@@ -58,6 +58,7 @@ import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.VersionBehaviorTable
 import io.github.archunitlens.rules.conditionEvidence
+import io.github.archunitlens.rules.evaluator.ArrayTypeFacts
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
@@ -578,12 +579,13 @@ class ArchUnitLensInspection : LocalInspectionTool() {
  * A target leaf that the package decides ([ClassSubjectEvaluator.packageValue]) reads only the package of the target.
  * Any other is evaluated on the class that the dependency resolved, or else on the class of its name in the resolve
  * scope of the element, looked up once per name through [session], with the classes that the rule imports together with
- * this file ([imports]), which decide `areAssignableFrom`; a target whose class is not found, such as an array
- * type, leaves such a leaf undecided. Each target is decided once per rule. A selector or a target leaf that is not
- * decided reports nothing and is collected in [withheld], and so is a target without a name that the leaf does not
- * exclude: a warning names the class, and javac numbers a local or anonymous class. A dependency that a rule counts is
- * dropped when javac removes its element for a constant condition ([removedCode]). A `catch` clause type counts only for the
- * [catchCountingRules], whose ArchUnit reads it.
+ * this file ([imports]), which decide `areAssignableFrom`; a target whose class is not found leaves such a leaf
+ * undecided. An array type is evaluated on the facts that ArchUnit stubs for it ([ArrayTypeFacts]), where only a leaf
+ * on the visibility looks up its element class. Each target is decided once per rule. A selector or a target leaf that
+ * is not decided reports nothing and is collected in [withheld], and so is a target without a name that the leaf does
+ * not exclude: a warning names the class, and javac numbers a local or anonymous class. A dependency that a rule counts
+ * is dropped when javac removes its element for a constant condition ([removedCode]). A `catch` clause type counts only
+ * for the [catchCountingRules], whose ArchUnit reads it.
  */
 private class DependencyReporter(
     private val reporter: ViolationReporter,
@@ -624,14 +626,25 @@ private class DependencyReporter(
         target: DependencyTarget,
         context: PsiElement,
     ): List<Pair<ClassConventionRule, DependencyTargetMatch?>> {
+        val arrayType = target.name?.takeIf { it.endsWith("[]") }
         val targetClass by lazy(LazyThreadSafetyMode.NONE) {
-            target.declaration ?: target.name?.takeUnless { it.endsWith("[]") }?.let { session.target(context, it) }
+            target.declaration ?: target.name?.takeUnless { arrayType != null }?.let { session.target(context, it) }
+        }
+        val elementVisibility by lazy(LazyThreadSafetyMode.NONE) {
+            arrayType?.let { session.target(context, ArrayTypeFacts.elementName(it)) }?.let(ArrayTypeFacts::visibilityOf)
+        }
+
+        fun classValue(
+            rule: ClassConventionRule,
+            predicate: PredicateExpr,
+        ): Boolean? = if (arrayType != null) {
+            ArrayTypeFacts.matches(arrayType, target.packageName, predicate) { elementVisibility }
+        } else {
+            targetClass?.let { ClassSubjectEvaluator.matchesPredicate(it, target.packageName, predicate, session, imports = imports(rule), typeContext = context) }
         }
         return conditions.mapNotNull { (rule, condition) ->
             val counts = ClassSubjectEvaluator.packageValue(condition.target, target.packageName)
-                ?: targetClass?.let {
-                    ClassSubjectEvaluator.matchesPredicate(it, target.packageName, condition.target, session, imports = imports(rule), typeContext = context)
-                }
+                ?: classValue(rule, condition.target)
                 ?: return@mapNotNull rule to null
             if (counts) rule to condition.target.matchOf(target.packageName) else null
         }
