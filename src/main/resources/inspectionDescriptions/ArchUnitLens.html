@@ -193,6 +193,15 @@ number of warnings in the own code of the class. The other rules are listed with
 The explanation runs the same evaluation only when it is asked for, and not while the IDE is indexing.
 </p>
 <p>
+No warning does not always mean that a file complies. A banner at the top of a Java file says when a rule that applies to the
+file is not evaluated: every applicable rule is metadata-only, some are, this inspection withheld the verdict of a rule because a
+type or an annotation does not resolve, the file is not under a Java source root, the inspection profile or the highlighting level
+turns this inspection off for the file, or the IDE is indexing. Nothing is shown when every applicable rule was evaluated, or when
+no rule applies. The banner links to the explanation, to the rules of the file in the Rule Overview, and to the setting that turns it off.
+The Rule Overview details of a live rule also list its known blind spots: code that javac generates, such as the calls of an
+enhanced <code>for</code> or of boxing, which ArchUnit checks and this inspection does not.
+</p>
+<p>
 IDE suppression does not affect the ArchUnit test result. Suppressing <code>ArchUnitLens</code>, for example with
 <code>@SuppressWarnings("ArchUnitLens")</code>, hides only the editor warning; the ArchUnit test still reports the violation. The
 suppression actions stay available because ArchUnit Lens does not read freeze stores, <code>archunit_ignore_patterns.txt</code>,

@@ -66,6 +66,7 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
         assertTrue(state.showUnconfirmedRulesInOverview)
         assertTrue(state.showDiagnosticsInOverview)
         assertTrue(state.showRuleStatusInRuleFiles)
+        assertTrue(state.showEvaluationStatusBanner)
         assertEquals(DEFAULT_EXCLUDED_PATH_FRAGMENTS, state.excludedPathFragments)
         assertEquals("generated", DEFAULT_EXCLUDED_PATH_FRAGMENTS)
     }
@@ -103,6 +104,7 @@ class ArchUnitLensSettingsTest : BasePlatformTestCase() {
             "showDiagnosticsInOverview" to "false",
             "excludedPathFragments" to "gen,build/out",
             "showRuleStatusInRuleFiles" to "false",
+            "showEvaluationStatusBanner" to "false",
         )
         listOf("true", "false").forEach { storedValue ->
             settings.loadState(ArchUnitLensSettingsState())

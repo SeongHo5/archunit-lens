@@ -65,6 +65,8 @@
         <annotator
                 language="JAVA"
                 implementationClass="io.github.archunitlens.ui.ArchRuleUnevaluatedCallAnnotator"/>
+        <editorNotificationProvider
+                implementation="io.github.archunitlens.ui.EvaluationStatusNotificationProvider"/>
         <projectConfigurable
                 id="io.github.archunitlens.settings"
                 parentId="tools"
@@ -85,5 +87,14 @@
         <listener
                 class="io.github.archunitlens.rules.ArchUnitLensModuleListener"
                 topic="com.intellij.openapi.project.ModuleListener"/>
+        <listener
+                class="io.github.archunitlens.inspections.EvaluationStatusFileListener"
+                topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+        <listener
+                class="io.github.archunitlens.inspections.EvaluationStatusProfileListener"
+                topic="com.intellij.profile.ProfileChangeAdapter"/>
+        <listener
+                class="io.github.archunitlens.inspections.EvaluationStatusHighlightingLevelListener"
+                topic="com.intellij.codeInsight.daemon.impl.analysis.FileHighlightingSettingListener"/>
     </projectListeners>
 </idea-plugin>

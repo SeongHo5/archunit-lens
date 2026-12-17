@@ -37,6 +37,22 @@ internal object PackageInfoFacts {
         ?.let { evaluateCondition(statement, packageName, it) }
         .orEmpty()
 
+    /** [matches] without folding an undecided selector to `false`: `null` when the scope includes the package but the selector is undecided. */
+    fun selection(rule: ClassConventionRule, statement: PsiPackageStatement, packageName: String): Boolean? = if (rule.analyzeScope.includes(packageName)) {
+        evaluatePredicate(statement, packageName, rule.predicate)
+    } else {
+        false
+    }
+
+    /**
+     * [violations] without folding an undecided condition to no violation: `null` when the condition is undecided. A
+     * condition without a class-fact negation has no violation, as in [violations].
+     */
+    fun conditionViolations(rule: ClassConventionRule, statement: PsiPackageStatement, packageName: String): List<ClassConditionViolation>? {
+        val condition = rule.effectiveCondition ?: return emptyList()
+        return evaluateCondition(statement, packageName, condition)
+    }
+
     private fun evaluatePredicate(statement: PsiPackageStatement, packageName: String, predicate: PredicateExpr): Boolean? = when (predicate) {
         PredicateExpr.All -> true
         is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
