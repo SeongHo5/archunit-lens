@@ -6,8 +6,10 @@ import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.roots.ProjectRootModificationTracker
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.psi.PsiField
+import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethodCallExpression
@@ -20,6 +22,7 @@ import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSourceFinder
+import io.github.archunitlens.rules.DeclaredRules
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.RawArgument
 import io.github.archunitlens.rules.RawCall
@@ -36,36 +39,78 @@ import io.github.archunitlens.settings.archUnitLensSettingsFor
  */
 internal object RuleFileStatus {
     /**
-     * Returns the rule declared by [member] as the project scan that the inspection and the Rule Overview use lists it,
-     * with the status and scope that the test classes running it give, or null when the member shows no rule-file
-     * status. It shares that scan, collecting when the cached one is not current; with the setting off it collects
-     * nothing.
-     */
-    @RequiresReadLock
-    fun projectDiscoveryFor(member: PsiMember): DiscoveredArchRule? {
-        if (!member.showsRuleFileStatus()) return null
-        return member.project.service<ArchRuleProjectService>().discoveryOf(member)
-    }
-
-    /**
      * Returns the discovered rule declared by [member], or null when the member shows no rule-file status. It runs the
      * source finder and parser on the member's file only, so it gives the support status of the rule call chain without
-     * the scope or status that the test classes running the rule give.
+     * the scope or status that the test classes running the rule give. A caller that asks for several members of a file
+     * uses [Lookups] instead, which checks the file once.
      */
     @RequiresReadLock
-    fun discoveryFor(member: PsiMember): DiscoveredArchRule? {
-        if (!member.showsRuleFileStatus()) return null
-        return discoveriesByMember(member.containingFile as PsiJavaFile)[member]
+    fun discoveryFor(member: PsiMember): DiscoveredArchRule? = Lookups().discoveryFor(member)
+
+    /**
+     * Rule-file status lookups for the members of one highlighting pass. What holds for a whole file (the setting, the
+     * Java source root, the library, and the scan exclusions) is checked once per file, and only for a file with a member
+     * that may declare a rule. It reads the setting and the project scan when it first needs them, so it is meant for one
+     * read action.
+     */
+    class Lookups {
+        @Volatile
+        private var lastFile: FileStatus? = null
+
+        /**
+         * Returns the rule declared by [member] as the project scan that the inspection and the Rule Overview use lists
+         * it, with the status and scope that the test classes running it give, or null when the member shows no
+         * rule-file status. It shares that scan, collecting when the cached one is not current; with the setting off it
+         * collects nothing.
+         */
+        @RequiresReadLock
+        fun projectDiscoveryFor(member: PsiMember): DiscoveredArchRule? = statusOf(member)?.projectDiscoveryFor(member)
+
+        /** Returns what [RuleFileStatus.discoveryFor] returns for [member]. */
+        @RequiresReadLock
+        fun discoveryFor(member: PsiMember): DiscoveredArchRule? = statusOf(member)?.discoveryFor(member)
+
+        private fun statusOf(member: PsiMember): FileStatus.Shown? {
+            if (!member.mayDeclareRule()) return null
+            val file = member.containingFile ?: return null
+            val last = lastFile
+            val status = if (last != null && last.file === file) last else FileStatus.of(file).also { lastFile = it }
+            return status as? FileStatus.Shown
+        }
     }
 
-    private fun PsiMember.showsRuleFileStatus(): Boolean {
-        val state = archUnitLensSettingsFor(project)
-        if (!state.showRuleStatusInRuleFiles || !mayDeclareRule()) return false
-        val file = containingFile as? PsiJavaFile ?: return false
-        val virtualFile = file.virtualFile ?: return false
-        val fileIndex = ProjectFileIndex.getInstance(file.project)
-        if (!fileIndex.isInJavaSourceRoot(virtualFile) || fileIndex.isInLibrary(virtualFile)) return false
-        return ScanExclusions.parse(state.excludedPathFragments).exclusionReason(virtualFile, fileIndex) == null
+    /** Whether the members of [file] show a rule-file status, and the lookups that serve them when they do. */
+    private sealed class FileStatus(val file: PsiFile) {
+        class Hidden(file: PsiFile) : FileStatus(file)
+
+        class Shown(
+            private val javaFile: PsiJavaFile,
+            private val virtualFile: VirtualFile,
+        ) : FileStatus(javaFile) {
+            @Volatile
+            private var declaredRules: DeclaredRules? = null
+
+            fun projectDiscoveryFor(member: PsiMember): DiscoveredArchRule? {
+                val rules = declaredRules
+                    ?: javaFile.project.service<ArchRuleProjectService>().declaredRules(virtualFile).also { declaredRules = it }
+                return rules.discoveryOf(member)
+            }
+
+            fun discoveryFor(member: PsiMember): DiscoveredArchRule? = discoveriesByMember(javaFile)[member]
+        }
+
+        companion object {
+            fun of(file: PsiFile): FileStatus {
+                val javaFile = file as? PsiJavaFile ?: return Hidden(file)
+                val virtualFile = javaFile.virtualFile ?: return Hidden(file)
+                val state = archUnitLensSettingsFor(javaFile.project)
+                if (!state.showRuleStatusInRuleFiles) return Hidden(file)
+                val fileIndex = ProjectFileIndex.getInstance(javaFile.project)
+                if (!fileIndex.isInJavaSourceRoot(virtualFile) || fileIndex.isInLibrary(virtualFile)) return Hidden(file)
+                val excluded = ScanExclusions.parse(state.excludedPathFragments).exclusionReason(virtualFile, fileIndex) != null
+                return if (excluded) Hidden(file) else Shown(javaFile, virtualFile)
+            }
+        }
     }
 
     /**

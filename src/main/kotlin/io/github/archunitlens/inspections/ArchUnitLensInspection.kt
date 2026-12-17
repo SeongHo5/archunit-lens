@@ -47,7 +47,6 @@ import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberSubjectKind
-import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.VersionBehaviorTable
@@ -57,7 +56,7 @@ import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassPredicateEvaluationCache
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
 import io.github.archunitlens.rules.evaluator.ConstantConditionBranches
-import io.github.archunitlens.rules.evaluator.DeclarationAnnotationFacts
+import io.github.archunitlens.rules.evaluator.DeclarationAnnotationCache
 import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.DependencyEvidence
 import io.github.archunitlens.rules.evaluator.DependencyEvidenceCollector
@@ -129,10 +128,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val importsByRule = IdentityHashMap<LiveArchRule, ImportedClasses>()
         fun importsOf(rule: LiveArchRule): ImportedClasses = importsByRule.getOrPut(rule) { fileRules.importedClasses(rule) }
 
-        val dependencyRules = rules.filterIsInstance<PackageDependencyBanRule>()
         val memberConventionRules = rules.filterIsInstance<MemberConventionRule>()
         val classRulesByEvidence = rules.filterIsInstance<ClassConventionRule>().groupBy { it.conditionEvidence }
         val classConventionRules = classRulesByEvidence[ConditionEvidence.DECLARATION].orEmpty()
+        // The service keeps only the rules whose selector selects this package, which decides a dependency rule's selector.
+        val dependencyRules = classRulesByEvidence[ConditionEvidence.DEPENDENCY].orEmpty()
         // A rule with an `andShould` leaf is violated only by accesses in several places of one class, so its warnings
         // are registered while the class is visited (#287); any other rule's warning depends only on its own access.
         val (aggregateCodeAccessRules, accessLocalCodeAccessRules) = classRulesByEvidence[ConditionEvidence.CODE_ACCESS]
@@ -153,6 +153,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val memberClassPredicateCache = ClassPredicateEvaluationCache { aClass, classPackageName, predicate ->
             ClassSubjectEvaluator.matchesPredicate(aClass, classPackageName, predicate, hierarchySession)
         }
+        // The member rules and the warnings of one declaration resolve its annotations once (#328).
+        val declarationAnnotations = DeclarationAnnotationCache()
 
         return object : JavaElementVisitor() {
             override fun visitReferenceExpression(expression: PsiReferenceExpression) {
@@ -346,9 +348,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 }
                 implicitMembers.forEach { implicit ->
                     memberConventionRules
-                        .filter { MemberSubjectEvaluator.matches(it, implicit.member, packageName, memberClassPredicateCache::evaluate) }
+                        .filter { MemberSubjectEvaluator.matches(it, implicit.member, packageName, memberClassPredicateCache::evaluate, declarationAnnotations) }
                         .forEach { rule ->
-                            MemberSubjectEvaluator.violations(rule, implicit.member).forEach { detail ->
+                            MemberSubjectEvaluator.violations(rule, implicit.member, declarationAnnotations).forEach { detail ->
                                 reportUndeclared(
                                     implicit.anchor,
                                     ArchUnitViolation.MemberConvention(rule, detail),
@@ -370,8 +372,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 detail: ClassConditionViolation,
             ) {
                 val offending = when (detail) {
-                    is ClassConditionViolation.ForbiddenAnnotation -> offendingAnnotations(aClass, detail.qualifiedName, metaAnnotated = false)
-                    is ClassConditionViolation.ForbiddenMetaAnnotation -> offendingAnnotations(aClass, detail.qualifiedName, metaAnnotated = true)
+                    is ClassConditionViolation.ForbiddenAnnotation -> offendingAnnotations(aClass, detail.qualifiedName, metaAnnotated = false, declarationAnnotations)
+                    is ClassConditionViolation.ForbiddenMetaAnnotation -> offendingAnnotations(aClass, detail.qualifiedName, metaAnnotated = true, declarationAnnotations)
                     else -> emptyList()
                 }
                 if (offending.isEmpty()) {
@@ -406,9 +408,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         condition is MemberConditionExpr.BeAnnotatedWith &&
                         condition.required &&
                         detail is MemberConditionViolation.ForbiddenCondition ->
-                        offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated)
+                        offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated, declarationAnnotations)
                     detail is MemberConditionViolation.ForbiddenMetaAnnotation ->
-                        offendingAnnotations(member, detail.qualifiedName, metaAnnotated = true)
+                        offendingAnnotations(member, detail.qualifiedName, metaAnnotated = true, declarationAnnotations)
                     else -> emptyList()
                 }
                 if (offending.isEmpty()) {
@@ -441,10 +443,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                                 method,
                                 packageName,
                                 memberClassPredicateCache::evaluate,
+                                declarationAnnotations,
                             )
                         }
                         .forEach { rule ->
-                            MemberSubjectEvaluator.violations(rule, method).forEach { detail ->
+                            MemberSubjectEvaluator.violations(rule, method, declarationAnnotations).forEach { detail ->
                                 reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
                             }
                         }
@@ -457,10 +460,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                                 method,
                                 packageName,
                                 memberClassPredicateCache::evaluate,
+                                declarationAnnotations,
                             )
                         }
                         .forEach { rule ->
-                            MemberSubjectEvaluator.violations(rule, method).forEach { detail ->
+                            MemberSubjectEvaluator.violations(rule, method, declarationAnnotations).forEach { detail ->
                                 reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
                             }
                         }
@@ -477,10 +481,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                             field,
                             packageName,
                             memberClassPredicateCache::evaluate,
+                            declarationAnnotations,
                         )
                     }
                     .forEach { rule ->
-                        MemberSubjectEvaluator.violations(rule, field).forEach { detail ->
+                        MemberSubjectEvaluator.violations(rule, field, declarationAnnotations).forEach { detail ->
                             reportMemberConvention(field, field.nameIdentifier ?: field, rule, detail)
                         }
                     }
@@ -490,25 +495,27 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 }
 
 /**
- * Reports each dependency on every rule whose target packages it matches, at most once per element and rule, through
- * [reporter], so rules that report the same dependency on one element share a warning. All rules share one
+ * Reports each dependency on every rule whose [ConditionExpr.Dependency] leaf its target matches, at most once per
+ * element and rule, through [reporter], so rules that report the same dependency on one element share a warning. The
+ * [rules] have [ConditionEvidence.DEPENDENCY], so the package of the file already selected them. All rules share one
  * collection, so each element is resolved once however many rules apply. A dependency that a rule matches is dropped
  * when javac removes its element for a constant condition ([removedCode]). A `catch` clause type counts only for the
  * [catchCountingRules], whose ArchUnit reads it.
  */
 private class DependencyReporter(
     private val reporter: ViolationReporter,
-    private val rules: List<PackageDependencyBanRule>,
+    rules: List<ClassConventionRule>,
     private val removedCode: ConstantConditionBranches,
-    private val catchCountingRules: Set<PackageDependencyBanRule>,
+    private val catchCountingRules: Set<ClassConventionRule>,
 ) {
-    private val matchesByPackage = HashMap<String, List<Pair<PackageDependencyBanRule, String>>>()
-    private val reported = HashSet<Pair<PsiElement, PackageDependencyBanRule>>()
+    private val conditions = rules.mapNotNull { rule -> (rule.condition as? ConditionExpr.Dependency)?.let { rule to it } }
+    private val matchesByPackage = HashMap<String, List<Pair<ClassConventionRule, String>>>()
+    private val reported = HashSet<Pair<PsiElement, ClassConventionRule>>()
 
     fun report(evidence: DependencyEvidence) {
         val matches = matchesByPackage.getOrPut(evidence.target.packageName) {
-            rules.mapNotNull { rule ->
-                ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, evidence.target.packageName)?.let { rule to it }
+            conditions.mapNotNull { (rule, condition) ->
+                ClassSubjectEvaluator.matchedDependencyTargetPattern(condition, evidence.target.packageName)?.let { rule to it }
             }
         }
         if (matches.isEmpty() || removedCode.isRemoved(evidence.anchor)) return
@@ -529,12 +536,14 @@ private fun offendingAnnotations(
     owner: PsiModifierListOwner,
     qualifiedName: String,
     metaAnnotated: Boolean,
+    annotations: DeclarationAnnotationCache,
 ): List<Pair<PsiAnnotation, String>> = owner.modifierList?.annotations.orEmpty().mapNotNull { annotation ->
     if (!PsiTreeUtil.isAncestor(owner, annotation, false)) return@mapNotNull null
+    val declared = annotations.of(owner, annotation)
     val matches = if (metaAnnotated) {
-        MetaAnnotationFacts.matches(annotation, qualifiedName)
+        declared?.let { MetaAnnotationFacts.matches(it, qualifiedName) }
     } else {
-        DeclarationAnnotationFacts.of(annotation)?.matches(qualifiedName)
+        declared?.matches(qualifiedName)
     }
     annotation.qualifiedName?.takeIf { matches == true }?.let { annotation to it }
 }
@@ -691,7 +700,6 @@ internal fun LiveArchRule.isEnabledBy(
 ): Boolean = when (this) {
     // The selector only narrows which classes are checked; the conditions decide which family a rule belongs to.
     is ClassConventionRule -> condition.isEnabledBy(settings)
-    is PackageDependencyBanRule -> settings.dependencyRulesEnabled
     is MemberConventionRule -> settings.memberDeclarationRulesEnabled
 }
 
@@ -746,6 +754,7 @@ internal fun ConditionExpr.isEnabledBy(settings: ArchUnitLensSettingsState): Boo
     is ConditionExpr.AccessField,
     is ConditionExpr.CallMethod,
     is ConditionExpr.CallConstructor,
+    is ConditionExpr.Dependency,
     -> settings.dependencyRulesEnabled
     is ConditionExpr.Or -> left.isEnabledBy(settings) && right.isEnabledBy(settings)
 }

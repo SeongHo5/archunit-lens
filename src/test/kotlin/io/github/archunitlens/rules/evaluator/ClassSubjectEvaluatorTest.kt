@@ -10,16 +10,17 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSource
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ClassConventionRule
+import io.github.archunitlens.rules.ConditionEvidence
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
-import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
+import io.github.archunitlens.rules.conditionEvidence
 import io.github.archunitlens.unresolvedSourcePointer
 
 class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
@@ -29,7 +30,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
     }
 
     fun testEvaluatesPackageAndDependencyPatterns() {
-        val rule = parseRule<PackageDependencyBanRule>(
+        val rule = parseRule<ClassConventionRule>(
             """
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
@@ -48,9 +49,11 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         assertEquals(listOf(rule.ruleName), service.rulesForPackage("com.example.application.order").map { it.ruleName })
         assertEquals(listOf(rule.ruleName), service.rulesForPackage("com.example.domain.order").map { it.ruleName })
         assertTrue(service.rulesForPackage("com.example.presentation").isEmpty())
-        assertEquals("..adapter..", ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, "com.example.adapter"))
-        assertEquals("..infrastructure..", ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, "com.example.infrastructure"))
-        assertNull(ClassSubjectEvaluator.matchedForbiddenDependencyPattern(rule, "com.example.domain"))
+        assertEquals(ConditionEvidence.DEPENDENCY, rule.conditionEvidence)
+        val condition = rule.condition as ConditionExpr.Dependency
+        assertEquals("..adapter..", ClassSubjectEvaluator.matchedDependencyTargetPattern(condition, "com.example.adapter"))
+        assertEquals("..infrastructure..", ClassSubjectEvaluator.matchedDependencyTargetPattern(condition, "com.example.infrastructure"))
+        assertNull(ClassSubjectEvaluator.matchedDependencyTargetPattern(condition, "com.example.domain"))
     }
 
     fun testEvaluatesClassNameAndAssignableConditionsWithoutExecutingRules() {

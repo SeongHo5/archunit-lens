@@ -11,8 +11,9 @@ import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.DependencyKind
+import io.github.archunitlens.rules.DependencyMode
 import io.github.archunitlens.rules.ImportedClasses
-import io.github.archunitlens.rules.PackageDependencyBanRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.effectiveCondition
 import io.github.archunitlens.rules.jvmBinaryName
@@ -116,10 +117,18 @@ object ClassSubjectEvaluator {
         ?.let { evaluateCondition(aClass, packageName, it, imports, session) }
         .orEmpty()
 
-    fun matchedForbiddenDependencyPattern(
-        rule: PackageDependencyBanRule,
+    /**
+     * The first target package pattern of [condition] that a dependency on a class in [targetPackageName] matches, or
+     * `null` when the dependency does not count for [condition].
+     */
+    fun matchedDependencyTargetPattern(
+        condition: ConditionExpr.Dependency,
         targetPackageName: String,
-    ): String? = rule.compiledForbiddenPackagePatterns.firstOrNull { it.matches(targetPackageName) }?.identifier
+    ): String? = when (condition.kind) {
+        DependencyKind.DEPEND_ON -> when (condition.mode) {
+            DependencyMode.ANY -> condition.compiledTargetPackagePatterns.firstOrNull { it.matches(targetPackageName) }?.identifier
+        }
+    }
 
     /** Whether [aClass] implements the interface [qualifiedName]; `null` when that name is no resolvable interface. */
     private fun implementsInterface(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
@@ -429,6 +438,7 @@ object ClassSubjectEvaluator {
         is ConditionExpr.AccessField,
         is ConditionExpr.CallMethod,
         is ConditionExpr.CallConstructor,
+        is ConditionExpr.Dependency,
         -> null
     }
 

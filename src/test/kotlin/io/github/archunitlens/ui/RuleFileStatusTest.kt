@@ -20,6 +20,8 @@ import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethod
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
@@ -350,16 +352,49 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         assertTrue(text.lastIndexOf("resideInAPackage(\"shop...service\")") > text.indexOf("instance_rule"))
     }
 
+    fun testMembersWithTheSameNameGetTheMarkerOfTheirOwnRule() {
+        myFixture.addFileToProject(
+            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
+            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
+        )
+        val file = myFixture.addFileToProject("src/test/java/NamedRules.java", testData("ruleFileStatus/NamedRules.java"))
+        myFixture.configureFromExistingVirtualFile(file.virtualFile)
+
+        myFixture.doHighlighting()
+        val markers = DocumentMarkupModel.forDocument(myFixture.editor.document, project, true).allHighlighters
+            .mapNotNull { (it.gutterIconRenderer as? LineMarkerInfo.LineMarkerGutterIconRenderer<*>)?.lineMarkerInfo }
+            .filter { it.navigationHandler is ShowRuleInOverviewNavigationHandler }
+            .associateBy { marker ->
+                val member = marker.element!!.parent as PsiMember
+                "${member.containingClass?.name}.${member.name}" + if (member is PsiMethod) "()" else ""
+            }
+
+        assertEquals(
+            mapOf(
+                "NamedRules.rule" to RuleId("NamedRules", RuleMemberKind.FIELD, "rule"),
+                "NamedRules.rule()" to RuleId("NamedRules", RuleMemberKind.METHOD, "rule"),
+                "Nested.rule" to RuleId("NamedRules\$Nested", RuleMemberKind.FIELD, "rule"),
+            ),
+            markers.mapValues { (_, marker) -> (marker.navigationHandler as ShowRuleInOverviewNavigationHandler).key.id },
+        )
+        assertSame(AllIcons.General.InspectionsOK, markers.getValue("NamedRules.rule").icon)
+        assertSame(AllIcons.General.InspectionsPause, markers.getValue("NamedRules.rule()").icon)
+        assertSame(AllIcons.General.InspectionsPause, markers.getValue("Nested.rule").icon)
+    }
+
     fun testJavaFileWithoutRuleFieldsShowsNothing() {
         myFixture.addFileToProject("src/main/java/com/example/service/PlainService.java", testData("ruleFileStatus/PlainService.java"))
             .also { myFixture.configureFromExistingVirtualFile(it.virtualFile) }
+        val metricsBefore = project.service<ArchRuleProjectService>().scanMetrics()
 
         assertTrue(statusMarkers().isEmpty())
         assertTrue(callHighlights().isEmpty())
+        assertSame("a file without rule members starts no scan", metricsBefore, project.service<ArchRuleProjectService>().scanMetrics())
 
         configureRuleFile()
         assertFalse(statusMarkers().isEmpty())
         assertFalse(callHighlights().isEmpty())
+        assertNotSame(metricsBefore, project.service<ArchRuleProjectService>().scanMetrics())
     }
 
     fun testScanExcludedRuleFileShowsNothingUntilTheExclusionIsRemoved() {

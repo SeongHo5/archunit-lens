@@ -1,12 +1,16 @@
 package io.github.archunitlens.rules
 
 import com.intellij.ide.highlighter.JavaFileType
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.progress.util.ProgressIndicatorUtils
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.roots.ProjectRootModificationTracker
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.SimpleModificationTracker
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
@@ -14,13 +18,18 @@ import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiMember
+import com.intellij.psi.PsiMethod
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.search.PsiSearchHelper
 import com.intellij.psi.search.UsageSearchContext
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.util.concurrency.annotations.RequiresReadLock
 import io.github.archunitlens.settings.archUnitLensSettingsFor
+import org.jetbrains.annotations.TestOnly
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.LongAdder
 
 /**
  * Project-level rule index backed by indexed candidate lookup and per-rule-file dependency tracking.
@@ -41,12 +50,33 @@ import java.util.concurrent.atomic.AtomicReference
  * A snapshot stores the module of an execution path by name, so it is current only while the module set and the module
  * names are the ones it was collected with. [moduleStructureChanged] records a change of either, which
  * [ArchUnitLensModuleListener] reports, instead of relying on the platform to raise the PSI modification count for it.
+ *
+ * The inspection, the rule-file gutter, and the Rule Overview can find the snapshot stale at the same time, each in its
+ * own read action. One of them collects; the others wait for that collection while it runs for the inputs they see
+ * (see [currentDiscoverySnapshot]).
  */
 @Service(Service.Level.PROJECT)
 class ArchRuleProjectService(private val project: Project) {
     private val cache = AtomicReference(ArchRuleCacheSnapshot())
+    private val collection = AtomicReference<SnapshotCollection?>()
     private val baselines = VerdictBaselines(project)
     private val moduleStructureTracker = SimpleModificationTracker()
+
+    @Volatile
+    private var observer: CollectionObserver? = null
+
+    /**
+     * Reports collections, the callers that wait for one, and package filter runs to [observer] until [disposable] is
+     * disposed.
+     */
+    @TestOnly
+    internal fun observeCollectionsUntilDisposed(
+        observer: CollectionObserver,
+        disposable: Disposable,
+    ) {
+        this.observer = observer
+        Disposer.register(disposable) { this.observer = null }
+    }
 
     /**
      * Returns live rules that apply to some file of [packageName]: an execution path includes the package, and the rule's
@@ -75,16 +105,15 @@ class ArchRuleProjectService(private val project: Project) {
         file: VirtualFile,
         packageName: String,
     ): FileRules {
-        currentDiscoverySnapshot()
-        val (snapshot, packageDiscoveries) = packageDiscoveries(packageName)
+        val snapshot = currentDiscoverySnapshot()
         val context = fileContextOf(project, file, packageName)
         val classpaths = snapshot.classpaths ?: ModuleClasspaths(project)
         return FileRules(
             project = project,
             file = context,
-            discoveries = packageDiscoveries.filter { discovery -> discovery.executionPaths.any { it.importsFile(context, classpaths) } },
+            discoveries = snapshot.discoveriesFor(packageName, observer).filter { discovery -> discovery.executionPaths.any { it.importsFile(context, classpaths) } },
             classpaths = classpaths,
-            scanMetrics = snapshot.scanMetrics,
+            readScanMetrics = snapshot::scanMetrics,
         )
     }
 
@@ -95,32 +124,28 @@ class ArchRuleProjectService(private val project: Project) {
     fun discoveries(): List<DiscoveredArchRule> = discoverySnapshot().discoveries
 
     /**
-     * Returns the most recently published immutable cache metrics without accessing PSI or indexes.
+     * Returns the metrics of the most recently published snapshot without accessing PSI or indexes. The same instance is
+     * returned until a collection or a package lookup changes them.
      */
-    internal fun scanMetrics(): ArchRuleScanMetrics = cache.get().scanMetrics
+    internal fun scanMetrics(): ArchRuleScanMetrics = cache.get().scanMetrics()
 
     /**
-     * Returns the rule that [member] declares as the current collection lists it, with the status and scope that the
-     * inspection applies, or `null` when the collection does not list it. Like [discoveries], it collects when the
-     * cached result is not current, so the rule-file gutter and the inspection share one collection per PSI state.
+     * Returns the rules that [file] declares as the current collection lists them, with the status and scope that the
+     * inspection applies. Like [discoveries], it collects when the cached result is not current, so the rule-file gutter
+     * and the inspection share one collection per PSI state.
      */
     @RequiresReadLock
-    internal fun discoveryOf(member: PsiMember): DiscoveredArchRule? {
-        val file = member.containingFile?.virtualFile ?: return null
+    internal fun declaredRules(file: VirtualFile): DeclaredRules {
         ApplicationManager.getApplication().assertReadAccessAllowed()
-        return currentDiscoverySnapshot().ruleFiles[file.path]?.discoveries?.firstOrNull { it.descriptor.sourcePointer.element == member }
+        return currentDiscoverySnapshot().ruleFiles[file.path]?.declaredRules ?: NO_DECLARED_RULES
     }
 
     @RequiresReadLock
     internal fun discoverySnapshot(packageName: String? = null): ArchRuleDiscoverySnapshot {
         ApplicationManager.getApplication().assertReadAccessAllowed()
         val snapshot = currentDiscoverySnapshot()
-        return if (packageName == null) {
-            snapshot.toDiscoverySnapshot()
-        } else {
-            val (packageSnapshot, discoveries) = packageDiscoveries(packageName)
-            ArchRuleDiscoverySnapshot(discoveries, packageSnapshot.scanMetrics)
-        }
+        val discoveries = if (packageName == null) snapshot.discoveries else snapshot.discoveriesFor(packageName, observer)
+        return ArchRuleDiscoverySnapshot(discoveries, snapshot.scanMetrics())
     }
 
     /** The discoveries that apply to [file], whose package is [packageName], with the current scan metrics. */
@@ -139,75 +164,79 @@ class ArchRuleProjectService(private val project: Project) {
         moduleStructureTracker.incModificationCount()
     }
 
+    /**
+     * Returns the snapshot of the current inputs, collecting it when the cached one is stale.
+     *
+     * One thread collects for a set of inputs. Another caller that sees the same inputs waits for that collection instead
+     * of running its own, and checks for cancellation every few milliseconds while it waits
+     * ([ProgressIndicatorUtils.awaitWithCheckCanceled]). It waits inside its own read action, so it keeps holding that
+     * read lock as it would while collecting, and it takes no other lock; a read action that a pending write action
+     * cancels leaves the wait with `ProcessCanceledException` as it would leave a collection. When the collecting thread
+     * is cancelled or fails, the exception reaches that thread only; a waiting caller that is cancelled by then leaves
+     * with `ProcessCanceledException` instead of starting a collection; the others look again, and one of them
+     * collects. A caller that sees other inputs, such as changed scan exclusions, does not wait for a collection of the
+     * old ones. A snapshot keeps the inputs read before its collection started, so a change during the collection leaves
+     * it stale. A lookup made by the collecting thread itself during its collection collects on its own instead of
+     * waiting for itself.
+     */
     private fun currentDiscoverySnapshot(): ArchRuleCacheSnapshot {
         while (true) {
             val cachedSnapshot = cache.get()
-            val currentModuleStructureCount = moduleStructureTracker.modificationCount
-            val psiModificationTracker = PsiModificationTracker.getInstance(project)
-            val currentModificationCount = psiModificationTracker.modificationCount
-            val currentProjectRootModificationCount = ProjectRootModificationTracker.getInstance(project).modificationCount
-            val settingsFingerprint = discoverySettingsFingerprint()
-            if (
-                currentModificationCount == cachedSnapshot.modificationCount &&
-                currentProjectRootModificationCount == cachedSnapshot.projectRootModificationCount &&
-                currentModuleStructureCount == cachedSnapshot.moduleStructureModificationCount &&
-                settingsFingerprint == cachedSnapshot.discoverySettingsFingerprint
-            ) {
-                return cachedSnapshot
+            val inputs = currentInputs()
+            if (cachedSnapshot.inputs == inputs) return cachedSnapshot
+            val running = collection.get()
+            if (running != null && running.inputs == inputs) {
+                if (running.owner === Thread.currentThread()) return collectAndPublish(cachedSnapshot, inputs)
+                observer?.waitingForCollection()
+                running.await()?.let { return it }
+                // The collecting thread was cancelled or failed. A caller whose own read action was cancelled meanwhile
+                // must not start a full collection while the write action that cancelled it waits.
+                ProgressManager.checkCanceled()
+                continue
             }
-
-            val discoveryResult = collectDiscoveries(
-                cachedRuleFiles = cachedSnapshot.ruleFiles,
-                cachedExecutionGraph = cachedSnapshot.executionGraph,
-                settingsFingerprint = settingsFingerprint,
-            )
-            val nextSnapshot = ArchRuleCacheSnapshot(
-                modificationCount = currentModificationCount,
-                projectRootModificationCount = currentProjectRootModificationCount,
-                moduleStructureModificationCount = currentModuleStructureCount,
-                discoverySettingsFingerprint = settingsFingerprint,
-                discoveries = discoveryResult.discoveries,
-                ruleFiles = discoveryResult.ruleFiles,
-                executionGraph = discoveryResult.executionGraph,
-                packageLookupModificationCount = currentModificationCount,
-                scanMetrics = discoveryResult.scanMetrics,
-                classpaths = ModuleClasspaths(project),
-            )
-            if (cache.compareAndSet(cachedSnapshot, nextSnapshot)) {
-                return nextSnapshot
+            val own = SnapshotCollection(inputs, Thread.currentThread())
+            if (!collection.compareAndSet(running, own)) continue
+            var collected: ArchRuleCacheSnapshot? = null
+            try {
+                collected = collectAndPublish(cachedSnapshot, inputs)
+                return collected
+            } finally {
+                collection.compareAndSet(own, null)
+                own.complete(collected)
             }
         }
     }
 
-    private fun packageDiscoveries(packageName: String): Pair<ArchRuleCacheSnapshot, List<DiscoveredArchRule>> {
-        while (true) {
-            val cachedSnapshot = cache.get()
-            val currentModificationCount = PsiModificationTracker.getInstance(project).modificationCount
-            val packageCacheSnapshot = if (
-                currentModificationCount == cachedSnapshot.packageLookupModificationCount
-            ) {
-                cachedSnapshot
-            } else {
-                cachedSnapshot.clearPackageLookupCache(currentModificationCount)
-            }
-            val cachedDiscoveries = packageCacheSnapshot.packageDiscoveries[packageName]
-            val nextSnapshot = if (cachedDiscoveries != null) {
-                packageCacheSnapshot.copy(
-                    packageLookupCacheHits = packageCacheSnapshot.packageLookupCacheHits + 1,
-                ).withUpdatedPackageLookupMetrics()
-            } else {
-                val filteredDiscoveries = packageCacheSnapshot.discoveries
-                    .filter { it.appliesToPackage(packageName) }
-                packageCacheSnapshot.copy(
-                    packageDiscoveries = packageCacheSnapshot.packageDiscoveries + (packageName to filteredDiscoveries),
-                    packageLookupCacheMisses = packageCacheSnapshot.packageLookupCacheMisses + 1,
-                ).withUpdatedPackageLookupMetrics()
-            }
-            if (cache.compareAndSet(cachedSnapshot, nextSnapshot)) {
-                return nextSnapshot to nextSnapshot.packageDiscoveries.getValue(packageName)
-            }
-        }
+    private fun collectAndPublish(
+        cachedSnapshot: ArchRuleCacheSnapshot,
+        inputs: SnapshotInputs,
+    ): ArchRuleCacheSnapshot {
+        observer?.collectionStarted()
+        val discoveryResult = collectDiscoveries(
+            cachedRuleFiles = cachedSnapshot.ruleFiles,
+            cachedExecutionGraph = cachedSnapshot.executionGraph,
+            settingsFingerprint = inputs.discoverySettingsFingerprint,
+        )
+        val collected = ArchRuleCacheSnapshot(
+            inputs = inputs,
+            discoveries = discoveryResult.discoveries,
+            ruleFiles = discoveryResult.ruleFiles,
+            executionGraph = discoveryResult.executionGraph,
+            collectionMetrics = discoveryResult.scanMetrics,
+            classpaths = ModuleClasspaths(project),
+        )
+        // A snapshot that another thread published for the inputs as they are now stays: this one may be stale already.
+        val inputsNow = currentInputs()
+        cache.updateAndGet { current -> if (current.inputs == inputsNow) current else collected }
+        return collected
     }
+
+    private fun currentInputs(): SnapshotInputs = SnapshotInputs(
+        moduleStructureModificationCount = moduleStructureTracker.modificationCount,
+        modificationCount = PsiModificationTracker.getInstance(project).modificationCount,
+        projectRootModificationCount = ProjectRootModificationTracker.getInstance(project).modificationCount,
+        discoverySettingsFingerprint = discoverySettingsFingerprint(),
+    )
 
     private fun collectDiscoveries(
         cachedRuleFiles: Map<String, CachedRuleFile>,
@@ -401,23 +430,126 @@ class ArchRuleProjectService(private val project: Project) {
     }
 }
 
-private data class ArchRuleCacheSnapshot(
-    val modificationCount: Long = -1,
-    val projectRootModificationCount: Long = -1,
-    /** The count of [ArchRuleProjectService.moduleStructureChanged] calls when this snapshot was collected. */
-    val moduleStructureModificationCount: Long = -1,
-    val discoverySettingsFingerprint: String = "",
+/**
+ * The result of one collection for [inputs], and the package lookups answered from it. The lookups belong to the
+ * snapshot, so a lookup changes no published value but a concurrent map and two counters, and a collection for other
+ * inputs starts with none.
+ */
+private class ArchRuleCacheSnapshot(
+    /** What the snapshot was collected for; `null` for the empty snapshot before the first collection. */
+    val inputs: SnapshotInputs? = null,
     val discoveries: List<DiscoveredArchRule> = emptyList(),
     val ruleFiles: Map<String, CachedRuleFile> = emptyMap(),
     val executionGraph: CachedExecutionGraph? = null,
-    val packageLookupModificationCount: Long = -1,
-    val packageDiscoveries: Map<String, List<DiscoveredArchRule>> = emptyMap(),
-    val packageLookupCacheHits: Int = 0,
-    val packageLookupCacheMisses: Int = 0,
-    val scanMetrics: ArchRuleScanMetrics = ArchRuleScanMetrics(),
+    collectionMetrics: ArchRuleScanMetrics = ArchRuleScanMetrics(),
     /** Answers about module classpaths, valid for the project roots this snapshot was collected with. */
     val classpaths: ModuleClasspaths? = null,
+) {
+    private val packageDiscoveries = ConcurrentHashMap<String, List<DiscoveredArchRule>>()
+    private val packageLookupHits = LongAdder()
+    private val packageLookupMisses = LongAdder()
+    private val metrics = AtomicReference(collectionMetrics)
+
+    /**
+     * The discoveries that apply to some file of [packageName]. Each package is filtered once, unless several threads
+     * look it up for the first time together: they filter it each without waiting, and each counts a miss. All of them
+     * return the list that was stored first. [observer] sees each filter run.
+     */
+    fun discoveriesFor(
+        packageName: String,
+        observer: CollectionObserver?,
+    ): List<DiscoveredArchRule> {
+        packageDiscoveries[packageName]?.let { cached ->
+            packageLookupHits.increment()
+            return cached
+        }
+        packageLookupMisses.increment()
+        observer?.packageFilterStarted(packageName)
+        val filtered = discoveries.filter { it.appliesToPackage(packageName) }
+        return packageDiscoveries.putIfAbsent(packageName, filtered) ?: filtered
+    }
+
+    /**
+     * The metrics of the collection with the package lookup figures as they are now. The figures are diagnostics and are
+     * not read atomically with each other. The same instance is returned until a lookup changes them.
+     */
+    fun scanMetrics(): ArchRuleScanMetrics {
+        val entries = packageDiscoveries.size
+        val hits = packageLookupHits.sum().toInt()
+        val misses = packageLookupMisses.sum().toInt()
+        return metrics.updateAndGet { last ->
+            if (last.packageLookupCacheEntries == entries && last.packageLookupCacheHits == hits && last.packageLookupCacheMisses == misses) {
+                last
+            } else {
+                last.copy(packageLookupCacheEntries = entries, packageLookupCacheHits = hits, packageLookupCacheMisses = misses)
+            }
+        }
+    }
+}
+
+/** What a snapshot depends on besides the PSI it reads: it is current while none of these changed. */
+private data class SnapshotInputs(
+    /** The count of [ArchRuleProjectService.moduleStructureChanged] calls. */
+    val moduleStructureModificationCount: Long,
+    val modificationCount: Long,
+    val projectRootModificationCount: Long,
+    val discoverySettingsFingerprint: String,
 )
+
+/**
+ * A collection that [owner] runs for [inputs]. Callers that see the same inputs wait for its snapshot instead of
+ * collecting too; `null` tells them that [owner] was cancelled or failed, so they look again.
+ */
+private class SnapshotCollection(
+    val inputs: SnapshotInputs,
+    val owner: Thread,
+) {
+    private val result = CompletableFuture<ArchRuleCacheSnapshot?>()
+
+    fun complete(snapshot: ArchRuleCacheSnapshot?) {
+        result.complete(snapshot)
+    }
+
+    /**
+     * Waits for the snapshot and checks for cancellation every few milliseconds, so a cancelled caller leaves with
+     * `ProcessCanceledException` while the collection goes on.
+     */
+    fun await(): ArchRuleCacheSnapshot? = ProgressIndicatorUtils.awaitWithCheckCanceled(result)
+}
+
+/**
+ * The discoveries of one rule file, found by the member that declares them. [discoveryOf] compares the member with the
+ * smart pointers of the discoveries whose member has the same name only, so a pass over the members of a file restores
+ * about one pointer per member instead of one per pair of members. It holds no PSI besides those pointers.
+ */
+internal class DeclaredRules(discoveries: List<DiscoveredArchRule>) {
+    private val byName: Map<String, List<DiscoveredArchRule>> = discoveries.groupBy { it.id.name }
+
+    /** The discovery of the rule that [member] declares, or `null` when the collection lists none. */
+    @RequiresReadLock
+    fun discoveryOf(member: PsiMember): DiscoveredArchRule? {
+        val candidates = byName[member.name ?: return null] ?: return null
+        val kind = if (member is PsiMethod) RuleMemberKind.METHOD else RuleMemberKind.FIELD
+        return candidates.firstOrNull { it.id.kind == kind && it.descriptor.sourcePointer.element == member }
+    }
+}
+
+private val NO_DECLARED_RULES = DeclaredRules(emptyList())
+
+/**
+ * Sees, in tests, when [ArchRuleProjectService] starts a collection, when a caller waits for another caller's, and when
+ * a package lookup filters the discoveries of a package.
+ */
+internal interface CollectionObserver {
+    /** Runs on the collecting thread, in its read action, before the collection reads PSI. */
+    fun collectionStarted() {}
+
+    /** Runs on a caller that is about to wait for the collection another thread is running for the same inputs. */
+    fun waitingForCollection() {}
+
+    /** Runs on a caller that found no entry for [packageName] in the snapshot, before it filters the discoveries. */
+    fun packageFilterStarted(packageName: String) {}
+}
 
 private data class IndexedRuleCandidates(
     val files: Set<VirtualFile>,
@@ -438,36 +570,6 @@ internal data class ArchRuleDiscoverySnapshot(
     val scanMetrics: ArchRuleScanMetrics,
 )
 
-private fun ArchRuleCacheSnapshot.clearPackageLookupCache(currentModificationCount: Long): ArchRuleCacheSnapshot = copy(
-    packageLookupModificationCount = currentModificationCount,
-    packageDiscoveries = emptyMap(),
-    packageLookupCacheHits = 0,
-    packageLookupCacheMisses = 0,
-).withUpdatedPackageLookupMetrics()
-
-private fun ArchRuleCacheSnapshot.withUpdatedPackageLookupMetrics(): ArchRuleCacheSnapshot = copy(
-    scanMetrics = scanMetrics.withPackageLookupMetrics(
-        packageLookupCacheEntries = packageDiscoveries.size,
-        packageLookupCacheHits = packageLookupCacheHits,
-        packageLookupCacheMisses = packageLookupCacheMisses,
-    ),
-)
-
-private fun ArchRuleScanMetrics.withPackageLookupMetrics(
-    packageLookupCacheEntries: Int = this.packageLookupCacheEntries,
-    packageLookupCacheHits: Int = this.packageLookupCacheHits,
-    packageLookupCacheMisses: Int = this.packageLookupCacheMisses,
-): ArchRuleScanMetrics = copy(
-    packageLookupCacheEntries = packageLookupCacheEntries,
-    packageLookupCacheHits = packageLookupCacheHits,
-    packageLookupCacheMisses = packageLookupCacheMisses,
-)
-
-private fun ArchRuleCacheSnapshot.toDiscoverySnapshot(): ArchRuleDiscoverySnapshot = ArchRuleDiscoverySnapshot(
-    discoveries = discoveries,
-    scanMetrics = scanMetrics,
-)
-
 /**
  * The rules that apply to one inspected [file], in discovery order, and what each of them imports besides that file.
  * It holds PSI-free values only, but it is meant for one inspection pass.
@@ -477,8 +579,12 @@ internal class FileRules(
     val file: FileContext,
     val discoveries: List<DiscoveredArchRule>,
     private val classpaths: ModuleClasspaths,
-    val scanMetrics: ArchRuleScanMetrics,
+    private val readScanMetrics: () -> ArchRuleScanMetrics,
 ) {
+    /** The metrics of the snapshot these rules come from, read when asked for. */
+    val scanMetrics: ArchRuleScanMetrics
+        get() = readScanMetrics()
+
     /**
      * The classes that [rule] imports together with [file]: a class whose file is imported by one of the rule's paths
      * that import [file] too.
@@ -610,6 +716,9 @@ private class CachedRuleFile(
         return if (revalidated === current) this else copy(dependencies = revalidated)
     }
 
+    /** [discoveries] by the member that declares them, built on the first lookup of this entry. */
+    val declaredRules: DeclaredRules by lazy(LazyThreadSafetyMode.PUBLICATION) { DeclaredRules(discoveries) }
+
     /** This entry with the execution paths [graph] gives its discoveries, which do not change how a rule is parsed. */
     fun withExecutionPaths(graph: ExecutionPathsWithModules): CachedRuleFile {
         val updated = discoveries.mapIndexed { index, discovery ->
@@ -716,7 +825,7 @@ private fun DiscoveredArchRule.appliesToPackage(packageName: String): Boolean = 
 
 private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyzeScope.includes(packageName) &&
     when (this) {
-        is PackageDependencyBanRule -> compiledSourcePackagePatterns.any { it.matches(packageName) }
+        // For a package dependency ban the selector is a single package leaf, so this decides it exactly.
         is ClassConventionRule -> predicate.mayMatchPackage(packageName)
         is MemberConventionRule -> true
     }

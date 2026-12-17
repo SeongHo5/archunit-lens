@@ -111,11 +111,14 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(rule is PackageDependencyBanRule)
-        rule as PackageDependencyBanRule
-        assertEquals("domain_should_not_depend_on_infrastructure", rule.ruleName)
-        assertEquals(listOf("..domain.."), rule.sourcePackagePatterns)
-        assertEquals(listOf("..infrastructure.."), rule.forbiddenPackagePatterns)
+        val ban = checkNotNull(rule.asDependencyRule) { "Not a package dependency ban: $rule" }
+        assertEquals("domain_should_not_depend_on_infrastructure", ban.ruleName)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..domain..")), ban.predicate)
+        assertEquals(
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..infrastructure..")),
+            ban.condition,
+        )
+        assertEquals(RulePolarity.NEGATIVE, ban.polarity)
     }
 
     fun testParsesPackageDependencyBanRuleWithAnyPackageOnSourceAndTarget() {
@@ -138,10 +141,9 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(rule is PackageDependencyBanRule)
-        rule as PackageDependencyBanRule
-        assertEquals(listOf("..application..", "..domain.."), rule.sourcePackagePatterns)
-        assertEquals(listOf("..adapter..", "..infrastructure.."), rule.forbiddenPackagePatterns)
+        assertNotNull(rule.asDependencyRule)
+        assertEquals(listOf("..application..", "..domain.."), rule.selectorPackagePatterns)
+        assertEquals(listOf("..adapter..", "..infrastructure.."), rule.dependencyTargetPackagePatterns)
     }
 
     fun testParsesClassNameSuffixRule() {
@@ -447,12 +449,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        assertTrue(packageDependencyBan.liveRule is PackageDependencyBanRule)
-        assertEquals(PredicateExpr.Leaf("resideInAPackage(..domain..)"), packageDependencyBan.descriptor.predicate)
+        assertNotNull(packageDependencyBan.liveRule.asDependencyRule)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..domain..")), packageDependencyBan.descriptor.predicate)
         assertEquals(
-            ConditionExpr.Leaf("dependOnClassesThat.resideInPackages(..infrastructure..)"),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..infrastructure..")),
             packageDependencyBan.descriptor.condition,
         )
+        assertEquals(RulePolarity.NEGATIVE, packageDependencyBan.descriptor.polarity)
         assertEquals(SupportStatus.Supported, packageDependencyBan.descriptor.supportStatus)
 
         val classNameSuffix = discoverSingleRule(
@@ -553,17 +556,16 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(discovered.liveRule is PackageDependencyBanRule)
-        discovered.liveRule as PackageDependencyBanRule
-        assertEquals(listOf("..application..", "..domain.."), discovered.liveRule.sourcePackagePatterns)
-        assertEquals(listOf("..adapter..", "..infrastructure.."), discovered.liveRule.forbiddenPackagePatterns)
+        assertNotNull(discovered.liveRule.asDependencyRule)
+        assertEquals(listOf("..application..", "..domain.."), discovered.liveRule.selectorPackagePatterns)
+        assertEquals(listOf("..adapter..", "..infrastructure.."), discovered.liveRule.dependencyTargetPackagePatterns)
         assertEquals(SupportStatus.Supported, discovered.descriptor.supportStatus)
         assertEquals(
-            PredicateExpr.Leaf("resideInAnyPackage(..application.., ..domain..)"),
+            PredicateExpr.ResideInPackages(listOf("..application..", "..domain..")),
             discovered.descriptor.predicate,
         )
         assertEquals(
-            ConditionExpr.Leaf("dependOnClassesThat.resideInPackages(..adapter.., ..infrastructure..)"),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..adapter..", "..infrastructure..")),
             discovered.descriptor.condition,
         )
     }
@@ -588,16 +590,15 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(discovered.liveRule is PackageDependencyBanRule)
-        discovered.liveRule as PackageDependencyBanRule
+        assertNotNull(discovered.liveRule.asDependencyRule)
         assertEquals("domain_should_not_depend_on_infrastructure", discovered.ruleName)
-        assertEquals(listOf("..domain.."), discovered.liveRule.sourcePackagePatterns)
-        assertEquals(listOf("..infrastructure..", "..adapter.."), discovered.liveRule.forbiddenPackagePatterns)
+        assertEquals(listOf("..domain.."), discovered.liveRule.selectorPackagePatterns)
+        assertEquals(listOf("..infrastructure..", "..adapter.."), discovered.liveRule.dependencyTargetPackagePatterns)
         assertEquals(SubjectKind.Classes, discovered.descriptor.subject)
         assertEquals(AnalyzeScope.All, discovered.descriptor.scope)
-        assertEquals(PredicateExpr.Leaf("resideInAPackage(..domain..)"), discovered.descriptor.predicate)
+        assertEquals(PredicateExpr.ResideInPackages(listOf("..domain..")), discovered.descriptor.predicate)
         assertEquals(
-            ConditionExpr.Leaf("dependOnClassesThat.resideInPackages(..infrastructure.., ..adapter..)"),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..infrastructure..", "..adapter..")),
             discovered.descriptor.condition,
         )
         assertEquals(SupportStatus.Supported, discovered.descriptor.supportStatus)
@@ -1261,7 +1262,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             ),
         )
 
-        assertTrue(packageDependency.liveRule is PackageDependencyBanRule)
+        assertNotNull(packageDependency.liveRule.asDependencyRule)
         assertTrue(suffix.liveRule is ClassConventionRule)
         assertTrue(forbiddenAnnotation.liveRule is ClassConventionRule)
     }
@@ -1276,7 +1277,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                             ".dependOnClassesThat().resideInAPackage(\"..infrastructure..\")",
                         "noClasses",
                     ),
-                ) { (it as? PackageDependencyBanRule)?.sourcePackagePatterns },
+                ) { it.asDependencyRule.selectorPackagePatterns },
                 LivePackagePatternCase(
                     "dependency target",
                     exactRule(
@@ -1284,7 +1285,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                             ".dependOnClassesThat().resideInAnyPackage(\"..infrastructure..\", \"$pattern\")",
                         "noClasses",
                     ),
-                ) { (it as? PackageDependencyBanRule)?.forbiddenPackagePatterns },
+                ) { it.dependencyTargetPackagePatterns },
                 LivePackagePatternCase(
                     "class suffix",
                     exactRule(
@@ -1442,43 +1443,21 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.Missing"), discovered.unsupportedReason())
     }
 
-    /** A shape that no exact handler owns any more has no family; discovery still pins its reason. */
-    fun testUnresolvedClassLiteralsKeepEveryTypeBearingExactHandlerMetadataOnly() {
+    /** The type-bearing shapes that exact handlers once owned stay metadata-only with the unresolved class literal. */
+    fun testUnresolvedClassLiteralsKeepEveryTypeBearingFormerExactHandlerShapeMetadataOnly() {
         val file = configureJava(testData("archrules/exactUnresolvedClassLiterals.java"))
-        val expectedCases = mapOf<String, Pair<ExactHandlerFamily?, UnsupportedReason>>(
-            "unresolved_forbidden_annotation" to Pair(
-                null,
-                UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "com.example.missing.Forbidden"),
-            ),
-            "unresolved_annotation_exclusivity" to Pair(
-                null,
-                UnsupportedReason.UnresolvedSymbol("areAnnotatedWith", "com.example.missing.Required"),
-            ),
-            "unresolved_interface_assignability" to Pair(
-                null,
-                UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.missing.Base"),
-            ),
-            "unresolved_class_meta_annotation" to Pair(
-                null,
-                UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
-            ),
-            "unresolved_method_meta_annotation" to Pair(
-                null,
-                UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
-            ),
+        val expectedCases = mapOf(
+            "unresolved_forbidden_annotation" to UnsupportedReason.UnresolvedSymbol("beAnnotatedWith", "com.example.missing.Forbidden"),
+            "unresolved_annotation_exclusivity" to UnsupportedReason.UnresolvedSymbol("areAnnotatedWith", "com.example.missing.Required"),
+            "unresolved_interface_assignability" to UnsupportedReason.UnresolvedSymbol("beAssignableTo", "com.example.missing.Base"),
+            "unresolved_class_meta_annotation" to UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
+            "unresolved_method_meta_annotation" to UnsupportedReason.UnresolvedSymbol("notBeMetaAnnotatedWith", "com.example.missing.Proxy"),
         )
 
         val sources = ArchRuleSourceFinder.findInFile(file).associateBy { it.ruleName }
         assertEquals(expectedCases.keys, sources.keys)
-        expectedCases.forEach { (ruleName, expectedCase) ->
-            val (family, expectedReason) = expectedCase
+        expectedCases.forEach { (ruleName, expectedReason) ->
             val source = sources.getValue(ruleName) as ArchRuleSource
-            if (family != null) {
-                assertEquals(
-                    ExactHandlerDecision.Unsupported(expectedReason),
-                    ArchRuleParser.classifyExactHandler(family, source, RawCallExtractor.callsWithSource(source.initializer).map { it.first }),
-                )
-            }
             val discovered = ArchRuleParser.discover(source) ?: error("Expected discovered rule")
             assertNull(discovered.liveRule)
             assertEquals(expectedReason, (discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason)
@@ -1673,16 +1652,36 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         }
     }
 
-    /** Only a negative rule whose leaves are all code access leaves is matched access by access; the parser builds no other one. */
-    fun testConditionEvidenceSeparatesDeclarationAndCodeAccessConditions() {
+    /**
+     * Only a negative rule whose leaves are all code access leaves is matched access by access, and only a negative rule
+     * whose condition is a single dependency leaf and whose selector is a single package leaf is matched dependency by
+     * dependency; the parser builds no other one.
+     */
+    fun testConditionEvidenceSeparatesDeclarationCodeAccessAndDependencyConditions() {
         val codeAccess = parseSingleRule(codeAccessRule()) as ClassConventionRule
         val declaration = parseSingleRule(classConventionRule("areNotEnums()", "beInterfaces()")) as ClassConventionRule
+        val dependency = parseSingleRule(packageDependencyBanRule()) as ClassConventionRule
 
         assertEquals(ConditionEvidence.CODE_ACCESS, codeAccess.conditionEvidence)
         assertEquals(ConditionEvidence.DECLARATION, declaration.conditionEvidence)
+        assertEquals(ConditionEvidence.DEPENDENCY, dependency.conditionEvidence)
         assertEquals(ConditionEvidence.DECLARATION, declaration.copy(polarity = RulePolarity.NEGATIVE).conditionEvidence)
         assertNull(codeAccess.copy(polarity = RulePolarity.POSITIVE).conditionEvidence)
         assertNull(codeAccess.copy(condition = ConditionExpr.Or(codeAccess.condition, declaration.condition)).conditionEvidence)
+        assertNull(dependency.copy(polarity = RulePolarity.POSITIVE).conditionEvidence)
+        assertNull(dependency.copy(predicate = PredicateExpr.All).conditionEvidence)
+        assertNull(dependency.copy(predicate = PredicateExpr.And(dependency.predicate, PredicateExpr.AreEnums(false))).conditionEvidence)
+        assertNull(dependency.copy(condition = ConditionExpr.And(dependency.condition, declaration.condition)).conditionEvidence)
+        assertNull(dependency.copy(condition = ConditionExpr.Or(dependency.condition, codeAccess.condition)).conditionEvidence)
+        assertNull(dependency.copy(condition = ConditionExpr.Or(dependency.condition, dependency.condition)).conditionEvidence)
+    }
+
+    /** Every rule is a class or member convention; no rule type is left that only one rule shape produces. */
+    fun testLiveRulesAreClassOrMemberConventions() {
+        assertEquals(
+            setOf(ClassConventionRule::class.java, MemberConventionRule::class.java),
+            io.github.archunitlens.sealedLeaves(LiveArchRule::class.java),
+        )
     }
 
     fun testParsesOrderedMethodAndConstructorSignaturesWithMixedBooleanOperators() {
@@ -1866,7 +1865,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             )
             assertNull("$name must stay metadata-only", discovered.liveRule)
             // Type-level on purpose: the detail text of each static-fact rejection is not part of this contract
-            // and these rows never reach the exact-handler fallback.
+            // and these rows are rejected by the argument check of the class convention, before any leaf is converted.
             assertTrue(
                 "$name reason must identify the unsupported argument",
                 (discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason is UnsupportedReason.UnsupportedArgument,
@@ -1912,7 +1911,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
 
             assertNull("$name nest mutation must stay metadata-only", discovered.liveRule)
             // Type-level on purpose: the detail text of the static-fact rejection is not part of this contract
-            // and these rows never reach the exact-handler fallback.
+            // and these rows are rejected by the argument check of the class convention, before any leaf is converted.
             assertTrue(
                 "$name nest mutation must identify the unsupported argument",
                 (discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason is UnsupportedReason.UnsupportedArgument,
@@ -2080,107 +2079,79 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         val expected: UnsupportedReason,
     )
 
-    fun testEveryExactHandlerClassifiesOwnedForeignAndMalformedShapes() {
-        exactHandlerCases().forEach { (family, code) ->
-            val source = findSingleSource(code)
-            val calls = RawCallExtractor.callsWithSource(source.initializer).map { it.first }
-
-            assertTrue(
-                "$family should match its valid shape",
-                ArchRuleParser.classifyExactHandler(family, source, calls) is ExactHandlerDecision.Matched,
-            )
-            val malformedCalls = calls.toMutableList().also { malformed ->
-                malformed[0] = malformed[0].copy(arguments = listOf(RawArgument.Reference(0, "dynamic")))
-            }
-            val invalidArity = UnsupportedReason.InvalidArity(calls[0].name, "0", 1)
-            assertEquals(
-                "$family should preserve its exact invalid-arity reason",
-                ExactHandlerDecision.Unsupported(invalidArity),
-                ArchRuleParser.classifyExactHandler(family, source, malformedCalls),
-            )
-            val argumentCallIndex = calls.indexOfFirst { it.arguments.isNotEmpty() }
-            assertTrue("$family should have an argument-bearing owned call", argumentCallIndex >= 0)
-            val wrongKindCalls = calls.toMutableList().also { wrongKind ->
-                wrongKind[argumentCallIndex] = wrongKind[argumentCallIndex].copy(
-                    arguments = wrongKind[argumentCallIndex].arguments.mapIndexed { argumentIndex, argument ->
-                        if (argumentIndex == 0) RawArgument.Lambda(0) else argument
-                    },
-                )
-            }
-            val unsupportedArgument = UnsupportedReason.UnsupportedArgument(calls[argumentCallIndex].name, 0, "lambda")
-            assertEquals(
-                "$family should preserve its exact unsupported-argument reason",
-                ExactHandlerDecision.Unsupported(unsupportedArgument),
-                ArchRuleParser.classifyExactHandler(family, source, wrongKindCalls),
-            )
-            // Code access rules are class conventions, so no exact handler owns them.
-            val foreignSource = findSingleSource(codeAccessRule())
-            assertEquals(
-                "$family should not own a code access rule",
-                ExactHandlerDecision.NotApplicable,
-                ArchRuleParser.classifyExactHandler(family, foreignSource, RawCallExtractor.callsWithSource(foreignSource.initializer).map { it.first }),
-            )
-        }
-    }
-
-    fun testAggregateRouteRunsFallbackOnlyAfterAllExactHandlersDecline() {
-        val exactSource = findSingleSource(exactHandlerCases().first().second)
-        val exactCalls = RawCallExtractor.callsWithSource(exactSource.initializer).map { it.first }
-        var fallbackCalls = 0
-
-        assertTrue(
-            ArchRuleParser.routeExactHandlers(exactSource, exactCalls) {
-                fallbackCalls++
-                ExactHandlerDecision.NotApplicable
-            } is ExactHandlerDecision.Matched,
-        )
-        assertEquals(0, fallbackCalls)
-
-        val malformedCalls = exactCalls.toMutableList().also { malformed ->
-            val packageCallIndex = malformed.indexOfFirst { it.name == "resideInAPackage" }
-            malformed[packageCallIndex] = malformed[packageCallIndex].copy(
-                arguments = listOf(
-                    RawArgument.StringLiteral(0, "..domain.."),
-                    RawArgument.Reference(1, "dynamicPackage"),
+    /**
+     * The call names alone make a chain a package dependency ban; its arguments then give the reason of the first
+     * call that [ArchRuleParser] cannot read, before any package identifier is checked.
+     */
+    fun testPackageDependencyBanShapeReportsArgumentReasonsInChainOrder() {
+        assertReasons(
+            listOf(
+                ReasonCase(
+                    "ban-entry-point-arity",
+                    "noClasses(\"x\").that().resideInAPackage(\"..domain..\").should().dependOnClassesThat()" +
+                        ".resideInAPackage(\"..adapter..\")",
+                    "noClasses",
+                    UnsupportedReason.InvalidArity("noClasses", "0", 1),
                 ),
-            )
-        }
-        assertTrue(
-            ArchRuleParser.routeExactHandlers(exactSource, malformedCalls) {
-                fallbackCalls++
-                ExactHandlerDecision.NotApplicable
-            } is ExactHandlerDecision.Unsupported,
+                ReasonCase(
+                    "ban-target-lambda",
+                    "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat()" +
+                        ".resideInAPackage(s -> s)",
+                    "noClasses",
+                    UnsupportedReason.UnsupportedArgument("resideInAPackage", 0, "lambda"),
+                ),
+                ReasonCase(
+                    "ban-condition-arity",
+                    "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat(\"x\")" +
+                        ".resideInAPackage(\"..adapter..\")",
+                    "noClasses",
+                    UnsupportedReason.InvalidArity("dependOnClassesThat", "0", 1),
+                ),
+            ),
         )
-        assertEquals(0, fallbackCalls)
-
-        val fallbackSource = findSingleSource(
+        val dynamicTargetAfterInvalidSource = discoverSingleRule(
             """
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
                 class ArchitectureRules {
-                    @ArchTest static final ArchRule rule = classes().should().beEnums();
+                    static String dynamicPackage = "..adapter..";
+                    @ArchTest static final ArchRule rule = noClasses().that().resideInAPackage("com...domain")
+                            .should().dependOnClassesThat().resideInAnyPackage("..adapter..", dynamicPackage);
                 }
             """.trimIndent(),
         )
+        assertNull(dynamicTargetAfterInvalidSource.liveRule)
         assertEquals(
-            ExactHandlerDecision.NotApplicable,
-            ArchRuleParser.routeExactHandlers(fallbackSource, RawCallExtractor.callsWithSource(fallbackSource.initializer).map { it.first }) {
-                fallbackCalls++
-                ExactHandlerDecision.NotApplicable
-            },
+            UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 1, "dynamic reference"),
+            dynamicTargetAfterInvalidSource.unsupportedReason(),
         )
-        assertEquals(1, fallbackCalls)
+    }
 
-        val codeAccessSource = findSingleSource(codeAccessRule())
-        assertEquals(
-            ExactHandlerDecision.NotApplicable,
-            ArchRuleParser.routeExactHandlers(codeAccessSource, RawCallExtractor.callsWithSource(codeAccessSource.initializer).map { it.first }) {
-                fallbackCalls++
-                ExactHandlerDecision.NotApplicable
-            },
-        )
-        assertEquals(2, fallbackCalls)
+    /** A chain whose call names differ from the ban shape in any position is parsed like any other class rule. */
+    fun testChainsOutsideThePackageDependencyBanShapeAreNotDependencyRules() {
+        val ban = discoverSingleRule(packageDependencyBanRule())
+        assertNotNull(ban.liveRule.asDependencyRule)
+
+        val codeAccess = discoverSingleRule(codeAccessRule())
+        assertEquals(ConditionEvidence.CODE_ACCESS, (codeAccess.liveRule as? ClassConventionRule)?.conditionEvidence)
+
+        val declaration = discoverSingleRule(exactRule("classes().should().beEnums()", "classes"))
+        assertEquals(ConditionEvidence.DECLARATION, (declaration.liveRule as? ClassConventionRule)?.conditionEvidence)
+
+        listOf(
+            "noClasses().should().dependOnClassesThat().resideInAPackage(\"..adapter..\")",
+            "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat()" +
+                ".resideInAPackage(\"..adapter..\").andShould().beInterfaces()",
+            "noClasses().that().haveSimpleNameEndingWith(\"Service\").should().dependOnClassesThat()" +
+                ".resideInAPackage(\"..adapter..\")",
+            "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat()" +
+                ".haveSimpleNameEndingWith(\"Adapter\")",
+        ).forEach { initializer ->
+            val discovered = discoverSingleRule(exactRule(initializer, "noClasses"))
+            assertNull(initializer, discovered.liveRule)
+            assertEquals(initializer, UnsupportedReason.UnsupportedOrAmbiguousRuleChain, discovered.unsupportedReason())
+        }
     }
 
     fun testMixedLiteralAndDynamicExactArgumentsStayMetadataOnly() {
@@ -2326,11 +2297,9 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         )
     }
 
-    private fun exactHandlerCases(): List<Pair<ExactHandlerFamily, String>> = listOf(
-        ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN to exactRule(
-            "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().resideInAPackage(\"..adapter..\")",
-            "noClasses",
-        ),
+    private fun packageDependencyBanRule(): String = exactRule(
+        "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().resideInAPackage(\"..adapter..\")",
+        "noClasses",
     )
 
     private fun codeAccessRule(): String = exactRule(

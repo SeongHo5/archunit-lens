@@ -58,17 +58,24 @@ internal class ClassPredicateEvaluationCache(
 internal object MemberSubjectEvaluator {
     fun matches(rule: MemberConventionRule, member: PsiMember, packageName: String): Boolean = matches(rule, member, packageName, ClassSubjectEvaluator::matchesPredicate)
 
+    /** [annotations] must not outlive the inspection visitor that passes it; see [DeclarationAnnotationCache]. */
     fun matches(
         rule: MemberConventionRule,
         member: PsiMember,
         packageName: String,
         classPredicateEvaluator: ClassPredicateEvaluator,
+        annotations: DeclarationAnnotationCache = DeclarationAnnotationCache(),
     ): Boolean = rule.analyzeScope.includes(packageName) &&
         subjectMatches(rule.subject, member) &&
-        evaluatePredicate(member, packageName, rule.predicate, classPredicateEvaluator) == true
+        evaluatePredicate(member, packageName, rule.predicate, classPredicateEvaluator, annotations) == true
 
-    fun violations(rule: MemberConventionRule, member: PsiMember): List<MemberConditionViolation> {
-        val result = evaluateCondition(member, rule.condition) ?: return emptyList()
+    /** [annotations] must not outlive the inspection visitor that passes it; see [DeclarationAnnotationCache]. */
+    fun violations(
+        rule: MemberConventionRule,
+        member: PsiMember,
+        annotations: DeclarationAnnotationCache = DeclarationAnnotationCache(),
+    ): List<MemberConditionViolation> {
+        val result = evaluateCondition(member, rule.condition, annotations) ?: return emptyList()
         return when (rule.polarity) {
             RulePolarity.POSITIVE -> if (result.satisfied) emptyList() else result.violations
             RulePolarity.NEGATIVE -> if (result.satisfied) {
@@ -90,23 +97,24 @@ internal object MemberSubjectEvaluator {
         packageName: String,
         predicate: MemberPredicateExpr,
         classPredicateEvaluator: ClassPredicateEvaluator,
+        annotations: DeclarationAnnotationCache,
     ): Boolean? = when (predicate) {
         MemberPredicateExpr.All -> true
-        is MemberPredicateExpr.IsAnnotatedWith -> member.annotationMatch(predicate.qualifiedName, predicate.metaAnnotated)
+        is MemberPredicateExpr.IsAnnotatedWith -> member.annotationMatch(predicate.qualifiedName, predicate.metaAnnotated, annotations)
         is MemberPredicateExpr.DeclaredInClasses -> member.containingClass?.let {
             classPredicateEvaluator(it, packageName, predicate.predicate)
         }
         is MemberPredicateExpr.And -> combineBoolean(
-            evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator),
-            evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator),
+            evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator, annotations),
+            evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator, annotations),
         ) { left, right -> left && right }
         is MemberPredicateExpr.Or -> combineBoolean(
-            evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator),
-            evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator),
+            evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator, annotations),
+            evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator, annotations),
         ) { left, right -> left || right }
     }
 
-    private fun evaluateCondition(member: PsiMember, condition: MemberConditionExpr): ConditionResult? {
+    private fun evaluateCondition(member: PsiMember, condition: MemberConditionExpr, annotations: DeclarationAnnotationCache): ConditionResult? {
         return when (condition) {
             MemberConditionExpr.BePrivate -> modifierResult(member, PsiModifier.PRIVATE, true, MemberConditionViolation.MustBePrivate)
             MemberConditionExpr.BeStatic -> modifierResult(member, PsiModifier.STATIC, true, MemberConditionViolation.MustBeStatic)
@@ -117,7 +125,7 @@ internal object MemberSubjectEvaluator {
                 conditionResult(resolved == condition.qualifiedName, MemberConditionViolation.WrongRawReturnType(condition.qualifiedName))
             }
             is MemberConditionExpr.BeAnnotatedWith -> {
-                val matches = member.annotationMatch(condition.qualifiedName, condition.metaAnnotated) ?: return null
+                val matches = member.annotationMatch(condition.qualifiedName, condition.metaAnnotated, annotations) ?: return null
                 conditionResult(
                     matches == condition.required,
                     when {
@@ -149,8 +157,8 @@ internal object MemberSubjectEvaluator {
                     if (condition.required) MemberConditionViolation.RequiredNamePattern(condition.pattern) else MemberConditionViolation.ForbiddenNamePattern(condition.pattern),
                 )
             }
-            is MemberConditionExpr.And -> conjunction(evaluateCondition(member, condition.left), evaluateCondition(member, condition.right))
-            is MemberConditionExpr.Or -> disjunction(evaluateCondition(member, condition.left), evaluateCondition(member, condition.right))
+            is MemberConditionExpr.And -> conjunction(evaluateCondition(member, condition.left, annotations), evaluateCondition(member, condition.right, annotations))
+            is MemberConditionExpr.Or -> disjunction(evaluateCondition(member, condition.left, annotations), evaluateCondition(member, condition.right, annotations))
         }
     }
 
@@ -158,10 +166,17 @@ internal object MemberSubjectEvaluator {
 
     private fun conditionResult(satisfied: Boolean, violation: MemberConditionViolation): ConditionResult = ConditionResult(satisfied, if (satisfied) emptyList() else listOf(violation))
 
-    private fun PsiModifierListOwner.annotationMatch(qualifiedName: String, metaAnnotated: Boolean): Boolean? = if (metaAnnotated) {
-        MetaAnnotationFacts.matches(this, qualifiedName)
-    } else {
-        DeclarationAnnotationFacts.isAnnotatedWith(this, qualifiedName)
+    private fun PsiModifierListOwner.annotationMatch(
+        qualifiedName: String,
+        metaAnnotated: Boolean,
+        annotations: DeclarationAnnotationCache,
+    ): Boolean? {
+        val declared = annotations.of(this)
+        return if (metaAnnotated) {
+            MetaAnnotationFacts.matches(declared, qualifiedName)
+        } else {
+            declared.map { it.matches(qualifiedName) }.anyMatch()
+        }
     }
 
     /** Three-valued `and`: violated when either side is definitely violated, with the violations of those sides. */

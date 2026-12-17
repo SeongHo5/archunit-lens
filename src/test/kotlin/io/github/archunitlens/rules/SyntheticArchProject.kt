@@ -36,13 +36,13 @@ internal data class SyntheticArchProjectSpec(
     val totalRules: Int get() = ruleFiles * rulesPerFile
 }
 
-/** Rule shapes the generator cycles through; every one is a supported, live rule. */
-internal enum class SyntheticRuleKind(val liveRuleType: Class<out LiveArchRule>) {
-    CLASS_NAME_SUFFIX(ClassConventionRule::class.java),
-    PACKAGE_DEPENDENCY_BAN(PackageDependencyBanRule::class.java),
-    CLASS_CONVENTION(ClassConventionRule::class.java),
-    FORBIDDEN_ANNOTATION(ClassConventionRule::class.java),
-    CODE_ACCESS(ClassConventionRule::class.java),
+/** Rule shapes the generator cycles through; every one is a supported, live class convention with [evidence]. */
+internal enum class SyntheticRuleKind(val evidence: ConditionEvidence) {
+    CLASS_NAME_SUFFIX(ConditionEvidence.DECLARATION),
+    PACKAGE_DEPENDENCY_BAN(ConditionEvidence.DEPENDENCY),
+    CLASS_CONVENTION(ConditionEvidence.DECLARATION),
+    FORBIDDEN_ANNOTATION(ConditionEvidence.DECLARATION),
+    CODE_ACCESS(ConditionEvidence.CODE_ACCESS),
 }
 
 /**
@@ -81,9 +81,10 @@ internal class SyntheticArchProject(
         assertTrue("${unsupported.size} generated rules did not become live, for example ${unsupported.take(3)}", unsupported.isEmpty())
         discoveries.forEach { discovery ->
             val kind = kindOf(discovery.ruleName.substringAfterLast('_').toInt())
-            assertTrue(
-                "${discovery.ruleName} should be a ${kind.liveRuleType.simpleName}, was ${discovery.liveRule}",
-                kind.liveRuleType.isInstance(discovery.liveRule),
+            assertEquals(
+                "${discovery.ruleName} should be a ${kind.evidence} class convention, was ${discovery.liveRule}",
+                kind.evidence,
+                (discovery.liveRule as? ClassConventionRule)?.conditionEvidence,
             )
         }
         val metrics = service.scanMetrics()

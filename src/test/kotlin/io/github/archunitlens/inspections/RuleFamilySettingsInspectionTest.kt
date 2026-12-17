@@ -18,8 +18,8 @@ import java.nio.file.Path
 
 /**
  * The table of which rules each combination of the rule family settings of Settings | Tools | ArchUnit Lens leaves
- * warning: the eight shapes that the exact handlers make live, three convention rules with the meaning of an exact
- * shape, and a convention rule whose conditions belong to two families. Each rule has one file that violates it and no
+ * warning: the eight fixed shapes that exact handlers once made live and that are class or member conventions now,
+ * three convention rules with the meaning of such a shape, and a convention rule whose conditions belong to two families. Each rule has one file that violates it and no
  * other rule. The conditions of a rule decide its family, its `that()` selector never does, and a rule whose conditions
  * belong to several families needs each of them on. A class rule with `orShould()` is metadata-only, so the verdict for
  * `orShould()` is pinned by [ConditionFamilySettingsTest].
