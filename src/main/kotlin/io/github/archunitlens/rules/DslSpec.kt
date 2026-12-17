@@ -34,6 +34,9 @@ internal enum class DslArgumentCheck {
 
     /** A class literal owner that is a class, then class literal parameter types. */
     CONSTRUCTOR_TARGET,
+
+    /** One class literal per parameter that resolves, of a class, a primitive type, or an array type. */
+    PARAMETER_TYPES,
 }
 
 /** How the argument of a [DslArguments.TypeName] becomes the qualified name that the IR node stores. */
@@ -91,6 +94,8 @@ internal interface DslArgumentReader {
     fun methodTarget(): DslRead<CodeAccessTarget>
 
     fun constructorTarget(): DslRead<CodeAccessTarget>
+
+    fun parameterTypes(): DslRead<List<String>>
 }
 
 /**
@@ -138,6 +143,11 @@ internal sealed class DslArguments<V : Any>(val check: DslArgumentCheck) {
 
     data object ConstructorTarget : DslArguments<CodeAccessTarget>(DslArgumentCheck.CONSTRUCTOR_TARGET) {
         override fun read(reader: DslArgumentReader) = reader.constructorTarget()
+    }
+
+    /** Class literal parameter types, as their JVM binary names: `int`, `pkg.Outer$Nested`, `java.lang.String[]`. */
+    data object ParameterTypes : DslArguments<List<String>>(DslArgumentCheck.PARAMETER_TYPES) {
+        override fun read(reader: DslArgumentReader) = reader.parameterTypes()
     }
 }
 
@@ -243,6 +253,8 @@ internal val MEMBER_SUBJECTS: List<MemberSubjectKind> = listOf(MemberSubjectKind
 private val ALL_MEMBERS = MEMBER_SUBJECTS.toSet()
 private val FIELDS_AND_METHODS = setOf(MemberSubjectKind.Fields, MemberSubjectKind.Methods)
 private val METHODS = setOf(MemberSubjectKind.Methods)
+private val FIELDS = setOf(MemberSubjectKind.Fields)
+private val CODE_UNITS = setOf(MemberSubjectKind.Methods, MemberSubjectKind.Constructors)
 
 internal fun classPositionPredicateName(
     position: ClassPosition,
@@ -389,7 +401,7 @@ internal val MEMBER_DECLARING_CLASS_PREDICATE_LEAVES: List<DslLeaf<*, PredicateE
     leaf("areNotAnnotatedWith", RESOLVED_CLASS) { PredicateExpr.AreNotAnnotatedWith(it) }
     leaf("areMetaAnnotatedWith", RESOLVED_CLASS) { PredicateExpr.AreMetaAnnotatedWith(it, expected = true) }
     leaf("areAssignableTo", RESOLVED_CLASS) { PredicateExpr.AreAssignableTo(it, expected = true) }
-    leaf("implement", RESOLVED_CLASS) { PredicateExpr.Implement(it, expected = true) }
+    leaf("implement", RESOLVED_INTERFACE) { PredicateExpr.Implement(it, expected = true) }
     leaf("resideInAPackage", PACKAGE) { PredicateExpr.ResideInPackages(it, packageList = false) }
     leaf("resideInAnyPackage", PACKAGES) { PredicateExpr.ResideInPackages(it, packageList = true) }
     leaf("haveSimpleNameEndingWith", DslArguments.Text) { PredicateExpr.HaveSimpleNameEndingWith(it) }
@@ -403,10 +415,47 @@ internal val MEMBER_DECLARING_CLASS_PREDICATE_LEAVES: List<DslLeaf<*, PredicateE
 /**
  * Member predicates after `that()` of a member rule, one row per DSL method, with the member subjects that take it. A
  * selector serves rules of either polarity. A member rule has no static fact resolver, so a type must resolve.
+ * `constructors().that()` continues with `CodeUnitsThat`, which has no `areStatic()`, `areFinal()`, or `haveRawType()`.
  */
-internal val MEMBER_PREDICATE_LEAVES: List<DslLeaf<*, MemberPredicateExpr>> = dslTable(ANY_POLARITY, FIELDS_AND_METHODS) {
+internal val MEMBER_PREDICATE_LEAVES: List<DslLeaf<*, MemberPredicateExpr>> = dslTable(ANY_POLARITY, ALL_MEMBERS) {
     leaf("areAnnotatedWith", RESOLVED_CLASS) { MemberPredicateExpr.IsAnnotatedWith(it, metaAnnotated = false) }
     leaf("areMetaAnnotatedWith", RESOLVED_CLASS) { MemberPredicateExpr.IsAnnotatedWith(it, metaAnnotated = true) }
+    leaf("areNotAnnotatedWith", RESOLVED_CLASS) { MemberPredicateExpr.IsAnnotatedWith(it, metaAnnotated = false, required = false) }
+    leaf("areNotMetaAnnotatedWith", RESOLVED_CLASS) { MemberPredicateExpr.IsAnnotatedWith(it, metaAnnotated = true, required = false) }
+    listOf("public", "protected", "package-private", "private").forEach { modifier ->
+        listOf(true, false).forEach { required ->
+            val node = MemberPredicateExpr.HaveModifier(modifier, required)
+            flag(node.dslMethodName, node)
+        }
+    }
+    listOf("static", "final").forEach { modifier ->
+        listOf(true, false).forEach { required ->
+            val node = MemberPredicateExpr.HaveModifier(modifier, required)
+            flag(node.dslMethodName, node, subjects = FIELDS_AND_METHODS)
+        }
+    }
+    leaf("haveName", DslArguments.Text) { MemberPredicateExpr.HaveName(it, required = true) }
+    leaf("doNotHaveName", DslArguments.Text) { MemberPredicateExpr.HaveName(it, required = false) }
+    leaf("haveNameMatching", DslArguments.RegularExpression) { MemberPredicateExpr.HaveNameMatching(it, required = true) }
+    leaf("haveNameNotMatching", DslArguments.RegularExpression) { MemberPredicateExpr.HaveNameMatching(it, required = false) }
+    leaf("haveNameStartingWith", DslArguments.Text) { MemberPredicateExpr.HaveNameStartingWith(it, required = true) }
+    leaf("haveNameNotStartingWith", DslArguments.Text) { MemberPredicateExpr.HaveNameStartingWith(it, required = false) }
+    leaf("haveNameContaining", DslArguments.Text) { MemberPredicateExpr.HaveNameContaining(it, required = true) }
+    leaf("haveNameNotContaining", DslArguments.Text) { MemberPredicateExpr.HaveNameContaining(it, required = false) }
+    leaf("haveNameEndingWith", DslArguments.Text) { MemberPredicateExpr.HaveNameEndingWith(it, required = true) }
+    leaf("haveNameNotEndingWith", DslArguments.Text) { MemberPredicateExpr.HaveNameEndingWith(it, required = false) }
+    leaf("haveRawReturnType", RESOLVED_CLASS, subjects = CODE_UNITS) { MemberPredicateExpr.HaveRawReturnType(it, required = true) }
+    leaf("doNotHaveRawReturnType", RESOLVED_CLASS, subjects = CODE_UNITS) { MemberPredicateExpr.HaveRawReturnType(it, required = false) }
+    leaf("haveRawParameterTypes", DslArguments.ParameterTypes, subjects = CODE_UNITS) {
+        MemberPredicateExpr.HaveRawParameterTypes(it, required = true)
+    }
+    leaf("doNotHaveRawParameterTypes", DslArguments.ParameterTypes, subjects = CODE_UNITS) {
+        MemberPredicateExpr.HaveRawParameterTypes(it, required = false)
+    }
+    leaf("haveRawType", RESOLVED_CLASS, subjects = FIELDS) { MemberPredicateExpr.HaveRawType(it, required = true) }
+    leaf("doNotHaveRawType", RESOLVED_CLASS, subjects = FIELDS) { MemberPredicateExpr.HaveRawType(it, required = false) }
+    leaf("areDeclaredIn", RESOLVED_CLASS) { MemberPredicateExpr.DeclaredIn(it, required = true) }
+    leaf("areNotDeclaredIn", RESOLVED_CLASS) { MemberPredicateExpr.DeclaredIn(it, required = false) }
 }
 
 /**
@@ -446,6 +495,7 @@ internal val MEMBER_CONDITION_LEAVES: List<DslLeaf<*, MemberConditionExpr>> = ds
     leaf("haveName", DslArguments.Text) { MemberConditionExpr.HaveName(it, required = true) }
     leaf("notHaveName", DslArguments.Text) { MemberConditionExpr.HaveName(it, required = false) }
     leaf("haveNameMatching", DslArguments.RegularExpression) { MemberConditionExpr.HaveNameMatching(it, required = true) }
+    leaf("haveNameNotMatching", DslArguments.RegularExpression) { MemberConditionExpr.HaveNameMatching(it, required = false) }
     leaf("haveRawReturnType", RESOLVED_CLASS, ANY_POLARITY, METHODS) { MemberConditionExpr.HaveRawReturnType(it) }
 }
 

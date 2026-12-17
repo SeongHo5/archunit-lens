@@ -116,6 +116,7 @@ class DslSpecPositionTest : BasePlatformTestCase() {
             DslArgumentCheck.OWNER_AND_NAME to "Base.class, \"field\"",
             DslArgumentCheck.METHOD_TARGET to "Base.class, \"run\"",
             DslArgumentCheck.CONSTRUCTOR_TARGET to "Base.class",
+            DslArgumentCheck.PARAMETER_TYPES to "Iface.class, int.class",
         )
 
         val POSITIONS: List<Position> = listOf(

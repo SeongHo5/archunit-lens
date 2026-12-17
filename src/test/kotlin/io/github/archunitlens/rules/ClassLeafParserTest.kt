@@ -102,9 +102,10 @@ class ClassLeafParserTest : BasePlatformTestCase() {
                 "should().notHaveNameMatching(\".*\")",
                 UnsupportedReason.UnsupportedCall("notHaveNameMatching", 2, UnsupportedCallKind.UNKNOWN_METHOD),
             ),
+            // A member selector after methods().that() (#166), so the parser takes the name at another position.
             "nameStartingWith" to Rejected(
                 "should().haveNameStartingWith(\"a\")",
-                UnsupportedReason.UnsupportedCall("haveNameStartingWith", 2, UnsupportedCallKind.UNKNOWN_METHOD),
+                UnsupportedReason.UnsupportedCall("haveNameStartingWith", 2, UnsupportedCallKind.UNSUPPORTED_AT_POSITION),
             ),
         )
     }

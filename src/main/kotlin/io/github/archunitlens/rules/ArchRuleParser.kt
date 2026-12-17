@@ -689,6 +689,8 @@ object ArchRuleParser {
             return DslRead.Value(CodeAccessTarget(owner, "<init>", parameterTypes))
         }
 
+        override fun parameterTypes(): DslRead<List<String>> = call.arguments.resolvedParameterTypeQualifiedNames()?.let { DslRead.Value(it) } ?: rejected()
+
         private fun codeAccessOwner(): String? = (call.arguments.firstOrNull() as? RawArgument.ClassLiteral)?.resolvedOwnerQualifiedName()
 
         /**
@@ -842,6 +844,7 @@ object ArchRuleParser {
         DslArgumentCheck.OWNER_AND_NAME -> ArgumentExpectation.ExactOwnerAndName
         DslArgumentCheck.METHOD_TARGET -> ArgumentExpectation.ExactMethodTarget
         DslArgumentCheck.CONSTRUCTOR_TARGET -> ArgumentExpectation.ExactConstructorTarget
+        DslArgumentCheck.PARAMETER_TYPES -> ArgumentExpectation.ParameterTypes
     }
 
     internal val ARGUMENT_EXPECTATION_NAMES: Set<String> get() = ARGUMENT_EXPECTATIONS.keys
@@ -935,6 +938,11 @@ object ArchRuleParser {
                 validateOwner(call)?.let { return it }
                 return validateParameterTypes(call, call.arguments.drop(1))
             }
+        }
+
+        /** One class literal per parameter, each of which resolves; the String overload of ArchUnit is not read. */
+        data object ParameterTypes : ArgumentExpectation {
+            override fun validate(call: RawCall): UnsupportedReason? = validateParameterTypes(call, call.arguments)
         }
 
         companion object {
@@ -1110,9 +1118,9 @@ object ArchRuleParser {
 
     /**
      * The selector of a member rule of [subject]: the entry point alone, or `that()` and [MEMBER_PREDICATE_LEAVES] rows
-     * that such a rule of [polarity] takes, joined left to right by `and()` and `or()`, with at most one
-     * `areDeclaredInClassesThat()` and its [MEMBER_DECLARING_CLASS_PREDICATE_LEAVES] row, after which no member
-     * predicate follows; otherwise the call that blocks it.
+     * that such a rule of [polarity] takes, and `areDeclaredInClassesThat()` with one
+     * [MEMBER_DECLARING_CLASS_PREDICATE_LEAVES] row, in any order and number, joined left to right by `and()` and `or()`
+     * as ArchUnit joins them; otherwise the call that blocks it.
      */
     private fun List<IndexedRawCall>.memberPredicate(
         chain: ChainCalls,
@@ -1129,7 +1137,6 @@ object ArchRuleParser {
 
         var expression: MemberPredicateExpr? = null
         var pendingOperator: IndexedRawCall? = null
-        var encounteredDeclaringClass = false
         var position = 0
         while (position < predicateCalls.size) {
             val call = predicateCalls[position]
@@ -1142,19 +1149,14 @@ object ArchRuleParser {
             if (expression != null && pendingOperator == null) return chain.adjacent(call.index, MEMBER_PREDICATE_LEAF_NAMES + "areDeclaredInClassesThat")
             val leaf: MemberPredicateExpr
             if (call.call.name == "areDeclaredInClassesThat") {
-                if (encounteredDeclaringClass) return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+                // ArchUnit's ClassesThat takes exactly one class predicate, then returns to the member predicates.
                 val classCall = predicateCalls.getOrNull(position + 1) ?: return chain.blocked(call.index, UnsupportedCallKind.INCOMPLETE_CHAIN)
                 val classFact = MEMBER_DECLARING_CLASS_PREDICATES_BY_NAME
                     .convertAt(chain, classCall.index, polarity, argumentReader(classCall.call, context, classFacts = null))
                     .valueOr { return it }
                 leaf = MemberPredicateExpr.DeclaredInClasses(classFact)
-                encounteredDeclaringClass = true
                 position += 1
             } else {
-                // A member predicate after the declaring-class predicate is not evaluated.
-                if (encounteredDeclaringClass && call.call.name in MEMBER_PREDICATES_BY_NAME) {
-                    return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
-                }
                 leaf = MEMBER_PREDICATES_BY_NAME.convertAt(chain, call.index, subject, polarity, argumentReader(call.call, context, classFacts = null))
                     .valueOr { return it }
             }
