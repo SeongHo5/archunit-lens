@@ -833,8 +833,8 @@ class ArchRuleProjectServiceTest : BasePlatformTestCase() {
         )
         val service = project.service<ArchRuleProjectService>()
 
-        val rule = service.rulesForPackage("com.example.app").single() as NoClassesCodeAccessRule
-        assertTrue(rule.condition is ConditionExpr.Or)
+        val rule = service.rulesForPackage("com.example.app").single().asCodeAccessRule
+        assertTrue(rule?.condition is ConditionExpr.Or)
         assertTrue(service.rulesForPackage("com.example.other").isEmpty())
     }
 

@@ -21,6 +21,10 @@ internal val ARCHUNIT_SUBJECT_ENTRY_POINTS = setOf(
     "noMethods",
 )
 
+/**
+ * Conditions that make a `classes()` or `noClasses()` chain a code access rule, including the `...Where` forms, which
+ * keep it metadata-only.
+ */
 private val CODE_ACCESS_CONDITION_NAMES = setOf(
     "accessField",
     "callMethod",
@@ -50,7 +54,6 @@ private val PRIMITIVE_TYPE_NAMES = setOf(
 
 internal enum class ExactHandlerFamily {
     PACKAGE_DEPENDENCY_BAN,
-    CODE_ACCESS,
 }
 
 internal sealed interface ExactHandlerDecision {
@@ -268,7 +271,6 @@ object ArchRuleParser {
     private fun LiveArchRule.withReason(reason: String?): LiveArchRule = when (this) {
         is ClassConventionRule -> copy(reason = reason)
         is PackageDependencyBanRule -> copy(reason = reason)
-        is NoClassesCodeAccessRule -> copy(reason = reason)
         is MemberConventionRule -> copy(reason = reason)
     }
 
@@ -316,7 +318,6 @@ object ArchRuleParser {
 
         val rule = when (family) {
             ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN -> parsePackageDependencyBan(source, calls)
-            ExactHandlerFamily.CODE_ACCESS -> parseNoClassesCodeAccess(source, calls)
         }
         return rule?.let(ExactHandlerDecision::Matched)
             ?: ExactHandlerDecision.Unsupported(calls.unresolvedReason())
@@ -327,7 +328,6 @@ object ArchRuleParser {
         calls: List<RawCall>,
     ): UnsupportedReason? = when (family) {
         ExactHandlerFamily.PACKAGE_DEPENDENCY_BAN -> calls.invalidPackageIdentifierReason()
-        else -> null
     }
 
     private fun List<RawCall>.invalidPackageIdentifierReason(): UnsupportedReason? {
@@ -352,16 +352,48 @@ object ArchRuleParser {
         source: ArchRuleSource,
         calls: List<RawCall>,
         callsWithSource: List<Pair<RawCall, com.intellij.psi.PsiMethodCallExpression>>,
-    ): ExactHandlerDecision = when (calls.firstOrNull()?.name) {
-        "classes" -> parseClassConvention(source, calls, callsWithSource, RulePolarity.POSITIVE)
-        // Of the noClasses() conditions, only a single beAnnotatedWith(...) is evaluated as a class convention.
-        "noClasses" -> if (calls.dropAfterShould().map { it.name } == listOf("beAnnotatedWith")) {
-            parseClassConvention(source, calls, callsWithSource, RulePolarity.NEGATIVE)
-        } else {
-            ExactHandlerDecision.NotApplicable
+    ): ExactHandlerDecision {
+        val entryPoint = calls.firstOrNull()?.name
+        // A code access condition decides the shape of a class rule, whatever its other calls are.
+        if ((entryPoint == "classes" || entryPoint == "noClasses") && calls.hasCodeAccessCondition()) {
+            return parseCodeAccessConvention(source, calls)
         }
-        "noFields", "methods", "noMethods", "constructors" -> parseMemberConvention(source, calls)
-        else -> ExactHandlerDecision.NotApplicable
+        return when (entryPoint) {
+            "classes" -> parseClassConvention(source, calls, callsWithSource, RulePolarity.POSITIVE)
+            // Of the other noClasses() conditions, only a single beAnnotatedWith(...) is evaluated as a class convention.
+            "noClasses" -> if (calls.dropAfterShould().map { it.name } == listOf("beAnnotatedWith")) {
+                parseClassConvention(source, calls, callsWithSource, RulePolarity.NEGATIVE)
+            } else {
+                ExactHandlerDecision.NotApplicable
+            }
+            "noFields", "methods", "noMethods", "constructors" -> parseMemberConvention(source, calls)
+            else -> ExactHandlerDecision.NotApplicable
+        }
+    }
+
+    private fun List<RawCall>.hasCodeAccessCondition(): Boolean = dropAfterShould().any { it.name in CODE_ACCESS_CONDITION_NAMES }
+
+    /**
+     * A class rule with a code access condition is live only as a `noClasses()` rule whose conditions are all
+     * [CODE_ACCESS_CONDITION_LEAF_NAMES] leaves; see [codeAccessCondition]. Any other such rule is unsupported with the
+     * first argument that its calls reject, or else with [unresolvedReason].
+     */
+    private fun parseCodeAccessConvention(
+        source: ArchRuleSource,
+        calls: List<RawCall>,
+    ): ExactHandlerDecision {
+        calls.validateStaticArguments()?.let { return ExactHandlerDecision.Unsupported(it) }
+        val condition = calls.codeAccessCondition() ?: return ExactHandlerDecision.Unsupported(calls.unresolvedReason())
+        return ExactHandlerDecision.Matched(
+            ClassConventionRule(
+                id = source.id,
+                predicate = PredicateExpr.All,
+                condition = condition,
+                sourcePointer = source.fieldPointer,
+                analyzeScope = source.analyzeScope,
+                polarity = RulePolarity.NEGATIVE,
+            ),
+        )
     }
 
     private fun parseClassConvention(
@@ -461,15 +493,18 @@ object ArchRuleParser {
         )
     }
 
-    private fun parseNoClassesCodeAccess(
-        source: ArchRuleSource,
-        calls: List<RawCall>,
-    ): NoClassesCodeAccessRule? {
-        if (calls.firstOrNull()?.name != "noClasses") return null
-        val shouldIndex = calls.indexOfFirst { it.name == "should" }
-        if (shouldIndex != 1 || calls.count { it.name == "should" } != 1) return null
+    /**
+     * The condition of a `noClasses()` rule without a selector whose conditions are all code access leaves, joined
+     * left to right by `andShould()` and `orShould()`; `null` for any other chain. `orShould()` is accepted here only,
+     * since the inspection decides these leaves access by access. A selector in `that()` keeps the rule metadata-only
+     * until #160: lifting the `shouldIndex` guard there needs the selector as the rule's predicate.
+     */
+    private fun List<RawCall>.codeAccessCondition(): ConditionExpr? {
+        if (firstOrNull()?.name != "noClasses") return null
+        val shouldIndex = indexOfFirst { it.name == "should" }
+        if (shouldIndex != 1 || count { it.name == "should" } != 1) return null
 
-        val conditionCalls = calls.drop(shouldIndex + 1)
+        val conditionCalls = drop(shouldIndex + 1)
         if (conditionCalls.isEmpty()) return null
         var condition: ConditionExpr? = null
         var pendingOperator: String? = null
@@ -479,7 +514,7 @@ object ArchRuleParser {
                 pendingOperator = call.name
             } else {
                 if (condition != null && pendingOperator == null) return null
-                val leaf = call.exactCodeAccessLeaf() ?: return null
+                val leaf = call.codeAccessConditionLeaf() ?: return null
                 condition = when (pendingOperator) {
                     null -> leaf
                     "andShould" -> ConditionExpr.And(condition ?: return null, leaf)
@@ -489,17 +524,11 @@ object ArchRuleParser {
                 pendingOperator = null
             }
         }
-        if (pendingOperator != null) return null
-
-        return NoClassesCodeAccessRule(
-            id = source.id,
-            condition = condition ?: return null,
-            sourcePointer = source.fieldPointer,
-            analyzeScope = source.analyzeScope,
-        )
+        return condition.takeIf { pendingOperator == null }
     }
 
-    private fun RawCall.exactCodeAccessLeaf(): ConditionExpr? {
+    private fun RawCall.codeAccessConditionLeaf(): ConditionExpr? {
+        if (name !in CODE_ACCESS_CONDITION_LEAF_NAMES) return null
         val owner = (arguments.firstOrNull() as? RawArgument.ClassLiteral)?.resolvedOwnerQualifiedName() ?: return null
         return when (name) {
             "accessField" -> ConditionExpr.AccessField(
@@ -544,9 +573,6 @@ object ArchRuleParser {
                             listOf("dependOnClassesThat", "resideInAnyPackage"),
                         )
                     )
-            ExactHandlerFamily.CODE_ACCESS ->
-                predicateNames.firstOrNull() in setOf("classes", "noClasses") &&
-                    conditionNames.any { it in CODE_ACCESS_CONDITION_NAMES }
         }
     }
 
@@ -648,6 +674,9 @@ object ArchRuleParser {
         "notBeAssignableTo", "beAssignableFrom", "notBeAssignableFrom", "implement", "notImplement",
         "resideOutsideOfPackage", "resideOutsideOfPackages",
     ) + CLASS_POSITION_CONDITION_NAMES.keys + CLASS_VISIBILITY_CONDITION_NAMES.keys
+
+    /** Class conditions that [codeAccessConditionLeaf] converts; a class rule never mixes them with other conditions. */
+    internal val CODE_ACCESS_CONDITION_LEAF_NAMES = setOf("accessField", "callMethod", "callConstructor")
 
     internal val MEMBER_PREDICATE_LEAF_NAMES = setOf("areAnnotatedWith", "areMetaAnnotatedWith")
 
@@ -1409,16 +1438,6 @@ object ArchRuleParser {
             reason = reason,
             supportStatus = SupportStatus.Supported,
             polarity = calls.rootPolarity(),
-        )
-        is NoClassesCodeAccessRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
-            sourcePointer = sourcePointer,
-            scope = analyzeScope,
-            predicate = PredicateExpr.All,
-            condition = condition,
-            reason = reason,
-            supportStatus = SupportStatus.Supported,
-            polarity = RulePolarity.NEGATIVE,
         )
         is MemberConventionRule -> RuleDescriptor(
             subject = when (subject) {

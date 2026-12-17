@@ -1,5 +1,6 @@
 package io.github.archunitlens.ui
 
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.module.ModuleManager
 import com.intellij.openapi.project.Project
 import io.github.archunitlens.ArchUnitLensBundle
@@ -11,8 +12,15 @@ import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
+import javax.swing.Icon
 
-// Shared by the Rule Overview and the rule-file status display so both show the same text for one rule.
+// Shared by the Rule Overview and the rule-file status display so both show the same text and icon for one rule.
+
+/** The icon of a live rule in the rule-file gutter and in the Rule Overview. */
+internal val LIVE_RULE_ICON: Icon = AllIcons.General.InspectionsOK
+
+/** The icon of a rule that is not evaluated, whether metadata-only or without a found test class, in the gutter and the Rule Overview. */
+internal val METADATA_ONLY_RULE_ICON: Icon = AllIcons.General.InspectionsPause
 
 internal fun SupportStatus.label(): String = when (this) {
     SupportStatus.Supported -> ArchUnitLensBundle.message("overview.status.supported")

@@ -702,9 +702,7 @@ private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyz
     when (this) {
         is PackageDependencyBanRule -> compiledSourcePackagePatterns.any { it.matches(packageName) }
         is ClassConventionRule -> predicate.mayMatchPackage(packageName)
-        is NoClassesCodeAccessRule,
-        is MemberConventionRule,
-        -> true
+        is MemberConventionRule -> true
     }
 
 /**

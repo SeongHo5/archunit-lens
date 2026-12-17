@@ -184,6 +184,17 @@ internal fun ConditionExpr.negated(): ConditionExpr? = when (this) {
     is ConditionExpr.Or -> ConditionExpr.And(left.negated() ?: return null, right.negated() ?: return null)
 }
 
+/** The leaves of this condition tree, from left to right. */
+internal fun ConditionExpr.leaves(): List<ConditionExpr> = when (this) {
+    is ConditionExpr.And -> left.leaves() + right.leaves()
+    is ConditionExpr.Or -> left.leaves() + right.leaves()
+    else -> listOf(this)
+}
+
+/** Whether this is an `accessField`, `callMethod`, or `callConstructor` leaf, which is decided access by access. */
+internal val ConditionExpr.isCodeAccessLeaf: Boolean
+    get() = this is ConditionExpr.AccessField || this is ConditionExpr.CallMethod || this is ConditionExpr.CallConstructor
+
 /**
  * Statically evaluable selector facts for positive method and constructor subjects.
  */
