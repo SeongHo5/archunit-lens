@@ -21,9 +21,9 @@ record canonical 생성자, accessor, component field, <code>equals</code>/<code
 <p>
 package dependency ban은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽는 위치에서 경고합니다. supertype, field·return·parameter·<code>throws</code>
 타입과 그 type argument의 class, type parameter bound, class 파일에 남는 annotation과 member 값, javac가 기록한 owner의 field access·호출·method reference,
-<code>instanceof</code> 검사와 class literal, 그리고 try-with-resources, 향상된 <code>for</code>, enum <code>switch</code>, record pattern에서 javac가 생성하는 호출이
-대상입니다. rule을 실행하는 test class가 속한 module의 classpath에 ArchUnit 1.5.0 이상이 있으면, 줄 맨 앞에서 시작하고 본문이 javac가 줄 번호를 붙이는
-코드로 시작하는 <code>try</code> 문의 <code>catch</code> 절 타입도 대상입니다. access는 접근한 이름에, 나머지 dependency는 원인이 된 타입에 표시합니다. import, Javadoc, local variable 타입, cast, 코드 안의 type argument,
+<code>instanceof</code> 검사와 class literal, 그리고 try-with-resources, 향상된 <code>for</code>, enum <code>switch</code>, record pattern에서 javac가 생성하는 호출,
+erasure가 다른 메서드를 override하는 메서드에 대해 javac가 생성하는 bridge method의 parameter·return·<code>throws</code> 타입이 대상입니다. rule을 실행하는 test class가 속한 module의 classpath에 ArchUnit 1.5.0 이상이 있으면, 줄 맨 앞에서 시작하고 본문이 javac가 줄 번호를 붙이는
+코드로 시작하는 <code>try</code> 문의 <code>catch</code> 절 타입도 대상입니다. access는 접근한 이름에, bridge method의 타입은 override하는 메서드의 이름에, 나머지 dependency는 원인이 된 타입에 표시합니다. import, Javadoc, local variable 타입, cast, 코드 안의 type argument,
 inline되는 상수, 배열 생성, class 자신에 대한 reference, 인자가 어떤 선언에도 맞지 않거나 대상에 접근할 수 없거나 static context에서 instance member를 쓰는 호출과 field access는
 ArchUnit이 보지 않으므로 경고하지 않습니다. 상수 조건 때문에 javac가 제거하는 코드도 package dependency ban과 exact access rule 모두에서 경고하지 않습니다.
 상수 조건이 선택하지 않는 <code>if</code> branch와 <code>?:</code> 피연산자, 상수 <code>false</code> 뒤의 <code>&amp;&amp;</code> 오른쪽 피연산자,

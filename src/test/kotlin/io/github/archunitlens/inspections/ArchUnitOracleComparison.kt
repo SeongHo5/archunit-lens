@@ -244,6 +244,25 @@ internal object ArchUnitOracleComparison {
         return unlisted + stale
     }
 
+    /**
+     * Returns the synthetic switch map class that javac compiled for the top-level class [topLevelClass]: the class of
+     * [compiledClasses] named `<topLevelClass>$<number>` that none of the [sourceClasses] of the same top-level class
+     * stands for, or null when javac compiled none. javac generates at most one such class per top-level class
+     * (`Lower.outerCacheClass`) and numbers it after the anonymous classes of the top-level class.
+     */
+    fun switchMapClass(
+        topLevelClass: String,
+        compiledClasses: Set<String>,
+        sourceClasses: Set<String>,
+    ): String? {
+        val prefix = "$topLevelClass$"
+        val candidates = compiledClasses.filter { name ->
+            name.startsWith(prefix) && name.length > prefix.length && name.substring(prefix.length).all(Char::isDigit) && name !in sourceClasses
+        }
+        require(candidates.size <= 1) { "javac compiled more than one class without source for $topLevelClass: $candidates" }
+        return candidates.singleOrNull()
+    }
+
     /** Returns the entries of [known] that name a scenario outside [scenarioIds]. */
     fun orphans(
         known: List<KnownOracleDifference>,
