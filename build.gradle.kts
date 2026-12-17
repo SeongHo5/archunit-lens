@@ -335,6 +335,14 @@ tasks.test {
     // Tests read fixtures by relative path at run time, so edits must invalidate the up-to-date and build cache checks.
     inputs.dir("src/test/testData").withPropertyName("testFixtures").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(archUnitOracleCorpus).withPropertyName("archUnitOracleCorpus").withPathSensitivity(PathSensitivity.RELATIVE)
+    // CitedDslNameTest reads these documents by relative path.
+    inputs.files(
+        "docs/rule-support-matrix.md",
+        "README.md",
+        "README.ko.md",
+        "src/main/resources/inspectionDescriptions/ArchUnitLens.html",
+        "src/main/resources/inspectionDescriptions/ArchUnitLens_ko.html",
+    ).withPropertyName("citedDslDocuments").withPathSensitivity(PathSensitivity.RELATIVE)
     val verdictFiles = archUnitOracleVerdictTasks.mapValues { (_, task) -> task.map { it.outputs.files.singleFile } }
     jvmArgumentProviders.add(
         ArchUnitOracleVerdicts(verdictFiles, archUnitOracleBaselineJavacVersion, objects.fileCollection().from(verdictFiles.values)),
