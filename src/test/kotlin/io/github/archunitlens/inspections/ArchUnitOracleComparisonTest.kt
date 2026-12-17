@@ -1,6 +1,7 @@
 package io.github.archunitlens.inspections
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -237,6 +238,27 @@ class ArchUnitOracleComparisonTest {
             assertThrows(lines.toString(), IllegalArgumentException::class.java) {
                 ArchUnitOracleComparison.parseKnownDifferences(lines)
             }
+        }
+    }
+
+    @Test
+    fun findsTheSwitchMapClassAsTheNumberedClassOfTheTopLevelClassWithoutSource() {
+        val compiled = setOf(
+            "com.example.Outer",
+            "com.example.Outer\$1",
+            "com.example.Outer\$2",
+            "com.example.Outer\$1Local",
+            "com.example.Outer\$Inner",
+            "com.example.Outer\$Inner\$1",
+            "com.example.Outer2",
+        )
+        val sources = setOf("com.example.Outer", "com.example.Outer\$1", "com.example.Outer\$1Local", "com.example.Outer\$Inner")
+
+        assertEquals("com.example.Outer\$2", ArchUnitOracleComparison.switchMapClass("com.example.Outer", compiled, sources))
+        // Every numbered class has a source, as without an enum switch: there is no switch map class.
+        assertNull(ArchUnitOracleComparison.switchMapClass("com.example.Outer", compiled - "com.example.Outer\$2", sources))
+        assertThrows(IllegalArgumentException::class.java) {
+            ArchUnitOracleComparison.switchMapClass("com.example.Outer", compiled + "com.example.Outer\$3", sources)
         }
     }
 

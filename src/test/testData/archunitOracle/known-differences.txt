@@ -12,12 +12,9 @@
 # written as Owner<T>.
 
 # Package dependency bans: dependencies that only compiler-generated code holds (#251)
-dependencyBan/enumSwitch | domain_must_not_depend_on_infrastructure | com.example.domain.EnumSwitch$1 | archunit-only | #251: the switch map class that javac generates for an enum switch reads the enum
 dependencyBan/capturedVariableType | domain_must_not_depend_on_infrastructure | com.example.domain.CapturedVariableType$1 | archunit-only | #251: the anonymous class stores the captured variable in a synthetic field of its type
 dependencyBan/anonymousSuperConstructorParameter | domain_must_not_depend_on_infrastructure | com.example.domain.AnonymousSuperConstructorParameter$1 | archunit-only | #251: the anonymous class constructor takes the parameters of the superclass constructor
-dependencyBan/bridgeMethod | domain_must_not_depend_on_infrastructure | com.example.domain.BridgeMethod | archunit-only | #251: the bridge method that javac generates takes the erased type parameter bound
-dependencyBan/enumSwitchWithoutConstants | domain_must_not_depend_on_infrastructure | com.example.domain.DefaultOnlyEnumSwitch$1 | archunit-only | #251: the switch map class that javac generates for an enum switch without case labels reads the enum
-dependencyBan/enumSwitchWithoutConstants | domain_must_not_depend_on_infrastructure | com.example.domain.EmptyEnumSwitch$1 | archunit-only | #251: the switch map class that javac generates for an empty enum switch reads the enum
+dependencyBan/bridgeMethod | domain_must_not_depend_on_infrastructure | com.example.domain.InheritedBridge | archunit-only | #251: javac writes the bridge method accept(InfraThing) for an implementation that the class inherits and does not declare, which is not modeled
 dependencyBan/recordPatternSwitch | domain_must_not_depend_on_infrastructure | com.example.domain.NestedDifferentRecords | archunit-only | #251: javac merges the cases of the same record type but keeps the instanceof checks of their different nested record types
 dependencyBan/recordPatternSwitch | domain_must_not_depend_on_infrastructure | com.example.domain.UnconditionalFirstComponent | archunit-only | #251: javac stops merging the cases of the same record type at a first component that matches every value and keeps the instanceof checks of the second components
 
