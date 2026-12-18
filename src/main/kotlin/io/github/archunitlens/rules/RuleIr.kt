@@ -189,6 +189,9 @@ sealed interface ConditionExpr {
                 DependencyKind.DEPEND_ON -> when (mode) {
                     DependencyMode.ANY -> "dependOnClassesThat"
                 }
+                DependencyKind.ACCESS -> when (mode) {
+                    DependencyMode.ANY -> "accessClassesThat"
+                }
             }
     }
 
@@ -197,12 +200,20 @@ sealed interface ConditionExpr {
 }
 
 /**
- * Which relation between a class and other classes a [ConditionExpr.Dependency] leaf reads. Only the relation that the
- * parser accepts today is listed; a new one must be handled wherever a `when` over this type decides a dependency.
+ * Which relation between a class and other classes a [ConditionExpr.Dependency] leaf reads. Only the relations that the
+ * parser accepts today are listed; a new one must be handled wherever a `when` over this type decides a dependency.
  */
 enum class DependencyKind {
     /** The dependencies of the class on other classes, as ArchUnit reads them from its class file (`dependOnClassesThat`). */
     DEPEND_ON,
+
+    /**
+     * The accesses of the class (`JavaClass.getAccessesFromSelf()`, `accessClassesThat`): field accesses, method and
+     * constructor calls, and method and constructor references, each to the class that javac records as the owner of the
+     * accessed member, the class itself included. A type that the class only names, such as the type of a field or a
+     * supertype, is no access.
+     */
+    ACCESS,
 }
 
 /** How many of the dependencies that a [ConditionExpr.Dependency] leaf reads must have a matching target. */

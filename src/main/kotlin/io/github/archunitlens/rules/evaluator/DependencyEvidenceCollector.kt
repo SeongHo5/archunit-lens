@@ -92,31 +92,40 @@ private const val ITERATOR = "java.util.Iterator"
  * 1.5.0 and later read ([CatchClauseDependencies]), comes as [DependencyCategory.CATCH_CLAUSE] for the caller to count
  * or drop by the ArchUnit version.
  *
- * A dependency of a class on itself is dropped, as ArchUnit does, and so is every target that does not resolve. A local
- * or anonymous class, a class nested in one, and an array of one are targets without a name ([DependencyTarget.name]).
- * Each element is resolved at most once per visit, except that the variable references in a local or anonymous class
- * are read again for its captured variables, from the resolve cache. [isRemoved] tells which code javac removes for a
- * constant condition, so that a captured variable is reported on a read that remains.
+ * A dependency of a class on itself is dropped, as ArchUnit does, but an access to itself is kept as
+ * [DependencyEvidence.isSelf], since ArchUnit counts it as an access; every target that does not resolve is dropped. The
+ * owner of an access is its access target ([DependencyEvidence.isAccessTarget]), and for an array owner the element
+ * class and the arrays of fewer dimensions are dependencies of the access too. A local or anonymous class, a class
+ * nested in one, and an array of one are targets without a name ([DependencyTarget.name]). Each element is resolved at
+ * most once per visit, except that the variable references in a local or anonymous class are read again for its
+ * captured variables, from the resolve cache. [isRemoved] tells which code javac removes for a constant condition, so
+ * that a captured variable is reported on a read that remains. Without [typeReferences], only access targets are
+ * collected, for rules that count nothing else, and no declaration, annotation, `instanceof` check, class literal, or
+ * `catch` clause is read for them.
  */
 internal class DependencyEvidenceCollector(
     private val sink: (DependencyEvidence) -> Unit,
     private val isRemoved: (PsiElement) -> Boolean = { false },
+    private val typeReferences: Boolean = true,
 ) : JavaElementVisitor() {
     private val originNames = HashMap<PsiClass, String?>()
 
     override fun visitClass(aClass: PsiClass) {
         if (aClass is PsiTypeParameter) return
+        if (aClass is PsiEnumConstantInitializer) {
+            // The static initializer of the enum creates the constant through the constructor of its body.
+            val constant = aClass.enumConstant
+            val enumClass = constant.containingClass
+            val body = classTarget(aClass)
+            if (enumClass != null && body != null) {
+                emit(enumClass, body, DependencyCategory.CONSTRUCTOR_CALL, constant.nameIdentifier, isAccessTarget = true)
+            }
+        }
+        if (!typeReferences) return
         when (aClass) {
             // An enum constant body extends its enum; the base reference is not in the source.
-            is PsiEnumConstantInitializer -> {
-                aClass.lBrace?.let { anchor ->
-                    classTarget(aClass.baseClassType.resolve())?.let { emit(aClass, it, DependencyCategory.INHERITANCE, anchor) }
-                }
-                // The static initializer of the enum creates the constant through the constructor of its body.
-                val constant = aClass.enumConstant
-                val enumClass = constant.containingClass
-                val body = classTarget(aClass)
-                if (enumClass != null && body != null) emit(enumClass, body, DependencyCategory.CONSTRUCTOR_CALL, constant.nameIdentifier)
+            is PsiEnumConstantInitializer -> aClass.lBrace?.let { anchor ->
+                classTarget(aClass.baseClassType.resolve())?.let { emit(aClass, it, DependencyCategory.INHERITANCE, anchor) }
             }
             is PsiAnonymousClass -> {
                 referencedType(aClass, aClass.baseClassReference, DependencyCategory.INHERITANCE)
@@ -134,18 +143,21 @@ internal class DependencyEvidenceCollector(
     }
 
     override fun visitField(field: PsiField) {
+        if (!typeReferences) return
         val origin = field.containingClass ?: return
         if (field !is PsiEnumConstant) declaredType(origin, field.typeElement, field.type, DependencyCategory.FIELD_TYPE)
         annotations(origin, field)
     }
 
     override fun visitRecordComponent(component: PsiRecordComponent) {
+        if (!typeReferences) return
         val origin = component.containingClass ?: return
         declaredType(origin, component.typeElement, component.type, DependencyCategory.FIELD_TYPE)
         annotations(origin, component)
     }
 
     override fun visitMethod(method: PsiMethod) {
+        if (!typeReferences) return
         val origin = method.containingClass ?: return
         method.returnType?.let { declaredType(origin, method.returnTypeElement, it, DependencyCategory.RETURN_TYPE) }
         method.parameterList.parameters.forEach { parameter ->
@@ -164,7 +176,7 @@ internal class DependencyEvidenceCollector(
     }
 
     override fun visitPackageStatement(statement: PsiPackageStatement) {
-        if (!PackageInfoFacts.isCompiledToClass(statement)) return
+        if (!typeReferences || !PackageInfoFacts.isCompiledToClass(statement)) return
         val annotations = statement.annotationList?.annotations.orEmpty()
         annotations.forEach { annotation ->
             val type = annotation.resolveAnnotationType() ?: return@forEach
@@ -182,9 +194,7 @@ internal class DependencyEvidenceCollector(
         val field = ExactCodeAccessEvaluator.accessedField(expression) ?: return
         if (expression.isInlinedConstantRead(field) || PsiUtil.isArrayClass(field.containingClass)) return
         val origin = expression.codeOrigin() ?: return
-        ownerTargets(SymbolicAccessOwner.of(expression, field)).forEach {
-            emit(origin, it, DependencyCategory.FIELD_ACCESS, expression.referenceNameElement ?: expression)
-        }
+        access(origin, SymbolicAccessOwner.of(expression, field), DependencyCategory.FIELD_ACCESS, expression.referenceNameElement ?: expression)
     }
 
     override fun visitMethodReferenceExpression(expression: PsiMethodReferenceExpression) {
@@ -193,7 +203,7 @@ internal class DependencyEvidenceCollector(
         if (expression.isConstructor && owner is SymbolicOwner.Array) return
         val origin = expression.codeOrigin() ?: return
         val category = if (expression.isConstructor) DependencyCategory.CONSTRUCTOR_REFERENCE else DependencyCategory.METHOD_REFERENCE
-        ownerTargets(owner).forEach { emit(origin, it, category, expression.referenceNameElement ?: expression) }
+        access(origin, owner, category, expression.referenceNameElement ?: expression)
     }
 
     override fun visitMethodCallExpression(expression: PsiMethodCallExpression) {
@@ -202,14 +212,12 @@ internal class DependencyEvidenceCollector(
         if (referenceName == "this" || referenceName == "super") {
             val constructedClass = ExactCodeAccessEvaluator.constructedClass(expression) ?: return
             val origin = expression.codeOrigin() ?: return
-            classTarget(constructedClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, anchor) }
+            classTarget(constructedClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, anchor, isAccessTarget = true) }
             return
         }
         val method = ExactCodeAccessEvaluator.calledMethod(expression) ?: return
         val origin = expression.codeOrigin() ?: return
-        ownerTargets(SymbolicAccessOwner.of(expression.methodExpression, method)).forEach {
-            emit(origin, it, DependencyCategory.METHOD_CALL, anchor)
-        }
+        access(origin, SymbolicAccessOwner.of(expression.methodExpression, method), DependencyCategory.METHOD_CALL, anchor)
     }
 
     override fun visitNewExpression(expression: PsiNewExpression) {
@@ -219,23 +227,26 @@ internal class DependencyEvidenceCollector(
         expression.anonymousClass?.let { anonymousClass ->
             val origin = expression.codeOrigin() ?: return
             val anchor = expression.node.findChildByType(JavaTokenType.NEW_KEYWORD)?.psi ?: return
-            classTarget(anonymousClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, anchor) }
+            classTarget(anonymousClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, anchor, isAccessTarget = true) }
             return
         }
         val reference = expression.classReference ?: return
         val createdClass = ExactCodeAccessEvaluator.constructedClass(expression) ?: return
         val origin = expression.codeOrigin() ?: return
-        classTarget(createdClass)?.let { emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, reference.referenceNameElement ?: reference) }
+        classTarget(createdClass)?.let {
+            emit(origin, it, DependencyCategory.CONSTRUCTOR_CALL, reference.referenceNameElement ?: reference, isAccessTarget = true)
+        }
     }
 
     override fun visitInstanceOfExpression(expression: PsiInstanceOfExpression) {
+        if (!typeReferences) return
         // A record pattern reports its check together with its accessor calls.
         val typeElement = expression.checkType ?: (expression.pattern as? PsiTypeTestPattern)?.checkType ?: return
         typeCheck(expression, typeElement)
     }
 
     override fun visitClassObjectAccessExpression(expression: PsiClassObjectAccessExpression) {
-        if (expression.isInAnnotationValue()) return
+        if (!typeReferences || expression.isInAnnotationValue()) return
         val operand = expression.operand
         // A primitive literal such as int.class reads a field of its java.lang wrapper class.
         if (operand.type is PsiPrimitiveType) return
@@ -260,7 +271,7 @@ internal class DependencyEvidenceCollector(
             } else {
                 DependencyTarget(AUTO_CLOSEABLE, JAVA_LANG)
             }
-            target?.let { emit(origin, it, DependencyCategory.METHOD_CALL, anchor) }
+            target?.let { emit(origin, it, DependencyCategory.METHOD_CALL, anchor, isAccessTarget = true) }
         }
     }
 
@@ -279,11 +290,12 @@ internal class DependencyEvidenceCollector(
         } else {
             DependencyTarget(CommonClassNames.JAVA_LANG_ITERABLE, JAVA_LANG)
         }
-        iterable?.let { emit(origin, it, DependencyCategory.METHOD_CALL, iteratedValue) }
-        emit(origin, DependencyTarget(ITERATOR, "java.util"), DependencyCategory.METHOD_CALL, iteratedValue)
+        iterable?.let { emit(origin, it, DependencyCategory.METHOD_CALL, iteratedValue, isAccessTarget = true) }
+        emit(origin, DependencyTarget(ITERATOR, "java.util"), DependencyCategory.METHOD_CALL, iteratedValue, isAccessTarget = true)
     }
 
     override fun visitCatchSection(section: PsiCatchSection) {
+        if (!typeReferences) return
         val caught = CatchClauseDependencies.caughtClasses(section).ifEmpty { return }
         val origin = section.codeOrigin() ?: return
         caught.forEach { (caughtClass, anchor) -> classTarget(caughtClass)?.let { emit(origin, it, DependencyCategory.CATCH_CLAUSE, anchor) } }
@@ -300,21 +312,20 @@ internal class DependencyEvidenceCollector(
      */
     override fun visitPattern(pattern: PsiPattern) {
         if (!pattern.isRecordPattern()) return
+        val checks = typeReferences && (pattern.parent is PsiInstanceOfExpression || (pattern.isRecordComponentPattern() && !pattern.isInMergedSwitchCase()))
+        val calls = pattern.recordComponentPatterns().isNotEmpty()
+        if (!checks && !calls) return
         val origin = pattern.codeOrigin() ?: return
         val typeElement = JavaPsiPatternUtil.getPatternTypeElement(pattern) ?: return
         val anchor = typeElement.innermostComponentReferenceElement ?: typeElement
         val targets = erasedTargets(typeElement.type)
-        if (pattern.parent is PsiInstanceOfExpression || (pattern.isRecordComponentPattern() && !pattern.isInMergedSwitchCase())) {
-            targets.forEach { emit(origin, it, DependencyCategory.INSTANCEOF_CHECK, anchor) }
-        }
-        if (pattern.recordComponentPatterns().isNotEmpty()) {
-            targets.forEach { emit(origin, it, DependencyCategory.METHOD_CALL, anchor) }
-        }
+        if (checks) targets.forEach { emit(origin, it, DependencyCategory.INSTANCEOF_CHECK, anchor) }
+        if (calls) targets.forEach { emit(origin, it, DependencyCategory.METHOD_CALL, anchor, isAccessTarget = true) }
     }
 
     /** A nested type pattern checks the component value with `instanceof` unless it matches every value of the component type. */
     override fun visitTypeTestPattern(pattern: PsiTypeTestPattern) {
-        if (!pattern.isRecordComponentPattern() || pattern.isInMergedSwitchCase()) return
+        if (!typeReferences || !pattern.isRecordComponentPattern() || pattern.isInMergedSwitchCase()) return
         val typeElement = pattern.checkType ?: return
         val patternType = typeElement.type
         if (patternType is PsiPrimitiveType) return
@@ -341,7 +352,7 @@ internal class DependencyEvidenceCollector(
             .flatMap { it.caseLabelElementList?.elements.orEmpty().asList() }
         if (labels.any { it !is PsiReferenceExpression }) return
         val origin = block.codeOrigin() ?: return
-        classTarget(enumClass)?.let { emit(origin, it, DependencyCategory.METHOD_CALL, selector) }
+        classTarget(enumClass)?.let { emit(origin, it, DependencyCategory.METHOD_CALL, selector, isAccessTarget = true) }
     }
 
     /**
@@ -652,14 +663,47 @@ internal class DependencyEvidenceCollector(
         }
     }
 
+    /**
+     * Collects an access of [origin] to a member of [owner]: the owner is its access target, and for an array owner the
+     * element class, unless it is primitive, and the arrays of fewer dimensions are dependencies of the access as well,
+     * as ArchUnit reads them (`Dependency.tryCreateFromAccess`).
+     */
+    private fun access(
+        origin: PsiClass,
+        owner: SymbolicOwner,
+        category: DependencyCategory,
+        anchor: PsiElement,
+    ) {
+        when (owner) {
+            is SymbolicOwner.Type -> {
+                val target = DependencyTarget(owner.binaryName, owner.binaryName.substringBeforeLast('.', ""))
+                emit(origin, target, category, anchor, isAccessTarget = true)
+            }
+            is SymbolicOwner.Array -> {
+                val packageName = if (owner.primitiveElement) JAVA_LANG else owner.elementTypeName.substringBeforeLast('.', "")
+                if (!owner.primitiveElement) emit(origin, DependencyTarget(owner.elementTypeName, packageName), category, anchor)
+                (owner.dimensions downTo 1).forEach { dimensions ->
+                    val target = DependencyTarget(owner.elementTypeName + "[]".repeat(dimensions), packageName)
+                    emit(origin, target, category, anchor, isAccessTarget = dimensions == owner.dimensions)
+                }
+            }
+            is SymbolicOwner.Unnamed -> classTarget(owner.declaration)?.let { emit(origin, it, category, anchor, isAccessTarget = true) }
+            SymbolicOwner.Unknown -> Unit
+        }
+    }
+
     private fun emit(
         origin: PsiClass?,
         target: DependencyTarget,
         category: DependencyCategory,
         anchor: PsiElement,
+        isAccessTarget: Boolean = false,
     ) {
-        if (origin != null && origin.isClassOf(target)) return
-        sink(DependencyEvidence(origin, target, category, anchor))
+        if (!isAccessTarget && !typeReferences) return
+        val isSelf = origin != null && origin.isClassOf(target)
+        // ArchUnit reads no dependency of a class on itself, but counts an access to itself.
+        if (isSelf && !isAccessTarget) return
+        sink(DependencyEvidence(origin, target, category, anchor, isAccessTarget, isSelf))
     }
 
     /** Whether [target] is this class: by its name, or for a class without a name by its declaration. */
@@ -831,15 +875,4 @@ private fun arrayTargets(
     val elementName = if (element == null) component.canonicalText else element.name
     val packageName = element?.packageName ?: JAVA_LANG
     return listOfNotNull(element) + (dimensions downTo 1).map { DependencyTarget(elementName?.plus("[]".repeat(it)), packageName) }
-}
-
-private fun ownerTargets(owner: SymbolicOwner): List<DependencyTarget> = when (owner) {
-    is SymbolicOwner.Type -> listOf(DependencyTarget(owner.binaryName, owner.binaryName.substringBeforeLast('.', "")))
-    is SymbolicOwner.Array -> {
-        val packageName = if (owner.primitiveElement) JAVA_LANG else owner.elementTypeName.substringBeforeLast('.', "")
-        val element = DependencyTarget(owner.elementTypeName, packageName).takeUnless { owner.primitiveElement }
-        listOfNotNull(element) + (owner.dimensions downTo 1).map { DependencyTarget(owner.elementTypeName + "[]".repeat(it), packageName) }
-    }
-    is SymbolicOwner.Unnamed -> listOfNotNull(classTarget(owner.declaration))
-    SymbolicOwner.Unknown -> emptyList()
 }

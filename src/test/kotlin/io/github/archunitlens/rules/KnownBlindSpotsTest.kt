@@ -32,7 +32,7 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
     /**
      * Any field can be initialized in its declaration, which javac compiles into a write that Lens does not synthesize
      * (`constantFieldAccess/primitiveAndStringConstants` in the oracle's known differences), so every `accessField` rule
-     * lists it, and no other leaf does.
+     * lists it, and no other code access leaf does; an `accessClassesThat` rule lists it too (see below).
      */
     fun testEveryFieldAccessRuleListsTheInitializerWrite() {
         assertEquals(listOf("blindSpot.initializerWrite"), keysOf(ConditionExpr.AccessField("com.example.constants.Constants", "INSTANCE")))
@@ -69,6 +69,17 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         assertEquals(
             listOf("blindSpot.diamondAnonymousClass", "blindSpot.enclosingInstance", "blindSpot.recordPatternMerge"),
             keysOf(ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..legacy..")))),
+        )
+    }
+
+    /**
+     * Issue #167: an access rule counts no type that a declaration names, so the blind spots of a dependency rule are not
+     * its own; the call of the implicit `super()` and the write of a field initialized in its declaration are.
+     */
+    fun testAccessRuleHasTheAccessBlindSpots() {
+        assertEquals(
+            listOf("blindSpot.implicitSuperCall", "blindSpot.initializerWrite"),
+            keysOf(ConditionExpr.Dependency(DependencyKind.ACCESS, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..legacy..")))),
         )
     }
 
