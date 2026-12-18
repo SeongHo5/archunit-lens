@@ -1,5 +1,7 @@
 package io.github.archunitlens.rules
 
+import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
@@ -13,6 +15,7 @@ import io.github.archunitlens.rules.UnsupportedCallKind.UNSUPPORTED_COMBINATION
 import io.github.archunitlens.rules.UnsupportedCallKind.UNSUPPORTED_FOR_SUBJECT
 import io.github.archunitlens.rules.UnsupportedCallKind.UNSUPPORTED_METHOD
 import io.github.archunitlens.rules.UnsupportedCallKind.UNSUPPORTED_POLARITY
+import io.github.archunitlens.ui.RuleFileStatus
 import io.github.archunitlens.ui.label
 import java.nio.file.Path
 
@@ -133,6 +136,97 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * The entry points of `ArchRuleDefinition` whose rules ArchUnit Lens does not evaluate name the entry point, and a
+     * `priority(...)` of another ArchUnit class is no prefix of a rule.
+     */
+    fun testEntryPointsWithoutAnEvaluatedPathNameTheEntryPoint() {
+        assertReasons(
+            "all_subject" to ("all(null).should(null)" to UnsupportedReason.UnsupportedEntryPoint("all")),
+            "no_subject" to ("no(null).should(null)" to UnsupportedReason.UnsupportedEntryPoint("no")),
+            "no_class_subject" to ("noClass(Base.class).should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("noClass")),
+            "no_members_subject" to ("noMembers().should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("noMembers")),
+            "no_code_units_subject" to ("noCodeUnits().should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("noCodeUnits")),
+            "no_constructors_subject" to ("noConstructors().should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("noConstructors")),
+            "prefixed_fields_subject" to ("priority(HIGH).fields().should().bePrivate()" to UnsupportedReason.UnsupportedEntryPoint("fields")),
+            "composite_rule_priority" to (
+                "com.tngtech.archunit.lang.CompositeArchRule.priority(HIGH).of(classes().should().bePublic())" to
+                    UnsupportedReason.UnsupportedEntryPoint("priority")
+                ),
+        )
+    }
+
+    /**
+     * `priority(...)` before the entry point never changes the verdict (#159): each shape has with the prefix the
+     * descriptor and the reason that it has without it, but the index of a blocking call, which counts the prefix as the
+     * source does, so that the Rule Overview and the editor still find the call.
+     */
+    fun testThePriorityPrefixKeepsTheVerdictOfTheRuleWithoutIt() {
+        val shapes = listOf(
+            "classes().that().areInterfaces().should().bePublic()",
+            "classes().should().bePublic().because(\"r\")",
+            "noClasses().should().beAnnotatedWith(Marker.class)",
+            "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().resideInAPackage(\"..infra..\")",
+            "noClasses().should().accessField(Base.class, \"x\")",
+            "methods().should().beStatic()",
+            "noMethods().should().bePublic()",
+            "noFields().should().beFinal()",
+            "constructors().should().bePrivate()",
+            "classes().should().bePublic().orShould().beInterfaces()",
+            "noClasses().should().bePublic()",
+            "methods().should().bePublic()",
+            "fields().should().bePrivate()",
+            "theClass(Base.class).should().bePublic()",
+            "classes().should().bePublic().because(\"r\").andShould().beInterfaces()",
+            "noMethods().should().haveNameMatching(\"[\")",
+            "classes().that().areInterfaces()",
+            "classes().should(null)",
+            // Not Java: an entry point that resolves to no ArchUnit method keeps its reason after the prefix too.
+            "noFields(1).should().beFinal()",
+            "theClass().should().bePublic()",
+        )
+        val (file, discoveries) = discover(
+            shapes.flatMapIndexed { index, shape -> listOf("rule_$index" to shape, "prioritized_$index" to "priority(LOW).$shape") },
+        )
+        val fields = (file as PsiJavaFile).classes.single().fields.associateBy { it.name }
+        val mismatches = shapes.indices.mapNotNull { index ->
+            val plain = discoveries.getValue("rule_$index")
+            val prioritized = discoveries.getValue("prioritized_$index")
+            val reason = prioritized.unsupportedReason()
+            val expectedReason = plain.unsupportedReason()?.let { if (it is UnsupportedReason.UnsupportedCall) it.copy(callIndex = it.callIndex + 1) else it }
+            val unevaluatedCall = (reason as? UnsupportedReason.UnsupportedCall)?.let { blocking ->
+                RuleFileStatus.unevaluatedCall(fields.getValue("prioritized_$index"), blocking)?.methodExpression?.referenceName
+            }
+            "${shapes[index]}: ${plain.summary()} became ${prioritized.summary()}".takeIf {
+                plain.descriptor.comparable() != prioritized.descriptor.comparable() ||
+                    plain.liveRule?.javaClass != prioritized.liveRule?.javaClass ||
+                    reason != expectedReason ||
+                    (reason is UnsupportedReason.UnsupportedCall && unevaluatedCall != reason.methodName) ||
+                    plain.descriptor.priority != RulePriority.MEDIUM ||
+                    prioritized.descriptor.priority != RulePriority.LOW
+            }
+        }
+        assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
+        assertEquals(9, shapes.indices.count { discoveries.getValue("prioritized_$it").liveRule != null })
+    }
+
+    /** The priority of a rule whose prefix names no constant of ArchUnit's `Priority` is unknown, and the rule is still evaluated. */
+    fun testAPriorityThatNamesNoConstantIsUnknown() {
+        val (_, discoveries) = discover(
+            listOf(
+                "constant" to "priority(com.tngtech.archunit.lang.Priority.HIGH).classes().should().bePublic()",
+                "parenthesized" to "priority((HIGH)).classes().should().bePublic()",
+                "null_priority" to "priority(null).classes().should().bePublic()",
+                "computed" to "priority(Priority.valueOf(\"LOW\")).classes().should().bePublic()",
+            ),
+        )
+        assertEquals(
+            mapOf("constant" to RulePriority.HIGH, "parenthesized" to RulePriority.HIGH, "null_priority" to null, "computed" to null),
+            discoveries.mapValues { it.value.descriptor.priority },
+        )
+        assertTrue(discoveries.values.all { it.liveRule is ClassConventionRule })
+    }
+
     /** The Rule Overview text of a blocking call names the call and its kind. */
     fun testTheLabelNamesTheCallAndItsKind() {
         assertEquals(
@@ -145,27 +239,42 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
     }
 
     private fun assertReasons(vararg shapes: Pair<String, Pair<String, UnsupportedReason?>>) {
+        val (_, discoveries) = discover(shapes.map { (name, shape) -> name to shape.first })
+        val mismatches = shapes.mapNotNull { (name, shape) ->
+            val discovered = discoveries.getValue(name)
+            val actual = discovered.unsupportedReason()
+            val consistent = (discovered.liveRule != null) == (actual == null)
+            "$name: expected ${shape.second ?: "live"}, actual ${actual ?: "live"}".takeIf { actual != shape.second || !consistent }
+        }
+        assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
+    }
+
+    /** Discovers each rule of [rules], a field name and its initializer, in one file that imports `Priority` and its constants. */
+    private fun discover(rules: List<Pair<String, String>>): Pair<PsiFile, Map<String, DiscoveredArchRule>> {
         val file = myFixture.addFileToProject(
             "com/example/Rules.java",
             buildString {
                 appendLine("package com.example;")
                 appendLine("import com.tngtech.archunit.junit.ArchTest;")
                 appendLine("import com.tngtech.archunit.lang.ArchRule;")
+                appendLine("import com.tngtech.archunit.lang.Priority;")
+                appendLine("import static com.tngtech.archunit.lang.Priority.*;")
                 appendLine("import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;")
                 appendLine("class Rules {")
-                shapes.forEach { (name, shape) -> appendLine("    @ArchTest static final ArchRule $name = ${shape.first};") }
+                rules.forEach { (name, initializer) -> appendLine("    @ArchTest static final ArchRule $name = $initializer;") }
                 appendLine("}")
             },
         )
         val discoveries = ArchRuleSourceFinder.findInFile(file).associate { it.ruleName to ArchRuleParser.discover(it) }
-        val mismatches = shapes.mapNotNull { (name, shape) ->
-            val discovered = checkNotNull(discoveries[name]) { "$name was not discovered" }
-            val actual = (discovered.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason
-            val consistent = (discovered.liveRule != null) == (actual == null)
-            "$name: expected ${shape.second ?: "live"}, actual ${actual ?: "live"}".takeIf { actual != shape.second || !consistent }
-        }
-        assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
+        return file to rules.associate { (name, _) -> name to checkNotNull(discoveries[name]) { "$name was not discovered" } }
     }
+
+    private fun DiscoveredArchRule.unsupportedReason(): UnsupportedReason? = (descriptor.supportStatus as? SupportStatus.Unsupported)?.reason
+
+    private fun DiscoveredArchRule.summary(): String = "${unsupportedReason() ?: "live"} ${descriptor.comparable()}"
+
+    /** What a `priority(...)` prefix must not change: every part of the descriptor but its source, reason index and priority. */
+    private fun RuleDescriptor.comparable(): List<Any?> = listOf(subject, scope, predicate, condition, reason, polarity, ruleModifiers)
 
     private fun call(
         methodName: String,

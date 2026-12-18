@@ -23,6 +23,7 @@ import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.ProjectToolVersions
 import io.github.archunitlens.rules.RawCallExtractor
+import io.github.archunitlens.rules.RulePriority
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.evaluator.DeclarationAnnotationFacts
@@ -189,6 +190,37 @@ class RealLibraryInspectionTest : BasePlatformTestCase() {
         assertTrue(RawCallExtractor.isArchUnitEntryPoint(entryPoints.getValue("domain_is_independent")))
         assertFalse(RawCallExtractor.isArchUnitEntryPoint(entryPoints.getValue("forged_roots_stay_unsupported")))
         assertTrue(entryPoints.getValue("types_are_final").resolveMethod() is PsiCompiledElement)
+    }
+
+    /**
+     * `priority(...)` returns the real `ArchRuleDefinition.Creator`, whose entry points begin the same rules with the
+     * priority it names; a `Creator` held in a field begins no chain that ArchUnit Lens reads.
+     */
+    fun testPriorityPrefixOfTheRealArchRuleDefinitionWarnsAsTheRuleWithoutIt() {
+        addFixture("discovery/DomainAnchor.java")
+        addFixture("discovery/InfraClient.java")
+        val rules = addFixture("discovery/PriorityRules.java")
+        val domain = addFixture("discovery/DomainTypes.java")
+
+        val discoveries = project.service<ArchRuleProjectService>().discoveries().associateBy { it.ruleName }
+        assertEquals(RulePriority.HIGH, discoveries.getValue("types_are_final").descriptor.priority)
+        assertEquals(RulePriority.LOW, discoveries.getValue("domain_is_independent").descriptor.priority)
+        val creatorField = discoveries.getValue("creator_field_stays_unsupported")
+        assertNull(creatorField.liveRule)
+        assertEquals(SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint("classes")), creatorField.descriptor.supportStatus)
+        assertLiveRules(2)
+
+        val calls = ArchRuleSourceFinder.findInFile(rules).filterIsInstance<ArchRuleSource>()
+            .single { it.ruleName == "types_are_final" }
+            .let { RawCallExtractor.callsWithSource(it.initializer).map { call -> call.second } }
+        assertTrue(calls[1].resolveMethod() is PsiCompiledElement)
+        assertTrue(RawCallExtractor.isArchUnitCreatorEntryPoint(calls[1]))
+
+        myFixture.configureFromExistingVirtualFile(domain.virtualFile)
+        val domainWarnings = warnings()
+        assertTrue(domainWarnings.toString(), "types_are_final on Entity" in domainWarnings)
+        assertTrue(domainWarnings.toString(), domainWarnings.any { it.startsWith("domain_is_independent on") })
+        assertFalse(domainWarnings.toString(), domainWarnings.any { it.endsWith("on Closed") })
     }
 
     fun testAnalyzeClassesScopeLimitsWarningsToTheImportedPackage() {

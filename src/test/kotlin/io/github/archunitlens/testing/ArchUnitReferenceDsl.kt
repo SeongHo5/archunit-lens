@@ -7,6 +7,7 @@ import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiType
 import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.util.TypeConversionUtil
 
 /**
  * Reads the DSL vocabulary of the ArchUnit reference version as compiled PSI from the JAR that the `test` task attaches
@@ -19,11 +20,39 @@ class ArchUnitReferenceDsl(private val project: Project) {
     }.toSet()
 
     /** Public static methods of `ArchRuleDefinition`, the entry points of a rule chain. */
-    fun entryPointNames(): Set<String> = referenceClass(ARCH_RULE_DEFINITION)
+    fun entryPointNames(): Set<String> = entryPoints().keys
+
+    /** The public static methods of `ArchRuleDefinition`, the entry points of a rule chain, by name. */
+    fun entryPoints(): Map<String, EntryPointSignature> = signaturesOf(ARCH_RULE_DEFINITION, static = true)
+
+    /** The public instance methods of `ArchRuleDefinition.Creator`, which `priority(...)` returns, by name. */
+    fun creatorEntryPoints(): Map<String, EntryPointSignature> = signaturesOf("$ARCH_RULE_DEFINITION.Creator", static = false)
+
+    private fun signaturesOf(
+        qualifiedName: String,
+        static: Boolean,
+    ): Map<String, EntryPointSignature> = referenceClass(qualifiedName)
         .methods
-        .filter { it.hasModifierProperty(PsiModifier.STATIC) && it.hasModifierProperty(PsiModifier.PUBLIC) }
-        .map { it.name }
-        .toSet()
+        .filter { it.hasModifierProperty(PsiModifier.STATIC) == static && it.hasModifierProperty(PsiModifier.PUBLIC) && !it.isConstructor }
+        .groupBy { it.name }
+        .mapValues { (name, overloads) ->
+            val returnTypes = overloads.map { checkNotNull(returnedClass(it.returnType)?.name) { "$name returns no class" } }.toSet()
+            EntryPointSignature(
+                returnType = returnTypes.single(),
+                parameterTypes = overloads.map { method ->
+                    method.parameterList.parameters.map { TypeConversionUtil.erasure(it.type).canonicalText }
+                }.toSet(),
+            )
+        }
+
+    /**
+     * The methods of one name of an entry point class: the simple name of the class that they return, such as
+     * `GivenClasses`, and the qualified names of the erased parameter types of each overload.
+     */
+    data class EntryPointSignature(
+        val returnType: String,
+        val parameterTypes: Set<List<String>>,
+    )
 
     /**
      * The simple names of the types that `that()` and `should()` return after the entry point [entryPoint], such as

@@ -1,12 +1,16 @@
 package io.github.archunitlens.docs
 
+import io.github.archunitlens.rules.ARCHUNIT_ENTRY_POINTS
 import io.github.archunitlens.rules.CLASS_CONDITION_LEAVES
 import io.github.archunitlens.rules.CLASS_PREDICATE_LEAVES
 import io.github.archunitlens.rules.CODE_ACCESS_CONDITION_LEAVES
 import io.github.archunitlens.rules.DEPENDENCY_CONDITION_LEAVES
 import io.github.archunitlens.rules.DSL_LEAF_TABLES
 import io.github.archunitlens.rules.DslArguments
+import io.github.archunitlens.rules.DslEntryPoint
 import io.github.archunitlens.rules.DslLeaf
+import io.github.archunitlens.rules.EntryPointArgument
+import io.github.archunitlens.rules.EntryPointPath
 import io.github.archunitlens.rules.MEMBER_CONDITION_LEAVES
 import io.github.archunitlens.rules.MEMBER_DECLARING_CLASS_PREDICATE_LEAVES
 import io.github.archunitlens.rules.MEMBER_ENTRY_POINTS
@@ -14,8 +18,11 @@ import io.github.archunitlens.rules.MEMBER_PREDICATE_LEAVES
 import io.github.archunitlens.rules.MEMBER_SUBJECTS
 import io.github.archunitlens.rules.MemberEntryPoint
 import io.github.archunitlens.rules.MemberSubjectKind
+import io.github.archunitlens.rules.PrefixEntryPoint
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.SubjectEntryPoint
 import io.github.archunitlens.rules.SubjectForm
+import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.TypeLookup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,13 +46,29 @@ import java.nio.file.Path
  * A table of a member position, whose rows have a subject column, has one more column, Subjects: the entry points of
  * [MEMBER_ENTRY_POINTS] that take the row, by its subject and polarity columns. Its Polarity column then lists the
  * polarities of those entry points, so a polarity that a row states for a subject without an entry point is not shown.
+ *
+ * The block begins with the rows of [ARCHUNIT_ENTRY_POINTS], the entry point table, sorted by name in the same way.
  */
 class DslSupportAppendixTest {
     @Test
     fun testAppendixOfTheMatrixIsTheRenderingOfTheDslSpecificationRows() {
         val matrix = Path.of(MATRIX).toFile().readText()
-        val mismatch = appendixMismatch(matrix, renderAppendix(DSL_LEAF_TABLES, POSITIONS))
+        val mismatch = appendixMismatch(matrix, renderAppendix(DSL_LEAF_TABLES, POSITIONS, ARCHUNIT_ENTRY_POINTS))
         assertNull(mismatch, mismatch)
+    }
+
+    @Test
+    fun testEveryEntryPointIsRenderedOnceBeforeTheMethodTables() {
+        val body = renderAppendix(DSL_LEAF_TABLES, POSITIONS, ARCHUNIT_ENTRY_POINTS).lines()
+        assertEquals("### $ENTRY_POINT_TITLE", body[1])
+        val section = body.drop(2).takeWhile { !it.startsWith("### ") }
+        val rows = section.filter { it.startsWith("| `") }
+        assertEquals(ARCHUNIT_ENTRY_POINTS.map { it.name }.sorted(), rows.map { it.substringAfter("| `").substringBefore("`") })
+        assertEquals(
+            "| `noConstructors` | none | constructors | negative | no (metadata only) | yes |",
+            rows.single { it.startsWith("| `noConstructors`") },
+        )
+        assertEquals("| `priority` | `Priority` | n/a | n/a | as the entry point after it | no |", rows.single { it.startsWith("| `priority`") })
     }
 
     @Test
@@ -229,12 +252,39 @@ class DslSupportAppendixTest {
             "| --- | --- | --- | --- | --- |",
         )
 
-        /** The marked block, markers included: the tables of [tables] under the titles of [positions], one row per method. */
+        const val ENTRY_POINT_TITLE = "Entry points"
+
+        private const val ENTRY_POINT_DESCRIPTION = "The public static methods of `ArchRuleDefinition` that begin a rule. " +
+            "`priority(...)` begins none itself: the entry point of the `Creator` it returns follows it, and the rule has the " +
+            "verdict that it has without the priority. The rules of an entry point that is not evaluated keep their subject " +
+            "and polarity as metadata."
+
+        private val ENTRY_POINT_HEADER = listOf(
+            "| Entry point | Arguments | Subject | Polarity | Evaluated | After `priority(...)` |",
+            "| --- | --- | --- | --- | --- | --- |",
+        )
+
+        /**
+         * The marked block, markers included: the rows of [entryPoints], when there are any, then the tables of [tables]
+         * under the titles of [positions], one row per method.
+         */
         internal fun renderAppendix(
             tables: List<List<DslLeaf<*, *>>>,
             positions: List<AppendixPosition>,
+            entryPoints: List<DslEntryPoint> = emptyList(),
         ): String {
-            val sections = tables.map { table ->
+            val entryPointSection = entryPoints.takeIf { it.isNotEmpty() }?.let { rows ->
+                val lines = rows.sortedBy { it.name }.map { row ->
+                    val onCreator = if (row.onCreator) "yes" else "no"
+                    when (row) {
+                        is PrefixEntryPoint -> "| `${row.name}` | ${entryPointArgument(row.argument)} | n/a | n/a | as the entry point after it | $onCreator |"
+                        is SubjectEntryPoint -> "| `${row.name}` | ${entryPointArgument(row.argument)} | ${subject(row.subject)} | " +
+                            "${polarities(setOf(row.polarity))} | ${evaluated(row.path)} | $onCreator |"
+                    }
+                }
+                (listOf("### $ENTRY_POINT_TITLE", "", ENTRY_POINT_DESCRIPTION, "") + ENTRY_POINT_HEADER + lines).joinToString("\n")
+            }
+            val sections = listOfNotNull(entryPointSection) + tables.map { table ->
                 val position = positions.firstOrNull { it.table === table }
                     ?: error("A table of DSL_LEAF_TABLES (first row ${table.firstOrNull()?.name}) has no AppendixPosition: add a title for it")
                 val bySubject = table.any { it.subjects.isNotEmpty() }
@@ -261,6 +311,31 @@ class DslSupportAppendixTest {
 
         /** Every member entry point, as the Subjects column writes them, in its order. */
         private fun entryPointList(): String = MEMBER_ENTRY_POINTS.sortedWith(ENTRY_POINT_ORDER).joinToString(", ") { "`${it.name}()`" }
+
+        private fun entryPointArgument(argument: EntryPointArgument): String = when (argument) {
+            EntryPointArgument.NONE -> "none"
+            EntryPointArgument.CLASS -> "`Class` or class name"
+            EntryPointArgument.CLASSES_TRANSFORMER -> "`ClassesTransformer`"
+            EntryPointArgument.PRIORITY -> "`Priority`"
+        }
+
+        private fun subject(subject: SubjectKind): String = when (subject) {
+            SubjectKind.Classes -> "classes"
+            SubjectKind.SingleClass -> "one class"
+            SubjectKind.Members -> "members"
+            SubjectKind.Fields -> "fields"
+            SubjectKind.CodeUnits -> "code units"
+            SubjectKind.Constructors -> "constructors"
+            SubjectKind.Methods -> "methods"
+            is SubjectKind.CustomTransformer -> "objects of the transformer"
+            SubjectKind.NotDetermined -> "not determined"
+        }
+
+        private fun evaluated(path: EntryPointPath): String = when (path) {
+            EntryPointPath.CLASS_RULE -> "yes (class rules)"
+            EntryPointPath.MEMBER_RULE -> "yes (member rules)"
+            EntryPointPath.METADATA_ONLY -> "no (metadata only)"
+        }
 
         /** The argument kind in words. The `when` is exhaustive, so a new kind of [DslArguments] fails to compile here. */
         private fun arguments(arguments: DslArguments<*>): String = when (arguments) {

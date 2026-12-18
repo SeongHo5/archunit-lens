@@ -32,8 +32,9 @@ import java.nio.file.Path
  *    not apply, or an initializer that is not an `ArchRule`) never becomes a live rule, because ArchUnit cannot run it;
  * 4. the descriptor is `Supported` exactly when the rule is live, and the discovered rule keeps the field name.
  *
- * The chains are built from the parser's own name tables (entry points, leaf names per position, argument
- * expectations), so a new leaf is generated without an edit here. Arguments follow the parameter types of the real
+ * The chains are built from the parser's own name tables (the rows of the entry point table, leaf names per position,
+ * argument expectations), so a new leaf or entry point is generated without an edit here; some begin with the
+ * `priority(...)` prefix. Arguments follow the parameter types of the real
  * ArchUnit methods of that name, read from the ArchUnit JAR, and the chains are then mutated: unknown or unsupported
  * calls inserted, operators repeated, `that()` or `should()` dropped, calls repeated, arguments of the wrong kind or
  * count, rule modifiers in the middle. All [CHAINS] chains are fields of one rules file.
@@ -90,6 +91,7 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
     fun testEntryPointListsCoverTheParserEntryPoints() {
         assertEquals(emptySet<String>(), CLASS_ENTRY_POINTS intersect MEMBER_ENTRY_POINTS)
         assertEquals(ARCHUNIT_SUBJECT_ENTRY_POINTS, CLASS_ENTRY_POINTS + MEMBER_ENTRY_POINTS)
+        assertEquals(ARCHUNIT_ENTRY_POINT_NAMES, ARCHUNIT_SUBJECT_ENTRY_POINTS + PREFIXES)
     }
 
     private data class Outcome(
@@ -172,6 +174,7 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
             appendLine("import com.tngtech.archunit.core.domain.JavaModifier;")
             appendLine("import com.tngtech.archunit.junit.ArchTest;")
             appendLine("import com.tngtech.archunit.lang.ArchRule;")
+            appendLine("import com.tngtech.archunit.lang.Priority;")
             appendLine("import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;")
             appendLine("class $className {")
             appendLine("    static final String NAME = \"name\";")
@@ -200,10 +203,12 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
     }
 
     private fun randomChain(random: CaseRandom): Chain {
-        val entryPoint = random.pick(ENTRY_POINTS)
+        // Half of the chains begin with an entry point whose rules the parser evaluates, so that live chains stay frequent.
+        val entryPoint = random.pick(if (random.chance(1, 2)) EVALUATED_ENTRY_POINTS else ENTRY_POINTS)
         val classSubject = entryPoint in CLASS_ENTRY_POINTS
-        val calls = mutableListOf(call(random, entryPoint))
-        if (entryPoint != "theClass" && random.chance(3, 4)) {
+        val prefix = if (random.chance(1, 5)) listOf(call(random, random.pick(PREFIXES))) else emptyList()
+        val calls = (prefix + call(random, entryPoint)).toMutableList()
+        if (entryPoint !in SINGLE_CLASS_ENTRY_POINTS && random.chance(3, 4)) {
             calls += Call("that")
             calls += leaves(random, if (classSubject) CLASS_PREDICATES else MEMBER_PREDICATES, listOf("and", "or"), classSubject)
         }
@@ -271,6 +276,7 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
         "java.lang.String" -> random.pick(STRINGS)
         "java.lang.Class" -> if ("Annotation" in type.canonicalText) "Marker.class" else random.pick(CLASS_LITERALS)
         "com.tngtech.archunit.core.domain.JavaModifier" -> "JavaModifier.${random.pick(JAVA_MODIFIERS)}"
+        "com.tngtech.archunit.lang.Priority" -> "Priority.${random.pick(PRIORITIES)}"
         "boolean" -> random.pick(listOf("true", "false"))
         else -> "null"
     }
@@ -291,9 +297,18 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
         val MODIFIERS = listOf("because", "as", "allowEmptyShould")
         val STRUCTURAL_NAMES = setOf("that", "should", "and", "or", "andShould", "orShould")
 
+        private val SUBJECT_ROWS = ARCHUNIT_ENTRY_POINTS.filterIsInstance<SubjectEntryPoint>()
+        private val CLASS_SUBJECTS = setOf(SubjectKind.Classes, SubjectKind.SingleClass)
         val ENTRY_POINTS = ARCHUNIT_SUBJECT_ENTRY_POINTS.sorted()
-        val CLASS_ENTRY_POINTS = setOf("classes", "noClasses", "theClass")
-        val MEMBER_ENTRY_POINTS = setOf("members", "fields", "noFields", "codeUnits", "constructors", "methods", "noMethods")
+        val EVALUATED_ENTRY_POINTS = SUBJECT_ROWS.filter { it.path != EntryPointPath.METADATA_ONLY }.map { it.name }.sorted()
+        val PREFIXES = ARCHUNIT_ENTRY_POINTS.filterIsInstance<PrefixEntryPoint>().map { it.name }.sorted()
+
+        /** Entry points of a class subject, whose rules continue with class predicates and conditions, and `all(...)` and `no(...)`. */
+        val CLASS_ENTRY_POINTS = SUBJECT_ROWS.filter { it.subject in CLASS_SUBJECTS || it.subject is SubjectKind.CustomTransformer }.map { it.name }.toSet()
+        val MEMBER_ENTRY_POINTS = ARCHUNIT_SUBJECT_ENTRY_POINTS - CLASS_ENTRY_POINTS
+
+        /** `theClass(...)` and `noClass(...)` continue with `should()` only. */
+        val SINGLE_CLASS_ENTRY_POINTS = SUBJECT_ROWS.filter { it.subject == SubjectKind.SingleClass }.map { it.name }.toSet()
         val CLASS_PREDICATES = ArchRuleParser.CLASS_PREDICATE_LEAF_NAMES.sorted()
         val MEMBER_PREDICATES = (ArchRuleParser.MEMBER_PREDICATE_LEAF_NAMES + "areDeclaredInClassesThat").sorted()
         val MEMBER_DECLARING_CLASS_PREDICATES = ArchRuleParser.MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES.sorted()
@@ -306,16 +321,23 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
         /** Class conditions also include the names that have an argument expectation but no leaf table, such as code access. */
         val CLASS_CONDITIONS = (
             ArchRuleParser.CLASS_CONDITION_LEAF_NAMES +
-                (ArchRuleParser.ARGUMENT_EXPECTATION_NAMES - LEAF_NAMES - ARCHUNIT_SUBJECT_ENTRY_POINTS - STRUCTURAL_NAMES - "areDeclaredInClassesThat")
+                (ArchRuleParser.ARGUMENT_EXPECTATION_NAMES - LEAF_NAMES - ARCHUNIT_ENTRY_POINT_NAMES - STRUCTURAL_NAMES - "areDeclaredInClassesThat")
             ).sorted()
 
-        val KNOWN_NAMES: Set<String> = ARCHUNIT_SUBJECT_ENTRY_POINTS + ArchRuleParser.ARGUMENT_EXPECTATION_NAMES + LEAF_NAMES + MODIFIERS
+        val KNOWN_NAMES: Set<String> = ARCHUNIT_ENTRY_POINT_NAMES + ArchRuleParser.ARGUMENT_EXPECTATION_NAMES + LEAF_NAMES + MODIFIERS
 
         val SYNTHETIC_NAMES = listOf("zzUnknownLeaf", "beSomethingElse", "areNotQuiteInterfaces")
         val STRINGS = listOf("\"..a..\"", "\"Impl\"", "\"com.example.Base\"", "\"m.*\"", "\"..(\"", "\"\"", "\"run\"")
         val CLASS_LITERALS = listOf("Base.class", "Iface.class", "Marker.class", "String.class", "Missing.class", "int.class")
-        val ARGUMENT_KINDS = setOf("java.lang.String", "java.lang.Class", "com.tngtech.archunit.core.domain.JavaModifier", "boolean")
+        val ARGUMENT_KINDS = setOf(
+            "java.lang.String",
+            "java.lang.Class",
+            "com.tngtech.archunit.core.domain.JavaModifier",
+            "com.tngtech.archunit.lang.Priority",
+            "boolean",
+        )
         val JAVA_MODIFIERS = listOf("PUBLIC", "FINAL", "ABSTRACT", "STATIC", "BRIDGE")
+        val PRIORITIES = listOf("HIGH", "MEDIUM", "LOW")
         val WRONG_ARGUMENTS = listOf("\"x\"", "Base.class", "1", "x -> true", "NAME", "helper()", "new Object()", "null", "JavaModifier.PUBLIC")
 
         fun ruleName(index: Int): String = "rule_%04d".format(index)
