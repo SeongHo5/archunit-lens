@@ -132,13 +132,13 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
 
     fun testEveryDependencyCategoryHasADistinctResolvedMessage() {
         assertDistinctResolvedMessages(
-            DependencyCategory.entries.map { it to ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", it) },
+            DependencyCategory.entries.map { it to ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", DependencyTargetMatch.Package("..p.."), it) },
         )
     }
 
     fun testEveryArchUnitViolationTypeResolvesItsMessage() {
         val violations = listOf(
-            ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", "..p..", DependencyCategory.METHOD_CALL),
+            ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", DependencyTargetMatch.Package("..p.."), DependencyCategory.METHOD_CALL),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeEnum),
             ArchUnitViolation.ForbiddenFieldAccess(rule, ConditionExpr.AccessField("com.example.A", "field")),
             ArchUnitViolation.ForbiddenMethodCall(
@@ -287,7 +287,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ClassConventionRule(
                 id,
                 PredicateExpr.ResideInPackages(listOf("..domain..")),
-                ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..adapter..", "..web..")),
+                ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..adapter..", "..web.."))),
                 pointer,
                 polarity = RulePolarity.NEGATIVE,
             ) to ArchUnitLensBundle.message(
@@ -341,7 +341,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         val worded = ClassConventionRule(
             id,
             PredicateExpr.ResideInPackages(listOf("..domain..")),
-            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..adapter.."), targetPackageList = true),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..adapter.."), packageList = true)),
             pointer,
             reason = "keep the domain pure",
             polarity = RulePolarity.NEGATIVE,

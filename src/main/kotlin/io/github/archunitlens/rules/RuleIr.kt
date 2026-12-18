@@ -174,19 +174,15 @@ sealed interface ConditionExpr {
 
     /**
      * A dependency condition, such as `dependOnClassesThat().resideInAnyPackage(...)`: the dependencies of [kind] of a
-     * class, counted by [mode], whose target class resides in a package that matches one of [targetPackagePatterns].
-     * The patterns must be package identifiers that [PackagePattern.of] accepts; they are compiled once here. The target
-     * is written `resideInAnyPackage(...)` when [targetPackageList] is set, otherwise `resideInAPackage(...)`. The
-     * inspection decides this leaf dependency by dependency, so it has no negation as a class fact.
+     * class, counted by [mode], whose target class [target] selects. [target] is the single class predicate leaf that
+     * follows the DSL method, the same leaf a selector after `that()` would be. The inspection decides this leaf
+     * dependency by dependency, so it has no negation as a class fact.
      */
     data class Dependency(
         val kind: DependencyKind,
         val mode: DependencyMode,
-        val targetPackagePatterns: List<String>,
-        val targetPackageList: Boolean = targetPackagePatterns.size != 1,
+        val target: PredicateExpr,
     ) : ConditionExpr {
-        internal val compiledTargetPackagePatterns = targetPackagePatterns.map { PackagePattern.of(it) }
-
         /** The DSL method that selects the target classes, such as `dependOnClassesThat`. */
         val dslMethodName: String
             get() = when (kind) {

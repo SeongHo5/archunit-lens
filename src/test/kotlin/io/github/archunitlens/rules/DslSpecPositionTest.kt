@@ -6,7 +6,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
  * Every row of a specification table is accepted at its position, and a name is accepted at no position whose table has
  * no row of that name. At a member position a row is accepted in a rule of exactly the subjects and polarities that its
  * subject and polarity columns list. The conversion functions look rows up by name, so no per-name branch can exist
- * without a row.
+ * without a row. The target of a dependency condition is a position of the class predicate table.
  */
 class DslSpecPositionTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -124,6 +124,8 @@ class DslSpecPositionTest : BasePlatformTestCase() {
             Position(CLASS_CONDITION_LEAVES, "classes().should().%s", RulePolarity.POSITIVE),
             // After another code access condition, since a single condition of noClasses() may also be a class condition.
             Position(CODE_ACCESS_CONDITION_LEAVES, "noClasses().should().accessField(Base.class, \"field\").andShould().%s", RulePolarity.NEGATIVE),
+            Position(DEPENDENCY_CONDITION_LEAVES, "noClasses().should().%s.resideInAPackage(\"..a..\")", RulePolarity.NEGATIVE),
+            Position(CLASS_PREDICATE_LEAVES, "noClasses().should().dependOnClassesThat().%s", RulePolarity.NEGATIVE),
             Position(MEMBER_DECLARING_CLASS_PREDICATE_LEAVES, "methods().that().areDeclaredInClassesThat().%s.should().beStatic()", RulePolarity.POSITIVE),
         ) + MEMBER_ENTRY_POINTS.flatMap { entry ->
             listOf(

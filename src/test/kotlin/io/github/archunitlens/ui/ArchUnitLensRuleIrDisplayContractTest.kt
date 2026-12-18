@@ -208,7 +208,7 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             ConditionExpr.AccessField("com.example.A", "field"),
             ConditionExpr.CallMethod("com.example.A", "method", listOf("java.lang.String")),
             ConditionExpr.CallConstructor("com.example.A", listOf("java.lang.String")),
-            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..p..", "..q..")),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..p..", "..q.."))),
             ConditionExpr.And(leaf, ConditionExpr.BeEnums(true)),
             ConditionExpr.Or(leaf, ConditionExpr.BeEnums(true)),
         )

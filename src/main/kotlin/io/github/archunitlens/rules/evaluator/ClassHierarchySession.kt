@@ -3,6 +3,7 @@ package io.github.archunitlens.rules.evaluator
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiElement
 import com.intellij.psi.search.GlobalSearchScope
 import io.github.archunitlens.rules.findClassByBinaryName
 import io.github.archunitlens.rules.findClassesByBinaryName
@@ -31,7 +32,7 @@ internal class ClassHierarchySession(
     private val unprovableHierarchies = IdentityHashMap<PsiClass, Boolean>()
 
     /** The class named [binaryName] as seen from [context], looked up once per name and resolve scope. */
-    fun target(context: PsiClass, binaryName: String): PsiClass? {
+    fun target(context: PsiElement, binaryName: String): PsiClass? {
         val key = TargetKey(binaryName, context.resolveScope)
         if (targets.containsKey(key)) return targets[key]
         return targetLookup(context.project, binaryName, key.scope).also { targets[key] = it }

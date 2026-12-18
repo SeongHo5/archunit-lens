@@ -65,17 +65,15 @@ internal enum class ConditionEvidence {
 
     /**
      * The dependencies of the classes of a file, matched dependency by dependency: a `noClasses()` rule whose condition
-     * is a single [ConditionExpr.Dependency] leaf and whose selector is a single package leaf. The package of the file
-     * decides that selector, which `ArchRuleProjectService` applies before the inspection sees the rule, so the
-     * inspection does not evaluate it per class.
+     * is a single [ConditionExpr.Dependency] leaf. The selector is evaluated on the class whose class file holds each
+     * matched dependency, after `ArchRuleProjectService` dropped the rule from the packages it cannot select.
      */
     DEPENDENCY,
 }
 
 /**
  * The evidence the condition of this rule reads, or `null` when nothing can evaluate it: code access or dependency
- * leaves together with other leaves, such leaves in a [RulePolarity.POSITIVE] rule, or a dependency leaf with a
- * selector that the package of a file does not decide. The parser builds none of them.
+ * leaves together with other leaves, or such leaves in a [RulePolarity.POSITIVE] rule. The parser builds none of them.
  */
 internal val ClassConventionRule.conditionEvidence: ConditionEvidence?
     get() {
@@ -85,7 +83,7 @@ internal val ClassConventionRule.conditionEvidence: ConditionEvidence?
             // A matched access or dependency violates the rule, which is what `noClasses()` means.
             polarity != RulePolarity.NEGATIVE -> null
             leaves.all { it.isCodeAccessLeaf } -> ConditionEvidence.CODE_ACCESS
-            condition is ConditionExpr.Dependency && predicate is PredicateExpr.ResideInPackages -> ConditionEvidence.DEPENDENCY
+            condition is ConditionExpr.Dependency -> ConditionEvidence.DEPENDENCY
             else -> null
         }
     }

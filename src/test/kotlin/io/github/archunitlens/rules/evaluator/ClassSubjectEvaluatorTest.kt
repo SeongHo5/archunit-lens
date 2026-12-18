@@ -50,10 +50,26 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         assertEquals(listOf(rule.ruleName), service.rulesForPackage("com.example.domain.order").map { it.ruleName })
         assertTrue(service.rulesForPackage("com.example.presentation").isEmpty())
         assertEquals(ConditionEvidence.DEPENDENCY, rule.conditionEvidence)
-        val condition = rule.condition as ConditionExpr.Dependency
-        assertEquals("..adapter..", ClassSubjectEvaluator.matchedDependencyTargetPattern(condition, "com.example.adapter"))
-        assertEquals("..infrastructure..", ClassSubjectEvaluator.matchedDependencyTargetPattern(condition, "com.example.infrastructure"))
-        assertNull(ClassSubjectEvaluator.matchedDependencyTargetPattern(condition, "com.example.domain"))
+        val target = (rule.condition as ConditionExpr.Dependency).target
+        assertEquals(true, ClassSubjectEvaluator.packageValue(target, "com.example.adapter"))
+        assertEquals(true, ClassSubjectEvaluator.packageValue(target, "com.example.infrastructure"))
+        assertEquals(false, ClassSubjectEvaluator.packageValue(target, "com.example.domain"))
+    }
+
+    /** A package leaf decides a target alone; a conjunction or disjunction only when one side settles it. */
+    fun testPackageValueDecidesOnlyWhatThePackageLeavesSettle() {
+        val inAdapter = PredicateExpr.ResideInPackages(listOf("..adapter.."))
+        val outsideJava = PredicateExpr.ResideOutsideOfPackages(listOf("java.."))
+        val interfaces = PredicateExpr.AreInterfaces(true)
+
+        assertEquals(true, ClassSubjectEvaluator.packageValue(outsideJava, "com.example"))
+        assertEquals(false, ClassSubjectEvaluator.packageValue(outsideJava, "java.util"))
+        assertNull(ClassSubjectEvaluator.packageValue(interfaces, "com.example"))
+        assertEquals(false, ClassSubjectEvaluator.packageValue(PredicateExpr.And(interfaces, inAdapter), "com.example.domain"))
+        assertNull(ClassSubjectEvaluator.packageValue(PredicateExpr.And(interfaces, inAdapter), "com.example.adapter"))
+        assertEquals(true, ClassSubjectEvaluator.packageValue(PredicateExpr.Or(interfaces, inAdapter), "com.example.adapter"))
+        assertNull(ClassSubjectEvaluator.packageValue(PredicateExpr.Or(interfaces, inAdapter), "com.example.domain"))
+        assertEquals(true, ClassSubjectEvaluator.packageValue(PredicateExpr.Or(inAdapter, outsideJava), "com.example.domain"))
     }
 
     fun testEvaluatesClassNameAndAssignableConditionsWithoutExecutingRules() {

@@ -85,6 +85,12 @@ internal sealed interface SymbolicOwner {
             get() = elementTypeName + "[]".repeat(dimensions)
     }
 
+    /**
+     * A local or anonymous class, or a class nested in one, whose binary name javac numbers, so that only its
+     * [declaration] is known. A rule that names an owner never matches it.
+     */
+    data class Unnamed(val declaration: PsiClass) : SymbolicOwner
+
     /** The owner cannot be proven, so callers must fail closed. */
     data object Unknown : SymbolicOwner
 }
@@ -94,7 +100,7 @@ internal val SymbolicOwner.binaryNameOrNull: String?
     get() = when (this) {
         is SymbolicOwner.Type -> binaryName
         is SymbolicOwner.Array -> typeName
-        SymbolicOwner.Unknown -> null
+        is SymbolicOwner.Unnamed, SymbolicOwner.Unknown -> null
     }
 
 /**
@@ -429,7 +435,9 @@ internal object SymbolicAccessOwner {
         }
     }
 
-    private fun PsiClass.owner(): SymbolicOwner = jvmBinaryName?.let(SymbolicOwner::Type) ?: SymbolicOwner.Unknown
+    private fun PsiClass.owner(): SymbolicOwner = jvmBinaryName?.let(SymbolicOwner::Type)
+        ?: SymbolicOwner.Unnamed(this).takeUnless { this is PsiTypeParameter }
+        ?: SymbolicOwner.Unknown
 
     private fun PsiElement.packageName(): String? = (containingFile as? PsiClassOwner)?.packageName
 
