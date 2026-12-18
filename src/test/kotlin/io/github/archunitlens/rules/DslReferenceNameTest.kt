@@ -70,7 +70,6 @@ class DslReferenceNameTest : BasePlatformTestCase() {
             "CLASS_CONDITION_LEAF_NAMES" to (ArchRuleParser.CLASS_CONDITION_LEAF_NAMES to reference.methodNames("ClassesShould")),
             "CODE_ACCESS_CONDITION_LEAF_NAMES" to (ArchRuleParser.CODE_ACCESS_CONDITION_LEAF_NAMES to reference.methodNames("ClassesShould")),
             "DEPENDENCY_CONDITION_LEAF_NAMES" to (ArchRuleParser.DEPENDENCY_CONDITION_LEAF_NAMES to reference.methodNames("ClassesShould")),
-            "DEPENDENCY_TARGET_LEAF_NAMES" to (ArchRuleParser.DEPENDENCY_TARGET_LEAF_NAMES to classesThat),
             "MEMBER_PREDICATE_LEAF_NAMES" to (ArchRuleParser.MEMBER_PREDICATE_LEAF_NAMES to membersThat),
             "MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES" to (ArchRuleParser.MEMBER_DECLARING_CLASS_PREDICATE_LEAF_NAMES to classesThat),
             "MEMBER_CONDITION_LEAF_NAMES" to (ArchRuleParser.MEMBER_CONDITION_LEAF_NAMES to membersShould),

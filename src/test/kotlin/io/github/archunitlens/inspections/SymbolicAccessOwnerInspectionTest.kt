@@ -1,6 +1,7 @@
 package io.github.archunitlens.inspections
 
 import com.intellij.openapi.util.TextRange
+import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
@@ -126,7 +127,7 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
                 "Exposed::hm" to SymbolicOwner.Type("com.example.owners.Exposed"),
                 "Sub::new" to SymbolicOwner.Type("com.example.owners.Sub"),
                 "String[]::new" to SymbolicOwner.Array(string, 1, primitiveElement = false),
-                "Local::new" to SymbolicOwner.Unknown,
+                "Local::new" to SymbolicOwner.Unnamed(PsiTreeUtil.findChildrenOfType(file, PsiClass::class.java).single { it.name == "Local" }),
             ),
             references,
         )

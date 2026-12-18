@@ -63,7 +63,7 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
                 "noClasses().should().accessField(Base.class, \"x\").andShould().bePublic()" to call("bePublic", 4, UNSUPPORTED_COMBINATION)
                 ),
             "positive_dependency" to (
-                "classes().should().dependOnClassesThat().resideInAPackage(\"..infra..\")" to call("dependOnClassesThat", 2, UNSUPPORTED_AT_POSITION)
+                "classes().should().dependOnClassesThat().resideInAPackage(\"..infra..\")" to call("dependOnClassesThat", 2, UNSUPPORTED_POLARITY)
                 ),
             "class_predicate_in_member_rule" to (
                 "methods().that().areInterfaces().should().beStatic()" to call("areInterfaces", 2, UNSUPPORTED_AT_POSITION)

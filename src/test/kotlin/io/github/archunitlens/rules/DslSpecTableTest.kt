@@ -49,19 +49,6 @@ class DslSpecTableTest {
         assertTrue((MEMBER_TABLES + listOf(MEMBER_DECLARING_CLASS_PREDICATE_LEAVES)).flatten().none { it.arguments.check == DslArgumentCheck.JAVA_MODIFIER })
     }
 
-    /** The dependency ban has no rows yet; its names still need an argument expectation. */
-    @Test
-    fun everyLeafNameWithoutARowHasAnArgumentExpectation() {
-        val missing = missingExpectations(HAND_KEPT_NAME_SETS, ArchRuleParser.ARGUMENT_EXPECTATION_NAMES)
-        assertTrue("Leaf names without an argument expectation: $missing", missing.isEmpty())
-
-        val withFakeLeaf = HAND_KEPT_NAME_SETS + ("DEPENDENCY_CONDITION_LEAF_NAMES" to (ArchRuleParser.DEPENDENCY_CONDITION_LEAF_NAMES + "haveModifier"))
-        assertEquals(
-            mapOf("DEPENDENCY_CONDITION_LEAF_NAMES" to setOf("haveModifier")),
-            missingExpectations(withFakeLeaf, ArchRuleParser.ARGUMENT_EXPECTATION_NAMES),
-        )
-    }
-
     /**
      * `ArchRuleFileDependencies` tracks the class that a String argument of these methods names, so a rule is evaluated
      * again when that class appears or disappears: every type-name row.
@@ -94,16 +81,7 @@ class DslSpecTableTest {
 
     private fun duplicateNames(table: List<DslLeaf<*, *>>): Set<String> = table.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys
 
-    private fun missingExpectations(sets: Map<String, Set<String>>, table: Set<String>): Map<String, Set<String>> = sets
-        .mapValues { (_, names) -> names - table }
-        .filterValues { it.isNotEmpty() }
-
     private companion object {
-        val HAND_KEPT_NAME_SETS = mapOf(
-            "DEPENDENCY_CONDITION_LEAF_NAMES" to ArchRuleParser.DEPENDENCY_CONDITION_LEAF_NAMES,
-            "DEPENDENCY_TARGET_LEAF_NAMES" to ArchRuleParser.DEPENDENCY_TARGET_LEAF_NAMES,
-        )
-
         val MEMBER_TABLES = listOf(MEMBER_PREDICATE_LEAVES, MEMBER_CONDITION_LEAVES)
     }
 }

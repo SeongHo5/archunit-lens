@@ -22,7 +22,7 @@ roots remain metadata-only; helper bodies are never interpreted.
 </p>
 <p>
 The canonical support contract lives in <code>docs/rule-support-matrix.md</code>. Current live-warning
-families include package dependency bans, class suffix rules, forbidden annotations,
+families include dependency rules, class suffix rules, forbidden annotations,
 annotation exclusivity, typed class conventions over annotation/meta-annotation/package/suffix/interface/enum/record/final-modifier facts, QueryMapper-style interface rules,
 literal class/method meta-annotation rules, and positive method/constructor declaration conventions for private constructors,
 static methods, resolved exact raw return types, and forbidden meta-annotations of methods, plus statically decidable negative
@@ -44,7 +44,18 @@ Compiler-synthesized members such as <code>$values()</code>, <code>$VALUES</code
 code-access <code>andShould()</code>/<code>orShould()</code> are live only when every leaf is exact, statically supported, and resolved.
 </p>
 <p>
-Package dependency bans warn where ArchUnit 1.4.1 reads a dependency from the class file: supertypes; field, return,
+Dependency rules are <code>noClasses()</code> rules with any supported class selector after <code>that()</code>, or none,
+and <code>dependOnClassesThat()</code> followed by one supported class predicate. The selector is evaluated on the class whose
+class file holds each dependency, where a nested, local, or anonymous class is a class of its own, and the target on the
+class that the dependency points to; a package target reads only its package. A target in the JDK or a library is
+read from the flags of its class file, as ArchUnit reads it, and a Kotlin target decides only its name and package. An
+array type has the facts that ArchUnit gives it without a class file: the simple name of its element followed by
+<code>[]</code>, the visibility of its element, <code>abstract</code> and <code>final</code>, and no supertype. A selector
+or target that cannot be decided gives no warning, and so does a local or anonymous target class that the target does
+not exclude, since javac numbers its name.
+</p>
+<p>
+Dependency rules warn where ArchUnit 1.4.1 reads a dependency from the class file: supertypes; field, return,
 parameter, and <code>throws</code> types with the classes in their type arguments; type parameter bounds; retained
 annotations and their member values; field accesses, calls, and method references with the owner javac records;
 <code>instanceof</code> checks and class literals; and the calls javac generates for try-with-resources, enhanced
@@ -58,8 +69,8 @@ method types on the name of the overriding method or of the class, anonymous cla
 type, captured variable types on the first read of the variable, other dependencies on the type that causes them. Imports, Javadoc, local variable types, casts, type arguments in code, inlined
 constants, array creation, a class's references to itself, and calls and field accesses whose arguments fit no
 declaration, whose target is not accessible, or that use an instance member from a static context produce no warning,
-because ArchUnit does not see them. Neither does code that javac removes for a constant condition, for package dependency
-bans and exact access rules alike: the <code>if</code> branch and the <code>?:</code> operand that a constant condition
+because ArchUnit does not see them. Neither does code that javac removes for a constant condition, for dependency
+rules and exact access rules alike: the <code>if</code> branch and the <code>?:</code> operand that a constant condition
 does not select, and the right operand of <code>&amp;&amp;</code> after a constant <code>false</code> and of
 <code>||</code> after a constant <code>true</code>. The same holds where javac's code generator skips code after a constant
 operand of a condition that is not a constant expression, such as the body of <code>if (call() &amp;&amp; DEBUG)</code>, the

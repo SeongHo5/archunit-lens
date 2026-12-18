@@ -28,7 +28,7 @@ class RuleDslTextTest {
     fun selectorCallsTakeTheNextCallAsTheirArgument() {
         assertEquals(
             "dependOnClassesThat(resideInPackages(..adapter.., ..infrastructure..))",
-            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..adapter..", "..infrastructure..")).dslText(),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..adapter..", "..infrastructure.."))).dslText(),
         )
         assertEquals(
             "areDeclaredInClassesThat(resideInPackages(..a..))",

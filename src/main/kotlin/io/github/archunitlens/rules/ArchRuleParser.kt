@@ -28,6 +28,9 @@ internal val ARCHUNIT_SUBJECT_ENTRY_POINTS = setOf(
  */
 private val CODE_ACCESS_CONDITION_NAMES = CODE_ACCESS_CONDITION_LEAVES.map { it.name }.toSet() + setOf("callMethodWhere", "callConstructorWhere")
 
+/** Connectives that would join the target of a dependency condition or the condition itself with another part. */
+private val DEPENDENCY_CONDITION_CONNECTIVES = setOf("and", "or", "andShould", "orShould")
+
 /** `ArchRule` calls that change only rule text or empty-selection handling, never the violations. */
 private val RULE_MODIFIER_NAMES = setOf(
     "because",
@@ -285,16 +288,6 @@ object ArchRuleParser {
 
     private fun RawArgument.NestedCall.conditionMarker(): String = "${methodName ?: "helper"}()"
 
-    private fun List<RawCall>.invalidPackageIdentifierReason(): UnsupportedReason? {
-        for (call in this) {
-            if (call.name !in PACKAGE_IDENTIFIER_METHOD_NAMES) continue
-            for (argument in call.arguments.filterIsInstance<RawArgument.StringLiteral>()) {
-                invalidPackageIdentifierReason(call.name, argument.position, argument.value)?.let { return it }
-            }
-        }
-        return null
-    }
-
     private fun invalidPackageIdentifierReason(
         methodName: String,
         position: Int,
@@ -312,10 +305,12 @@ object ArchRuleParser {
         chain: ChainCalls,
     ): RuleParseDecision {
         val calls = chain.calls
-        // A package dependency ban decides its shape by its call names alone, whatever its arguments are.
-        if (calls.hasPackageDependencyBanShape()) return parseDependencyConvention(source, calls)
         val entryPoint = calls.first().name
-        // A code access condition decides the shape of a class rule, whatever its other calls are.
+        // A condition that starts with a dependency condition, or that has a code access condition, decides the shape of
+        // a class rule, whatever its other calls are.
+        if ((entryPoint == "classes" || entryPoint == "noClasses") && calls.hasDependencyCondition()) {
+            return parseDependencyConvention(source, chain)
+        }
         if ((entryPoint == "classes" || entryPoint == "noClasses") && calls.hasCodeAccessCondition()) {
             return parseCodeAccessConvention(source, chain)
         }
@@ -331,52 +326,74 @@ object ArchRuleParser {
     }
 
     /**
-     * Whether the call names of [this] are those of a package dependency ban:
-     * `noClasses().that().resideInAPackage(...)` or `resideInAnyPackage(...)`, then `should()`, then a
-     * [DEPENDENCY_CONDITION_LEAF_NAMES] leaf with a [DEPENDENCY_TARGET_LEAF_NAMES] target, and nothing else.
+     * Whether the condition after the first `should()` starts with a [DEPENDENCY_CONDITION_LEAVES] row. A dependency
+     * condition after another condition is left to the path of that condition, which names it as the call that blocks.
      */
-    private fun List<RawCall>.hasPackageDependencyBanShape(): Boolean {
-        val names = map { it.name }
-        return names.size == 6 &&
-            names[0] == "noClasses" &&
-            names[1] == "that" &&
-            names[2] in DEPENDENCY_TARGET_LEAF_NAMES &&
-            names[3] == "should" &&
-            names[4] in DEPENDENCY_CONDITION_LEAF_NAMES &&
-            names[5] in DEPENDENCY_TARGET_LEAF_NAMES
-    }
+    private fun List<RawCall>.hasDependencyCondition(): Boolean = dropAfterShould().firstOrNull()?.name in DEPENDENCY_CONDITION_LEAF_NAMES
 
     /**
-     * A chain with [hasPackageDependencyBanShape] becomes a `noClasses()` class convention whose selector is the package
-     * leaf before `should()` and whose condition is a [ConditionExpr.Dependency] leaf. Its arguments must be String
-     * literals or constants; otherwise, and for an invalid package identifier, the rule is unsupported with the first
-     * reason of [validateStaticArguments], then of [invalidPackageIdentifierReason].
+     * A class rule with a dependency condition is live only as a rule of a polarity that its [DEPENDENCY_CONDITION_LEAVES]
+     * row takes, whose condition is that row followed by exactly one [CLASS_PREDICATE_LEAVES] row, the target (see
+     * [dependencyCondition]), and whose `that()` section, if any, is a class selector of the convention path
+     * ([classPredicate]). Selector and target read their arguments alike, so a target also takes a constant array of
+     * package identifiers or a `JavaModifier` constant. Any other such rule is unsupported with the first argument that
+     * its calls reject, else with the first call of the selector, then of the condition, that blocks it.
      */
     private fun parseDependencyConvention(
         source: ArchRuleSource,
-        calls: List<RawCall>,
+        chain: ChainCalls,
     ): RuleParseDecision {
-        calls.validateStaticArguments()?.let { return RuleParseDecision.Unsupported(it) }
-        calls.invalidPackageIdentifierReason()?.let { return RuleParseDecision.Unsupported(it) }
-        val sourcePatterns = calls[2].stringArgs.takeIf { it.isNotEmpty() }
-        val targetPatterns = calls[5].stringArgs.takeIf { it.isNotEmpty() }
-        // validateStaticArguments accepts only String literals and constants, so both are known here.
-        if (sourcePatterns == null || targetPatterns == null) return RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedOrAmbiguousRuleChain)
+        val calls = chain.calls
+        val factResolver = StaticClassFactResolver(source, chain.callsWithSource)
+        calls.validateStaticClassArguments(factResolver)?.let { return RuleParseDecision.Unsupported(it) }
+        // A dependency condition follows a should() call, so the selector is never the whole chain.
+        val shouldIndex = calls.indexOfFirst { it.name == "should" }
+        val polarity = if (calls.first().name == "noClasses") RulePolarity.NEGATIVE else RulePolarity.POSITIVE
+        val predicate = calls.take(shouldIndex)
+            .withIndexes()
+            .classPredicate(chain, source.initializer, factResolver, polarity)
+            .valueOr { return it.decision() }
+        val condition = chain.dependencyCondition(shouldIndex, source.initializer, factResolver, polarity).valueOr { return it.decision() }
         return RuleParseDecision.Matched(
             ClassConventionRule(
                 id = source.id,
-                predicate = PredicateExpr.ResideInPackages(sourcePatterns, packageList = calls[2].name == "resideInAnyPackage"),
-                condition = ConditionExpr.Dependency(
-                    DependencyKind.DEPEND_ON,
-                    DependencyMode.ANY,
-                    targetPatterns,
-                    targetPackageList = calls[5].name == "resideInAnyPackage",
-                ),
+                predicate = predicate,
+                condition = condition,
                 sourcePointer = source.fieldPointer,
                 analyzeScope = source.analyzeScope,
-                polarity = RulePolarity.NEGATIVE,
+                polarity = polarity,
             ),
         )
+    }
+
+    /**
+     * The condition of a rule of [polarity] after the `should()` at [shouldIndex], which [hasDependencyCondition] starts
+     * with a [DEPENDENCY_CONDITION_LEAVES] row: that row if it takes the polarity, then its target, one
+     * [CLASS_PREDICATE_LEAVES] row; or the call that blocks it. ArchUnit's `ClassesThat` of a dependency condition returns
+     * the conjunction of the rule, so the target takes neither `and()` nor `or()`, and a dependency condition is never
+     * joined with another condition.
+     */
+    private fun ChainCalls.dependencyCondition(
+        shouldIndex: Int,
+        context: PsiExpression,
+        factResolver: StaticClassFactResolver,
+        polarity: RulePolarity,
+    ): DslRead<ConditionExpr> {
+        val conditionCalls = calls.withIndexes().drop(shouldIndex + 1)
+        val relationCall = conditionCalls.firstOrNull() ?: return blocked(shouldIndex, UnsupportedCallKind.INCOMPLETE_CHAIN)
+        val relation = DEPENDENCY_CONDITIONS_BY_NAME.convertAt(this, relationCall.index, polarity, relationCall.classArgumentReader(context, factResolver))
+            .valueOr { return it }
+        val targetCall = conditionCalls.getOrNull(1) ?: return blocked(relationCall.index, UnsupportedCallKind.INCOMPLETE_CHAIN)
+        val target = CLASS_PREDICATES_BY_NAME.convertAt(this, targetCall.index, polarity, targetCall.classArgumentReader(context, factResolver))
+            .valueOr { return it }
+        conditionCalls.getOrNull(2)?.let { next ->
+            return if (next.call.name in DEPENDENCY_CONDITION_CONNECTIVES) {
+                blocked(next.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+            } else {
+                adjacent(next.index, CLASS_PREDICATE_LEAF_NAMES)
+            }
+        }
+        return DslRead.Value(relation.condition(target))
     }
 
     private fun List<RawCall>.hasCodeAccessCondition(): Boolean = dropAfterShould().any { it.name in CODE_ACCESS_CONDITION_NAMES }
@@ -745,6 +762,8 @@ object ArchRuleParser {
 
     private val CODE_ACCESS_CONDITIONS_BY_NAME: Map<String, DslLeaf<*, ConditionExpr>> = CODE_ACCESS_CONDITION_LEAVES.associateBy { it.name }
 
+    private val DEPENDENCY_CONDITIONS_BY_NAME: Map<String, DslLeaf<*, DependencyRelation>> = DEPENDENCY_CONDITION_LEAVES.associateBy { it.name }
+
     private val MEMBER_DECLARING_CLASS_PREDICATES_BY_NAME: Map<String, DslLeaf<*, PredicateExpr>> =
         MEMBER_DECLARING_CLASS_PREDICATE_LEAVES.associateBy { it.name }
 
@@ -799,16 +818,10 @@ object ArchRuleParser {
     internal val CODE_ACCESS_CONDITION_LEAF_NAMES: Set<String> = CODE_ACCESS_CONDITIONS_BY_NAME.keys
 
     /**
-     * Class conditions that select the target classes of a [ConditionExpr.Dependency] leaf for the next call, as
-     * [hasPackageDependencyBanShape] accepts them; a class rule never mixes them with other conditions.
+     * Names of the [DEPENDENCY_CONDITION_LEAVES] rows: class conditions that select the target classes of a
+     * [ConditionExpr.Dependency] leaf with the next call; a class rule never mixes them with other conditions.
      */
-    internal val DEPENDENCY_CONDITION_LEAF_NAMES = setOf("dependOnClassesThat")
-
-    /**
-     * Package leaves of a package dependency ban, after `that()` for the classes it checks and after a
-     * [DEPENDENCY_CONDITION_LEAF_NAMES] call for the target classes, as [hasPackageDependencyBanShape] accepts them.
-     */
-    internal val DEPENDENCY_TARGET_LEAF_NAMES = setOf("resideInAPackage", "resideInAnyPackage")
+    internal val DEPENDENCY_CONDITION_LEAF_NAMES: Set<String> = DEPENDENCY_CONDITIONS_BY_NAME.keys
 
     /** Names of the [MEMBER_PREDICATE_LEAVES] rows: member predicates after `that()` of a member rule. */
     internal val MEMBER_PREDICATE_LEAF_NAMES: Set<String> = MEMBER_PREDICATES_BY_NAME.keys
@@ -826,7 +839,7 @@ object ArchRuleParser {
     private val ARGUMENT_EXPECTATIONS: Map<String, ArgumentExpectation> = buildMap {
         listOf(
             "classes", "noClasses", "fields", "noFields", "methods", "noMethods", "constructors",
-            "that", "should", "andShould", "orShould", "dependOnClassesThat", "and", "or", "areDeclaredInClassesThat",
+            "that", "should", "andShould", "orShould", "and", "or", "areDeclaredInClassesThat",
         ).forEach { put(it, ArgumentExpectation.None) }
         DSL_LEAF_TABLES.flatten().forEach { row -> row.arguments.check.expectation()?.let { put(row.name, it) } }
     }

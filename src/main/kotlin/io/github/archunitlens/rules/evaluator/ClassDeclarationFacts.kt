@@ -1,20 +1,51 @@
 package io.github.archunitlens.rules.evaluator
 
+import com.intellij.lang.java.JavaLanguage
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiCompiledElement
 import com.intellij.psi.PsiDeclarationStatement
 import com.intellij.psi.PsiEnumConstant
 import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiTypeParameter
+import com.intellij.psi.impl.light.LightElement
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.jvmBinaryName
 
 /**
- * Class facts that ArchUnit 1.4.1 reads from the class file, derived from the declaration the way javac writes them.
- * `null` means the declaration does not determine the fact, so a rule that needs it produces no warning.
+ * Where the class facts of a [PsiClass] come from. The target of a dependency can be any class that Java code names, not
+ * only a class of the inspected sources.
+ */
+internal enum class ClassFactSource {
+    /** A Java declaration, from which the facts are derived the way javac writes the class file. */
+    JAVA_SOURCE,
+
+    /** A class file, whose flags IntelliJ reads into the compiled class as they are: ArchUnit reads the same flags. */
+    CLASS_FILE,
+
+    /**
+     * A class that neither holds, such as a Kotlin light class: its modifiers and kind follow the other language, not the
+     * class file that its compiler writes, so only its name and package are known.
+     */
+    FOREIGN,
+    ;
+
+    companion object {
+        fun of(aClass: PsiClass): ClassFactSource = when {
+            aClass is PsiCompiledElement -> CLASS_FILE
+            aClass is LightElement || aClass.language != JavaLanguage.INSTANCE -> FOREIGN
+            else -> JAVA_SOURCE
+        }
+    }
+}
+
+/**
+ * Class facts that ArchUnit 1.4.1 reads from the class file, derived from the declaration the way javac writes them, or
+ * read from the flags of a compiled class ([ClassFactSource.CLASS_FILE]). `null` means the declaration does not determine
+ * the fact, so a rule that needs it produces no warning.
  *
  * Reads only the declaration and never resolves a reference.
  */
@@ -64,6 +95,7 @@ internal object ClassDeclarationFacts {
      */
     fun isStatic(aClass: PsiClass): Boolean? {
         if (aClass is PsiTypeParameter) return null
+        if (aClass is PsiCompiledElement) return compiledModifier(aClass, ClassModifier.STATIC)
         if (aClass.isRecord) return true
         if (aClass is PsiAnonymousClass || aClass.isLocal) return false
         val outer = aClass.containingClass ?: return false
@@ -94,6 +126,7 @@ internal object ClassDeclarationFacts {
         modifier: ClassModifier,
     ): Boolean? {
         if (aClass is PsiTypeParameter) return null
+        if (aClass is PsiCompiledElement) return compiledModifier(aClass, modifier)
         val member = aClass !is PsiAnonymousClass && !aClass.isLocal && aClass.containingClass != null
         return when (modifier) {
             ClassModifier.PUBLIC -> when {
@@ -126,6 +159,29 @@ internal object ClassDeclarationFacts {
         }
         else -> aClass.hasExplicitModifier(PsiModifier.ABSTRACT)
     }
+
+    /**
+     * [modifier] of a compiled class, read from the flags of its class file as ArchUnit reads them, never derived from what
+     * javac would write: the stub of a member class holds its `InnerClasses` flags, where an access modifier takes
+     * precedence over the `public` that javac writes into the class flags of a `protected` member class. ArchUnit adds
+     * `STATIC` and `FINAL` to the class flags of a record, which a top-level class takes its modifiers from. The stub does
+     * not keep the synthetic flag, so `SYNTHETIC` is unknown.
+     */
+    private fun compiledModifier(
+        aClass: PsiClass,
+        modifier: ClassModifier,
+    ): Boolean? = when (modifier) {
+        ClassModifier.PUBLIC -> aClass.hasModifierProperty(PsiModifier.PUBLIC)
+        ClassModifier.PROTECTED -> aClass.hasModifierProperty(PsiModifier.PROTECTED)
+        ClassModifier.PRIVATE -> aClass.hasModifierProperty(PsiModifier.PRIVATE)
+        ClassModifier.STATIC -> aClass.hasModifierProperty(PsiModifier.STATIC) || aClass.isTopLevelRecord
+        ClassModifier.FINAL -> aClass.hasModifierProperty(PsiModifier.FINAL) || aClass.isTopLevelRecord
+        ClassModifier.ABSTRACT -> aClass.hasModifierProperty(PsiModifier.ABSTRACT)
+        ClassModifier.SYNTHETIC -> null
+    }
+
+    private val PsiClass.isTopLevelRecord: Boolean
+        get() = isRecord && containingClass == null
 
     private fun PsiClass.hasExplicitModifier(modifier: String): Boolean = modifierList?.hasExplicitModifier(modifier) == true
 

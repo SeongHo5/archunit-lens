@@ -8,7 +8,7 @@ ArchUnit과 판정이 다른 것으로 알려진 경우는
 </p>
 <p>
 canonical 지원 계약은 <code>docs/rule-support-matrix.md</code>에 있습니다. 현재 live warning family는
-package dependency ban, class suffix rule, forbidden annotation,
+dependency rule, class suffix rule, forbidden annotation,
 annotation exclusivity, annotation/meta-annotation/package/suffix/interface/enum/record/final modifier fact 기반 typed class convention, QueryMapper 형태 interface rule,
 literal class/method meta-annotation rule, private constructor/static method/resolved exact raw return type/method의 금지된 meta-annotation 기반 positive method/constructor declaration convention,
 정적으로 판정 가능한 negative <code>noFields()</code>/<code>noMethods()</code> annotation/name/modifier/declaring-class rule입니다. 부정 polarity는 지원되는 전체 condition tree에 한 번만 적용됩니다.
@@ -23,14 +23,22 @@ record canonical 생성자, accessor, component field, <code>equals</code>/<code
 <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, code-access의 left-associative <code>andShould()</code>/<code>orShould()</code>를 live warning으로 평가합니다.
 </p>
 <p>
-package dependency ban은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽는 위치에서 경고합니다. supertype, field·return·parameter·<code>throws</code>
+dependency rule은 <code>that()</code> 뒤에 지원되는 class selector가 있거나 없는 <code>noClasses()</code> rule로, <code>dependOnClassesThat()</code> 뒤에
+지원되는 class predicate 하나가 옵니다. selector는 각 dependency를 class 파일에 가진 class에 평가하며, nested, local, 익명 class는 각각 별도의 class입니다.
+target은 dependency가 가리키는 class에 평가하고, package target은 package만 읽습니다. JDK나 library의 target은
+ArchUnit처럼 class 파일의 flag로 판정하고, Kotlin target은 이름과 package만 판정합니다. 배열 타입은 ArchUnit이 class 파일 없이 만드는 사실로 판정합니다. simple name은 element 이름 뒤에 <code>[]</code>를 붙인 것이고,
+visibility는 element를 따르며, <code>abstract</code>·<code>final</code>이고 supertype이 없습니다. 판정할 수 없는 selector나 target은 경고하지 않습니다.
+javac가 이름에 번호를 붙이는 local·익명 target class도 target이 제외하지 않으면 경고하지 않습니다.
+</p>
+<p>
+dependency rule은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽는 위치에서 경고합니다. supertype, field·return·parameter·<code>throws</code>
 타입과 그 type argument의 class, type parameter bound, class 파일에 남는 annotation과 member 값, javac가 기록한 owner의 field access·호출·method reference,
 <code>instanceof</code> 검사와 class literal, 그리고 try-with-resources, 향상된 <code>for</code>, enum <code>switch</code>, record pattern에서 javac가 생성하는 호출,
 erasure가 다른 메서드를 override하는 메서드나 class가 상속한 구현에 대해 javac가 생성하는 bridge method의 parameter·return·<code>throws</code> 타입,
 javac가 anonymous class에 생성하는 생성자의 parameter 타입, local 또는 anonymous class가 capture한 변수의 타입이 대상입니다. rule을 실행하는 test class가 속한 module의 classpath에 ArchUnit 1.5.0 이상이 있으면, 줄 맨 앞에서 시작하고 본문이 javac가 줄 번호를 붙이는
 코드로 시작하는 <code>try</code> 문의 <code>catch</code> 절 타입도 대상입니다. access는 접근한 이름에, bridge method의 타입은 override하는 메서드나 class의 이름에, anonymous class 생성자의 parameter 타입은 base type에, capture한 변수의 타입은 그 변수를 처음 읽는 곳에, 나머지 dependency는 원인이 된 타입에 표시합니다. import, Javadoc, local variable 타입, cast, 코드 안의 type argument,
 inline되는 상수, 배열 생성, class 자신에 대한 reference, 인자가 어떤 선언에도 맞지 않거나 대상에 접근할 수 없거나 static context에서 instance member를 쓰는 호출과 field access는
-ArchUnit이 보지 않으므로 경고하지 않습니다. 상수 조건 때문에 javac가 제거하는 코드도 package dependency ban과 exact access rule 모두에서 경고하지 않습니다.
+ArchUnit이 보지 않으므로 경고하지 않습니다. 상수 조건 때문에 javac가 제거하는 코드도 dependency rule과 exact access rule 모두에서 경고하지 않습니다.
 상수 조건이 선택하지 않는 <code>if</code> branch와 <code>?:</code> 피연산자, 상수 <code>false</code> 뒤의 <code>&amp;&amp;</code> 오른쪽 피연산자,
 상수 <code>true</code> 뒤의 <code>||</code> 오른쪽 피연산자가 여기에 해당합니다. 상수식이 아닌 조건이라도 javac의 code generator가 상수 피연산자 뒤에서
 생성하지 않는 코드는 경고하지 않습니다. <code>if (call() &amp;&amp; DEBUG)</code>의 본문, <code>call() &amp;&amp; false</code> 뒤의 피연산자,

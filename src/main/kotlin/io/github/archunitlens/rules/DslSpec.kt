@@ -392,6 +392,23 @@ internal val CODE_ACCESS_CONDITION_LEAVES: List<DslLeaf<*, ConditionExpr>> = dsl
     leaf("callConstructor", DslArguments.ConstructorTarget) { ConditionExpr.CallConstructor(it.owner, it.parameterTypes) }
 }
 
+/** The relation and the counting of a dependency condition, which becomes a leaf with the class predicate that follows it. */
+internal data class DependencyRelation(
+    val kind: DependencyKind,
+    val mode: DependencyMode,
+) {
+    fun condition(target: PredicateExpr): ConditionExpr.Dependency = ConditionExpr.Dependency(kind, mode, target)
+}
+
+/**
+ * Class conditions after `should()` that select the target classes of a dependency for the next call, one row per DSL
+ * method. The next call is one [CLASS_PREDICATE_LEAVES] row, the target. A class rule never mixes them with other
+ * conditions.
+ */
+internal val DEPENDENCY_CONDITION_LEAVES: List<DslLeaf<*, DependencyRelation>> = dslTable(NEGATIVE_ONLY) {
+    flag("dependOnClassesThat", DependencyRelation(DependencyKind.DEPEND_ON, DependencyMode.ANY))
+}
+
 /**
  * Class predicates after `areDeclaredInClassesThat()` of a member rule, one row per DSL method. A member rule has no
  * static fact resolver, so a type must resolve and package identifiers must be String literals.
@@ -504,6 +521,7 @@ internal val DSL_LEAF_TABLES: List<List<DslLeaf<*, *>>> = listOf(
     CLASS_PREDICATE_LEAVES,
     CLASS_CONDITION_LEAVES,
     CODE_ACCESS_CONDITION_LEAVES,
+    DEPENDENCY_CONDITION_LEAVES,
     MEMBER_DECLARING_CLASS_PREDICATE_LEAVES,
     MEMBER_PREDICATE_LEAVES,
     MEMBER_CONDITION_LEAVES,

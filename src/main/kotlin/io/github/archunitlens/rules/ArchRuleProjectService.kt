@@ -825,7 +825,8 @@ private fun DiscoveredArchRule.appliesToPackage(packageName: String): Boolean = 
 
 private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyzeScope.includes(packageName) &&
     when (this) {
-        // For a package dependency ban the selector is a single package leaf, so this decides it exactly.
+        // A prefilter only: the inspection evaluates the selector on each class, so a dependency rule collects nothing
+        // in a package that its package leaves exclude.
         is ClassConventionRule -> predicate.mayMatchPackage(packageName)
         is MemberConventionRule -> true
     }

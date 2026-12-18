@@ -5,14 +5,13 @@ import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiCompiledElement
+import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiEnumConstantInitializer
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.DependencyKind
-import io.github.archunitlens.rules.DependencyMode
 import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.effectiveCondition
@@ -102,14 +101,24 @@ object ClassSubjectEvaluator {
     ): Boolean = scopeIncludes(rule.analyzeScope, packageName, trace) &&
         evaluatePredicate(aClass, packageName, rule.predicate, imports, session, trace) == true
 
-    /** [trace], which only an explanation passes, records the steps of [predicate]. */
+    /**
+     * [trace], which only an explanation passes, records the steps of [predicate]. [imports] are the classes the rule
+     * imports together with [aClass], which decide `areAssignableFrom`; by default none, which leaves it unknown for a
+     * proper supertype. [typeContext] is where `areAssignableTo` and `implement` look up the class they name when the
+     * resolve scope of [aClass] does not hold it: for the target of a dependency, the code that depends on it, since a
+     * class of the JDK or a library does not see the classes of the project and so cannot extend them.
+     *
+     * A class of another JVM language ([ClassFactSource.FOREIGN]) decides only the leaves on its name and package.
+     */
     internal fun matchesPredicate(
         aClass: PsiClass,
         packageName: String,
         predicate: PredicateExpr,
         session: ClassHierarchySession = ClassHierarchySession(),
         trace: EvaluationTrace? = null,
-    ): Boolean? = evaluatePredicate(aClass, packageName, predicate, NO_IMPORTS, session, trace)
+        imports: ImportedClasses = NO_IMPORTS,
+        typeContext: PsiElement = aClass,
+    ): Boolean? = evaluatePredicate(aClass, packageName, predicate, imports, session, trace, typeContext)
 
     /** [trace], which only an explanation passes, records the steps of the condition a selected class must satisfy. */
     internal fun violations(
@@ -156,24 +165,61 @@ object ClassSubjectEvaluator {
     }
 
     /**
-     * The first target package pattern of [condition] that a dependency on a class in [targetPackageName] matches, or
-     * `null` when the dependency does not count for [condition].
+     * The value of [predicate] for every class in [packageName], when its package leaves decide it alone: a package
+     * leaf, a conjunction with a side that is `false`, and a disjunction with a side that is `true`; `null` when it
+     * also needs facts of the class. The target of a dependency is decided this way first, so a package target never
+     * needs the class it names.
      */
-    fun matchedDependencyTargetPattern(
-        condition: ConditionExpr.Dependency,
-        targetPackageName: String,
-    ): String? = when (condition.kind) {
-        DependencyKind.DEPEND_ON -> when (condition.mode) {
-            DependencyMode.ANY -> condition.compiledTargetPackagePatterns.firstOrNull { it.matches(targetPackageName) }?.identifier
+    internal fun packageValue(
+        predicate: PredicateExpr,
+        packageName: String,
+    ): Boolean? = when (predicate) {
+        PredicateExpr.All -> true
+        is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
+        is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
+        is PredicateExpr.And -> {
+            val left = packageValue(predicate.left, packageName)
+            val right = packageValue(predicate.right, packageName)
+            when {
+                left == false || right == false -> false
+                left == true && right == true -> true
+                else -> null
+            }
         }
+        is PredicateExpr.Or -> {
+            val left = packageValue(predicate.left, packageName)
+            val right = packageValue(predicate.right, packageName)
+            when {
+                left == true || right == true -> true
+                left == false && right == false -> false
+                else -> null
+            }
+        }
+        else -> null
     }
 
+    /**
+     * The class [qualifiedName] that a rule names, looked up in the resolve scope of [aClass] and, when that does not hold
+     * it, in the one of [typeContext]. A class that the scope of [aClass] does not hold is no supertype of it.
+     */
+    private fun ruleType(
+        aClass: PsiClass,
+        qualifiedName: String,
+        session: ClassHierarchySession,
+        typeContext: PsiElement,
+    ): PsiClass? = session.target(aClass, qualifiedName) ?: typeContext.takeUnless { it === aClass }?.let { session.target(it, qualifiedName) }
+
     /** Whether [aClass] implements the interface [qualifiedName]; `null` when that name is no resolvable interface. */
-    private fun implementsInterface(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
+    private fun implementsInterface(
+        aClass: PsiClass,
+        qualifiedName: String,
+        session: ClassHierarchySession,
+        typeContext: PsiElement = aClass,
+    ): Boolean? {
         val target = aClass.implementsListTypes
             .mapNotNull(PsiClassType::resolve)
             .firstOrNull { it.jvmBinaryName == qualifiedName }
-            ?: session.target(aClass, qualifiedName)
+            ?: ruleType(aClass, qualifiedName, session, typeContext)
                 ?.takeIf { it.isInterface } ?: return null
         val implementsTarget = !aClass.isInterface &&
             (
@@ -194,16 +240,26 @@ object ClassSubjectEvaluator {
      * [qualifiedName] names a class that is not an interface. `null` when the name does not resolve, or when [aClass] does
      * not inherit it and its hierarchy is unprovable.
      */
-    private fun implement(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
+    private fun implement(
+        aClass: PsiClass,
+        qualifiedName: String,
+        session: ClassHierarchySession,
+        typeContext: PsiElement = aClass,
+    ): Boolean? {
         val declared = aClass.implementsListTypes.any { it.resolve()?.jvmBinaryName == qualifiedName }
-        if (!declared && session.target(aClass, qualifiedName)?.isInterface == false) return false
-        val implements = implementsInterface(aClass, qualifiedName, session) ?: return null
+        if (!declared && ruleType(aClass, qualifiedName, session, typeContext)?.isInterface == false) return false
+        val implements = implementsInterface(aClass, qualifiedName, session, typeContext) ?: return null
         return if (!implements && !aClass.isInterface && session.hasUnprovableSupertype(aClass)) null else implements
     }
 
     /** `null` when the target does not resolve or [aClass] does not inherit it and its hierarchy is unprovable. */
-    private fun assignableTo(aClass: PsiClass, qualifiedName: String, session: ClassHierarchySession): Boolean? {
-        val target = session.target(aClass, qualifiedName) ?: return null
+    private fun assignableTo(
+        aClass: PsiClass,
+        qualifiedName: String,
+        session: ClassHierarchySession,
+        typeContext: PsiElement = aClass,
+    ): Boolean? {
+        val target = ruleType(aClass, qualifiedName, session, typeContext) ?: return null
         return aClass.jvmBinaryName == qualifiedName || (isAssignableTo(aClass, target, session) ?: return null)
     }
 
@@ -272,7 +328,8 @@ object ClassSubjectEvaluator {
 
     /**
      * [imports] are the classes the rule imports together with [aClass]; they decide what `areAssignableFrom` sees.
-     * Without a [trace] this is [predicateValue] itself; with one, it also records the result as a step.
+     * [typeContext] is where a class that the predicate names is looked up when [aClass] does not see it, see
+     * [matchesPredicate]. Without a [trace] this is [predicateValue] itself; with one, it also records the result as a step.
      */
     private fun evaluatePredicate(
         aClass: PsiClass,
@@ -281,13 +338,14 @@ object ClassSubjectEvaluator {
         imports: ImportedClasses,
         session: ClassHierarchySession,
         trace: EvaluationTrace?,
+        typeContext: PsiElement = aClass,
     ): Boolean? {
-        if (trace == null) return predicateValue(aClass, packageName, predicate, imports, session, null)
+        if (trace == null) return predicateValue(aClass, packageName, predicate, imports, session, null, typeContext)
         return trace.record(
             EvaluationStepKind.ClassPredicate(predicate),
             StepVerdict::of,
             { classPredicateReason(aClass, packageName, predicate, it) },
-        ) { predicateValue(aClass, packageName, predicate, imports, session, trace) }
+        ) { predicateValue(aClass, packageName, predicate, imports, session, trace, typeContext) }
     }
 
     private fun predicateValue(
@@ -297,54 +355,62 @@ object ClassSubjectEvaluator {
         imports: ImportedClasses,
         session: ClassHierarchySession,
         trace: EvaluationTrace?,
-    ): Boolean? = when (predicate) {
-        PredicateExpr.All -> true
-        is PredicateExpr.Leaf -> null
-        is PredicateExpr.AreAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)
-        is PredicateExpr.AreNotAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)?.not()
-        is PredicateExpr.AreAssignableTo -> if (predicate.expected) {
-            val target = session.target(aClass, predicate.qualifiedName) ?: return null
-            aClass == target || aClass.inherits(target)
-        } else {
-            assignableTo(aClass, predicate.qualifiedName, session)?.not()
-        }
-        is PredicateExpr.Implement -> if (predicate.expected) implementsInterface(aClass, predicate.qualifiedName, session) else implement(aClass, predicate.qualifiedName, session)?.not()
-        is PredicateExpr.AreAssignableFrom -> assignableFrom(aClass, predicate.qualifiedName, imports, session)?.let { it == predicate.expected }
-        is PredicateExpr.AreAnnotations -> aClass.isAnnotationType == predicate.expected
-        is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
-        is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
-        is PredicateExpr.HaveSimpleNameEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)
-        is PredicateExpr.HaveSimpleNameNotEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)?.not()
-        is PredicateExpr.HaveSimpleName -> ClassDeclarationFacts.simpleName(aClass)
-            ?.let { (it == predicate.name) == predicate.expected }
-        is PredicateExpr.HaveSimpleNameStartingWith -> ClassDeclarationFacts.simpleName(aClass)
-            ?.let { it.startsWith(predicate.prefix) == predicate.expected }
-        is PredicateExpr.HaveSimpleNameContaining -> ClassDeclarationFacts.simpleName(aClass)
-            ?.let { it.contains(predicate.infix) == predicate.expected }
-        is PredicateExpr.HaveFullyQualifiedName -> ClassDeclarationFacts.binaryName(aClass)
-            ?.let { (it == predicate.name) == predicate.expected }
-        is PredicateExpr.HaveNameMatching -> ClassDeclarationFacts.binaryName(aClass)
-            ?.let { predicate.compiledPattern.matches(it) == predicate.expected }
-        is PredicateExpr.HavePosition -> ClassDeclarationFacts.hasPosition(aClass, predicate.position)
-            ?.let { it == predicate.expected }
-        is PredicateExpr.HaveVisibility -> ClassDeclarationFacts.hasVisibility(aClass, predicate.visibility)
-            ?.let { it == predicate.expected }
-        is PredicateExpr.HaveModifier -> ClassDeclarationFacts.hasModifier(aClass, predicate.modifier)
-            ?.let { it == predicate.expected }
-        is PredicateExpr.AreInterfaces -> aClass.isInterface == predicate.expected
-        is PredicateExpr.AreEnums -> aClass.archUnitIsEnum == predicate.expected
-        is PredicateExpr.AreRecords -> aClass.isRecord == predicate.expected
-        is PredicateExpr.AreMetaAnnotatedWith -> aClass.metaAnnotationState(predicate.qualifiedName)
-            ?.let { isMetaAnnotated -> isMetaAnnotated == predicate.expected }
-        is PredicateExpr.And -> {
-            val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session, trace) ?: return null
-            val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session, trace) ?: return null
-            left && right
-        }
-        is PredicateExpr.Or -> {
-            val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session, trace) ?: return null
-            val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session, trace) ?: return null
-            left || right
+        typeContext: PsiElement,
+    ): Boolean? {
+        if (predicate.readsClassFile && ClassFactSource.of(aClass) == ClassFactSource.FOREIGN) return null
+        return when (predicate) {
+            PredicateExpr.All -> true
+            is PredicateExpr.Leaf -> null
+            is PredicateExpr.AreAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)
+            is PredicateExpr.AreNotAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)?.not()
+            is PredicateExpr.AreAssignableTo -> if (predicate.expected) {
+                val target = ruleType(aClass, predicate.qualifiedName, session, typeContext) ?: return null
+                aClass == target || aClass.inherits(target)
+            } else {
+                assignableTo(aClass, predicate.qualifiedName, session, typeContext)?.not()
+            }
+            is PredicateExpr.Implement -> if (predicate.expected) {
+                implementsInterface(aClass, predicate.qualifiedName, session, typeContext)
+            } else {
+                implement(aClass, predicate.qualifiedName, session, typeContext)?.not()
+            }
+            is PredicateExpr.AreAssignableFrom -> assignableFrom(aClass, predicate.qualifiedName, imports, session)?.let { it == predicate.expected }
+            is PredicateExpr.AreAnnotations -> aClass.isAnnotationType == predicate.expected
+            is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
+            is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
+            is PredicateExpr.HaveSimpleNameEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)
+            is PredicateExpr.HaveSimpleNameNotEndingWith -> aClass.archUnitSimpleName?.endsWith(predicate.suffix)?.not()
+            is PredicateExpr.HaveSimpleName -> ClassDeclarationFacts.simpleName(aClass)
+                ?.let { (it == predicate.name) == predicate.expected }
+            is PredicateExpr.HaveSimpleNameStartingWith -> ClassDeclarationFacts.simpleName(aClass)
+                ?.let { it.startsWith(predicate.prefix) == predicate.expected }
+            is PredicateExpr.HaveSimpleNameContaining -> ClassDeclarationFacts.simpleName(aClass)
+                ?.let { it.contains(predicate.infix) == predicate.expected }
+            is PredicateExpr.HaveFullyQualifiedName -> ClassDeclarationFacts.binaryName(aClass)
+                ?.let { (it == predicate.name) == predicate.expected }
+            is PredicateExpr.HaveNameMatching -> ClassDeclarationFacts.binaryName(aClass)
+                ?.let { predicate.compiledPattern.matches(it) == predicate.expected }
+            is PredicateExpr.HavePosition -> ClassDeclarationFacts.hasPosition(aClass, predicate.position)
+                ?.let { it == predicate.expected }
+            is PredicateExpr.HaveVisibility -> ClassDeclarationFacts.hasVisibility(aClass, predicate.visibility)
+                ?.let { it == predicate.expected }
+            is PredicateExpr.HaveModifier -> ClassDeclarationFacts.hasModifier(aClass, predicate.modifier)
+                ?.let { it == predicate.expected }
+            is PredicateExpr.AreInterfaces -> aClass.isInterface == predicate.expected
+            is PredicateExpr.AreEnums -> aClass.archUnitIsEnum == predicate.expected
+            is PredicateExpr.AreRecords -> aClass.isRecord == predicate.expected
+            is PredicateExpr.AreMetaAnnotatedWith -> aClass.metaAnnotationState(predicate.qualifiedName)
+                ?.let { isMetaAnnotated -> isMetaAnnotated == predicate.expected }
+            is PredicateExpr.And -> {
+                val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session, trace, typeContext) ?: return null
+                val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session, trace, typeContext) ?: return null
+                left && right
+            }
+            is PredicateExpr.Or -> {
+                val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session, trace, typeContext) ?: return null
+                val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session, trace, typeContext) ?: return null
+                left || right
+            }
         }
     }
 
@@ -548,3 +614,39 @@ object ClassSubjectEvaluator {
 
 /** For a predicate outside a rule's own selection, where no imported class set is known. */
 private val NO_IMPORTS = ImportedClasses { false }
+
+/**
+ * Whether this leaf reads a fact of the class file other than the name and the package of the class, which a class of
+ * another JVM language does not show ([ClassFactSource.FOREIGN]). A new leaf must be sorted in here.
+ */
+private val PredicateExpr.readsClassFile: Boolean
+    get() = when (this) {
+        PredicateExpr.All,
+        is PredicateExpr.Leaf,
+        is PredicateExpr.And,
+        is PredicateExpr.Or,
+        is PredicateExpr.ResideInPackages,
+        is PredicateExpr.ResideOutsideOfPackages,
+        is PredicateExpr.HaveSimpleNameEndingWith,
+        is PredicateExpr.HaveSimpleNameNotEndingWith,
+        is PredicateExpr.HaveSimpleName,
+        is PredicateExpr.HaveSimpleNameStartingWith,
+        is PredicateExpr.HaveSimpleNameContaining,
+        is PredicateExpr.HaveFullyQualifiedName,
+        is PredicateExpr.HaveNameMatching,
+        -> false
+        is PredicateExpr.AreAnnotatedWith,
+        is PredicateExpr.AreNotAnnotatedWith,
+        is PredicateExpr.AreMetaAnnotatedWith,
+        is PredicateExpr.AreAssignableTo,
+        is PredicateExpr.AreAssignableFrom,
+        is PredicateExpr.Implement,
+        is PredicateExpr.HavePosition,
+        is PredicateExpr.HaveVisibility,
+        is PredicateExpr.HaveModifier,
+        is PredicateExpr.AreAnnotations,
+        is PredicateExpr.AreInterfaces,
+        is PredicateExpr.AreEnums,
+        is PredicateExpr.AreRecords,
+        -> true
+    }

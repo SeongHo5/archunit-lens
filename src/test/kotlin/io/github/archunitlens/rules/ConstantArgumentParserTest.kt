@@ -59,7 +59,8 @@ class ConstantArgumentParserTest : BasePlatformTestCase() {
                 "null_constant" to UnsupportedReason.UnsupportedArgument("haveSimpleNameEndingWith", 0, "dynamic reference"),
                 "method_call" to UnsupportedReason.UnsupportedArgument("haveSimpleNameEndingWith", 0, "helper call"),
                 "concatenation_with_non_constant" to UnsupportedReason.UnsupportedArgument("haveSimpleNameEndingWith", 0, "custom expression"),
-                "second_argument_non_constant" to UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 1, "dynamic reference"),
+                // A dependency rule reads its package lists as any class rule: literals or one constant array.
+                "second_argument_non_constant" to UnsupportedReason.UnsupportedArgument("resideInAnyPackage", 0, "package list must be the only argument"),
                 "invalid_constant_package" to UnsupportedReason.UnsupportedArgument(
                     "resideInAPackage",
                     0,

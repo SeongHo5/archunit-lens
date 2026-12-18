@@ -68,7 +68,7 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
     fun testDependencyRuleHasTheDependencyBlindSpots() {
         assertEquals(
             listOf("blindSpot.diamondAnonymousClass", "blindSpot.enclosingInstance", "blindSpot.recordPatternMerge"),
-            keysOf(ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, listOf("..legacy.."))),
+            keysOf(ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..legacy..")))),
         )
     }
 

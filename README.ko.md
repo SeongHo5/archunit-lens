@@ -50,7 +50,7 @@ Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archuni
 
 최초 live warning subset은 다음입니다.
 
-- `resideInAPackage(...)` / `resideInAnyPackage(...)` 기반 package dependency ban. ArchUnit이 class 파일에서 dependency를 읽는 위치에서 경고합니다: supertype, field·method·constructor signature, class 파일에 남는 annotation, javac가 기록한 owner의 access, `instanceof` 검사, class literal, 그리고 module의 ArchUnit이 1.5.0 이상이면 `catch` 절의 타입
+- dependency rule: 지원되는 class selector가 있거나 없는 `noClasses()`와, 지원되는 class predicate 하나가 뒤따르는 `dependOnClassesThat()`입니다. 예를 들어 `resideInAPackage(...)`, `haveSimpleNameEndingWith(...)`, `areAnnotatedWith(...)`를 target으로 쓸 수 있습니다. selector는 dependency를 가진 class에, target은 dependency가 가리키는 class에 평가합니다. JDK나 library의 target은 ArchUnit처럼 class 파일의 flag로 판정하고, Kotlin target은 이름과 package만 판정합니다. ArchUnit이 class 파일에서 dependency를 읽는 위치에서 경고합니다: supertype, field·method·constructor signature, class 파일에 남는 annotation, javac가 기록한 owner의 access, `instanceof` 검사, class literal, 그리고 module의 ArchUnit이 1.5.0 이상이면 `catch` 절의 타입
 - class suffix rule
 - forbidden annotation rule: 조건이 `beAnnotatedWith(...)` 하나뿐인 `noClasses()` rule. 지원되는 class selector는 무엇이든 쓸 수 있고, selector가 없어도 됩니다
 - annotation exclusivity rule

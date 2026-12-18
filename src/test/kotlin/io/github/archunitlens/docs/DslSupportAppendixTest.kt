@@ -3,6 +3,7 @@ package io.github.archunitlens.docs
 import io.github.archunitlens.rules.CLASS_CONDITION_LEAVES
 import io.github.archunitlens.rules.CLASS_PREDICATE_LEAVES
 import io.github.archunitlens.rules.CODE_ACCESS_CONDITION_LEAVES
+import io.github.archunitlens.rules.DEPENDENCY_CONDITION_LEAVES
 import io.github.archunitlens.rules.DSL_LEAF_TABLES
 import io.github.archunitlens.rules.DslArguments
 import io.github.archunitlens.rules.DslLeaf
@@ -180,19 +181,26 @@ class DslSupportAppendixTest {
             AppendixPosition(
                 CLASS_PREDICATE_LEAVES,
                 "Class predicates after `that()`",
-                "Selectors after `classes().that()` and `noClasses().that()`. A positive rule starts with `classes()`, a negative rule with `noClasses()`.",
+                "Selectors after `classes().that()` and `noClasses().that()`, and the target class predicate after a dependency " +
+                    "condition below. A positive rule starts with `classes()`, a negative rule with `noClasses()`.",
             ),
             AppendixPosition(
                 CLASS_CONDITION_LEAVES,
                 "Class conditions after `should()`",
                 "Conditions after `classes().should()` that the class convention path evaluates. A `noClasses()` rule takes " +
-                    "only a single `beAnnotatedWith` as its whole condition, besides the code access conditions below.",
+                    "only a single `beAnnotatedWith` as its whole condition, besides the code access and dependency conditions below.",
             ),
             AppendixPosition(
                 CODE_ACCESS_CONDITION_LEAVES,
                 "Code access conditions after `should()`",
                 "Conditions that the inspection matches access by access. Only a `noClasses()` rule takes them, joined by " +
                     "`andShould()` and `orShould()`, and never together with other class conditions.",
+            ),
+            AppendixPosition(
+                DEPENDENCY_CONDITION_LEAVES,
+                "Dependency conditions after `should()`",
+                "Conditions that the inspection matches dependency by dependency. Only a `noClasses()` rule takes one, as its " +
+                    "whole condition, followed by one class predicate of the first table that selects the target classes.",
             ),
             AppendixPosition(
                 MEMBER_DECLARING_CLASS_PREDICATE_LEAVES,
