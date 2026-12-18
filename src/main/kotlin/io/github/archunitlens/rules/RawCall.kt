@@ -78,12 +78,25 @@ sealed interface RawArgument {
  * Extracts ArchUnit DSL calls in source order without executing user code.
  */
 object RawCallExtractor {
-    internal fun isArchUnitEntryPoint(call: PsiMethodCallExpression): Boolean {
-        val result = call.methodExpression.multiResolve(false).singleOrNull() ?: return false
-        if (!result.isValidResult) return false
-        val method = result.element as? PsiMethod ?: return false
-        return method.hasModifierProperty(PsiModifier.STATIC) &&
-            method.containingClass?.qualifiedName == "com.tngtech.archunit.lang.syntax.ArchRuleDefinition"
+    private const val ARCH_RULE_DEFINITION = "com.tngtech.archunit.lang.syntax.ArchRuleDefinition"
+
+    /** Whether [call] resolves to exactly one valid static method of ArchUnit's `ArchRuleDefinition`. */
+    internal fun isArchUnitEntryPoint(call: PsiMethodCallExpression): Boolean = call.uniqueMethod()?.let { method ->
+        method.hasModifierProperty(PsiModifier.STATIC) && method.containingClass?.qualifiedName == ARCH_RULE_DEFINITION
+    } == true
+
+    /**
+     * Whether [call] resolves to exactly one valid instance method of `ArchRuleDefinition.Creator`, the object that
+     * `priority(...)` returns, whose entry points begin a rule as the static methods of the same name do.
+     */
+    internal fun isArchUnitCreatorEntryPoint(call: PsiMethodCallExpression): Boolean = call.uniqueMethod()?.let { method ->
+        !method.hasModifierProperty(PsiModifier.STATIC) && method.containingClass?.qualifiedName == "$ARCH_RULE_DEFINITION.Creator"
+    } == true
+
+    private fun PsiMethodCallExpression.uniqueMethod(): PsiMethod? {
+        val result = methodExpression.multiResolve(false).singleOrNull() ?: return null
+        if (!result.isValidResult) return null
+        return result.element as? PsiMethod
     }
 
     /**

@@ -10,6 +10,7 @@ import java.nio.file.Path
 fun CodeInsightTestFixture.addArchUnitEntryPointDeclarations() {
     listOf(
         "lang/ArchRule.java",
+        "lang/Priority.java",
         "lang/syntax/ArchRuleDefinition.java",
         "lang/syntax/elements/GivenClasses.java",
     ).forEach(::addArchUnitStub)

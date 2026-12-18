@@ -111,6 +111,40 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertEquals(rulesWithRoot(7, "noClasses"), service.metadataOnlyRuleNames())
     }
 
+    /** The prefix `priority(...)` is the root of its chain, so a second `priority` it may resolve to is an ownership input too. */
+    fun testPriorityRootOwnershipEditReparsesItsRuleFile() {
+        val helpers = myFixture.addFileToProject("com/example/helpers/PriorityHelpers.java", "package com.example.helpers;\n\npublic class PriorityHelpers {}\n")
+        myFixture.addFileToProject(
+            "com/example/rules/PriorityRules.java",
+            """
+                package com.example.rules;
+
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import com.tngtech.archunit.lang.Priority;
+                import static com.example.helpers.PriorityHelpers.*;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class PriorityRules {
+                    @ArchTest
+                    static final ArchRule prioritized = priority(Priority.HIGH).classes().should().haveSimpleNameEndingWith("Service");
+                }
+            """.trimIndent(),
+        )
+        val service = project.service<ArchRuleProjectService>()
+        assertNotNull(service.discovery("prioritized").liveRule)
+        assertEquals(RulePriority.HIGH, service.discovery("prioritized").descriptor.priority)
+
+        // A second priority(...) imported on demand makes the root ambiguous.
+        helpers.edit { it.replace("{}", "{ public static Object priority(Priority priority) { return null; } }").replace("helpers;", "helpers;\nimport com.tngtech.archunit.lang.Priority;") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(listOf("prioritized"), service.metadataOnlyRuleNames())
+        assertEquals(
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint("priority")),
+            service.discovery("prioritized").descriptor.supportStatus,
+        )
+    }
+
     fun testDeclaredTypeSupertypeEditReparsesRuleFileAndChangesTheUnsupportedShape() {
         val base = myFixture.addFileToProject(
             "com/example/types/RuleBase.java",

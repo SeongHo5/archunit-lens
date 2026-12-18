@@ -137,17 +137,21 @@ class DslSpecPositionTest : BasePlatformTestCase() {
 }
 
 /**
- * The member entry points that the parser takes, with their subject, their polarity, and a condition that a rule of them
- * takes, which completes a chain whose selector is tested. [DslSpecPositionTest] proves that each member row is accepted
- * at exactly the entry points whose polarity its subject and polarity columns list, and the DSL appendix of the support
- * matrix lists those entry points as the subjects of the row. Add an entry point here when the parser takes a new one.
+ * The member entry points that the parser takes: the rows of [ARCHUNIT_ENTRY_POINTS] of the member rule path, with their
+ * subject, their polarity, and a condition that a rule of them takes, which completes a chain whose selector is tested.
+ * [DslSpecPositionTest] proves that each member row is accepted at exactly the entry points whose polarity its subject
+ * and polarity columns list, and the DSL appendix of the support matrix lists those entry points as the subjects of the
+ * row. An entry point whose row moves to the member rule path is listed here without an edit.
  */
-internal val MEMBER_ENTRY_POINTS: List<MemberEntryPoint> = listOf(
-    MemberEntryPoint("noFields", MemberSubjectKind.Fields, RulePolarity.NEGATIVE, "bePublic()"),
-    MemberEntryPoint("methods", MemberSubjectKind.Methods, RulePolarity.POSITIVE, "beStatic()"),
-    MemberEntryPoint("noMethods", MemberSubjectKind.Methods, RulePolarity.NEGATIVE, "bePublic()"),
-    MemberEntryPoint("constructors", MemberSubjectKind.Constructors, RulePolarity.POSITIVE, "bePrivate()"),
-)
+internal val MEMBER_ENTRY_POINTS: List<MemberEntryPoint> = ARCHUNIT_ENTRY_POINTS
+    .filterIsInstance<SubjectEntryPoint>()
+    .filter { it.path == EntryPointPath.MEMBER_RULE }
+    .map { row ->
+        val subject = checkNotNull(row.memberSubject)
+        // The first condition without an argument that a rule of the entry point takes.
+        val condition = MEMBER_CONDITION_LEAVES.first { it.arguments == DslArguments.None && row.polarity in it.polaritiesOf(subject) }
+        MemberEntryPoint(row.name, subject, row.polarity, "${condition.name}()")
+    }
 
 internal class MemberEntryPoint(
     val name: String,

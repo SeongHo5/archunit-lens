@@ -17,8 +17,10 @@ Only Java files under production or test source roots are rule sources and inspe
 <p>
 Live rules require a uniquely resolved static entry-point declaration owned by
 <code>com.tngtech.archunit.lang.syntax.ArchRuleDefinition</code>. Qualified calls and explicit or wildcard
-static imports are supported when their owner resolves. Same-name project helpers and unresolved or ambiguous
-roots remain metadata-only; helper bodies are never interpreted.
+static imports are supported when their owner resolves. A <code>priority(...)</code> call before the entry point,
+such as <code>priority(Priority.HIGH).classes()</code>, keeps the verdict of the rule without it. Same-name project
+helpers (including a <code>priority(...)</code> helper), unresolved or ambiguous roots, and a <code>Creator</code> held
+in a field remain metadata-only; helper bodies are never interpreted.
 </p>
 <p>
 The canonical support contract lives in <code>docs/rule-support-matrix.md</code>. Current live-warning
