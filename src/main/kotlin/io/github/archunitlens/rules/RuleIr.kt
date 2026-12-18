@@ -405,6 +405,16 @@ enum class RulePolarity {
 }
 
 /**
+ * ArchUnit's `Priority` of a rule, which a `priority(...)` call before the entry point sets and ArchUnit writes into
+ * the report of a failed rule. It never changes which elements violate the rule; a rule without the call has [MEDIUM].
+ */
+enum class RulePriority {
+    HIGH,
+    MEDIUM,
+    LOW,
+}
+
+/**
  * Parser support state for a discovered ArchUnit rule or call chain.
  */
 sealed interface SupportStatus {
@@ -422,7 +432,10 @@ sealed interface SupportStatus {
 sealed interface UnsupportedReason {
     data object HelperBackedCustomCondition : UnsupportedReason
 
-    /** The first call [entryPoint] is not an ArchUnit entry point, or one whose rules ArchUnit Lens does not evaluate, such as `fields()`. */
+    /**
+     * The first call [entryPoint] is not an ArchUnit entry point, or one whose rules ArchUnit Lens does not evaluate, such
+     * as `fields()`; after a `priority(...)` prefix, [entryPoint] is the entry point that follows it.
+     */
     data class UnsupportedEntryPoint(val entryPoint: String) : UnsupportedReason
     data class InvalidArity(
         val methodName: String,
@@ -567,7 +580,9 @@ sealed interface RuleModifier {
  * Normalized rule descriptor for engine metadata.
  *
  * [ruleModifiers] keeps the trailing modifier run in source order; it never affects [supportStatus]
- * beyond requiring a well-formed run.
+ * beyond requiring a well-formed run. [priority] is the priority of the rule: [RulePriority.MEDIUM] unless a
+ * `priority(...)` call before the entry point names another constant, and `null` when the argument of that call is no
+ * `Priority` constant; it never affects [supportStatus].
  */
 data class RuleDescriptor(
     val subject: SubjectKind,
@@ -579,6 +594,7 @@ data class RuleDescriptor(
     val supportStatus: SupportStatus,
     val polarity: RulePolarity = RulePolarity.POSITIVE,
     val ruleModifiers: List<RuleModifier> = emptyList(),
+    val priority: RulePriority? = RulePriority.MEDIUM,
 )
 
 /**

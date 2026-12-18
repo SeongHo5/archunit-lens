@@ -73,6 +73,42 @@ class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {
         sources.forEach(::assertMetadataOnly)
     }
 
+    /** After ArchUnit's own `priority(...)`, the entry point resolves to the method of the `Creator` that it returns. */
+    fun testPriorityPrefixResolvesToArchUnitAndItsCreator() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val sources = sources("Priority")
+        assertEquals(listOf("qualified", "imported", "fully_qualified"), sources.map { it.ruleName })
+        sources.forEach { source ->
+            val calls = RawCallExtractor.callsWithSource(source.initializer).map { it.second }
+            assertTrue(RawCallExtractor.isArchUnitEntryPoint(calls[0]))
+            assertFalse(RawCallExtractor.isArchUnitCreatorEntryPoint(calls[0]))
+            assertTrue(RawCallExtractor.isArchUnitCreatorEntryPoint(calls[1]))
+            assertFalse(RawCallExtractor.isArchUnitEntryPoint(calls[1]))
+            assertTrue(source.ruleName, ArchRuleParser.discover(source)?.liveRule is ClassConventionRule)
+        }
+        assertEquals(
+            listOf(RulePriority.HIGH, RulePriority.LOW, RulePriority.MEDIUM),
+            sources.map { ArchRuleParser.discover(it)?.descriptor?.priority },
+        )
+    }
+
+    /**
+     * A project helper named like an entry point stays metadata-only (#84), including the prefix `priority(...)`, and a
+     * `Creator` held in a field begins no chain that ArchUnit Lens reads: its entry point has no ArchUnit root before it.
+     */
+    fun testPriorityHelperCreatorFieldAndNewEntryPointHelpersRemainMetadataOnly() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        val sources = sources("PriorityHelpers")
+        assertEquals(8, sources.size)
+        sources.forEach(::assertMetadataOnly)
+        val creatorField = sources.single { it.ruleName == "creator_field" }
+        assertEquals("classes", RawCallExtractor.callsWithSource(creatorField.initializer).first().first.name)
+    }
+
+    fun testUnresolvedPriorityPrefixRemainsMetadataOnly() {
+        assertMetadataOnly(sources("Priority").first())
+    }
+
     private fun sources(fixture: String): List<ArchRuleSource> {
         val file = myFixture.configureByText(
             "ArchitectureRules.java",

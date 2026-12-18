@@ -499,6 +499,115 @@ internal val MEMBER_CONDITION_LEAVES: List<DslLeaf<*, MemberConditionExpr>> = ds
     leaf("haveRawReturnType", RESOLVED_CLASS, ANY_POLARITY, METHODS) { MemberConditionExpr.HaveRawReturnType(it) }
 }
 
+/** The parser path that evaluates the rules of a [SubjectEntryPoint]. */
+internal enum class EntryPointPath {
+    /** The class rule paths: a code access rule, a package dependency ban, or a class convention. */
+    CLASS_RULE,
+
+    /** The member convention path, for the [SubjectEntryPoint.memberSubject] of the entry point. */
+    MEMBER_RULE,
+
+    /** No path: a rule of the entry point keeps its subject and polarity as metadata and is never evaluated. */
+    METADATA_ONLY,
+}
+
+/** The argument of an entry point, as `ArchRuleDefinition` declares it. */
+internal enum class EntryPointArgument {
+    NONE,
+
+    /** A `Class` or the name of a class. */
+    CLASS,
+
+    /** A `ClassesTransformer`. */
+    CLASSES_TRANSFORMER,
+
+    /** A `Priority` constant. */
+    PRIORITY,
+}
+
+/**
+ * One row of the entry point table: a public static method [name] of ArchUnit's `ArchRuleDefinition`, the [argument]
+ * it takes, and whether `ArchRuleDefinition.Creator`, the object that `priority(...)` returns, declares a method of the
+ * same name ([onCreator]).
+ */
+internal sealed class DslEntryPoint(
+    val name: String,
+    val argument: EntryPointArgument,
+    val onCreator: Boolean,
+)
+
+/**
+ * An entry point that begins a rule: the [subject] its rules select, their [polarity], and the [path] that evaluates
+ * them. `priority(...)` before it changes none of them.
+ */
+internal class SubjectEntryPoint(
+    name: String,
+    val subject: SubjectKind,
+    val polarity: RulePolarity,
+    val path: EntryPointPath,
+    argument: EntryPointArgument = EntryPointArgument.NONE,
+    onCreator: Boolean = true,
+) : DslEntryPoint(name, argument, onCreator) {
+    init {
+        require(path != EntryPointPath.MEMBER_RULE || memberSubject != null) { "$name has no member subject for the member rule path" }
+    }
+
+    /** The member subject of a member rule of this entry point; `null` for a subject that no member rule has. */
+    val memberSubject: MemberSubjectKind?
+        get() = when (subject) {
+            SubjectKind.Fields -> MemberSubjectKind.Fields
+            SubjectKind.Methods -> MemberSubjectKind.Methods
+            SubjectKind.Constructors -> MemberSubjectKind.Constructors
+            else -> null
+        }
+}
+
+/**
+ * `priority(...)`, which begins no rule itself: the `Creator` it returns continues with one of its own entry points,
+ * whose row decides the subject, the polarity, and the path of the rule. The priority never changes the verdict.
+ */
+internal class PrefixEntryPoint(
+    name: String,
+    argument: EntryPointArgument,
+) : DslEntryPoint(name, argument, onCreator = false)
+
+/**
+ * The entry points of ArchUnit's `ArchRuleDefinition`, one row per public static method name, in the order of its
+ * source. The parser derives from the rows the names it recognizes as the root of a rule chain, the entry point
+ * ownership check, the subject and polarity of every rule, and the path that evaluates it.
+ */
+internal val ARCHUNIT_ENTRY_POINTS: List<DslEntryPoint> = listOf(
+    SubjectEntryPoint(
+        "all",
+        SubjectKind.CustomTransformer("all"),
+        RulePolarity.POSITIVE,
+        EntryPointPath.METADATA_ONLY,
+        EntryPointArgument.CLASSES_TRANSFORMER,
+    ),
+    SubjectEntryPoint(
+        "no",
+        SubjectKind.CustomTransformer("no"),
+        RulePolarity.NEGATIVE,
+        EntryPointPath.METADATA_ONLY,
+        EntryPointArgument.CLASSES_TRANSFORMER,
+    ),
+    PrefixEntryPoint("priority", EntryPointArgument.PRIORITY),
+    SubjectEntryPoint("classes", SubjectKind.Classes, RulePolarity.POSITIVE, EntryPointPath.CLASS_RULE),
+    SubjectEntryPoint("noClasses", SubjectKind.Classes, RulePolarity.NEGATIVE, EntryPointPath.CLASS_RULE),
+    SubjectEntryPoint("theClass", SubjectKind.SingleClass, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY, EntryPointArgument.CLASS),
+    SubjectEntryPoint("noClass", SubjectKind.SingleClass, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY, EntryPointArgument.CLASS),
+    SubjectEntryPoint("members", SubjectKind.Members, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY),
+    SubjectEntryPoint("noMembers", SubjectKind.Members, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY),
+    SubjectEntryPoint("fields", SubjectKind.Fields, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY),
+    SubjectEntryPoint("noFields", SubjectKind.Fields, RulePolarity.NEGATIVE, EntryPointPath.MEMBER_RULE),
+    SubjectEntryPoint("codeUnits", SubjectKind.CodeUnits, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY),
+    SubjectEntryPoint("noCodeUnits", SubjectKind.CodeUnits, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY),
+    SubjectEntryPoint("constructors", SubjectKind.Constructors, RulePolarity.POSITIVE, EntryPointPath.MEMBER_RULE),
+    SubjectEntryPoint("noConstructors", SubjectKind.Constructors, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY),
+    SubjectEntryPoint("methods", SubjectKind.Methods, RulePolarity.POSITIVE, EntryPointPath.MEMBER_RULE),
+    SubjectEntryPoint("noMethods", SubjectKind.Methods, RulePolarity.NEGATIVE, EntryPointPath.MEMBER_RULE),
+)
+
 /** Every specification table; the parser derives its name checks over all of them. */
 internal val DSL_LEAF_TABLES: List<List<DslLeaf<*, *>>> = listOf(
     CLASS_PREDICATE_LEAVES,

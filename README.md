@@ -46,7 +46,7 @@ static final ArchRule mapperAnnotationMustBeExclusive =
 
 ArchUnit Lens supports only statically provable Java rule-field patterns. Unsupported or ambiguous DSL chains are retained as Rule Overview metadata when possible and never produce live warnings. The canonical support reference is [`docs/rule-support-matrix.md`](docs/rule-support-matrix.md). Verdicts that are known to differ from ArchUnit are listed in [Known differences from ArchUnit](docs/rule-support-matrix.md#known-differences-from-archunit).
 
-Live rules require a uniquely resolved static entry-point declaration owned by `com.tngtech.archunit.lang.syntax.ArchRuleDefinition`. Qualified calls and explicit or wildcard static imports are supported when resolution proves that owner. Same-name project helpers and unresolved or ambiguous roots stay metadata-only; helper bodies are never interpreted.
+Live rules require a uniquely resolved static entry-point declaration owned by `com.tngtech.archunit.lang.syntax.ArchRuleDefinition`. Qualified calls and explicit or wildcard static imports are supported when resolution proves that owner. A `priority(...)` call before the entry point, such as `priority(Priority.HIGH).classes()`, keeps the verdict of the rule without it. Same-name project helpers (including a `priority(...)` helper), unresolved or ambiguous roots, and a `Creator` held in a field stay metadata-only; helper bodies are never interpreted.
 
 The initial live-warning subset includes:
 

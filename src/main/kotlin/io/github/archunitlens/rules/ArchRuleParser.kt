@@ -1,26 +1,34 @@
 package io.github.archunitlens.rules
 
 import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiEnumConstant
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiLiteralExpression
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.PsiReferenceExpression
+import com.intellij.psi.util.PsiUtil
 import java.util.regex.PatternSyntaxException
 
-internal val ARCHUNIT_SUBJECT_ENTRY_POINTS = setOf(
-    "classes",
-    "noClasses",
-    "theClass",
-    "members",
-    "fields",
-    "noFields",
-    "codeUnits",
-    "constructors",
-    "methods",
-    "noMethods",
-)
+/** The rows of [ARCHUNIT_ENTRY_POINTS] by name. */
+internal val ARCHUNIT_ENTRY_POINTS_BY_NAME: Map<String, DslEntryPoint> = ARCHUNIT_ENTRY_POINTS.associateBy { it.name }
+
+/** Every entry point of `ArchRuleDefinition`: a call of one of these names that begins a chain must be ArchUnit's own. */
+internal val ARCHUNIT_ENTRY_POINT_NAMES: Set<String> = ARCHUNIT_ENTRY_POINTS_BY_NAME.keys
+
+/** The entry points that begin a rule of a subject: every one but the prefix `priority(...)`. */
+internal val ARCHUNIT_SUBJECT_ENTRY_POINTS: Set<String> = ARCHUNIT_ENTRY_POINTS.filterIsInstance<SubjectEntryPoint>().mapTo(LinkedHashSet()) { it.name }
+
+/**
+ * The number of calls before the entry point of a rule chain whose call names are [names]: 1 when it begins with the
+ * prefix `priority(...)` and continues with an entry point of the `Creator` that the prefix returns, otherwise 0.
+ */
+internal fun entryPointPrefixSize(names: List<String>): Int {
+    val beginsWithPrefix = ARCHUNIT_ENTRY_POINTS_BY_NAME[names.firstOrNull()] is PrefixEntryPoint
+    return if (beginsWithPrefix && ARCHUNIT_ENTRY_POINTS_BY_NAME[names.getOrNull(1)]?.onCreator == true) 1 else 0
+}
 
 /**
  * Conditions that make a `classes()` or `noClasses()` chain a code access rule, including the `...Where` forms, which
@@ -37,6 +45,9 @@ private val RULE_MODIFIER_NAMES = setOf(
 
 /** The package of every ArchUnit class, which tells an unsupported ArchUnit method from an unknown one. */
 private const val ARCHUNIT_PACKAGE_PREFIX = "com.tngtech.archunit."
+
+/** ArchUnit's enum of the priorities that `priority(...)` takes. */
+private const val ARCHUNIT_PRIORITY = "com.tngtech.archunit.lang.Priority"
 
 private val PRIMITIVE_TYPE_NAMES = setOf(
     "boolean",
@@ -138,21 +149,21 @@ object ArchRuleParser {
             chain: RuleChain,
         ): DiscoveredArchRule {
             val calls = chain.calls
-            val callsWithSource = chain.callsWithSource
-            if (calls.first().name in ARCHUNIT_SUBJECT_ENTRY_POINTS &&
-                !RawCallExtractor.isArchUnitEntryPoint(callsWithSource.first().second)
-            ) {
-                return DiscoveredArchRule(
-                    id = source.id,
-                    descriptor = unsupportedDescriptor(
-                        source,
-                        chain,
-                        calls.take(1).validateStaticArguments() ?: UnsupportedReason.UnsupportedEntryPoint(calls.first().name),
-                    ),
-                    liveRule = null,
-                )
+            if (calls.first().name in ARCHUNIT_ENTRY_POINT_NAMES) {
+                chain.foreignEntryPointCall()?.let { index ->
+                    val call = calls[index]
+                    return DiscoveredArchRule(
+                        id = source.id,
+                        descriptor = unsupportedDescriptor(
+                            source,
+                            chain,
+                            listOf(call).validateStaticArguments() ?: UnsupportedReason.UnsupportedEntryPoint(call.name),
+                        ),
+                        liveRule = null,
+                    )
+                }
             }
-            if (calls.first().name in ARCHUNIT_SUBJECT_ENTRY_POINTS) {
+            if (calls.first().name in ARCHUNIT_ENTRY_POINT_NAMES) {
                 chain.modifierFailure?.let { reason ->
                     return DiscoveredArchRule(
                         id = source.id,
@@ -161,7 +172,7 @@ object ArchRuleParser {
                     )
                 }
             }
-            calls.helperBackedCustomCondition()?.let { helper ->
+            chain.ruleCalls.helperBackedCustomCondition()?.let { helper ->
                 return DiscoveredArchRule(
                     id = source.id,
                     descriptor = unsupportedDescriptor(
@@ -174,12 +185,12 @@ object ArchRuleParser {
                 )
             }
 
-            return when (val decision = parseConvention(source, ChainCalls(callsWithSource))) {
+            return when (val decision = parseConvention(source, ChainCalls(chain.callsWithSource.drop(chain.prefixSize), chain.prefixSize))) {
                 is RuleParseDecision.Matched -> {
                     val rule = decision.rule.withModifiers(chain.reason, chain.describedAs)
                     DiscoveredArchRule(
                         id = source.id,
-                        descriptor = rule.toDescriptor().copy(ruleModifiers = chain.modifiers),
+                        descriptor = rule.toDescriptor().copy(ruleModifiers = chain.modifiers, priority = chain.priority),
                         liveRule = rule,
                     )
                 }
@@ -203,6 +214,33 @@ object ArchRuleParser {
         val modifierFailure: UnsupportedReason?,
     ) {
         val calls: List<RawCall> = callsWithSource.map { it.first }
+
+        /** The number of calls before the entry point: 1 after a `priority(...)` prefix ([entryPointPrefixSize]). */
+        val prefixSize: Int = entryPointPrefixSize(calls.map { it.name })
+
+        /** The [calls] from the entry point on, without the `priority(...)` prefix, which never changes the verdict. */
+        val ruleCalls: List<RawCall> = calls.drop(prefixSize)
+
+        /**
+         * The priority that ArchUnit reports the rule with: [RulePriority.MEDIUM] without a `priority(...)` prefix, the
+         * constant the prefix names, or `null` when its argument names no `Priority` constant.
+         */
+        val priority: RulePriority? = if (prefixSize == 0) RulePriority.MEDIUM else callsWithSource.first().second.priorityArgument()
+
+        /**
+         * The index of the call that keeps the entry point of the chain from being ArchUnit's own, or `null` when it is.
+         * The first call must resolve to the static method of its name of `ArchRuleDefinition`; after the prefix
+         * `priority(...)`, the next call must resolve to the method of its name of the `ArchRuleDefinition.Creator` that
+         * the prefix returns, and is the call named when it does not, as it is without the prefix. The prefix alone
+         * begins no rule.
+         */
+        fun foreignEntryPointCall(): Int? = when {
+            !RawCallExtractor.isArchUnitEntryPoint(callsWithSource.first().second) -> 0
+            ARCHUNIT_ENTRY_POINTS_BY_NAME[calls.first().name] !is PrefixEntryPoint -> null
+            prefixSize == 0 -> 0
+            RawCallExtractor.isArchUnitCreatorEntryPoint(callsWithSource[1].second) -> null
+            else -> 1
+        }
 
         /**
          * Reason that ends ArchUnit's final rule text. `because(r)` appends `", because " + r` to the
@@ -267,6 +305,14 @@ object ArchRuleParser {
         .constantEvaluationHelper
         .computeConstantExpression(this) as? String
 
+    /** The constant of ArchUnit's `Priority` that the only argument of this call refers to, or `null` for any other argument. */
+    private fun PsiMethodCallExpression.priorityArgument(): RulePriority? {
+        val argument = PsiUtil.skipParenthesizedExprDown(argumentList.expressions.singleOrNull()) as? PsiReferenceExpression ?: return null
+        val constant = argument.resolve() as? PsiEnumConstant ?: return null
+        if (constant.containingClass?.qualifiedName != ARCHUNIT_PRIORITY) return null
+        return RulePriority.entries.firstOrNull { it.name == constant.name }
+    }
+
     private fun LiveArchRule.withModifiers(
         reason: String?,
         describedAs: RuleModifier.As?,
@@ -275,6 +321,7 @@ object ArchRuleParser {
         is MemberConventionRule -> copy(reason = reason, describedAs = describedAs)
     }
 
+    /** The helper call that is the only argument of the single `should(...)` of a rule; [this] begins at the entry point. */
     private fun List<RawCall>.helperBackedCustomCondition(): RawArgument.NestedCall? {
         if (firstOrNull()?.name !in ARCHUNIT_SUBJECT_ENTRY_POINTS) return null
         val shouldIndex = indexOfFirst { it.name == "should" }
@@ -304,8 +351,8 @@ object ArchRuleParser {
     }
 
     /**
-     * [chain] must already exclude the trailing rule modifier run; a matched rule carries no reason until [discover]
-     * attaches it.
+     * [chain] must already exclude the `priority(...)` prefix and the trailing rule modifier run; a matched rule carries
+     * no reason until [discover] attaches it. The row of the entry point decides the path, the subject, and the polarity.
      */
     private fun parseConvention(
         source: ArchRuleSource,
@@ -314,19 +361,20 @@ object ArchRuleParser {
         val calls = chain.calls
         // A package dependency ban decides its shape by its call names alone, whatever its arguments are.
         if (calls.hasPackageDependencyBanShape()) return parseDependencyConvention(source, calls)
-        val entryPoint = calls.first().name
-        // A code access condition decides the shape of a class rule, whatever its other calls are.
-        if ((entryPoint == "classes" || entryPoint == "noClasses") && calls.hasCodeAccessCondition()) {
-            return parseCodeAccessConvention(source, chain)
-        }
-        return when (entryPoint) {
-            "classes" -> parseClassConvention(source, chain, RulePolarity.POSITIVE)
-            // Of the other noClasses() conditions, only a single class condition row that takes a negative rule is
-            // evaluated as a class convention; classCondition rejects any other.
-            "noClasses" -> parseClassConvention(source, chain, RulePolarity.NEGATIVE)
-            "noFields", "methods", "noMethods", "constructors" -> parseMemberConvention(source, chain)
-            // fields(), members(), codeUnits(), theClass(...), or a first call that is no ArchUnit entry point.
-            else -> RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedEntryPoint(entryPoint))
+        val entryPoint = ARCHUNIT_ENTRY_POINTS_BY_NAME[calls.first().name] as? SubjectEntryPoint
+        return when (entryPoint?.path) {
+            EntryPointPath.CLASS_RULE -> if (calls.hasCodeAccessCondition()) {
+                // A code access condition decides the shape of a class rule, whatever its other calls are.
+                parseCodeAccessConvention(source, chain, entryPoint.polarity)
+            } else {
+                // Of the conditions of a negative rule, only a single class condition row that takes a negative rule is
+                // evaluated as a class convention; classCondition rejects any other.
+                parseClassConvention(source, chain, entryPoint.polarity)
+            }
+            EntryPointPath.MEMBER_RULE -> parseMemberConvention(source, chain, entryPoint)
+            // An entry point whose rules are not evaluated, such as fields() or theClass(...), or a first call that is no
+            // ArchUnit entry point.
+            EntryPointPath.METADATA_ONLY, null -> RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedEntryPoint(calls.first().name))
         }
     }
 
@@ -390,6 +438,7 @@ object ArchRuleParser {
     private fun parseCodeAccessConvention(
         source: ArchRuleSource,
         chain: ChainCalls,
+        polarity: RulePolarity,
     ): RuleParseDecision {
         val calls = chain.calls
         // A code access condition follows a should() call, so the selector is never the whole chain.
@@ -399,7 +448,6 @@ object ArchRuleParser {
         // The selector takes the arguments of the convention path, such as a constant array of package identifiers.
         (selectorCalls.validateStaticClassArguments(factResolver) ?: calls.drop(selectorCalls.size).validateStaticArguments())
             ?.let { return RuleParseDecision.Unsupported(it) }
-        val polarity = if (calls.first().name == "noClasses") RulePolarity.NEGATIVE else RulePolarity.POSITIVE
         val predicate = selectorCalls.withIndexes().classPredicate(chain, source.initializer, factResolver, polarity)
             .valueOr { return it.decision() }
         val condition = chain.codeAccessCondition(shouldIndex, source.initializer, polarity).valueOr { return it.decision() }
@@ -452,27 +500,20 @@ object ArchRuleParser {
     }
 
     /**
-     * A `noFields()`, `methods()`, `noMethods()`, or `constructors()` rule: the selector before the first `should()` by
-     * [memberPredicate], then the condition after it by [memberCondition], with the first call that blocks either as
-     * the reason, as in [parseClassConvention].
+     * A rule of an [EntryPointPath.MEMBER_RULE] entry point, of its member subject and polarity: the selector before the
+     * first `should()` by [memberPredicate], then the condition after it by [memberCondition], with the first call that
+     * blocks either as the reason, as in [parseClassConvention].
      */
     private fun parseMemberConvention(
         source: ArchRuleSource,
         chain: ChainCalls,
+        entryPoint: SubjectEntryPoint,
     ): RuleParseDecision {
         val calls = chain.calls
         calls.validateStaticArguments()?.let { return RuleParseDecision.Unsupported(it) }
-        val entryPoint = calls.first().name
-        val subject = when (entryPoint) {
-            "noFields" -> MemberSubjectKind.Fields
-            "methods", "noMethods" -> MemberSubjectKind.Methods
-            "constructors" -> MemberSubjectKind.Constructors
-            else -> return RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedEntryPoint(entryPoint))
-        }
-        val polarity = when (entryPoint) {
-            "noFields", "noMethods" -> RulePolarity.NEGATIVE
-            else -> RulePolarity.POSITIVE
-        }
+        // The row of an entry point of the member rule path names its member subject.
+        val subject = checkNotNull(entryPoint.memberSubject)
+        val polarity = entryPoint.polarity
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
         val predicate = calls.take(if (shouldIndex < 0) calls.size else shouldIndex)
             .withIndexes()
@@ -499,12 +540,14 @@ object ArchRuleParser {
     private fun DslRead.Rejected.decision(): RuleParseDecision = RuleParseDecision.Unsupported(reason)
 
     /**
-     * The calls of a rule chain without its trailing rule modifier run, with their PSI, to name the call that blocks
-     * evaluation. The PSI half is parser-only and must not be retained; it is read only when a call has no row anywhere,
-     * to tell an ArchUnit method from an unknown one.
+     * The calls of a rule chain from its entry point on, without the `priority(...)` prefix and the trailing rule
+     * modifier run, with their PSI, to name the call that blocks evaluation. The PSI half is parser-only and must not be
+     * retained; it is read only when a call has no row anywhere, to tell an ArchUnit method from an unknown one.
      */
     private class ChainCalls(
         val callsWithSource: List<Pair<RawCall, PsiMethodCallExpression>>,
+        /** The number of prefix calls before [callsWithSource], which the index of a reason counts as the source does. */
+        private val prefixSize: Int,
     ) {
         val calls: List<RawCall> = callsWithSource.map { it.first }
 
@@ -512,7 +555,7 @@ object ArchRuleParser {
         fun blocked(
             index: Int,
             kind: UnsupportedCallKind,
-        ): DslRead.Rejected = DslRead.Rejected(UnsupportedReason.UnsupportedCall(calls[index].name, index, kind))
+        ): DslRead.Rejected = DslRead.Rejected(UnsupportedReason.UnsupportedCall(calls[index].name, prefixSize + index, kind))
 
         /**
          * The call at [index], where no row or grammar call of its name is taken: the parser takes the name at another
@@ -820,14 +863,14 @@ object ArchRuleParser {
     internal val MEMBER_CONDITION_LEAF_NAMES: Set<String> = MEMBER_CONDITIONS_BY_NAME.keys
 
     /**
-     * The argument check of every name the parser validates: the grammar calls, then the check of every row. Checks run
-     * by name over the whole chain, so rows of one name at different positions, such as `beAnnotatedWith`, share theirs.
+     * The argument check of every name the parser validates: the entry points without an argument, the grammar calls,
+     * then the check of every row. Checks run by name over the whole chain, so rows of one name at different positions,
+     * such as `beAnnotatedWith`, share theirs.
      */
     private val ARGUMENT_EXPECTATIONS: Map<String, ArgumentExpectation> = buildMap {
-        listOf(
-            "classes", "noClasses", "fields", "noFields", "methods", "noMethods", "constructors",
-            "that", "should", "andShould", "orShould", "dependOnClassesThat", "and", "or", "areDeclaredInClassesThat",
-        ).forEach { put(it, ArgumentExpectation.None) }
+        ARCHUNIT_ENTRY_POINTS.filter { it.argument == EntryPointArgument.NONE }.forEach { put(it.name, ArgumentExpectation.None) }
+        listOf("that", "should", "andShould", "orShould", "dependOnClassesThat", "and", "or", "areDeclaredInClassesThat")
+            .forEach { put(it, ArgumentExpectation.None) }
         DSL_LEAF_TABLES.flatten().forEach { row -> row.arguments.check.expectation()?.let { put(row.name, it) } }
     }
 
@@ -853,7 +896,7 @@ object ArchRuleParser {
      * Every method name that the parser takes at some position: the entry points, the grammar calls, the rows of every
      * table, and the rule modifiers. A call of another name blocks a rule wherever it is.
      */
-    private val EVALUATED_METHOD_NAMES: Set<String> = ARCHUNIT_SUBJECT_ENTRY_POINTS + ARGUMENT_EXPECTATIONS.keys + RULE_MODIFIER_NAMES
+    private val EVALUATED_METHOD_NAMES: Set<String> = ARCHUNIT_ENTRY_POINT_NAMES + ARGUMENT_EXPECTATIONS.keys + RULE_MODIFIER_NAMES
 
     /** DSL methods whose argument names a type, which the parser may look up as a qualified class name. */
     internal val TYPE_NAME_ARGUMENT_NAMES: Set<String> = ARGUMENT_EXPECTATIONS.filterValues { it == ArgumentExpectation.Annotation }.keys
@@ -1288,29 +1331,31 @@ object ArchRuleParser {
         chain: RuleChain,
         reason: UnsupportedReason,
         condition: ConditionExpr = ConditionExpr.Leaf(
-            chain.calls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
+            chain.ruleCalls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
         ),
     ): RuleDescriptor = unsupportedDescriptor(source, source.initializer, chain, reason, condition)
 
+    /** The subject, polarity, predicate, and condition come from the calls after a `priority(...)` prefix. */
     private fun unsupportedDescriptor(
         source: ArchTestSource,
         initializer: PsiExpression,
         chain: RuleChain,
         reason: UnsupportedReason,
         condition: ConditionExpr = ConditionExpr.Leaf(
-            chain.calls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
+            chain.ruleCalls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
         ),
     ): RuleDescriptor = RuleDescriptor(
-        subject = chain.calls.subjectKind(),
+        subject = chain.ruleCalls.subjectKind(),
         sourcePointer = source.memberPointer,
         scope = source.analyzeScope,
-        predicate = chain.calls.predicateExpr(initializer)
-            ?: PredicateExpr.Leaf(chain.calls.takeUntilShould().joinToString(".") { it.name }.ifBlank { "unknown" }),
+        predicate = chain.ruleCalls.predicateExpr(initializer)
+            ?: PredicateExpr.Leaf(chain.ruleCalls.takeUntilShould().joinToString(".") { it.name }.ifBlank { "unknown" }),
         condition = condition,
         reason = chain.reason,
         supportStatus = SupportStatus.Unsupported(reason),
-        polarity = chain.calls.rootPolarity(),
+        polarity = chain.ruleCalls.rootPolarity(),
         ruleModifiers = chain.modifiers,
+        priority = chain.priority,
     )
 
     /** The descriptor of a live rule; a member rule keeps its predicate and condition as their [dslText]. */
@@ -1341,22 +1386,13 @@ object ArchRuleParser {
         )
     }
 
-    private fun List<RawCall>.rootPolarity(): RulePolarity = if (firstOrNull()?.name in setOf("noClasses", "noFields", "noMethods")) {
-        RulePolarity.NEGATIVE
-    } else {
-        RulePolarity.POSITIVE
-    }
+    /** The row of the entry point that begins [this] calls, or `null` when they begin with another call. */
+    private fun List<RawCall>.subjectEntryPoint(): SubjectEntryPoint? = ARCHUNIT_ENTRY_POINTS_BY_NAME[firstOrNull()?.name] as? SubjectEntryPoint
 
-    private fun List<RawCall>.subjectKind(): SubjectKind = when (firstOrNull()?.name) {
-        "classes", "noClasses" -> SubjectKind.Classes
-        "theClass" -> SubjectKind.SingleClass
-        "members" -> SubjectKind.Members
-        "fields", "noFields" -> SubjectKind.Fields
-        "codeUnits" -> SubjectKind.CodeUnits
-        "constructors" -> SubjectKind.Constructors
-        "methods", "noMethods" -> SubjectKind.Methods
-        else -> SubjectKind.CustomTransformer(firstOrNull()?.name)
-    }
+    /** The polarity of the row of the entry point; positive for a chain that begins with another call. */
+    private fun List<RawCall>.rootPolarity(): RulePolarity = subjectEntryPoint()?.polarity ?: RulePolarity.POSITIVE
+
+    private fun List<RawCall>.subjectKind(): SubjectKind = subjectEntryPoint()?.subject ?: SubjectKind.CustomTransformer(firstOrNull()?.name)
 
     private fun List<RawCall>.takeUntilShould(): List<RawCall> {
         val shouldIndex = indexOfFirst { it.name == "should" }

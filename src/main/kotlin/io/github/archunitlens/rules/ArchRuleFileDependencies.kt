@@ -338,14 +338,15 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
     }
 
     /**
-     * The parser resolves only the root call among the DSL method names, but any value in the chain can be
+     * The parser resolves only the root call among the DSL method names, and after a `priority(...)` root the call that
+     * follows it, whose owner is the return type of the root and therefore follows from it. Any value in the chain can be
      * resolved or constant-folded (String arguments, package-list fields, `JavaModifier` constants, `because(...)`
      * reasons), so every non-call reference is tracked, including those nested in concatenations. A String argument
      * that names a type is looked up by its literal or constant value, so the class that value names is tracked too.
      */
     private fun trackInitializer(initializer: PsiExpression) {
         RawCallExtractor.callsWithSource(initializer).firstOrNull()?.second
-            ?.takeIf { it.methodExpression.referenceName in ARCHUNIT_SUBJECT_ENTRY_POINTS }
+            ?.takeIf { it.methodExpression.referenceName in ARCHUNIT_ENTRY_POINT_NAMES }
             ?.let { trackMethodReference(it.methodExpression) }
         initializer.selfAndDescendants<PsiClassObjectAccessExpression>().forEach(::trackClassLiteral)
         initializer.selfAndDescendants<PsiReferenceExpression>()
