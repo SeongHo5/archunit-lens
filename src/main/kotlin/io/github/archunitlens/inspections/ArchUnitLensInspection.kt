@@ -49,6 +49,7 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionEvidence
 import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.DependencyKind
 import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
@@ -77,12 +78,15 @@ import io.github.archunitlens.rules.evaluator.MetaAnnotationFacts
 import io.github.archunitlens.rules.evaluator.PackageInfoFacts
 import io.github.archunitlens.rules.evaluator.ResolvedConstructorCall
 import io.github.archunitlens.rules.evaluator.codeOrigin
+import io.github.archunitlens.rules.evaluator.countsTypeReferences
+import io.github.archunitlens.rules.evaluator.isCountedBy
 import io.github.archunitlens.rules.evaluator.matches
 import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.rules.jvmBinaryName
 import io.github.archunitlens.rules.leaves
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
 import io.github.archunitlens.settings.archUnitLensSettingsFor
+import java.util.EnumSet
 import java.util.IdentityHashMap
 
 /**
@@ -213,10 +217,13 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         }
         val reporter = ViolationReporter(holder)
         // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
-        val catchCountingRules = dependencyRules.filterTo(HashSet()) { fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it) }
+        val catchCountingRules = dependencyRules.filterTo(HashSet()) {
+            it.countsTypeReferences && fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it)
+        }
         val dependencies = dependencyRules.takeIf { it.isNotEmpty() }?.let { rules ->
             val dependencyReporter = DependencyReporter(reporter, rules, removedCode, catchCountingRules, hierarchySession, ::dependencySelection, ::importsOf, withheld)
-            DependencyEvidenceCollector(dependencyReporter::report, removedCode::isRemoved)
+            // Without a rule that counts types, such as with access rules only, no declaration is read for dependencies.
+            DependencyEvidenceCollector(dependencyReporter::report, removedCode::isRemoved, typeReferences = rules.any { it.countsTypeReferences })
         }
         // Without a rule whose ArchUnit reads catch clauses, as with ArchUnit 1.4, no catch clause is read or resolved.
         val catchDependencies = dependencies?.takeIf { catchCountingRules.isNotEmpty() }
@@ -574,7 +581,9 @@ class ArchUnitLensInspection : LocalInspectionTool() {
  * Reports each dependency on every rule whose [ConditionExpr.Dependency] leaf counts its target and whose selector
  * selects the class whose class file holds it ([selection]), at most once per element and rule, through [reporter], so
  * rules that report the same dependency on one element share a warning. The [rules] have [ConditionEvidence.DEPENDENCY].
- * All rules share one collection, so each element is resolved once however many rules apply.
+ * All rules share one collection, so each element is resolved once however many rules apply. The kind of a leaf decides
+ * which evidence it counts ([isCountedBy]): an access rule counts only access targets, an access of a class to itself
+ * included, and a dependency rule every dependency except such an access.
  *
  * A target leaf that the package decides ([ClassSubjectEvaluator.packageValue]) reads only the package of the target.
  * Any other is evaluated on the class that the dependency resolved, or else on the class of its name in the resolve
@@ -598,15 +607,19 @@ private class DependencyReporter(
     private val withheld: WithheldVerdictCollector?,
 ) {
     private val conditions = rules.mapNotNull { rule -> (rule.condition as? ConditionExpr.Dependency)?.let { rule to it } }
+    private val kinds = conditions.mapTo(EnumSet.noneOf(DependencyKind::class.java)) { (_, condition) -> condition.kind }
 
     /** The rules that count each target, each with why it counts, or with `null` when the target leaf is undecided. */
-    private val matchesByTarget = HashMap<DependencyTarget, List<Pair<ClassConventionRule, DependencyTargetMatch?>>>()
+    private val matchesByTarget = HashMap<DependencyTarget, List<TargetMatch>>()
     private val reported = HashSet<Pair<PsiElement, ClassConventionRule>>()
 
     fun report(evidence: DependencyEvidence) {
+        // Evidence that no rule counts, such as an access of a class to itself for dependency rules, looks up no target.
+        if (kinds.none(evidence::isCountedBy)) return
         val matches = matchesByTarget.getOrPut(evidence.target) { targetMatches(evidence.target, evidence.anchor) }
         if (matches.isEmpty() || removedCode.isRemoved(evidence.anchor)) return
-        matches.forEach { (rule, match) ->
+        matches.forEach { (rule, kind, match) ->
+            if (!evidence.isCountedBy(kind)) return@forEach
             if (evidence.category == DependencyCategory.CATCH_CLAUSE && rule !in catchCountingRules) return@forEach
             val selected = selection(rule, evidence.origin)
             if (selected == false) return@forEach
@@ -625,7 +638,7 @@ private class DependencyReporter(
     private fun targetMatches(
         target: DependencyTarget,
         context: PsiElement,
-    ): List<Pair<ClassConventionRule, DependencyTargetMatch?>> {
+    ): List<TargetMatch> {
         val arrayType = target.name?.takeIf { it.endsWith("[]") }
         val targetClass by lazy(LazyThreadSafetyMode.NONE) {
             target.declaration ?: target.name?.takeUnless { arrayType != null }?.let { session.target(context, it) }
@@ -645,11 +658,22 @@ private class DependencyReporter(
         return conditions.mapNotNull { (rule, condition) ->
             val counts = ClassSubjectEvaluator.packageValue(condition.target, target.packageName)
                 ?: classValue(rule, condition.target)
-                ?: return@mapNotNull rule to null
-            if (counts) rule to condition.target.matchOf(target.packageName) else null
+                ?: return@mapNotNull TargetMatch(rule, condition.kind, null)
+            if (counts) TargetMatch(rule, condition.kind, condition.target.matchOf(target.packageName)) else null
         }
     }
+
+    /** A [rule] whose target leaf selects a target, with the [kind] of its condition and why it counts, or `null` when undecided. */
+    private data class TargetMatch(
+        val rule: ClassConventionRule,
+        val kind: DependencyKind,
+        val match: DependencyTargetMatch?,
+    )
 }
+
+/** Whether the dependency condition of this rule counts types that code names, not only accesses. */
+private val ClassConventionRule.countsTypeReferences: Boolean
+    get() = (condition as? ConditionExpr.Dependency)?.kind?.countsTypeReferences == true
 
 /** Why this target leaf counts a class in [packageName] that it selects: the pattern that the package matches, or itself. */
 private fun PredicateExpr.matchOf(packageName: String): DependencyTargetMatch = (this as? PredicateExpr.ResideInPackages)

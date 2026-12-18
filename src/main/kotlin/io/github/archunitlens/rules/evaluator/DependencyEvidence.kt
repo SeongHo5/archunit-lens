@@ -2,6 +2,7 @@ package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElement
+import io.github.archunitlens.rules.DependencyKind
 
 /**
  * The kinds of dependency ArchUnit 1.4.1 `JavaClassDependencies` reads from a class file.
@@ -45,15 +46,39 @@ internal data class DependencyTarget(
 )
 
 /**
- * One dependency that ArchUnit 1.4.1 would read from the class file of [origin], found in source.
+ * One dependency or access that ArchUnit 1.4.1 would read from the class file of [origin], found in source.
  *
  * [origin] is the exact class whose class file holds the dependency, which can be a nested, local, or anonymous class;
  * it is `null` for the `package-info` class of an annotated package declaration. [anchor] is the source element to
  * highlight. Evidence holds PSI and must not outlive the inspection pass that collected it.
+ *
+ * [isAccessTarget] is true when [target] is the target of an access (`JavaAccess.getTargetOwner()`): the owner that
+ * javac records for an access category. For an access to a member of an array, ArchUnit also reads a dependency on the
+ * element class and on the arrays of fewer dimensions, which are not the target of the access. [isSelf] is true when
+ * [target] is [origin] itself, which only an access target can be: ArchUnit reads no dependency of a class on itself,
+ * but counts its accesses to itself.
  */
 internal data class DependencyEvidence(
     val origin: PsiClass?,
     val target: DependencyTarget,
     val category: DependencyCategory,
     val anchor: PsiElement,
+    val isAccessTarget: Boolean = false,
+    val isSelf: Boolean = false,
 )
+
+/** Whether a dependency condition of [kind] counts this evidence. */
+internal fun DependencyEvidence.isCountedBy(kind: DependencyKind): Boolean = when (kind) {
+    DependencyKind.DEPEND_ON -> !isSelf
+    DependencyKind.ACCESS -> isAccessTarget
+}
+
+/**
+ * Whether a dependency condition of this kind counts evidence other than accesses: the types that declarations,
+ * annotations, `instanceof` checks, class literals, and `catch` clauses name.
+ */
+internal val DependencyKind.countsTypeReferences: Boolean
+    get() = when (this) {
+        DependencyKind.DEPEND_ON -> true
+        DependencyKind.ACCESS -> false
+    }

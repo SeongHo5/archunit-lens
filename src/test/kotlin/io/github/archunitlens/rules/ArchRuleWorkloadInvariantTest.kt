@@ -589,10 +589,12 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
+        // The call of helper() is an access of the class to itself, which a dependency rule does not count, so its
+        // target is not looked up (#167).
         fun adapterUsers(packageName: String) = myFixture.addFileToProject(
             "${packageName.replace('.', '/')}/Users.java",
             "package $packageName;\nimport com.example.targets.FooAdapter;\n" + (1..WORK_CLASSES).joinToString("\n") {
-                "class Work$it { void run() { FooAdapter.run(); new FooAdapter(); int value = FooAdapter.value; } }"
+                "class Work$it { void run() { FooAdapter.run(); new FooAdapter(); int value = FooAdapter.value; helper(); } void helper() {} }"
             },
         ) as PsiJavaFile
         val work = adapterUsers("com.example.work")
@@ -665,6 +667,59 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         assertEquals("a call, a construction, and a field read of the selected class", 3, counts.problems)
         assertSame("the selector decides every class", emptyList<Any>(), withheld.found)
         assertEquals(ResolutionCounts(0, 0, 0, 0, 0, 0), countInspectionResolutions(outOfScope))
+    }
+
+    /**
+     * Issue #167: an access rule counts no type that a declaration names, so a file in a package that only access rules
+     * apply to reads no class header, field type, method signature, or annotation for them, while the paths that hold
+     * accesses, the enhanced `for`, the resources, the `switch` selector, and the record pattern, are read. A dependency
+     * rule reads every path.
+     */
+    fun testAccessRuleReadsOnlyThePathsThatHoldAccesses() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        val targetPackage = "com.example.infra0x1.infra0x6.infra1x1"
+        myFixture.addFileToProject(
+            "${targetPackage.replace('.', '/')}/Dependency.java",
+            "package $targetPackage; public class Dependency { public static int value; public static void run() {} }",
+        )
+        addDeclarationDependencies(targetPackage)
+        myFixture.addFileToProject(
+            "com/example/rules/AccessRules.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class AccessRules {
+                    @ArchTest static final ArchRule accesses = noClasses().that().resideInAPackage("..access..").should()
+                            .accessClassesThat().resideInAPackage("..infra1x1..");
+                    @ArchTest static final ArchRule dependencies = noClasses().that().resideInAPackage("..depend..").should()
+                            .dependOnClassesThat().resideInAPackage("..infra1x1..");
+                }
+            """.trimIndent(),
+        )
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(1, service.rulesForPackage("com.example.access").count { it.asDependencyRule != null })
+        assertEquals(1, service.rulesForPackage("com.example.depend").count { it.asDependencyRule != null })
+        assertEquals(0, service.rulesForPackage("com.example.nothing").count { it.asDependencyRule != null })
+
+        val readsWithoutRule = countDependencyPathQueries(addDeclarationTarget("com.example.nothing"))
+        val accessTarget = addDeclarationTarget("com.example.access")
+        val readsOfAccessRule = countDependencyPathQueries(accessTarget)
+        val readsOfDependencyRule = countDependencyPathQueries(addDeclarationTarget("com.example.depend"))
+
+        val declarationPaths = listOf(DependencyPath.CLASS_HEADER, DependencyPath.FIELD, DependencyPath.METHOD_SIGNATURE, DependencyPath.ANNOTATIONS)
+        DependencyPath.entries.forEach { path ->
+            val reads = "$path: access rule $readsOfAccessRule, dependency rule $readsOfDependencyRule, without a rule $readsWithoutRule"
+            assertTrue(reads, readsOfDependencyRule.getValue(path) > readsWithoutRule.getValue(path))
+            if (path in declarationPaths) {
+                assertEquals(reads, readsWithoutRule.getValue(path), readsOfAccessRule.getValue(path))
+            } else {
+                assertTrue(reads, readsOfAccessRule.getValue(path) > readsWithoutRule.getValue(path))
+            }
+        }
+        assertTrue("the access rule reports the construction of the resource", countInspectionResolutions(accessTarget).problems > 0)
     }
 
     /**
