@@ -59,19 +59,28 @@ class DslSpecTableTest {
         assertEquals(typeNameRows, ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES)
     }
 
-    /** A subject form changes the polarities or the node of a subject that the row lists, never adds a subject. */
+    /** A subject node changes the node of a subject that the row lists, never adds a subject. */
     @Test
-    fun rejectsASubjectFormForASubjectThatTheRowDoesNotList() {
+    fun rejectsANodeForASubjectThatTheRowDoesNotList() {
+        val anyPolarity = RulePolarity.entries.toSet()
+        val constructorNode = mapOf<MemberSubjectKind, (Unit) -> String>(MemberSubjectKind.Constructors to { "constructor flag" })
+        val listed = DslLeaf("beStatic", DslArguments.None, anyPolarity, setOf(MemberSubjectKind.Constructors), constructorNode) { "flag" }
+        assertEquals(setOf(MemberSubjectKind.Constructors), listed.subjects)
         val error = runCatching {
-            DslLeaf(
-                "beStatic",
-                DslArguments.None,
-                setOf(RulePolarity.NEGATIVE),
-                setOf(MemberSubjectKind.Fields),
-                mapOf(MemberSubjectKind.Constructors to SubjectForm(setOf(RulePolarity.POSITIVE))),
-            ) { "flag" }
+            DslLeaf("beStatic", DslArguments.None, anyPolarity, setOf(MemberSubjectKind.Fields), constructorNode) { "flag" }
         }.exceptionOrNull()
         assertTrue("$error", error is IllegalArgumentException)
+    }
+
+    /** A member rule of either polarity takes the same rows (#159), so a member row cannot state a polarity. */
+    @Test
+    fun rejectsAMemberRowOfOnePolarity() {
+        RulePolarity.entries.forEach { polarity ->
+            val error = runCatching {
+                DslLeaf("beStatic", DslArguments.None, setOf(polarity), setOf(MemberSubjectKind.Fields)) { "flag" }
+            }.exceptionOrNull()
+            assertTrue("$polarity: $error", error is IllegalArgumentException)
+        }
     }
 
     private fun conflictingChecks(rows: List<DslLeaf<*, *>>): Map<String, Set<DslArgumentCheck>> = rows

@@ -19,9 +19,9 @@ import com.intellij.psi.util.PsiUtil
 
 /**
  * A member that the Java Language Specification mandates without a source declaration, as javac writes it into
- * the class file. [member] is light PSI that carries the mandated name, modifiers, and types, so member rules
- * evaluate it like a declared member; [anchor] is the source element a warning is reported on, and
- * [signature] names the member in that warning.
+ * the class file, or the static initializer of a class with `static` blocks. [member] is light PSI that carries the
+ * mandated name, modifiers, and types, so member rules evaluate it like a declared member; [anchor] is the source
+ * element a warning is reported on, and [signature] names the member in that warning.
  *
  * [signature] and the parameters of [member] are the source-level form (`InnerOne()`, `Kind()`). They omit the
  * parameters javac adds to the JVM descriptor, such as the outer instance of an inner class constructor
@@ -34,7 +34,7 @@ internal data class ImplicitMember(
 )
 
 /**
- * Synthesizes the mandated members of one class:
+ * Synthesizes the mandated members and the static initializer of one class:
  * - the default constructor of a named ordinary class, local ones included, with the access of the class (JLS 8.8.9),
  *   except a `private` one inside a local or anonymous class: when a nest mate calls it, javac below bytecode target
  *   11 drops `private`, and the target is not known (#325);
@@ -43,21 +43,32 @@ internal data class ImplicitMember(
  *   but package-private below, and the target is not known (#325);
  * - the private constructor, `values()`, and `valueOf(String)` of an enum (JLS 8.9.2, 8.9.3);
  * - the canonical constructor with the access of the record, the accessors, the `private final` component
- *   fields, and `public final` `equals(Object)`, `hashCode()`, and `toString()` of a record (JLS 8.10.3, 8.10.4).
+ *   fields, and `public final` `equals(Object)`, `hashCode()`, and `toString()` of a record (JLS 8.10.3, 8.10.4);
+ * - the static initializer `<clinit>()` of a class with `static` blocks, one however many blocks it has, which is
+ *   `static` without an access modifier. ArchUnit counts it as a code unit only. javac also writes one for a `static`
+ *   field whose initializer is no constant, for an enum, and for an `assert` statement; those have no source element
+ *   of their own and are not synthesized (#159).
  *
  * An explicit declaration replaces its mandated member. Compiler-synthesized members (`$values()`, `$VALUES`,
- * `this$0`, lambda methods, accessors for nest members) depend on the javac implementation and are not
+ * `this$0`, bridge methods, lambda methods, accessors for nest members) depend on the javac implementation and are not
  * synthesized. The parameters of a local or anonymous class constructor (captured variables, the outer instance,
  * the arguments of the superclass constructor) depend on javac as well and are left out.
  */
 internal object ImplicitMembers {
     fun of(aClass: PsiClass): List<ImplicitMember> = when {
-        aClass is PsiAnonymousClass -> listOfNotNull(anonymousConstructor(aClass))
+        aClass is PsiAnonymousClass -> listOfNotNull(anonymousConstructor(aClass), staticInitializer(aClass))
         aClass.name == null || aClass.nameIdentifier == null -> emptyList()
-        aClass.isRecord -> recordMembers(aClass)
-        aClass.isEnum -> enumMembers(aClass)
+        aClass.isRecord -> recordMembers(aClass) + listOfNotNull(staticInitializer(aClass))
+        aClass.isEnum -> enumMembers(aClass) + listOfNotNull(staticInitializer(aClass))
         aClass.isInterface || aClass.isAnnotationType -> emptyList()
-        else -> listOfNotNull(defaultConstructor(aClass))
+        else -> listOfNotNull(defaultConstructor(aClass), staticInitializer(aClass))
+    }
+
+    /** The static initializer, reported on the `static` keyword of the first `static` block; `null` without a block. */
+    private fun staticInitializer(aClass: PsiClass): ImplicitMember? {
+        val block = aClass.initializers.firstOrNull { it.hasModifierProperty(PsiModifier.STATIC) } ?: return null
+        val initializer = aClass.methodBuilder(STATIC_INITIALIZER_NAME, PsiTypes.voidType(), PsiModifier.STATIC)
+        return ImplicitMember(initializer, block.modifierList ?: block, "$STATIC_INITIALIZER_NAME()")
     }
 
     private fun defaultConstructor(aClass: PsiClass): ImplicitMember? {

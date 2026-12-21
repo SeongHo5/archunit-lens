@@ -826,7 +826,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(PredicateExpr.Leaf("areDeclaredInClassesThat(areInterfaces)"), discovered.descriptor.predicate)
     }
 
-    fun testPositiveNotBeMetaAnnotatedWithIsLiveForMethodsOnly() {
+    fun testPositiveNotBeMetaAnnotatedWithIsLiveForEveryMemberSubject() {
         myFixture.addFileToProject("com/example/Proxy.java", "package com.example; public @interface Proxy {}")
         val selectors = listOf(
             "methods()",
@@ -843,13 +843,13 @@ class ArchRuleParserTest : BasePlatformTestCase() {
             assertEquals(selector, RulePolarity.POSITIVE, rule.polarity)
         }
 
-        mapOf(
-            "fields" to UnsupportedReason.UnsupportedEntryPoint("fields"),
-            "constructors" to UnsupportedReason.UnsupportedCall("notBeMetaAnnotatedWith", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
-        ).forEach { (entryPoint, reason) ->
-            val discovery = discoverSingleRule(exactRule("$entryPoint().should().notBeMetaAnnotatedWith(com.example.Proxy.class)", entryPoint))
-            assertNull(entryPoint, discovery.liveRule)
-            assertEquals(entryPoint, SupportStatus.Unsupported(reason), discovery.descriptor.supportStatus)
+        listOf("members", "fields", "codeUnits", "constructors").forEach { entryPoint ->
+            val rule = parseSingleRule(exactRule("$entryPoint().should().notBeMetaAnnotatedWith(com.example.Proxy.class)", entryPoint))
+            assertEquals(
+                entryPoint,
+                MemberConditionExpr.BeAnnotatedWith("com.example.Proxy", metaAnnotated = true, required = false),
+                (rule as MemberConventionRule).condition,
+            )
         }
     }
 
@@ -2078,12 +2078,12 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 "noClasses",
                 UnsupportedReason.UnresolvedSymbol("accessField", "com.example.Missing"),
             ),
-            ReasonCase("methods-subject", "methods().should().bePublic()", "methods", UnsupportedReason.UnsupportedCall("bePublic", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY)),
+            ReasonCase("methods-subject", "methods().should().beInterfaces()", "methods", UnsupportedReason.UnsupportedCall("beInterfaces", 2, UnsupportedCallKind.UNSUPPORTED_AT_POSITION)),
             ReasonCase(
                 "constructors-subject",
-                "constructors().should().bePublic()",
+                "constructors().should().beFinal()",
                 "constructors",
-                UnsupportedReason.UnsupportedCall("bePublic", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
+                UnsupportedReason.UnsupportedCall("beFinal", 2, UnsupportedCallKind.UNSUPPORTED_FOR_SUBJECT),
             ),
         )
 
@@ -2386,9 +2386,9 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 ),
                 ReasonCase(
                     "member-3",
-                    "methods().that().areDeclaredInClassesThat().resideInAPackage(\"..util..\")" + ".should().beStatic().orShould().haveRawReturnType(com.example.ResponseEntity.class)",
+                    "methods().that().areDeclaredInClassesThat().resideInAPackage(\"..util..\")" + ".should().beStatic().orShould().haveRawType(com.example.ResponseEntity.class)",
                     "methods",
-                    UnsupportedReason.UnsupportedCall("orShould", 6, UnsupportedCallKind.UNSUPPORTED_COMBINATION),
+                    UnsupportedReason.UnsupportedCall("haveRawType", 7, UnsupportedCallKind.UNSUPPORTED_AT_POSITION),
                 ),
                 ReasonCase(
                     "member-4",
@@ -2445,6 +2445,56 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertEquals(RulePolarity.NEGATIVE, rule.polarity)
         assertTrue(rule.predicate is MemberPredicateExpr.DeclaredInClasses)
         assertTrue(rule.condition is MemberConditionExpr.Or)
+    }
+
+    /** The acceptance examples of issue #159. */
+    fun testParsesPositiveMethodAndFieldVisibilityRules() {
+        val methods = parseSingleRule(
+            exactRule("methods().that().areDeclaredInClassesThat().resideInAPackage(\"..api..\").should().bePublic()", "methods"),
+        ) as MemberConventionRule
+        assertEquals(MemberSubjectKind.Methods, methods.subject)
+        assertEquals(RulePolarity.POSITIVE, methods.polarity)
+        assertEquals(MemberPredicateExpr.DeclaredInClasses(PredicateExpr.ResideInPackages(listOf("..api.."), packageList = false)), methods.predicate)
+        assertEquals(MemberConditionExpr.HaveModifier("public", required = true), methods.condition)
+
+        val fields = parseSingleRule(
+            exactRule("fields().that().areDeclaredInClassesThat().resideInAPackage(\"..domain..\").should().bePrivate()", "fields"),
+        ) as MemberConventionRule
+        assertEquals(MemberSubjectKind.Fields, fields.subject)
+        assertEquals(RulePolarity.POSITIVE, fields.polarity)
+        assertEquals(MemberPredicateExpr.DeclaredInClasses(PredicateExpr.ResideInPackages(listOf("..domain.."), packageList = false)), fields.predicate)
+        assertEquals(MemberConditionExpr.HaveModifier("private", required = true), fields.condition)
+    }
+
+    /** Every member entry point reads the same condition chain, joined from left to right (#159). */
+    fun testParsesConditionTreesOfEveryMemberSubjectInBothPolarities() {
+        val expected = MemberConditionExpr.And(
+            MemberConditionExpr.Or(
+                MemberConditionExpr.HaveModifier("public", required = true),
+                MemberConditionExpr.HaveName("id", required = true),
+            ),
+            MemberConditionExpr.HaveModifier("protected", required = false),
+        )
+        val subjects = mapOf(
+            "members" to MemberSubjectKind.Members,
+            "fields" to MemberSubjectKind.Fields,
+            "codeUnits" to MemberSubjectKind.CodeUnits,
+            "methods" to MemberSubjectKind.Methods,
+            "constructors" to MemberSubjectKind.Constructors,
+        )
+        subjects.forEach { (name, subject) ->
+            listOf(name to RulePolarity.POSITIVE, "no${name.replaceFirstChar(Char::uppercase)}" to RulePolarity.NEGATIVE).forEach { (entryPoint, polarity) ->
+                val discovery = discoverSingleRule(
+                    exactRule("$entryPoint().should().bePublic().orShould().haveName(\"id\").andShould().notBeProtected()", entryPoint),
+                )
+                val rule = discovery.liveRule as? MemberConventionRule
+                assertNotNull("$entryPoint: ${discovery.descriptor.supportStatus}", rule)
+                assertEquals(entryPoint, subject, rule?.subject)
+                assertEquals(entryPoint, polarity, rule?.polarity)
+                assertEquals(entryPoint, MemberPredicateExpr.All, rule?.predicate)
+                assertEquals(entryPoint, expected, rule?.condition)
+            }
+        }
     }
 
     fun testMalformedNegativeMemberRuleIsMetadataOnly() {

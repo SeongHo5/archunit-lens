@@ -124,7 +124,8 @@ internal object KnownBlindSpots {
 
     /**
      * The blind spots of the leaves of [rule], each once, in table order. A member rule has none: its leaves read
-     * declarations, which javac does not generate accesses for.
+     * declarations, which javac does not generate accesses for. The members that javac generates without a source element
+     * of their own, such as `$VALUES` of an enum, matter to every member leaf, so the support matrix alone lists them.
      */
     fun of(rule: LiveArchRule): List<KnownBlindSpot> {
         val leaves = (rule as? ClassConventionRule)?.condition?.leaves() ?: return emptyList()

@@ -41,6 +41,7 @@ import io.github.archunitlens.rules.evaluator.ImplicitMembers
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.rules.evaluator.StepVerdict
 import io.github.archunitlens.rules.evaluator.codeOrigin
+import io.github.archunitlens.rules.evaluator.includes
 import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.rules.jvmBinaryName
 import io.github.archunitlens.rules.mayMatchPackage
@@ -166,8 +167,8 @@ internal class MemberExplanation(
 
 /**
  * One rule in an explanation: [classRule], or [subject] and [members], are set when the inspection evaluates the rule.
- * [negativeMembers] tells that the member rule is a `noFields()`, `noMethods()`, or `noConstructors()` rule, whose
- * condition is violated when it holds.
+ * [negativeMembers] tells that the member rule is a negative rule, such as a `noFields()` rule, whose condition is
+ * violated when it holds.
  */
 internal class RuleExplanation(
     val id: RuleId,
@@ -371,12 +372,8 @@ internal object EvaluationExplainer {
         /** The members the inspection visits in the class, declared ones first, then the members the language mandates. */
         private fun membersOf(subject: MemberSubjectKind): List<ExplainedMember> {
             if (aClass is PsiTypeParameter) return emptyList()
-            val declared: List<PsiMember> = when (subject) {
-                MemberSubjectKind.Fields -> aClass.fields.toList()
-                MemberSubjectKind.Methods -> aClass.methods.filterNot(PsiMethod::isConstructor)
-                MemberSubjectKind.Constructors -> aClass.constructors.toList()
-            }
-            val implicit = ImplicitMembers.of(aClass).filter { it.member.isOf(subject) }
+            val declared = (aClass.fields.asList<PsiMember>() + aClass.methods).filter(subject::includes)
+            val implicit = ImplicitMembers.of(aClass).filter { subject.includes(it.member) }
             return declared.filter { it.isPhysical && it.containingClass == aClass }.map { member ->
                 ExplainedMember(member, memberLabel(member), member.nameAnchor(), implicit = false)
             } + implicit.map { ExplainedMember(it.member, it.signature, it.anchor, implicit = true) }
@@ -390,12 +387,6 @@ private class ExplainedMember(
     val anchor: PsiElement,
     val implicit: Boolean,
 )
-
-private fun PsiMember.isOf(subject: MemberSubjectKind): Boolean = when (subject) {
-    MemberSubjectKind.Fields -> this is PsiField
-    MemberSubjectKind.Methods -> this is PsiMethod && !isConstructor
-    MemberSubjectKind.Constructors -> this is PsiMethod && isConstructor
-}
 
 /** The verdict of the condition, the last condition step; unknown when the condition was not evaluated. */
 private fun List<EvaluationStep>.conditionVerdict(): StepVerdict = lastOrNull {

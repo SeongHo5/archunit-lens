@@ -215,7 +215,9 @@ internal object EvaluationExplanationFormatter {
     }
 
     private fun subjectName(subject: MemberSubjectKind): String = when (subject) {
+        MemberSubjectKind.Members -> ArchUnitLensBundle.message("overview.subject.members")
         MemberSubjectKind.Fields -> ArchUnitLensBundle.message("overview.subject.fields")
+        MemberSubjectKind.CodeUnits -> ArchUnitLensBundle.message("overview.subject.codeUnits")
         MemberSubjectKind.Methods -> ArchUnitLensBundle.message("overview.subject.methods")
         MemberSubjectKind.Constructors -> ArchUnitLensBundle.message("overview.subject.constructors")
     }

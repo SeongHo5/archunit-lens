@@ -12,7 +12,27 @@ import com.intellij.psi.PsiType
 import com.intellij.psi.util.JavaPsiRecordUtil
 import com.intellij.psi.util.PsiUtil
 import com.intellij.psi.util.TypeConversionUtil
+import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.jvmBinaryName
+
+/** The name of the static initializer in a class file, which no declared method can have. */
+internal const val STATIC_INITIALIZER_NAME = "<clinit>"
+
+/**
+ * Whether [member] is one of the members that a rule of this subject selects from, as ArchUnit collects them
+ * (`JavaClass.getMembers()`, `getCodeUnits()`): a static initializer is a code unit, but neither a member nor a method.
+ */
+internal fun MemberSubjectKind.includes(member: PsiMember): Boolean = when (this) {
+    MemberSubjectKind.Members -> member is PsiField || (member is PsiMethod && !member.isStaticInitializer)
+    MemberSubjectKind.Fields -> member is PsiField
+    MemberSubjectKind.CodeUnits -> member is PsiMethod
+    MemberSubjectKind.Methods -> member is PsiMethod && !member.isConstructor && !member.isStaticInitializer
+    MemberSubjectKind.Constructors -> member is PsiMethod && member.isConstructor
+}
+
+/** Whether this is the light method that [ImplicitMembers] builds for the static initializer of a class. */
+internal val PsiMethod.isStaticInitializer: Boolean
+    get() = !isConstructor && name == STATIC_INITIALIZER_NAME
 
 /**
  * The declaration facts of a member that member predicates and member conditions both read, so a selector and a

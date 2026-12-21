@@ -123,6 +123,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             MemberConditionViolation.ForbiddenName("name"),
             MemberConditionViolation.RequiredNamePattern("n.*"),
             MemberConditionViolation.ForbiddenNamePattern("n.*"),
+            MemberConditionViolation.UnmetAlternatives(MemberConditionExpr.Or(MemberConditionExpr.BeStatic, MemberConditionExpr.BePrivate)),
             MemberConditionViolation.ForbiddenCondition(MemberConditionExpr.BeStatic),
         )
         assertSamplesCoverSealedLeaves(MemberConditionViolation::class.java, violations)
@@ -198,6 +199,7 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ViolationTarget.AnonymousClassConstructor("Runnable", "com.example.A"),
             ViolationTarget.PackageInfo("com.example"),
             ViolationTarget.ImplicitMember("values()"),
+            ViolationTarget.StaticInitializer,
         )
         assertSamplesCoverSealedLeaves(ViolationTarget::class.java, targets)
 
@@ -325,6 +327,26 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
                 polarity = RulePolarity.NEGATIVE,
                 sourcePointer = pointer,
             ) to ArchUnitLensBundle.message("inspection.problem.requirement.none", subject("fields"), "haveName(legacy)"),
+            MemberConventionRule(
+                id = id,
+                subject = MemberSubjectKind.Members,
+                predicate = MemberPredicateExpr.All,
+                condition = MemberConditionExpr.HaveName("legacy", required = false),
+                sourcePointer = pointer,
+            ) to ArchUnitLensBundle.message("inspection.problem.requirement.all", subject("members"), "notHaveName(legacy)"),
+            MemberConventionRule(
+                id = id,
+                subject = MemberSubjectKind.CodeUnits,
+                predicate = MemberPredicateExpr.HaveModifier("public", required = true),
+                condition = MemberConditionExpr.HaveRawReturnType("java.lang.Object"),
+                polarity = RulePolarity.NEGATIVE,
+                sourcePointer = pointer,
+            ) to ArchUnitLensBundle.message(
+                "inspection.problem.requirement.noneSelected",
+                subject("codeUnits"),
+                "arePublic",
+                "haveRawReturnType(java.lang.Object)",
+            ),
         )
 
         cases.forEach { (rule, requirement) -> assertEquals(rule.toString(), requirement, rule.lensRequirementMessage()) }

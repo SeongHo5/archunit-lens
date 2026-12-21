@@ -1,9 +1,7 @@
 package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.PsiClass
-import com.intellij.psi.PsiField
 import com.intellij.psi.PsiMember
-import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiModifierListOwner
 import io.github.archunitlens.rules.MemberConditionExpr
@@ -28,7 +26,13 @@ internal sealed interface MemberConditionViolation {
     data class RequiredNamePattern(val pattern: String) : MemberConditionViolation
     data class ForbiddenNamePattern(val pattern: String) : MemberConditionViolation
 
-    /** The forbidden [condition] of a `noMethods()` or `noFields()` rule holds for the member. */
+    /**
+     * The member satisfies neither side of the `orShould()` [condition] of a positive rule: one violation for the
+     * condition, because either side would satisfy it.
+     */
+    data class UnmetAlternatives(val condition: MemberConditionExpr.Or) : MemberConditionViolation
+
+    /** The [condition] that a negative rule, such as a `noMethods()` or `noFields()` rule, forbids holds for the member. */
     data class ForbiddenCondition(val condition: MemberConditionExpr) : MemberConditionViolation
 }
 
@@ -98,7 +102,7 @@ internal object MemberSubjectEvaluator {
         packageName: String,
         classPredicateEvaluator: ClassPredicateEvaluator,
         annotations: DeclarationAnnotationCache,
-    ): Boolean? = if (rule.analyzeScope.includes(packageName) && subjectMatches(rule.subject, member)) {
+    ): Boolean? = if (rule.analyzeScope.includes(packageName) && rule.subject.includes(member)) {
         evaluatePredicate(member, packageName, rule.predicate, classPredicateEvaluator, annotations, null)
     } else {
         false
@@ -127,14 +131,8 @@ internal object MemberSubjectEvaluator {
     }
 
     private fun subjectMatches(subject: MemberSubjectKind, member: PsiMember, trace: EvaluationTrace?): Boolean {
-        if (trace == null) return subjectMatches(subject, member)
-        return trace.record(EvaluationStepKind.Subject(subject), StepVerdict::of, { null }) { subjectMatches(subject, member) }
-    }
-
-    private fun subjectMatches(subject: MemberSubjectKind, member: PsiMember): Boolean = when (subject) {
-        MemberSubjectKind.Fields -> member is PsiField
-        MemberSubjectKind.Methods -> member is PsiMethod && !member.isConstructor
-        MemberSubjectKind.Constructors -> member is PsiMethod && member.isConstructor
+        if (trace == null) return subject.includes(member)
+        return trace.record(EvaluationStepKind.Subject(subject), StepVerdict::of, { null }) { subject.includes(member) }
     }
 
     /** Without a [trace] this is [predicateValue] itself; with one, it also records the result as a step. */
@@ -219,8 +217,6 @@ internal object MemberSubjectEvaluator {
             MemberConditionExpr.BePrivate -> modifierResult(member, PsiModifier.PRIVATE, MemberConditionViolation.MustBePrivate)
             MemberConditionExpr.BeStatic -> modifierResult(member, PsiModifier.STATIC, MemberConditionViolation.MustBeStatic)
             is MemberConditionExpr.HaveRawReturnType -> {
-                // Only method rows take this condition; a field or a constructor leaves it undecided.
-                if (member !is PsiMethod || member.isConstructor) return null
                 val matches = MemberDeclarationFacts.hasRawReturnType(member, condition.qualifiedName) ?: return null
                 conditionResult(matches, MemberConditionViolation.WrongRawReturnType(condition.qualifiedName))
             }
@@ -242,10 +238,13 @@ internal object MemberSubjectEvaluator {
                     if (condition.required) MemberConditionViolation.RequiredModifier(condition.modifier) else MemberConditionViolation.ForbiddenModifier(condition.modifier),
                 )
             }
-            is MemberConditionExpr.HaveName -> conditionResult(
-                (MemberDeclarationFacts.name(member) == condition.name) == condition.required,
-                if (condition.required) MemberConditionViolation.RequiredName(condition.name) else MemberConditionViolation.ForbiddenName(condition.name),
-            )
+            is MemberConditionExpr.HaveName -> {
+                val matches = (MemberDeclarationFacts.name(member) ?: return null) == condition.name
+                conditionResult(
+                    matches == condition.required,
+                    if (condition.required) MemberConditionViolation.RequiredName(condition.name) else MemberConditionViolation.ForbiddenName(condition.name),
+                )
+            }
             is MemberConditionExpr.HaveNameMatching -> {
                 val matches = condition.compiledPattern.matches(MemberDeclarationFacts.name(member) ?: return null)
                 conditionResult(
@@ -258,6 +257,7 @@ internal object MemberSubjectEvaluator {
                 evaluateCondition(member, condition.right, annotations, trace),
             )
             is MemberConditionExpr.Or -> disjunction(
+                condition,
                 evaluateCondition(member, condition.left, annotations, trace),
                 evaluateCondition(member, condition.right, annotations, trace),
             )
@@ -306,10 +306,14 @@ internal object MemberSubjectEvaluator {
     }
 
     /** Three-valued `or`: satisfied when either side is definitely satisfied, violated only when both are violated. */
-    private fun disjunction(left: ConditionResult?, right: ConditionResult?): ConditionResult? = when {
+    private fun disjunction(
+        condition: MemberConditionExpr.Or,
+        left: ConditionResult?,
+        right: ConditionResult?,
+    ): ConditionResult? = when {
         left?.satisfied == true || right?.satisfied == true -> ConditionResult(true, emptyList())
         left == null || right == null -> null
-        else -> ConditionResult(false, left.violations + right.violations)
+        else -> ConditionResult(false, listOf(MemberConditionViolation.UnmetAlternatives(condition)))
     }
 
     private fun combineBoolean(left: Boolean?, right: Boolean?, combine: (Boolean, Boolean) -> Boolean): Boolean? = if (left == null || right == null) null else combine(left, right)

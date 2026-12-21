@@ -77,6 +77,8 @@ import io.github.archunitlens.rules.evaluator.MetaAnnotationFacts
 import io.github.archunitlens.rules.evaluator.PackageInfoFacts
 import io.github.archunitlens.rules.evaluator.ResolvedConstructorCall
 import io.github.archunitlens.rules.evaluator.codeOrigin
+import io.github.archunitlens.rules.evaluator.includes
+import io.github.archunitlens.rules.evaluator.isStaticInitializer
 import io.github.archunitlens.rules.evaluator.matches
 import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.rules.jvmBinaryName
@@ -446,23 +448,25 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                 return enclosingClass?.jvmBinaryName ?: enclosingClass?.name ?: packageName
             }
 
-            /** Evaluates member rules on the members the language mandates without a declaration in [aClass]. */
+            /** Evaluates member rules on the members and the static initializer that [aClass] has without a declaration. */
             private fun reportImplicitMembers(aClass: PsiClass) {
                 if (memberConventionRules.isEmpty()) return
-                if (aClass is PsiAnonymousClass && memberConventionRules.none { it.subject == MemberSubjectKind.Constructors }) return
+                // An anonymous class has only a constructor and a static initializer, which these subjects do not select.
+                val declaredMembersOnly = memberConventionRules.all { it.subject == MemberSubjectKind.Fields || it.subject == MemberSubjectKind.Methods }
+                if (aClass is PsiAnonymousClass && declaredMembersOnly) return
                 val implicitMembers = ImplicitMembers.of(aClass)
                 if (implicitMembers.isEmpty()) return
                 val anonymousTarget = (aClass as? PsiAnonymousClass)?.let {
                     ViolationTarget.AnonymousClassConstructor(it.baseClassType.presentableText, anonymousClassEnclosingName(it))
                 }
                 implicitMembers.forEach { implicit ->
+                    val target = when {
+                        (implicit.member as? PsiMethod)?.isStaticInitializer == true -> ViolationTarget.StaticInitializer
+                        else -> anonymousTarget ?: ViolationTarget.ImplicitMember(implicit.signature)
+                    }
                     memberConventionRules.forEach { rule ->
                         memberViolations(rule, implicit.member, aClass).forEach { detail ->
-                            reportUndeclared(
-                                implicit.anchor,
-                                ArchUnitViolation.MemberConvention(rule, detail),
-                                anonymousTarget ?: ViolationTarget.ImplicitMember(implicit.signature),
-                            )
+                            reportUndeclared(implicit.anchor, ArchUnitViolation.MemberConvention(rule, detail), target)
                         }
                     }
                 }
@@ -499,9 +503,10 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             }
 
             /**
-             * A `noFields()`/`noMethods()` rule whose only condition is an annotation, and a forbidden meta-annotation of a
-             * `methods()` rule, are reported on each annotation of [member] that is certain to carry it, so the removal
-             * quick fix can delete it; any other violation, on [nameAnchor] with navigation only.
+             * An annotation that a rule forbids is reported on each annotation of [member] that is certain to carry it, so the
+             * removal quick fix can delete it: the only condition of a negative rule, or a leaf such as
+             * `notBeAnnotatedWith(...)` of a positive rule. Any other violation is reported on [nameAnchor] with navigation
+             * only.
              */
             private fun reportMemberConvention(
                 member: PsiModifierListOwner,
@@ -516,6 +521,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         condition.required &&
                         detail is MemberConditionViolation.ForbiddenCondition ->
                         offendingAnnotations(member, condition.qualifiedName, condition.metaAnnotated, declarationAnnotations)
+                    detail is MemberConditionViolation.ForbiddenAnnotation ->
+                        offendingAnnotations(member, detail.qualifiedName, metaAnnotated = false, declarationAnnotations)
                     detail is MemberConditionViolation.ForbiddenMetaAnnotation ->
                         offendingAnnotations(member, detail.qualifiedName, metaAnnotated = true, declarationAnnotations)
                     else -> emptyList()
@@ -546,9 +553,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
                         reportAccessLocalCodeAccess(aClass, method, accessLocalCodeAccess.implicitSuperCall(method))
                     }
                 }
-                val subject = if (method.isConstructor) MemberSubjectKind.Constructors else MemberSubjectKind.Methods
                 memberConventionRules
-                    .filter { it.subject == subject }
+                    .filter { it.subject.includes(method) }
                     .forEach { rule ->
                         memberViolations(rule, method, method).forEach { detail ->
                             reportMemberConvention(method, method.nameIdentifier ?: method, rule, detail)
@@ -559,7 +565,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             private fun reportField(field: PsiField) {
                 dependencies?.visitField(field)
                 memberConventionRules
-                    .filter { it.subject == MemberSubjectKind.Fields }
+                    .filter { it.subject.includes(field) }
                     .forEach { rule ->
                         memberViolations(rule, field, field).forEach { detail ->
                             reportMemberConvention(field, field.nameIdentifier ?: field, rule, detail)

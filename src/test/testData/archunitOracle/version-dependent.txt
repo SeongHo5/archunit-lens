@@ -75,3 +75,15 @@ dependencyBan/bridgeMethod | domain_must_not_depend_on_infrastructure | com.exam
 # with the call in it, yet ArchUnit reports no violation for the class in any version.
 # (#284)
 constantConditionAccess/removedBranches | no_InfraLog_enabled | com.example.access.LambdaInRemovedBranch | false | false | false | 17,21,25
+
+# JDK-8271623: since javac 18 an inner class that does not use its enclosing instance has no field this$0. ArchUnit Lens
+# evaluates declared fields only, so it matches the versions without the field. UsedOuter$Inner, which reads a field of
+# its enclosing instance and has this$0 in every version, is the control. (#159)
+memberSubject/generatedMembers | fields_are_private | com.example.generated.PrivateInLocal$1Local$Step | true | false | false | 21,25
+memberSubject/generatedMembers | fields_are_public | com.example.generated.PrivateInLocal$1Local$Step | true | false | false | 21,25
+memberSubject/generatedMembers | no_final_field | com.example.generated.PrivateInLocal$1Local$Step | true | false | false | 21,25
+memberSubject/generatedMembers | fields_are_private | com.example.generated.UnusedOuter$Inner | true | false | false | 21,25
+memberSubject/generatedMembers | fields_are_public | com.example.generated.UnusedOuter$Inner | true | false | false | 21,25
+memberSubject/generatedMembers | members_are_public | com.example.generated.UnusedOuter$Inner | true | false | false | 21,25
+memberSubject/generatedMembers | no_final_field | com.example.generated.UnusedOuter$Inner | true | false | false | 21,25
+memberSubject/generatedMembers | fields_are_private | com.example.generated.UsedOuter$Inner | true | true | true | none

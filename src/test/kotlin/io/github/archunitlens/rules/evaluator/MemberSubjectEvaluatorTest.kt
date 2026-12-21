@@ -46,6 +46,70 @@ class MemberSubjectEvaluatorTest : BasePlatformTestCase() {
         assertEquals(emptyList<MemberConditionViolation>(), MemberSubjectEvaluator.violations(rule, methods.getValue("unknownStatic")))
     }
 
+    /** One violation for the whole `orShould()` condition: either side would satisfy it, so neither is required on its own. */
+    fun testPositiveOrIsViolatedOnceOnlyWhenBothSidesAreDefinitelyViolated() {
+        val methods = addMethods()
+        val undecided = rule(MemberConditionExpr.Or(marker, MemberConditionExpr.BeStatic), RulePolarity.POSITIVE)
+        val decided = MemberConditionExpr.Or(MemberConditionExpr.BeStatic, MemberConditionExpr.HaveModifier("public", required = true))
+        val nested = MemberConditionExpr.And(decided, MemberConditionExpr.HaveName("id", required = true))
+
+        assertEquals(emptyList<MemberConditionViolation>(), MemberSubjectEvaluator.violations(undecided, methods.getValue("unknownInstance")))
+        assertEquals(emptyList<MemberConditionViolation>(), MemberSubjectEvaluator.violations(undecided, methods.getValue("unknownStatic")))
+        assertEquals(
+            listOf(MemberConditionViolation.UnmetAlternatives(decided)),
+            MemberSubjectEvaluator.violations(rule(decided, RulePolarity.POSITIVE), methods.getValue("unknownInstance")),
+        )
+        assertEquals(
+            listOf(MemberConditionViolation.UnmetAlternatives(decided), MemberConditionViolation.RequiredName("id")),
+            MemberSubjectEvaluator.violations(rule(nested, RulePolarity.POSITIVE), methods.getValue("unknownInstance")),
+        )
+    }
+
+    /** ArchUnit counts a static initializer as a code unit, but neither as a member nor as a method. */
+    fun testEachSubjectIncludesTheMembersThatArchUnitCollectsForIt() {
+        val aClass = (
+            myFixture.addFileToProject(
+                "com/example/api/Loader.java",
+                "package com.example.api; class Loader { int field; Loader(int field) {} static { new Loader(1); } void method() {} }",
+            ) as PsiJavaFile
+            ).classes.single()
+        val initializer = ImplicitMembers.of(aClass).single().member
+        val members = mapOf(
+            "field" to aClass.fields.single(),
+            "constructor" to aClass.constructors.single(),
+            "method" to aClass.methods.single { !it.isConstructor },
+            "static initializer" to initializer,
+        )
+        assertEquals(
+            mapOf(
+                MemberSubjectKind.Members to setOf("field", "constructor", "method"),
+                MemberSubjectKind.Fields to setOf("field"),
+                MemberSubjectKind.CodeUnits to setOf("constructor", "method", "static initializer"),
+                MemberSubjectKind.Methods to setOf("method"),
+                MemberSubjectKind.Constructors to setOf("constructor"),
+            ),
+            SUBJECTS.associateWith { subject -> members.filterValues(subject::includes).keys },
+        )
+    }
+
+    /** A constructor and a static initializer return `void`, so they never return the class that a rule names. */
+    fun testConstructorsAndStaticInitializersReturnNoClass() {
+        myFixture.addFileToProject("com/example/api/Result.java", "package com.example.api; public class Result {}")
+        val aClass = (
+            myFixture.addFileToProject(
+                "com/example/api/Loader.java",
+                "package com.example.api; class Loader { Loader(int field) {} static { new Loader(1); } Result method() { return null; } }",
+            ) as PsiJavaFile
+            ).classes.single()
+        val codeUnits = aClass.methods.toList() + ImplicitMembers.of(aClass).single().member
+        val violated = { polarity: RulePolarity ->
+            val rule = rule(MemberConditionExpr.HaveRawReturnType("com.example.api.Result"), polarity, MemberSubjectKind.CodeUnits)
+            codeUnits.filter { MemberSubjectEvaluator.violations(rule, it).isNotEmpty() }.map { it.name }
+        }
+        assertEquals(listOf("Loader", STATIC_INITIALIZER_NAME), violated(RulePolarity.POSITIVE))
+        assertEquals(listOf("method"), violated(RulePolarity.NEGATIVE))
+    }
+
     private fun addMethods(): Map<String, PsiMethod> {
         val file = myFixture.addFileToProject(
             "com/example/api/Api.java",
@@ -62,12 +126,26 @@ class MemberSubjectEvaluatorTest : BasePlatformTestCase() {
         return file.classes.single().methods.associateBy { it.name }
     }
 
-    private fun rule(condition: MemberConditionExpr, polarity: RulePolarity) = MemberConventionRule(
+    private fun rule(
+        condition: MemberConditionExpr,
+        polarity: RulePolarity,
+        subject: MemberSubjectKind = MemberSubjectKind.Methods,
+    ) = MemberConventionRule(
         id = RuleId(null, RuleMemberKind.FIELD, "methods"),
-        subject = MemberSubjectKind.Methods,
+        subject = subject,
         predicate = MemberPredicateExpr.All,
         condition = condition,
         polarity = polarity,
         sourcePointer = unresolvedSourcePointer(),
     )
+
+    private companion object {
+        val SUBJECTS = listOf(
+            MemberSubjectKind.Members,
+            MemberSubjectKind.Fields,
+            MemberSubjectKind.CodeUnits,
+            MemberSubjectKind.Methods,
+            MemberSubjectKind.Constructors,
+        )
+    }
 }
