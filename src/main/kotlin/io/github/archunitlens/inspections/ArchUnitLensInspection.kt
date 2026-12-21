@@ -78,6 +78,7 @@ import io.github.archunitlens.rules.evaluator.MetaAnnotationFacts
 import io.github.archunitlens.rules.evaluator.PackageInfoFacts
 import io.github.archunitlens.rules.evaluator.ResolvedConstructorCall
 import io.github.archunitlens.rules.evaluator.codeOrigin
+import io.github.archunitlens.rules.evaluator.countsGeneratedAccesses
 import io.github.archunitlens.rules.evaluator.countsTypeReferences
 import io.github.archunitlens.rules.evaluator.isCountedBy
 import io.github.archunitlens.rules.evaluator.matches
@@ -218,12 +219,18 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val reporter = ViolationReporter(holder)
         // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
         val catchCountingRules = dependencyRules.filterTo(HashSet()) {
-            it.countsTypeReferences && fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it)
+            it.dependencyKind?.countsTypeReferences == true && fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it)
         }
         val dependencies = dependencyRules.takeIf { it.isNotEmpty() }?.let { rules ->
             val dependencyReporter = DependencyReporter(reporter, rules, removedCode, catchCountingRules, hierarchySession, ::dependencySelection, ::importsOf, withheld)
-            // Without a rule that counts types, such as with access rules only, no declaration is read for dependencies.
-            DependencyEvidenceCollector(dependencyReporter::report, removedCode::isRemoved, typeReferences = rules.any { it.countsTypeReferences })
+            // Without a rule that counts types, such as with access rules only, no declaration is read for dependencies, and
+            // without one that counts the accesses javac generates, such as with dependency rules only, none is looked for.
+            DependencyEvidenceCollector(
+                dependencyReporter::report,
+                removedCode::isRemoved,
+                typeReferences = rules.any { it.dependencyKind?.countsTypeReferences == true },
+                generatedAccesses = rules.any { it.dependencyKind?.countsGeneratedAccesses == true },
+            )
         }
         // Without a rule whose ArchUnit reads catch clauses, as with ArchUnit 1.4, no catch clause is read or resolved.
         val catchDependencies = dependencies?.takeIf { catchCountingRules.isNotEmpty() }
@@ -583,7 +590,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
  * rules that report the same dependency on one element share a warning. The [rules] have [ConditionEvidence.DEPENDENCY].
  * All rules share one collection, so each element is resolved once however many rules apply. The kind of a leaf decides
  * which evidence it counts ([isCountedBy]): an access rule counts only access targets, an access of a class to itself
- * included, and a dependency rule every dependency except such an access.
+ * and one that javac generates included, and a dependency rule every dependency except such an access.
  *
  * A target leaf that the package decides ([ClassSubjectEvaluator.packageValue]) reads only the package of the target.
  * Any other is evaluated on the class that the dependency resolved, or else on the class of its name in the resolve
@@ -592,9 +599,11 @@ class ArchUnitLensInspection : LocalInspectionTool() {
  * undecided. An array type is evaluated on the facts that ArchUnit stubs for it ([ArrayTypeFacts]), where only a leaf
  * on the visibility looks up its element class. Each target is decided once per rule. A selector or a target leaf that
  * is not decided reports nothing and is collected in [withheld], and so is a target without a name that the leaf does
- * not exclude: a warning names the class, and javac numbers a local or anonymous class. A dependency that a rule counts
- * is dropped when javac removes its element for a constant condition ([removedCode]). A `catch` clause type counts only
- * for the [catchCountingRules], whose ArchUnit reads it.
+ * not exclude: a warning names the class, and javac numbers a local or anonymous class. An access whose owner is not
+ * proven ([DependencyEvidence.isOwnerProven]) is withheld when the leaf does not exclude one of the classes that may be
+ * the owner, and always when none of them is known. A dependency that a rule counts is dropped when javac removes its
+ * element for a constant condition ([removedCode]). A `catch` clause type counts only for the [catchCountingRules], whose
+ * ArchUnit reads it.
  */
 private class DependencyReporter(
     private val reporter: ViolationReporter,
@@ -613,10 +622,13 @@ private class DependencyReporter(
     private val matchesByTarget = HashMap<DependencyTarget, List<TargetMatch>>()
     private val reported = HashSet<Pair<PsiElement, ClassConventionRule>>()
 
+    /** Every rule, undecided: the matches of an access whose owner is unknown. */
+    private val matchesOfUnknownTarget by lazy(LazyThreadSafetyMode.NONE) { conditions.map { (rule, condition) -> TargetMatch(rule, condition.kind, null) } }
+
     fun report(evidence: DependencyEvidence) {
         // Evidence that no rule counts, such as an access of a class to itself for dependency rules, looks up no target.
         if (kinds.none(evidence::isCountedBy)) return
-        val matches = matchesByTarget.getOrPut(evidence.target) { targetMatches(evidence.target, evidence.anchor) }
+        val matches = evidence.target?.let { target -> matchesByTarget.getOrPut(target) { targetMatches(target, evidence.anchor) } } ?: matchesOfUnknownTarget
         if (matches.isEmpty() || removedCode.isRemoved(evidence.anchor)) return
         matches.forEach { (rule, kind, match) ->
             if (!evidence.isCountedBy(kind)) return@forEach
@@ -624,14 +636,14 @@ private class DependencyReporter(
             val selected = selection(rule, evidence.origin)
             if (selected == false) return@forEach
             val site = evidence.anchor to rule
-            val targetName = evidence.target.name
+            val targetName = evidence.target?.name?.takeIf { evidence.isOwnerProven }
             if (selected == null || match == null || targetName == null) {
                 // An element that already warns for the rule, such as the element class of an array, has its verdict.
                 if (site !in reported) withheld?.withhold(rule, evidence.anchor)
                 return@forEach
             }
             if (!reported.add(site)) return@forEach
-            reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, targetName, match, evidence.category))
+            reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, targetName, match, evidence.category, kind))
         }
     }
 
@@ -671,9 +683,9 @@ private class DependencyReporter(
     )
 }
 
-/** Whether the dependency condition of this rule counts types that code names, not only accesses. */
-private val ClassConventionRule.countsTypeReferences: Boolean
-    get() = (condition as? ConditionExpr.Dependency)?.kind?.countsTypeReferences == true
+/** The kind of the dependency condition of this rule, or `null` for a rule without one. */
+private val ClassConventionRule.dependencyKind: DependencyKind?
+    get() = (condition as? ConditionExpr.Dependency)?.kind
 
 /** Why this target leaf counts a class in [packageName] that it selects: the pattern that the package matches, or itself. */
 private fun PredicateExpr.matchOf(packageName: String): DependencyTargetMatch = (this as? PredicateExpr.ResideInPackages)

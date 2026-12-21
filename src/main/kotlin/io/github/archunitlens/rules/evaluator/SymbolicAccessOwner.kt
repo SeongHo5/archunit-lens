@@ -91,7 +91,14 @@ internal sealed interface SymbolicOwner {
      */
     data class Unnamed(val declaration: PsiClass) : SymbolicOwner
 
-    /** The owner cannot be proven, so callers must fail closed. */
+    /**
+     * One of [candidates], at least two: javac records one of them, but which one depends on the javac version of a
+     * module that has no known one, or on the order of an intersection that the PSI does not prove. A rule that names an
+     * owner never matches it.
+     */
+    data class OneOf(val candidates: Set<SymbolicOwner>) : SymbolicOwner
+
+    /** The owner cannot be proven, and neither can the classes it may be, so callers must fail closed. */
     data object Unknown : SymbolicOwner
 }
 
@@ -100,7 +107,7 @@ internal val SymbolicOwner.binaryNameOrNull: String?
     get() = when (this) {
         is SymbolicOwner.Type -> binaryName
         is SymbolicOwner.Array -> typeName
-        is SymbolicOwner.Unnamed, SymbolicOwner.Unknown -> null
+        is SymbolicOwner.Unnamed, is SymbolicOwner.OneOf, SymbolicOwner.Unknown -> null
     }
 
 /**
@@ -116,19 +123,20 @@ internal val SymbolicOwner.binaryNameOrNull: String?
  *   subtype of the other; and the other captures, like the result of a generic method call whose type variable no
  *   parameter constrains, are ordered by `Types.closureMin`: the class first, then the interfaces with the longest
  *   supertype path to `java.lang.Object`. Any other intersection, such as one inferred from an argument, may erase to
- *   any of its bounds, so the owner is known only if every bound records the same one, as for interfaces that tie on
- *   that path, which javac 17 orders by the order in which it reads the names and later javac by the names. Every
- *   qualifier whose type is not read from a declaration also counts every bound written in a cast that may reach it,
- *   because javac keeps a bound that another bound extends, such as `Api` in `(Api & SubApi)`, where the PSI drops it.
- *   An array qualifier that such a cast may reach has no owner, because any written bound may erase its element type.
- *   The parameter of a lambda in the result of a switch expression is unknown in a file with such a cast.
+ *   any of its bounds, so the owner is known only if every bound records the same one, and else the ones they record
+ *   are its candidates, as for interfaces that tie on that path, which javac 17 orders by the order in which it reads
+ *   the names and later javac by the names. Every qualifier whose type is not read from a declaration also counts every
+ *   bound written in a cast that may reach it, because javac keeps a bound that another bound extends, such as `Api` in
+ *   `(Api & SubApi)`, where the PSI drops it. An array qualifier that such a cast may reach has no owner, because any
+ *   written bound may erase its element type. The parameter of a lambda in the result of a switch expression is unknown
+ *   in a file with such a cast.
  * - An unqualified access found in the current class records the current class.
  * - An unqualified static member found through an enclosing class records its declaring class; an instance
  *   member records the innermost enclosing class that has it.
  * - An unqualified static member found through a static import records the class named by the import.
  * - A member declared in `java.lang.Object` records `java.lang.Object`. On an interface site, javac 18 and later record the
- *   interface instead; the javac of the module that compiles the access decides, and an unknown one leaves the owner
- *   unknown ([VersionBehaviorTable.JavacBehavior.INTERFACE_OWNS_OBJECT_METHOD]).
+ *   interface instead; the javac of the module that compiles the access decides, and an unknown one leaves both as
+ *   candidates ([VersionBehaviorTable.JavacBehavior.INTERFACE_OWNS_OBJECT_METHOD]).
  * - An array-only member (`clone()`, `length`) records the array type.
  *
  * Method references record the method handle owner, which is the declaring class. javac instead desugars
@@ -202,7 +210,7 @@ internal object SymbolicAccessOwner {
             if (inferred.isEmpty()) return SymbolicOwner.Unknown
             inferred + written.map { it.boundClass() ?: return SymbolicOwner.Unknown }
         }
-        val owners = erasures.mapTo(HashSet()) { erasure ->
+        val owners = erasures.mapTo(LinkedHashSet()) { erasure ->
             // javac (TransTypes.visitSelect) casts such a qualifier to the declaring class when its erasure is not one.
             if (InheritanceUtil.isInheritorOrSelf(erasure, declaringClass, true)) {
                 binaryQualifier(erasure, declaringClass, qualifier)
@@ -210,7 +218,14 @@ internal object SymbolicAccessOwner {
                 declaringClass.owner()
             }
         }
-        return owners.singleOrNull() ?: SymbolicOwner.Unknown
+        return oneOf(owners)
+    }
+
+    /** The only one of [owners], or the candidates that they are; none, or one that is unknown, proves nothing. */
+    private fun oneOf(owners: Set<SymbolicOwner>): SymbolicOwner {
+        val candidates = owners.flatMapTo(LinkedHashSet()) { if (it is SymbolicOwner.OneOf) it.candidates else setOf(it) }
+        if (candidates.isEmpty() || SymbolicOwner.Unknown in candidates) return SymbolicOwner.Unknown
+        return candidates.singleOrNull() ?: SymbolicOwner.OneOf(candidates)
     }
 
     /**
@@ -419,7 +434,7 @@ internal object SymbolicAccessOwner {
     /**
      * javac records `java.lang.Object` for an `Object` member on a class site. On an interface site, javac 18 and later
      * record the interface and earlier javac `java.lang.Object` (JDK-8272564), so the javac of the module that compiles
-     * [context] decides, and an unknown javac leaves the owner unknown (#142).
+     * [context] decides, and an unknown javac leaves both as candidates (#142).
      */
     private fun binaryQualifier(
         site: PsiClass,
@@ -431,7 +446,7 @@ internal object SymbolicAccessOwner {
         return when (VersionBehaviorTable.JavacBehavior.INTERFACE_OWNS_OBJECT_METHOD.isPresentIn(ProjectToolVersions.javacOf(context))) {
             true -> site.owner()
             false -> SymbolicOwner.Type(CommonClassNames.JAVA_LANG_OBJECT)
-            null -> SymbolicOwner.Unknown
+            null -> oneOf(setOf(site.owner(), SymbolicOwner.Type(CommonClassNames.JAVA_LANG_OBJECT)))
         }
     }
 

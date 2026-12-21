@@ -1,7 +1,9 @@
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.Priority;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.priority;
 
 // An access is a field access, a method or constructor call, or a method or constructor reference, to the class that
 // javac records as the owner of the member. A type that a class only names, such as the type of a field, a signature
@@ -15,6 +17,10 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
     @ArchTest
     static final ArchRule app_must_not_access_Infra = noClasses().that().resideInAPackage("..app..")
             .should().accessClassesThat().haveSimpleName("Infra");
+
+    @ArchTest
+    static final ArchRule app_must_not_access_InfraBase = priority(Priority.HIGH).noClasses().that().resideInAPackage("..app..")
+            .should().accessClassesThat().haveSimpleName("InfraBase");
 
     // The classes that only name a type of infra depend on it.
     @ArchTest

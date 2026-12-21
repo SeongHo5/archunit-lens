@@ -123,9 +123,10 @@ internal object KnownBlindSpots {
         KnownBlindSpot("blindSpot.diamondAnonymousClass", BlindSpotLeaf.DEPEND_ON_CLASSES_THAT, emptyList(), issue = 251),
         KnownBlindSpot("blindSpot.enclosingInstance", BlindSpotLeaf.DEPEND_ON_CLASSES_THAT, emptyList(), issue = 251),
         KnownBlindSpot("blindSpot.recordPatternMerge", BlindSpotLeaf.DEPEND_ON_CLASSES_THAT, emptyList(), issue = 251),
-        // Every class calls a superclass constructor, and an access rule counts an access of a class to itself.
-        KnownBlindSpot("blindSpot.implicitSuperCall", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
-        KnownBlindSpot("blindSpot.initializerWrite", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
+        // An access rule counts an access of a class to itself, and these are the ones that Lens does not synthesize.
+        KnownBlindSpot("blindSpot.syntheticFields", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
+        KnownBlindSpot("blindSpot.assert", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
+        KnownBlindSpot("blindSpot.bridgeMethodCall", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
     )
 
     /**

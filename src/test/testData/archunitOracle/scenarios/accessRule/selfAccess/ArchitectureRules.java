@@ -12,4 +12,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
     @ArchTest
     static final ArchRule services_must_not_depend_on_services = noClasses().that().haveSimpleNameEndingWith("Service")
             .should().dependOnClassesThat().haveSimpleNameEndingWith("Service");
+
+    @ArchTest
+    static final ArchRule anonymous_classes_must_not_access_anonymous_classes = noClasses().that().areAnonymousClasses()
+            .should().accessClassesThat().areAnonymousClasses();
 }

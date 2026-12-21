@@ -130,15 +130,29 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         assertDistinctResolvedMessages(violations.map { it to ArchUnitViolation.MemberConvention(rule, it) })
     }
 
-    fun testEveryDependencyCategoryHasADistinctResolvedMessage() {
+    /** A dependency and an access of the same category differ too: an access of a class to itself is no dependency (#167). */
+    fun testEveryDependencyKindTargetAndCategoryHasADistinctResolvedMessage() {
+        val targets = listOf(DependencyTargetMatch.Package("..p.."), DependencyTargetMatch.Classes(PredicateExpr.HaveSimpleName("Target", true)))
         assertDistinctResolvedMessages(
-            DependencyCategory.entries.map { it to ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", DependencyTargetMatch.Package("..p.."), it) },
+            DependencyKind.entries.flatMap { kind ->
+                targets.flatMap { target ->
+                    DependencyCategory.entries.map { category ->
+                        Triple(kind, target, category) to ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", target, category, kind)
+                    }
+                }
+            },
         )
     }
 
     fun testEveryArchUnitViolationTypeResolvesItsMessage() {
         val violations = listOf(
-            ArchUnitViolation.ForbiddenDependency(rule, "com.example.Target", DependencyTargetMatch.Package("..p.."), DependencyCategory.METHOD_CALL),
+            ArchUnitViolation.ForbiddenDependency(
+                rule,
+                "com.example.Target",
+                DependencyTargetMatch.Package("..p.."),
+                DependencyCategory.METHOD_CALL,
+                DependencyKind.DEPEND_ON,
+            ),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeEnum),
             ArchUnitViolation.ForbiddenFieldAccess(rule, ConditionExpr.AccessField("com.example.A", "field")),
             ArchUnitViolation.ForbiddenMethodCall(

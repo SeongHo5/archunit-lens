@@ -57,19 +57,30 @@ internal data class DependencyTarget(
  * element class and on the arrays of fewer dimensions, which are not the target of the access. [isSelf] is true when
  * [target] is [origin] itself, which only an access target can be: ArchUnit reads no dependency of a class on itself,
  * but counts its accesses to itself.
+ *
+ * [isGenerated] is true for an access that javac writes without code in the source, such as the superclass constructor
+ * call of an implicit `super()`. A dependency rule does not count it, although ArchUnit reads a dependency from it: the
+ * `extends` clause already gives the one on a written superclass, and one without any source element of its own, such as
+ * on `java.lang.Object`, is a documented difference.
+ *
+ * [isOwnerProven] is false when [target] is only one of the classes that javac may record as the owner of the access;
+ * each of them comes as evidence of its own. [target] is `null` when not even those are known. Neither can name the
+ * class of a warning, and only an access rule, for which the owner is the only evidence, counts them.
  */
 internal data class DependencyEvidence(
     val origin: PsiClass?,
-    val target: DependencyTarget,
+    val target: DependencyTarget?,
     val category: DependencyCategory,
     val anchor: PsiElement,
     val isAccessTarget: Boolean = false,
     val isSelf: Boolean = false,
+    val isGenerated: Boolean = false,
+    val isOwnerProven: Boolean = true,
 )
 
 /** Whether a dependency condition of [kind] counts this evidence. */
 internal fun DependencyEvidence.isCountedBy(kind: DependencyKind): Boolean = when (kind) {
-    DependencyKind.DEPEND_ON -> !isSelf
+    DependencyKind.DEPEND_ON -> !isSelf && !isGenerated && isOwnerProven
     DependencyKind.ACCESS -> isAccessTarget
 }
 
@@ -81,4 +92,11 @@ internal val DependencyKind.countsTypeReferences: Boolean
     get() = when (this) {
         DependencyKind.DEPEND_ON -> true
         DependencyKind.ACCESS -> false
+    }
+
+/** Whether a dependency condition of this kind counts the accesses that javac generates ([DependencyEvidence.isGenerated]). */
+internal val DependencyKind.countsGeneratedAccesses: Boolean
+    get() = when (this) {
+        DependencyKind.DEPEND_ON -> false
+        DependencyKind.ACCESS -> true
     }

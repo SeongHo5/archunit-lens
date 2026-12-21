@@ -176,7 +176,7 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
                 "interfacesWithLongerPathFromTypeParameter: call" to owner("SubApi"),
                 "interfacesWithLongerPathFromWildcard: call" to owner("SubApi"),
                 "firstBoundWithoutTheMember: call" to owner("Api"),
-                "interfacesOnPathsOfTheSameLength: call" to SymbolicOwner.Unknown,
+                "interfacesOnPathsOfTheSameLength: call" to SymbolicOwner.OneOf(setOf(owner("Api"), owner("SubApi"))),
                 "neitherTiedInterfaceHasTheMember: lone" to owner("Lone"),
             ),
             accesses,
@@ -187,18 +187,19 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
      * javac keeps the written order of a cast, also of a bound that another bound extends, and the declared order of a
      * captured `?`, `? super`, or `? extends` whose declared bound is a subtype of the wildcard bound, and orders the
      * bounds of a type variable that only its bounds constrain by `glb`. An intersection inferred from an argument, for
-     * a lambda parameter, or for a `var` may erase to any of its bounds, written ones included, so its owner is unknown;
-     * so may an array element or an assignment that such a type reaches, and the parameter of a lambda that another
-     * lambda returns. The parameter of a lambda in the result of a switch expression is unknown in such a file even
-     * with a written target type. A variable with a written type keeps that type, as does the parameter of a lambda
-     * that a method returns. A method reference that javac compiles into a lambda, such as one with varargs, follows
-     * the same rule, and an unbound one whose context such a cast reaches has no owner; a plain one names the declaring
-     * class. An array that such a cast may reach erases to an array of any of the bounds, so the owner of its `clone()`
-     * is unknown.
+     * a lambda parameter, or for a `var` may erase to any of its bounds, written ones included, so each of them is a
+     * candidate for its owner; so may an array element or an assignment that such a type reaches, and the parameter of a
+     * lambda that another lambda returns. The parameter of a lambda in the result of a switch expression is unknown in
+     * such a file even with a written target type. A variable with a written type keeps that type, as does the
+     * parameter of a lambda that a method returns. A method reference that javac compiles into a lambda, such as one
+     * with varargs, follows the same rule, and an unbound one whose context such a cast reaches has no owner; a plain
+     * one names the declaring class. An array that such a cast may reach erases to an array of any of the bounds, so
+     * the owner of its `clone()` is unknown.
      */
     fun testIntersectionReceiversFollowTheOrderOfTheirSource() {
         val file = myFixture.addFileToProject("com/example/IntersectionSources.java", testData("IntersectionSources.java"))
         fun owner(name: String) = SymbolicOwner.Type("com.example.IntersectionSources\$$name")
+        val apiOrSubApi = SymbolicOwner.OneOf(setOf(owner("Api"), owner("SubApi")))
         val calls = PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java)
             .filter { it.methodExpression.referenceName == "call" }
             .map { call -> PsiTreeUtil.getParentOfType(call, PsiMethod::class.java)?.name to SymbolicAccessOwner.of(call.methodExpression, call.resolveMethod()) }
@@ -208,7 +209,7 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
                 "castSubApiFirst" to owner("SubApi"),
                 "castClassFirst" to owner("Api"),
                 "castThree" to owner("Api"),
-                "castThroughVar" to SymbolicOwner.Unknown,
+                "castThroughVar" to apiOrSubApi,
                 "unbounded" to owner("Api"),
                 "lowerBounded" to owner("Api"),
                 "declaredBelowWildcard" to owner("Api"),
@@ -218,20 +219,20 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
                 "inferredInterfaces" to owner("SubApi"),
                 "declaredBelowOneWildcard" to owner("SubApi"),
                 "explicitTypeArgument" to owner("Both"),
-                "inferredFromArgument" to SymbolicOwner.Unknown,
-                "inferredThroughOptional" to SymbolicOwner.Unknown,
-                "inferredThroughDiamond" to SymbolicOwner.Unknown,
-                "lambdaParameter" to SymbolicOwner.Unknown,
+                "inferredFromArgument" to apiOrSubApi,
+                "inferredThroughOptional" to apiOrSubApi,
+                "inferredThroughDiamond" to apiOrSubApi,
+                "lambdaParameter" to apiOrSubApi,
                 "redundantCast" to owner("Api"),
                 "redundantCastSubApiFirst" to owner("SubApi"),
-                "redundantInferred" to SymbolicOwner.Unknown,
-                "redundantThroughVar" to SymbolicOwner.Unknown,
-                "arrayElement" to SymbolicOwner.Unknown,
-                "assignment" to SymbolicOwner.Unknown,
-                "arrayField" to SymbolicOwner.Unknown,
+                "redundantInferred" to apiOrSubApi,
+                "redundantThroughVar" to apiOrSubApi,
+                "arrayElement" to apiOrSubApi,
+                "assignment" to apiOrSubApi,
+                "arrayField" to apiOrSubApi,
                 "declaredVariable" to owner("SubApi"),
-                "lambdaArgument" to SymbolicOwner.Unknown,
-                "lambdaReturnedByLambda" to SymbolicOwner.Unknown,
+                "lambdaArgument" to apiOrSubApi,
+                "lambdaReturnedByLambda" to apiOrSubApi,
                 "lambdaReturnedByMethod" to owner("SubApi"),
                 "lambdaOfSwitchRule" to SymbolicOwner.Unknown,
                 "lambdaYielded" to SymbolicOwner.Unknown,
@@ -244,7 +245,7 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
         }
         assertEquals(
             listOf(
-                "varargsReference" to SymbolicOwner.Unknown,
+                "varargsReference" to apiOrSubApi,
                 "plainReference" to owner("Api"),
                 "arrayCloneReference" to SymbolicOwner.Unknown,
                 "unboundVarargsReference" to SymbolicOwner.Unknown,

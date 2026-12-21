@@ -53,6 +53,11 @@ class CallsSuperExplicitly extends InfraBase {
     }
 }
 
+class CallsSuperImplicitly extends InfraBase {
+    CallsSuperImplicitly() {
+    }
+}
+
 // The constructor that javac generates calls the constructor of InfraBase from its implicit super().
 class ExtendsClass extends InfraBase {
 }

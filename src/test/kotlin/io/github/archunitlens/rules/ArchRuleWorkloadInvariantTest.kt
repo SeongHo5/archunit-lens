@@ -23,6 +23,7 @@ import io.github.archunitlens.inspections.DependencyPath
 import io.github.archunitlens.inspections.ResolutionCounts
 import io.github.archunitlens.inspections.WithheldVerdictCollector
 import io.github.archunitlens.inspections.countDependencyPathQueries
+import io.github.archunitlens.inspections.countGeneratedAccessReads
 import io.github.archunitlens.inspections.countInspectionResolutions
 import io.github.archunitlens.inspections.violatedRuleNames
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
@@ -671,9 +672,10 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
 
     /**
      * Issue #167: an access rule counts no type that a declaration names, so a file in a package that only access rules
-     * apply to reads no class header, field type, method signature, or annotation for them, while the paths that hold
-     * accesses, the enhanced `for`, the resources, the `switch` selector, and the record pattern, are read. A dependency
-     * rule reads every path.
+     * apply to reads no field type, method signature, or annotation for them, and of the class header only what the call of
+     * the superclass constructor needs, while the paths that hold accesses, the enhanced `for`, the resources, the
+     * `switch` selector, and the record pattern, are read. A dependency rule reads every path, but looks for none of the
+     * accesses that javac generates, which only an access rule counts.
      */
     fun testAccessRuleReadsOnlyThePathsThatHoldAccesses() {
         myFixture.addArchUnitEntryPointDeclarations()
@@ -707,9 +709,10 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         val readsWithoutRule = countDependencyPathQueries(addDeclarationTarget("com.example.nothing"))
         val accessTarget = addDeclarationTarget("com.example.access")
         val readsOfAccessRule = countDependencyPathQueries(accessTarget)
-        val readsOfDependencyRule = countDependencyPathQueries(addDeclarationTarget("com.example.depend"))
+        val dependencyTarget = addDeclarationTarget("com.example.depend")
+        val readsOfDependencyRule = countDependencyPathQueries(dependencyTarget)
 
-        val declarationPaths = listOf(DependencyPath.CLASS_HEADER, DependencyPath.FIELD, DependencyPath.METHOD_SIGNATURE, DependencyPath.ANNOTATIONS)
+        val declarationPaths = listOf(DependencyPath.FIELD, DependencyPath.METHOD_SIGNATURE, DependencyPath.ANNOTATIONS)
         DependencyPath.entries.forEach { path ->
             val reads = "$path: access rule $readsOfAccessRule, dependency rule $readsOfDependencyRule, without a rule $readsWithoutRule"
             assertTrue(reads, readsOfDependencyRule.getValue(path) > readsWithoutRule.getValue(path))
@@ -719,6 +722,12 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
                 assertTrue(reads, readsOfAccessRule.getValue(path) > readsWithoutRule.getValue(path))
             }
         }
+        assertTrue(
+            "class header: access rule $readsOfAccessRule, dependency rule $readsOfDependencyRule",
+            readsOfAccessRule.getValue(DependencyPath.CLASS_HEADER) < readsOfDependencyRule.getValue(DependencyPath.CLASS_HEADER),
+        )
+        assertEquals("generated accesses for a dependency rule", 0, countGeneratedAccessReads(dependencyTarget))
+        assertTrue("generated accesses for an access rule", countGeneratedAccessReads(accessTarget) > 0)
         assertTrue("the access rule reports the construction of the resource", countInspectionResolutions(accessTarget).problems > 0)
     }
 

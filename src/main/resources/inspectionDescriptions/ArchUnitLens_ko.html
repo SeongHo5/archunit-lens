@@ -36,7 +36,9 @@ access만 셉니다: field access, method·constructor 호출, method·construct
 enhanced <code>for</code>, enum <code>switch</code>, record pattern에 생성하는 호출을 포함하고, 각각 javac가 기록한 owner에 대한 access입니다.
 배열에 대한 호출의 owner는 element class가 아니라 배열 타입입니다. ArchUnit처럼 class가 자기 member에 하는 access도 셉니다.
 supertype, field·parameter·return 타입, annotation, <code>instanceof</code> 검사, class literal처럼 이름만 쓴 타입은 access가 아니므로 경고하지 않습니다.
-생성자의 암묵적 <code>super()</code>가 하는 superclass 생성자 호출(javac가 만드는 생성자 포함)과 선언에서 초기화한 field에 쓰는 코드는 아직 보고하지 않습니다.
+소스에 코드가 없어도 javac가 쓰는 access를 셉니다: 암묵적 <code>super()</code>의 superclass 생성자 호출(class 이름이나 생성자 이름에 표시),
+선언에서 초기화한 field에 쓰는 코드, enum이 자기 상수에 하는 access, record가 자기 component에 하는 access입니다.
+enclosing instance, 캡처한 변수, <code>assert</code>를 위해 javac가 추가하는 field에 대한 access와 bridge method가 하는 호출은 보고하지 않습니다.
 </p>
 <p>
 dependency rule은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽는 위치에서 경고합니다. supertype, field·return·parameter·<code>throws</code>
