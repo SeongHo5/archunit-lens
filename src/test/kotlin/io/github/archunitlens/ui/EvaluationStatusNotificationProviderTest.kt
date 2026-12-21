@@ -1,8 +1,6 @@
 package io.github.archunitlens.ui
 
 import com.intellij.codeHighlighting.Pass
-import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
-import com.intellij.codeInsight.daemon.impl.DaemonCodeAnalyzerImpl
 import com.intellij.codeInsight.daemon.impl.FileStatusMap
 import com.intellij.codeInsight.daemon.impl.analysis.FileHighlightingSetting
 import com.intellij.codeInsight.daemon.impl.analysis.HighlightLevelUtil
@@ -32,6 +30,7 @@ import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import io.github.archunitlens.testing.waitForDaemonFileStatusUpdate
 import io.github.archunitlens.testing.withContentRoot
 import java.nio.file.Path
 import java.util.function.Function
@@ -144,7 +143,7 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
         val call = document.text.indexOf("Helper.touch();")
         WriteCommandAction.runWriteCommandAction(project) { document.insertString(call, "// ") }
         PsiDocumentManager.getInstance(project).commitAllDocuments()
-        (DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl).waitForUpdateFileStatusBackgroundQueueInTests()
+        waitForDaemonFileStatusUpdate(project)
         val dirty = requireNotNull(FileStatusMap.getDirtyTextRange(myFixture.editor, Pass.LOCAL_INSPECTIONS))
         val run = methodRange("run")
         assertTrue("dirty $dirty within run() $run", run.contains(dirty))
