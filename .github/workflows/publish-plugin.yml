@@ -46,7 +46,7 @@ jobs:
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # Downloads what the next steps need in a step of its own, repeated after a pause when it fails, so that a
       # rate limit of an artifact repository does not fail the job and the steps below run once.
@@ -103,7 +103,7 @@ jobs:
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # Downloads the dependencies before the step that holds the secrets, repeated after a pause when it fails, so
       # that a rate limit of an artifact repository does not fail the job before signing. This step sees no secret.
