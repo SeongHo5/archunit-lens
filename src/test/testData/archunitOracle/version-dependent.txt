@@ -28,6 +28,9 @@ codeAccessOwner/objectMethodOnInterfaceReceiverEquals | no_CharSequence_equals |
 # method that InfraPort declares, is the control.
 dependencyBan/objectMethodOnInterfaceReceiver | domain_must_not_depend_on_infrastructure | com.example.domain.EqualsOnInfraPort | false | true | true | 17,21,25
 dependencyBan/objectMethodOnInterfaceReceiver | domain_must_not_depend_on_infrastructure | com.example.domain.HandleOnInfraPort | true | true | true | 17,21,25
+# It is the access target of an access rule too (#167). CallsInheritedMethodThroughDeclaringClass is the control.
+accessRule/accessesOnly | app_must_not_access_infra | com.example.app.CallsObjectMethodOnInterface | false | true | true | 17,21,25
+accessRule/accessesOnly | app_must_not_access_infra | com.example.app.CallsInheritedMethodThroughDeclaringClass | true | true | true | 17,21,25
 
 # JDK-8164714: javac with a default target release of 25 makes the constructor of an inner class check its
 # outer instance with Objects.requireNonNull. No source line calls it, so ArchUnit Lens is silent. (#139, #142)
@@ -75,3 +78,10 @@ dependencyBan/bridgeMethod | domain_must_not_depend_on_infrastructure | com.exam
 # with the call in it, yet ArchUnit reports no violation for the class in any version.
 # (#284)
 constantConditionAccess/removedBranches | no_InfraLog_enabled | com.example.access.LambdaInRemovedBranch | false | false | false | 17,21,25
+
+# JDK-8271623: javac 17 stores the enclosing instance in the field this$0 of every inner class, a write of the class to
+# itself, and javac 18 and later only when the class uses it. ArchUnit Lens synthesizes neither, so it matches the versions
+# that write nothing for a class that ignores its enclosing instance. ReadsOwnerService, which uses it, is the control and
+# listed in known-differences.txt. (#167)
+accessRule/selfAccess | services_must_not_access_services | com.example.app.Owner$IgnoresOwnerService | true | false | false | 21,25
+accessRule/selfAccess | services_must_not_access_services | com.example.app.Owner$ReadsOwnerService | true | true | true | none
