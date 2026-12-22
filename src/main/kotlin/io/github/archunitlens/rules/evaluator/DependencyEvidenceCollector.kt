@@ -220,7 +220,7 @@ internal class DependencyEvidenceCollector(
         val member = expression.resolve() as? PsiMember
         val owner = SymbolicAccessOwner.of(expression, member)
         // javac compiles an array constructor reference into a lambda that creates the array, which is no access.
-        if (expression.isConstructor && owner is SymbolicOwner.Array) return
+        if (expression.isConstructor && (owner is SymbolicOwner.Array || owner is SymbolicOwner.UnnamedArray)) return
         // A reference that does not resolve is no access to an unknown owner.
         if (owner == SymbolicOwner.Unknown && (expression.isConstructor || member == null)) return
         val origin = expression.codeOrigin() ?: return
@@ -399,7 +399,7 @@ internal class DependencyEvidenceCollector(
         if (!aClass.isEnum) return
         val target = classTarget(aClass) ?: return
         generated(aClass, target, DependencyCategory.FIELD_ACCESS, anchor)
-        generated(aClass, DependencyTarget(target.name?.plus("[]"), target.packageName), DependencyCategory.METHOD_CALL, anchor)
+        generated(aClass, target.arrayOf(dimensions = 1), DependencyCategory.METHOD_CALL, anchor)
     }
 
     /**
@@ -766,21 +766,32 @@ internal class DependencyEvidenceCollector(
             is SymbolicOwner.Type, is SymbolicOwner.Unnamed -> ownerTarget(owner)?.let { emit(origin, it, category, anchor, isAccessTarget = true) }
             is SymbolicOwner.Array -> {
                 val packageName = if (owner.primitiveElement) JAVA_LANG else owner.elementTypeName.substringBeforeLast('.', "")
-                if (!owner.primitiveElement) emit(origin, DependencyTarget(owner.elementTypeName, packageName), category, anchor)
-                (owner.dimensions downTo 1).forEach { dimensions ->
-                    val target = DependencyTarget(owner.elementTypeName + "[]".repeat(dimensions), packageName)
-                    emit(origin, target, category, anchor, isAccessTarget = dimensions == owner.dimensions)
-                }
+                arrayAccess(origin, DependencyTarget(owner.elementTypeName, packageName), owner.primitiveElement, owner.dimensions, category, anchor)
+            }
+            is SymbolicOwner.UnnamedArray -> classTarget(owner.elementDeclaration)?.let {
+                arrayAccess(origin, it, primitiveElement = false, owner.dimensions, category, anchor)
             }
             is SymbolicOwner.OneOf -> owner.candidates.forEach { emit(origin, ownerTarget(it), category, anchor, isAccessTarget = true, isOwnerProven = false) }
             SymbolicOwner.Unknown -> emit(origin, null, category, anchor, isAccessTarget = true, isOwnerProven = false)
         }
     }
 
+    private fun arrayAccess(
+        origin: PsiClass,
+        element: DependencyTarget,
+        primitiveElement: Boolean,
+        dimensions: Int,
+        category: DependencyCategory,
+        anchor: PsiElement,
+    ) {
+        if (!primitiveElement) emit(origin, element, category, anchor)
+        (dimensions downTo 1).forEach { emit(origin, element.arrayOf(it), category, anchor, isAccessTarget = it == dimensions) }
+    }
+
     private fun ownerTarget(owner: SymbolicOwner): DependencyTarget? = when (owner) {
         is SymbolicOwner.Type -> DependencyTarget(owner.binaryName, owner.binaryName.substringBeforeLast('.', ""))
         is SymbolicOwner.Unnamed -> classTarget(owner.declaration)
-        is SymbolicOwner.Array, is SymbolicOwner.OneOf, SymbolicOwner.Unknown -> null
+        is SymbolicOwner.Array, is SymbolicOwner.UnnamedArray, is SymbolicOwner.OneOf, SymbolicOwner.Unknown -> null
     }
 
     private fun emit(
@@ -801,7 +812,7 @@ internal class DependencyEvidenceCollector(
 
     /** Whether [target] is this class: by its name, or for a class without a name by its declaration. */
     private fun PsiClass.isClassOf(target: DependencyTarget): Boolean = if (target.name == null) {
-        target.declaration == this
+        target.declaration == this && target.arrayDimensions == 0
     } else {
         target.name == originNames.getOrPut(this) { jvmBinaryName }
     }
@@ -965,7 +976,9 @@ private fun arrayTargets(
     component: PsiType,
     dimensions: Int,
 ): List<DependencyTarget> {
-    val elementName = if (element == null) component.canonicalText else element.name
-    val packageName = element?.packageName ?: JAVA_LANG
-    return listOfNotNull(element) + (dimensions downTo 1).map { DependencyTarget(elementName?.plus("[]".repeat(it)), packageName) }
+    val elementType = element ?: DependencyTarget(component.canonicalText, JAVA_LANG)
+    return listOfNotNull(element) + (dimensions downTo 1).map(elementType::arrayOf)
 }
+
+/** The array type of [dimensions] of this element class or primitive. */
+private fun DependencyTarget.arrayOf(dimensions: Int): DependencyTarget = copy(name = name?.plus("[]".repeat(dimensions)), arrayDimensions = dimensions)

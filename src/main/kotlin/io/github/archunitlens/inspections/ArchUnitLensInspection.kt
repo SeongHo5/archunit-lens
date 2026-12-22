@@ -651,19 +651,15 @@ private class DependencyReporter(
         target: DependencyTarget,
         context: PsiElement,
     ): List<TargetMatch> {
-        val arrayType = target.name?.takeIf { it.endsWith("[]") }
-        val targetClass by lazy(LazyThreadSafetyMode.NONE) {
-            target.declaration ?: target.name?.takeUnless { arrayType != null }?.let { session.target(context, it) }
-        }
-        val elementVisibility by lazy(LazyThreadSafetyMode.NONE) {
-            arrayType?.let { session.target(context, ArrayTypeFacts.elementName(it)) }?.let(ArrayTypeFacts::visibilityOf)
-        }
+        // The class of the target, or the element class of an array.
+        val targetClass by lazy(LazyThreadSafetyMode.NONE) { target.declaration ?: ArrayTypeFacts.elementName(target)?.let { session.target(context, it) } }
+        val elementVisibility by lazy(LazyThreadSafetyMode.NONE) { targetClass?.let(ArrayTypeFacts::visibilityOf) }
 
         fun classValue(
             rule: ClassConventionRule,
             predicate: PredicateExpr,
-        ): Boolean? = if (arrayType != null) {
-            ArrayTypeFacts.matches(arrayType, target.packageName, predicate) { elementVisibility }
+        ): Boolean? = if (target.arrayDimensions > 0) {
+            ArrayTypeFacts.matches(target, predicate) { elementVisibility }
         } else {
             targetClass?.let { ClassSubjectEvaluator.matchesPredicate(it, target.packageName, predicate, session, imports = imports(rule), typeContext = context) }
         }

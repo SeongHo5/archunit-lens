@@ -284,6 +284,43 @@ class AccessRuleInspectionTest : BasePlatformTestCase() {
         assertEquals(setOf("rule1" to "clone", "rule2" to "clone"), warningsByRule().toSet())
     }
 
+    /**
+     * An array of a local class has no name to warn with, but it has a simple name and a package, so an access to it, by
+     * `clone()` in the source or in the `values()` of a local enum, is withheld only when the target may select it.
+     */
+    fun testArrayOfALocalClassIsDecidedByItsSimpleNameAndPackage() {
+        addRules(
+            """noClasses().should().accessClassesThat().haveSimpleNameEndingWith("Repository")""",
+            """noClasses().should().accessClassesThat().resideInAPackage("..infra..")""",
+            """noClasses().should().accessClassesThat().haveSimpleName("State[]")""",
+            """noClasses().should().accessClassesThat().haveSimpleName("Row[]")""",
+            """noClasses().should().accessClassesThat().haveSimpleName("Row[][]")""",
+            """noClasses().should().dependOnClassesThat().haveSimpleName("Row[]")""",
+        )
+        val file = myFixture.configureByText(
+            "Rows.java",
+            """
+            package com.example.app;
+            import com.example.infra.*;
+            class Rows {
+                void enums() { enum State { ON } }
+                Object rows() {
+                    record Row(int x) { }
+                    Row[] rows = { };
+                    rows.clone();
+                    Row[][] grid = { };
+                    java.util.function.IntFunction<Row[]> create = Row[]::new;
+                    return grid.clone();
+                }
+                void control() { Infra.run(); }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("rule1" to "run"), warningsByRule())
+        assertEquals(setOf("rule2" to "State", "rule3" to "clone", "rule4" to "clone", "rule5" to "clone"), withheld(file))
+    }
+
     /** Adds the rules file, with the rules [initializers] named `rule0`, `rule1`, and so on. */
     private fun addRules(vararg initializers: String) {
         myFixture.addFileToProject(

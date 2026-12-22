@@ -2,6 +2,7 @@ package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.JavaTokenType
+import com.intellij.psi.PsiAssertStatement
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiConditionalExpression
 import com.intellij.psi.PsiElement
@@ -26,6 +27,7 @@ import com.intellij.psi.util.PsiUtil
  *   of the language (`PsiConstantEvaluationHelper`), with constants of other classes and `final` local variables with
  *   a constant initializer, or when javac reduces it to one by these rules: `DEBUG && call()` with a constant `false`
  *   `DEBUG` is `false`, and so is the negation of a reduced `true`. Classes declared in the removed tree vanish with it.
+ *   The detail message of an `assert` whose condition is constant `true` goes with the whole statement (`visitAssert`).
  * - The code generator (`Gen.genCond`, `visitBinary`, `visitIf`, `visitConditional`, `genLoop`) skips the code that a
  *   condition item decides, with no constant condition in the language sense: an `&&` chain with a constant `false`
  *   operand is always false, an `||` chain with a constant `true` operand is always true, whatever the operands before
@@ -33,7 +35,9 @@ import com.intellij.psi.util.PsiUtil
  *   or `?:` whose condition is always false, the `else` branch of one whose condition is always true, and the body and
  *   the update of a `while` or `for` loop whose condition is always false (a `do` loop generates its body first). The
  *   operands before the constant are still generated. Only the code is skipped: a local or anonymous class declared in
- *   it is still written to the class file, with its code (oracle `dependencyBan/generatorFoldedCondition`).
+ *   it is still written to the class file, with its code (oracle `dependencyBan/generatorFoldedCondition`). `Lower`
+ *   compiles `assert condition : detail` into an `if` that throws, so its detail is skipped when the condition is always
+ *   true.
  *
  * A condition that neither phase decides, such as a local variable that is only effectively final, keeps the code. The
  * Gen rule is applied only to what is certain: an operand that is not a constant, `&&`, `||`, or `!` expression, such
@@ -92,6 +96,7 @@ internal class ConstantConditionBranches(
             val index = if (shortCircuit == null) -1 else parent.operands.indexOf(child)
             shortCircuit != null && index > 0 && reducedPrefix(parent, index, shortCircuit) == shortCircuit
         }
+        is PsiAssertStatement -> child == parent.assertDescription && reduced(parent.assertCondition) == true
         else -> false
     }
 
@@ -114,6 +119,7 @@ internal class ConstantConditionBranches(
             val index = if (shortCircuit == null) -1 else parent.operands.indexOf(child)
             shortCircuit != null && index > 0 && parent.operands.take(index).any { generated(it) == GeneratedCondition.of(shortCircuit) }
         }
+        is PsiAssertStatement -> child == parent.assertDescription && generated(parent.assertCondition) == GeneratedCondition.ALWAYS_TRUE
         else -> false
     }
 
