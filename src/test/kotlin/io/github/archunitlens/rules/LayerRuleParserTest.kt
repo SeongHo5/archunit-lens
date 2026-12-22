@@ -1,5 +1,6 @@
 package io.github.archunitlens.rules
 
+import com.intellij.openapi.components.service
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.LightProjectDescriptor
@@ -244,6 +245,30 @@ class LayerRuleParserTest : BasePlatformTestCase() {
         )
     }
 
+    /** ArchUnit appends the word to the name of every adapter, so one that is named like another part is a layer of its own. */
+    fun testAnAdapterNamedLikeAnotherPartIsALayerOfItsOwn() {
+        val rule = layerRule("$ONION.domainModels(\"..model..\").adapter(\"domain model\", \"..web..\").adapter(\"adapter\", \"..jpa..\")")
+        assertEquals(
+            mapOf(
+                "domain model" to listOf("..model.."),
+                "domain service" to emptyList(),
+                "application service" to emptyList(),
+                "adapter" to listOf("..web..", "..jpa.."),
+                "domain model adapter" to listOf("..web.."),
+                "adapter adapter" to listOf("..jpa.."),
+            ),
+            rule.layers.associate { it.name to it.patterns },
+        )
+        assertEquals(
+            listOf(
+                LayerConstraint("domain model", DependencyEnd.ORIGIN, listOf("domain service", "application service", "adapter")),
+                LayerConstraint("domain model adapter", DependencyEnd.ORIGIN),
+                LayerConstraint("adapter adapter", DependencyEnd.ORIGIN),
+            ),
+            rule.constraints,
+        )
+    }
+
     /** The builder keeps the last definition of a part, and an adapter that is defined again keeps its first place. */
     fun testTheLastDefinitionOfAnOnionPartCounts() {
         val rule = layerRule(
@@ -299,8 +324,9 @@ class LayerRuleParserTest : BasePlatformTestCase() {
     }
 
     /**
-     * The optional layers of an onion rule in a current ArchUnit, in one before 1.3.0, whose `as(...)` and `because(...)` return
-     * a copy without them, and in the description. A layered rule has one value in every ArchUnit.
+     * The optional layers of an onion rule in an unknown ArchUnit, in a current one, in one before 1.3.0, whose `as(...)` and
+     * `because(...)` return a copy without them, and in the description. An unknown ArchUnit has them only when every one does.
+     * A layered rule has one value in every ArchUnit.
      */
     fun testAnOlderArchUnitLosesTheOptionalLayersOfADescribedOnionArchitecture() {
         val versions = listOf(null, "1.5.1", "1.3.0", "1.2.2", "1.0.1").map(ArchUnitVersion::parse)
@@ -309,12 +335,12 @@ class LayerRuleParserTest : BasePlatformTestCase() {
             "" to ("-----" to false),
             ".withOptionalLayers(true)" to ("xxxxx" to true),
             ".allowEmptyShould(true)" to ("xxxxx" to true),
-            ".withOptionalLayers(true).as(\"Onion\")" to ("xxx--" to true),
-            ".withOptionalLayers(true).because(\"r\")" to ("xxx--" to true),
-            ".allowEmptyShould(true).because(\"r\")" to ("xxx--" to true),
+            ".withOptionalLayers(true).as(\"Onion\")" to ("-xx--" to true),
+            ".withOptionalLayers(true).because(\"r\")" to ("-xx--" to true),
+            ".allowEmptyShould(true).because(\"r\")" to ("-xx--" to true),
             ".withOptionalLayers(true).because(\"r\").allowEmptyShould(true)" to ("xxxxx" to true),
             ".because(\"r\").allowEmptyShould(true)" to ("xxxxx" to false),
-            ".because(\"r\").allowEmptyShould(true).because(\"s\")" to ("xxx--" to false),
+            ".because(\"r\").allowEmptyShould(true).because(\"s\")" to ("-xx--" to false),
             ".withOptionalLayers(true).because(\"r\").allowEmptyShould(false)" to ("-----" to true),
         )
         assertEquals(expected, expected.mapValues { (calls, _) -> optional("$ONION.domainModels(\"..model..\")$calls") })
@@ -438,6 +464,21 @@ class LayerRuleParserTest : BasePlatformTestCase() {
             helpers,
         )
 
+        // A helper that returns ArchUnit's type can have added parts, whichever type the field names.
+        val onionHelper = rulesFile(
+            """
+                static com.tngtech.archunit.library.Architectures.OnionArchitecture onionArchitecture() { return $ONION.adapter("web", "..web.."); }
+                @ArchTest static final ArchRule rule = onionArchitecture().domainModels("..model..");
+                @ArchTest private static final com.tngtech.archunit.library.Architectures.OnionArchitecture typed = onionArchitecture().domainModels("..model..");
+            """.trimIndent(),
+            "",
+        )
+        val helperReason = UnsupportedReason.UnsupportedEntryPoint("onionArchitecture")
+        assertEquals(
+            mapOf("rule" to helperReason, "typed" to helperReason),
+            ArchRuleSourceFinder.findInFile(onionHelper).associate { it.ruleName to ArchRuleParser.discover(it)?.unsupportedReason() },
+        )
+
         // Not Java: the Creator that priority(...) returns declares no layeredArchitecture().
         val prioritized = "com.tngtech.archunit.lang.syntax.ArchRuleDefinition.priority(com.tngtech.archunit.lang.Priority.HIGH).$chain"
         assertEquals(UnsupportedReason.UnsupportedEntryPoint("priority"), reasonWith("", prioritized))
@@ -445,7 +486,7 @@ class LayerRuleParserTest : BasePlatformTestCase() {
 
     /**
      * `Architectures` declares its own rule types, which a field may name instead of `ArchRule` when its chain begins with
-     * the entry point of that type and has that type to its end. Any other chain does not compile, such as one that ends with
+     * the entry point of that type and has that type to its end, and when nothing else uses the field. Any other chain does not compile, such as one that ends with
      * `because(...)` or `allowEmptyShould(...)`, which return `ArchRule`, and stays a field of an `ArchRule` subtype. Since
      * ArchUnit 1.3.0, the `because(...)` of an onion architecture returns its own type.
      */
@@ -453,23 +494,23 @@ class LayerRuleParserTest : BasePlatformTestCase() {
         val file = rulesFile(
             """
                 static final com.tngtech.archunit.library.Architectures.LayeredArchitecture layered = $TWO_LAYERS;
-                @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture typed = $TWO_LAYERS;
-                @ArchTest static final com.tngtech.archunit.library.Architectures.OnionArchitecture onion = $ONION;
-                @ArchTest static final com.tngtech.archunit.library.Architectures.OnionArchitecture onion_with_reason = $ONION.domainModels("..a..").as("Onion").because("r");
+                @ArchTest private static final com.tngtech.archunit.library.Architectures.LayeredArchitecture typed = $TWO_LAYERS;
+                @ArchTest private static final com.tngtech.archunit.library.Architectures.OnionArchitecture onion = $ONION;
+                @ArchTest private static final com.tngtech.archunit.library.Architectures.OnionArchitecture onion_with_reason = $ONION.domainModels("..a..").as("Onion").because("r");
                 @ArchTest static final com.tngtech.archunit.library.Architectures.OnionArchitecture onion_with_empty_should = $ONION.allowEmptyShould(true);
                 @ArchTest static final com.tngtech.archunit.library.Architectures.OnionArchitecture layered_onion = $TWO_LAYERS;
-                @ArchTest static final com.tngtech.archunit.library.Architectures.OnionArchitecture onion_not_read = $ONION.ensureAllClassesAreContainedInArchitecture();
+                @ArchTest private static final com.tngtech.archunit.library.Architectures.OnionArchitecture onion_not_read = $ONION.ensureAllClassesAreContainedInArchitecture();
                 @ArchTest static final ArchRule onion_rule = $ONION.domainModels("..a..").allowEmptyShould(true);
                 @ArchTest static final com.tngtech.archunit.lang.syntax.elements.ClassesShouldConjunction subtype = com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes().should().bePublic();
                 @ArchTest static final LayeredArchitecture project_type = null;
                 @ArchTest static com.tngtech.archunit.library.Architectures.LayeredArchitecture not_final = $TWO_LAYERS;
                 @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture reference = layered;
-                @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture parenthesized = ($TWO_LAYERS);
+                @ArchTest private static final com.tngtech.archunit.library.Architectures.LayeredArchitecture parenthesized = ($TWO_LAYERS);
                 @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture other_architecture = com.tngtech.archunit.library.Architectures.onionArchitecture();
                 @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture class_rule = $NO_CLASSES_RULE;
                 @ArchTest static final com.tngtech.archunit.library.Architectures.OnionArchitecture onion_class_rule = $NO_CLASSES_RULE;
                 @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture not_initialized;
-                @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture described = $TWO_LAYERS.as("Layers");
+                @ArchTest private static final com.tngtech.archunit.library.Architectures.LayeredArchitecture described = $TWO_LAYERS.as("Layers");
                 @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture with_reason = $TWO_LAYERS.because("r");
                 @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture with_empty_should = $TWO_LAYERS.allowEmptyShould(true);
                 @ArchTest static final ArchRule rule_with_reason = $TWO_LAYERS.because("r").allowEmptyShould(true);
@@ -509,6 +550,116 @@ class LayerRuleParserTest : BasePlatformTestCase() {
             setOf("typed", "onion", "onion_with_reason", "onion_rule", "parenthesized", "described", "rule_with_reason", "live_control"),
             discoveries.filterValues { it.liveRule != null }.keys,
         )
+    }
+
+    /**
+     * The calls of the rule types of `Architectures` change the object of the field, or share its layers with the copy that they
+     * return, whichever code makes them. A field of such a type is evaluated only when it is `private` and nothing else uses it;
+     * the rule of the code that uses it begins with no entry point and is not evaluated either.
+     */
+    fun testAnArchitectureFieldThatOtherCodeCanChangeIsNotEvaluated() {
+        val layeredType = "com.tngtech.archunit.library.Architectures.LayeredArchitecture"
+        val onionType = "com.tngtech.archunit.library.Architectures.OnionArchitecture"
+        val onion = "$ONION.domainModels(\"..model..\").adapter(\"web\", \"..web..\").withOptionalLayers(true)"
+        val file = rulesFile(
+            """
+                @ArchTest static final $onionType onion = $onion;
+                @ArchTest static final ArchRule tolerant = onion.ignoreDependency("com.example.model.Order", "com.example.web.Page");
+                @ArchTest private static final $onionType copied_onion = $onion;
+                @ArchTest static final ArchRule tolerant_copy = copied_onion.as("copy").ignoreDependency("com.example.model.Order", "com.example.web.Page");
+                @ArchTest private static final $layeredType layered = $TWO_LAYERS;
+                @ArchTest static final ArchRule redefined = Rules.layered.layer("Web").definedBy("..other..");
+                @ArchTest private static final $onionType aliased = $onion;
+                @ArchTest static final ArchRule alias = aliased;
+                @ArchTest private static final $onionType passed = $onion;
+                static { change(passed); }
+                static void change($onionType architecture) { architecture.withOptionalLayers(false); }
+                @ArchTest private static final $onionType returned = $onion;
+                static $onionType shared() { return returned; }
+                @ArchTest static final ArchRule from_a_helper = shared().adapter("web", "..other..");
+                @ArchTest private static final $onionType used_by_a_nested_class = $onion;
+                static class Nested { static { used_by_a_nested_class.domainModels("..other.."); } }
+                @ArchTest private static final $onionType maybe_used = $onion;
+                static { Missing.maybe_used.domainModels("..other.."); }
+                @ArchTest static void in_a_local_variable(com.tngtech.archunit.core.domain.JavaClasses classes) {
+                    $onionType architecture = $onion; architecture.ignoreDependency("a.A", "b.B"); architecture.check(classes);
+                }
+
+                @ArchTest static final $onionType not_private = $onion;
+                @ArchTest protected static final $layeredType not_private_layers = $TWO_LAYERS;
+
+                @ArchTest private static final $onionType unused = $onion;
+                @ArchTest private static final $layeredType unused_layers = $TWO_LAYERS;
+                @ArchTest private static final $onionType same_name = $onion;
+                static void same_name(String[] same_name) { same_name.clone(); same_name(null); }
+                @ArchTest static final ArchRule rule = $onion;
+                @ArchTest static final ArchRule used_rule = $onion;
+                static ArchRule copy() { return used_rule; }
+            """.trimIndent(),
+            LAYERED_IMPORT,
+        )
+        val discoveries = ArchRuleSourceFinder.findInFile(file).associate { it.ruleName to checkNotNull(ArchRuleParser.discover(it)) }
+
+        val shared = UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.SHARED_ARCHITECTURE)
+        assertEquals(
+            mapOf(
+                "onion" to shared,
+                "tolerant" to UnsupportedReason.UnsupportedEntryPoint("ignoreDependency"),
+                "copied_onion" to shared,
+                "tolerant_copy" to UnsupportedReason.UnsupportedEntryPoint("as"),
+                "layered" to shared,
+                "redefined" to UnsupportedReason.UnsupportedEntryPoint("layer"),
+                "aliased" to shared,
+                "alias" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.REFERENCE_INITIALIZER),
+                "passed" to shared,
+                "returned" to shared,
+                "from_a_helper" to UnsupportedReason.UnsupportedEntryPoint("shared"),
+                "used_by_a_nested_class" to shared,
+                "maybe_used" to shared,
+                "in_a_local_variable" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_TEST_METHOD),
+                "not_private" to shared,
+                "not_private_layers" to shared,
+                "unused" to null,
+                "unused_layers" to null,
+                "same_name" to null,
+                "rule" to null,
+                "used_rule" to null,
+            ),
+            discoveries.mapValues { (_, rule) -> rule.unsupportedReason() },
+        )
+        assertEquals(
+            setOf("unused", "unused_layers", "same_name", "rule", "used_rule"),
+            discoveries.filterValues { it.liveRule != null }.keys,
+        )
+    }
+
+    /** The members of a class that `ArchTests.in(...)` includes are read where they are declared, so the same fields are evaluated. */
+    fun testAnIncludedArchitectureFieldFollowsTheSameRule() {
+        myFixture.addFileToProject(
+            "com/tngtech/archunit/junit/ArchTests.java",
+            "package com.tngtech.archunit.junit; public final class ArchTests { public static ArchTests in(Class<?> definition) { return null; } }",
+        )
+        val type = "com.tngtech.archunit.library.Architectures.OnionArchitecture"
+        myFixture.addFileToProject(
+            "com/example/SharedRules.java",
+            """
+                package com.example;
+                import com.tngtech.archunit.junit.ArchTest;
+                class SharedRules {
+                    @ArchTest static final $type reachable = $ONION.domainModels("..model..");
+                    @ArchTest private static final $type unused = $ONION.domainModels("..model..");
+                }
+            """.trimIndent(),
+        )
+        rulesFile("@ArchTest static final com.tngtech.archunit.junit.ArchTests included = com.tngtech.archunit.junit.ArchTests.in(SharedRules.class);", "")
+
+        val rules = project.service<ArchRuleProjectService>().discoveries().filter { it.id.declaringClass == "com.example.SharedRules" }
+
+        assertEquals(
+            mapOf("reachable" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.SHARED_ARCHITECTURE), "unused" to null),
+            rules.associate { it.ruleName to it.unsupportedReason() },
+        )
+        assertEquals("The test class that includes them runs both", listOf(1, 1), rules.map { it.executionPaths.size })
     }
 
     private fun layerRule(initializer: String): LayerRule {

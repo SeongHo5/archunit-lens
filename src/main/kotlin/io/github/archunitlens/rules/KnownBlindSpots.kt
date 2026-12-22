@@ -41,6 +41,12 @@ internal enum class BlindSpotLeaf {
     LAYER,
 
     /**
+     * A part of an onion rule, as for [LAYER], that no call defines or whose call has no package identifier. No class can be in
+     * it, so ArchUnit reports it as empty in every project.
+     */
+    PART_WITHOUT_PACKAGES,
+
+    /**
      * A constraint of a layer rule on who may access a layer, in a rule that a test class runs without importing every class:
      * ArchUnit finds the dependencies on the layer also among the classes that it only resolves.
      */
@@ -174,6 +180,8 @@ internal object KnownBlindSpots {
         generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT, GENERATED_CALL_PACKAGES),
         // Whether a layer has a class is a question about every imported class, which no inspected file answers.
         KnownBlindSpot("blindSpot.emptyLayer", BlindSpotLeaf.LAYER, emptyList(), issue = 168),
+        // The rule alone shows this one, but its violation blames no class, so no inspected file has a place for a warning.
+        KnownBlindSpot("blindSpot.partWithoutPackages", BlindSpotLeaf.PART_WITHOUT_PACKAGES, emptyList(), issue = 168),
         // Which classes ArchUnit resolves depends on every imported class, and on the archunit.properties of the project.
         KnownBlindSpot("blindSpot.unimportedOrigin", BlindSpotLeaf.LAYER_ACCESS, emptyList(), issue = 168),
         KnownBlindSpot("blindSpot.generatedClass", BlindSpotLeaf.CLASS_DECLARATION, emptyList(), issue = 159),
@@ -265,7 +273,8 @@ internal object KnownBlindSpots {
         BlindSpotLeaf.DEPEND_ON_CLASSES_THAT -> rule.constraints.isNotEmpty()
         BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> packages.any { LayerRuleEvaluator.mayForbidTargetsIn(rule, it) }
         BlindSpotLeaf.CLASS_DECLARATION -> LayerRuleEvaluator.mayForbidTargetsIn(rule, "java.lang")
-        BlindSpotLeaf.LAYER -> rule.layers.any { !it.optional } && !archUnits.all(rule::isOptionalWith)
+        BlindSpotLeaf.LAYER -> rule.layers.any { !it.optional && it.patterns.isNotEmpty() } && !archUnits.all(rule::isOptionalWith)
+        BlindSpotLeaf.PART_WITHOUT_PACKAGES -> rule.layers.any { !it.optional && it.patterns.isEmpty() } && !archUnits.all(rule::isOptionalWith)
         BlindSpotLeaf.LAYER_ACCESS -> rule.constraints.any { it.restrictedEnd == DependencyEnd.ORIGIN } && !scopes.all { it.importsEveryClass() }
         else -> false
     }

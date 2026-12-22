@@ -31,6 +31,9 @@ import io.github.archunitlens.rules.KnownBlindSpots
 import io.github.archunitlens.rules.LAYER_CHAIN_METHODS
 import io.github.archunitlens.rules.LayerConventionRule
 import io.github.archunitlens.rules.LayerRule
+import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedDeclarationShape
+import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.archUnitDescription
@@ -210,8 +213,11 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
                 val lens = if (rule.layerRule.optionalLayers) emptySet() else layers.filter { !it.optional && it.name !in filled }.mapTo(mutableSetOf()) { it.name }
                 val archUnit = scenario.emptyLayers[name].orEmpty()
                 if (lens != archUnit) failures += "${scenario.id} $name: ArchUnit reports the empty layers $archUnit, the layer rule tells $lens"
-                val isBlindSpot = KnownBlindSpots.of(rule).any { it.descriptionKey == "blindSpot.emptyLayer" }
-                if (archUnit.isNotEmpty() && !isBlindSpot) failures += "${scenario.id} $name: the empty layers $archUnit are no blind spot of the rule"
+                val blindSpots = KnownBlindSpots.of(rule).map { it.descriptionKey }
+                layers.filter { it.name in archUnit }.forEach { layer ->
+                    val expected = if (layer.patterns.isEmpty()) "blindSpot.partWithoutPackages" else "blindSpot.emptyLayer"
+                    if (expected !in blindSpots) failures += "${scenario.id} $name: the empty layer '${layer.name}' is no blind spot of the rule: $blindSpots"
+                }
                 if (layers.any { it.name !in filled }) reported += archUnit.isNotEmpty()
             }
         }
@@ -269,6 +275,47 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
         val memberBlindSpots = KnownBlindSpots.TABLE.filter { it.members.isNotEmpty() }.mapTo(mutableSetOf()) { it.descriptionKey }
         assertEquals("The oracle confirms every member blind spot", memberBlindSpots, described)
+    }
+
+    /**
+     * ArchUnit evaluates a rule after every field of its class is initialized, and the calls of an `Architectures` rule change
+     * the object of the field or share its layers (#168). A rule that other code changes that way has other verdicts than its
+     * initializer, which the rule named `..._alone` repeats, so Lens only lists it. It does so for every use of such a field,
+     * also for one that changes nothing, and for a field that other files can use. The verdicts of the rules that Lens
+     * evaluates are compared like those of any scenario.
+     */
+    fun testARuleThatOtherCodeCanChangeIsOnlyListed() {
+        val scenario = verdictsOfEveryRule().scenarios.single { it.id == SHARED_ARCHITECTURE_SCENARIO }
+        val shared = UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.SHARED_ARCHITECTURE)
+        val expected = mapOf(
+            "onion_alone" to ("Order" to null),
+            "onion_that_nothing_uses" to ("Order" to null),
+            "onion_that_another_field_relaxes" to ("" to shared),
+            "relaxes_an_onion" to ("" to UnsupportedReason.UnsupportedEntryPoint("ignoreDependency")),
+            "onion_that_a_copy_relaxes" to ("" to shared),
+            "relaxes_a_copy" to ("" to UnsupportedReason.UnsupportedEntryPoint("as")),
+            "onion_that_another_field_redefines" to ("Report" to shared),
+            "redefines_an_adapter" to ("Report" to UnsupportedReason.UnsupportedEntryPoint("adapter")),
+            "onion_that_a_method_relaxes" to ("" to shared),
+            "layers_alone" to ("Order" to null),
+            "layers_that_nothing_uses" to ("Order" to null),
+            "layers_that_other_files_can_use" to ("Order" to shared),
+            "layers_that_another_field_redefines" to ("Report" to shared),
+            "redefines_a_layer" to ("Report" to UnsupportedReason.UnsupportedEntryPoint("layer")),
+            "layers_that_another_field_copies" to ("Order" to shared),
+            "relaxes_a_copy_of_the_layers" to ("" to UnsupportedReason.UnsupportedEntryPoint("ignoreDependency")),
+        )
+
+        val reasons = withScenarioSources(scenario) {
+            project.service<ArchRuleProjectService>().discoveries().associate { it.ruleName to (it.descriptor.supportStatus as? SupportStatus.Unsupported)?.reason }
+        }
+        val actual = scenario.rules.associateWith { rule ->
+            val violating = scenario.verdicts.filter { (verdict, violated) -> violated && verdict.rule == rule }.keys
+            violating.joinToString { it.className.substringAfterLast('.') } to reasons[rule]
+        }
+
+        assertEquals(expected.toSortedMap().toString(), actual.toSortedMap().toString())
+        assertEquals("The rules left out of the comparison", expected.filterValues { (_, reason) -> reason != null }.keys, METADATA_ONLY_RULES.getValue(scenario.id))
     }
 
     /**
@@ -546,7 +593,18 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         return scenarios
     }
 
+    /** The verdicts of the rules that ArchUnit Lens evaluates: those of [METADATA_ONLY_RULES] are left out. */
     private fun oracleVerdicts(property: String = VERDICTS_PROPERTY): OracleVerdicts {
+        val verdicts = verdictsOfEveryRule(property)
+        return verdicts.copy(
+            scenarios = verdicts.scenarios.map { scenario ->
+                val metadataOnly = METADATA_ONLY_RULES[scenario.id] ?: return@map scenario
+                scenario.copy(verdicts = scenario.verdicts.filterKeys { it.rule !in metadataOnly })
+            },
+        )
+    }
+
+    private fun verdictsOfEveryRule(property: String = VERDICTS_PROPERTY): OracleVerdicts {
         val path = checkNotNull(System.getProperty(property)) {
             "System property $property is not set. Run this test through Gradle: ./gradlew test"
         }
@@ -571,6 +629,29 @@ private val NEWEST_JAVAC = JavacMatrix.VERSIONS.max()
 
 /** The start of the line that a warning has when only the class that javac writes for an enum `switch` violates the rule. */
 private const val SWITCH_MAP_CLASS_LINE = "The class that javac generates for this switch, "
+
+private const val SHARED_ARCHITECTURE_SCENARIO = "sharedArchitecture/fields"
+
+/**
+ * The rules of the corpus that ArchUnit Lens must not evaluate, by scenario. A scenario fails when Lens evaluates one of them
+ * or warns about it, and `testARuleThatOtherCodeCanChangeIsOnlyListed` compares the reason of each.
+ */
+private val METADATA_ONLY_RULES = mapOf(
+    SHARED_ARCHITECTURE_SCENARIO to setOf(
+        "onion_that_another_field_relaxes",
+        "relaxes_an_onion",
+        "onion_that_a_copy_relaxes",
+        "relaxes_a_copy",
+        "onion_that_another_field_redefines",
+        "redefines_an_adapter",
+        "onion_that_a_method_relaxes",
+        "layers_that_other_files_can_use",
+        "layers_that_another_field_redefines",
+        "redefines_a_layer",
+        "layers_that_another_field_copies",
+        "relaxes_a_copy_of_the_layers",
+    ),
+)
 
 /** The scenarios of `layeredArchitecture()` and of `onionArchitecture()` rules. */
 private val LAYER_RULE_FAMILIES = listOf("layerRule/", "onionRule/")

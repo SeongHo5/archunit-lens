@@ -28,11 +28,13 @@ data class LayerRule(
     /**
      * Whether ArchUnit [version] lets every layer of this rule be empty. The `as(...)` and `because(...)` of an onion rule
      * return a copy, which has the setting only since
-     * [VersionBehaviorTable.ArchUnitBehavior.ONION_COPY_KEEPS_OPTIONAL_LAYERS]. An unknown version is taken to copy it.
+     * [VersionBehaviorTable.ArchUnitBehavior.ONION_COPY_KEEPS_OPTIONAL_LAYERS]. For an unknown version, only when they may be
+     * empty in every release.
      */
     internal fun isOptionalWith(version: ArchUnitVersion?): Boolean = when (VersionBehaviorTable.ArchUnitBehavior.ONION_COPY_KEEPS_OPTIONAL_LAYERS.isPresentIn(version)) {
+        true -> optionalLayers
         false -> optionalLayersIfNotCopied
-        else -> optionalLayers
+        null -> optionalLayers && optionalLayersIfNotCopied
     }
 
     companion object {

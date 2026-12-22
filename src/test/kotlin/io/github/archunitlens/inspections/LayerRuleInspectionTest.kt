@@ -571,6 +571,35 @@ class LayerRuleInspectionTest : BasePlatformTestCase() {
         assertTrue(explanation(), skipped in explanation())
     }
 
+    /**
+     * Class initialization runs both fields before ArchUnit evaluates a rule, so `tolerant` relaxes the rule of `onion` as well,
+     * and a warning from the initializer of `onion` alone would be a false positive. The same chain in an `ArchRule` field warns.
+     */
+    fun testAnOnionArchitectureThatAnotherFieldChangesDoesNotWarn() {
+        myFixture.addFileToProject(
+            "src/test/java/com/example/rules/SharedRules.java",
+            """
+            package com.example.rules;
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.lang.ArchRule;
+            import com.tngtech.archunit.library.Architectures.OnionArchitecture;
+            import static com.tngtech.archunit.library.Architectures.onionArchitecture;
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class SharedRules {
+                @ArchTest static final OnionArchitecture onion = onionArchitecture()
+                        .domainModels("..model..").adapter("web", "..web..").withOptionalLayers(true);
+                @ArchTest static final ArchRule tolerant = onion.ignoreDependency("com.example.model.Order", "com.example.web.Page");
+                @ArchTest static final ArchRule own_chain = onionArchitecture()
+                        .domainModels("..model..").adapter("web", "..web..").withOptionalLayers(true);
+                @ArchTest private static final OnionArchitecture unused = onionArchitecture()
+                        .domainModels("..model..").adapter("web", "..web..").withOptionalLayers(true);
+            }
+            """.trimIndent(),
+        )
+        configure("model", "class Order { com.example.web.Page page; }")
+
+        assertEquals(listOf("own_chain" to "Page", "unused" to "Page"), warningsByRule())
+    }
+
     private fun explanation(): String = EvaluationExplanationFormatter.render(EvaluationExplainer.explainClass(project, (myFixture.file as PsiJavaFile).classes.first()))
 
     private fun addSource(packageName: String, name: String, declaration: String) {

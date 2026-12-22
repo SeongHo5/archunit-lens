@@ -596,7 +596,8 @@ enum class UnsupportedCallKind {
 /**
  * Shapes of `@ArchTest` declarations that ArchUnit runs but ArchUnit Lens only lists. ArchUnit Lens evaluates only
  * `static final` fields declared as `ArchRule` whose initializer is a rule call chain or a predefined rule of ArchUnit. A
- * `LayeredArchitecture` or `OnionArchitecture` field counts as one when its chain begins with the entry point of that type.
+ * `LayeredArchitecture` or `OnionArchitecture` field counts as one when its chain begins with the entry point of that type
+ * and no other code can change the rule through the field ([SHARED_ARCHITECTURE]).
  *
  * The declaration order is the reporting priority: a declaration with several of these shapes is reported with the
  * first one, so the shape that decides what the member is (a method, a rule library, a field of another type) comes
@@ -629,6 +630,13 @@ enum class UnsupportedDeclarationShape {
      * `Architectures` ([ArchitectureEntryPoint.ruleType]) that is not the type of its initializer.
      */
     ARCH_RULE_SUBTYPE,
+
+    /**
+     * Field declared as the rule type of `Architectures` that its initializer has, which is not `private` or which other code
+     * of its file uses. The calls of that type, such as `ignoreDependency(...)` and `layer(...)`, change the rule of the field,
+     * also when another field makes them, so the initializer does not tell the rule that ArchUnit evaluates.
+     */
+    SHARED_ARCHITECTURE,
 
     /** Field without an initializer. */
     NO_INITIALIZER,

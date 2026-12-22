@@ -137,7 +137,7 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         val rule = LayerRule(LayerDependencyScope.All, listOf(web), listOf(isNotAccessed))
 
         assertEquals(dependencies + EMPTY_LAYER, keysOf(rule))
-        assertEquals(dependencies, keysOf(rule.copy(optionalLayers = true)))
+        assertEquals(dependencies, keysOf(rule.copy(optionalLayers = true, optionalLayersIfNotCopied = true)))
         assertEquals(dependencies, keysOf(rule.copy(layers = listOf(web.copy(optional = true)))))
         assertEquals(dependencies + EMPTY_LAYER, keysOf(rule.copy(layers = listOf(web, jdk))))
         assertEquals(listOf(EMPTY_LAYER), keysOf(rule.copy(constraints = emptyList())))
@@ -187,17 +187,31 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         val dependencies = listOf("blindSpot.diamondAnonymousClass", "blindSpot.enclosingInstance", "blindSpot.recordPatternMerge")
         val somePackages = AnalyzeScope.Packages(listOf("com.example"))
         val rule = LayerRule.ofOnion(OnionParts(domainModels = listOf("..model..")), emptyList(), optionalLayers = false)
+        val everyPart = OnionParts(listOf("..model.."), listOf("..service.."), listOf("..application.."), mapOf("web" to listOf("..web..")))
 
-        assertEquals(dependencies + EMPTY_LAYER, keysOf(rule))
-        assertEquals(dependencies + EMPTY_LAYER + "blindSpot.unimportedOrigin", keysOf(rule, somePackages, listOf(somePackages)))
-        assertEquals(listOf(EMPTY_LAYER), keysOf(LayerRule.ofOnion(OnionParts(domainServices = emptyList()), emptyList(), optionalLayers = false), somePackages, listOf(somePackages)))
+        assertEquals(dependencies + EMPTY_LAYER + PART_WITHOUT_PACKAGES, keysOf(rule))
+        assertEquals(dependencies + EMPTY_LAYER, keysOf(LayerRule.ofOnion(everyPart, emptyList(), optionalLayers = false)))
+        assertEquals(
+            dependencies + EMPTY_LAYER + PART_WITHOUT_PACKAGES,
+            keysOf(LayerRule.ofOnion(everyPart.copy(adapters = everyPart.adapters + ("mail" to emptyList())), emptyList(), optionalLayers = false)),
+        )
+        assertEquals(dependencies, keysOf(LayerRule.ofOnion(everyPart.copy(domainServices = null), emptyList(), optionalLayers = true)))
+        assertEquals(dependencies + EMPTY_LAYER + PART_WITHOUT_PACKAGES + "blindSpot.unimportedOrigin", keysOf(rule, somePackages, listOf(somePackages)))
+        assertEquals(listOf(PART_WITHOUT_PACKAGES), keysOf(LayerRule.ofOnion(OnionParts(domainServices = emptyList()), emptyList(), optionalLayers = false), somePackages, listOf(somePackages)))
 
         val described = rule.copy(optionalLayers = true, optionalLayersIfNotCopied = false)
-        fun listsAnEmptyLayer(layerRule: LayerRule, vararg versions: String?): Boolean = EMPTY_LAYER in KnownBlindSpots.of(
-            LayerConventionRule(RuleId("com.example.Rules", RuleMemberKind.FIELD, "rule"), layerRule, unresolvedSourcePointer()),
-            archUnits = versions.map(ArchUnitVersion::parse),
-        ).map { it.descriptionKey }
-        assertFalse(listsAnEmptyLayer(described, "1.3.0", "1.5.1", null))
+        fun listsAnEmptyLayer(layerRule: LayerRule, vararg versions: String?): Boolean {
+            val keys = KnownBlindSpots.of(
+                LayerConventionRule(RuleId("com.example.Rules", RuleMemberKind.FIELD, "rule"), layerRule, unresolvedSourcePointer()),
+                archUnits = versions.map(ArchUnitVersion::parse),
+            ).map { it.descriptionKey }
+            assertEquals("The optional layers concern every layer", EMPTY_LAYER in keys, PART_WITHOUT_PACKAGES in keys)
+            return EMPTY_LAYER in keys
+        }
+        assertFalse(listsAnEmptyLayer(described, "1.3.0", "1.5.1"))
+        assertTrue(listsAnEmptyLayer(described, null))
+        assertTrue(listsAnEmptyLayer(described, "1.5.2"))
+        assertFalse(listsAnEmptyLayer(described.copy(optionalLayersIfNotCopied = true), null))
         assertTrue(listsAnEmptyLayer(described, "1.2.2"))
         assertTrue(listsAnEmptyLayer(described, "1.4.1", "1.2.2"))
         assertFalse(listsAnEmptyLayer(described.copy(optionalLayersIfNotCopied = true), "1.2.2"))
@@ -433,5 +447,6 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         const val DESERIALIZE_LAMBDA = "blindSpot.deserializeLambda"
         const val BRIDGE = "blindSpot.bridgeMethod"
         const val EMPTY_LAYER = "blindSpot.emptyLayer"
+        const val PART_WITHOUT_PACKAGES = "blindSpot.partWithoutPackages"
     }
 }

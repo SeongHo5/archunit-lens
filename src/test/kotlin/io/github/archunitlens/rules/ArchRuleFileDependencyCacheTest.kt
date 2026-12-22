@@ -558,6 +558,50 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertNull(service.discoveries().single().liveRule)
     }
 
+    /**
+     * Whether other code uses the `private` field of an architecture depends on what the references with its name resolve to:
+     * the nested class reads the field that it inherits until that one is gone.
+     */
+    fun testNestedClassInheritingArchitectureFieldNameReparsesRuleFile() {
+        myFixture.addArchUnitArchitecturesDeclaration()
+        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        val inherited = "protected static com.tngtech.archunit.library.Architectures.OnionArchitecture onion;"
+        val base = myFixture.addFileToProject("com/example/lib/OnionBase.java", "package com.example.lib; public class OnionBase { $inherited }")
+        myFixture.addFileToProject(
+            "com/example/rules/OnionRules.java",
+            """
+                package com.example.rules;
+
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.library.Architectures;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class OnionRules {
+                    @ArchTest
+                    private static final Architectures.OnionArchitecture onion = Architectures.onionArchitecture().domainModels("..model..");
+
+                    static class Relaxed extends com.example.lib.OnionBase {
+                        static { onion.withOptionalLayers(true); }
+                    }
+                }
+            """.trimIndent(),
+        )
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        val shared = SupportStatus.Unsupported(UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.SHARED_ARCHITECTURE))
+        assertTrue(service.discoveries().single().liveRule is LayerConventionRule)
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        base.edit { it.replace(inherited, "") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(shared, service.discoveries().single().descriptor.supportStatus)
+
+        base.edit { it.replace("{  }", "{ $inherited }") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertTrue(service.discoveries().single().liveRule is LayerConventionRule)
+    }
+
     fun testNewSamePackageSuperclassDeclaringEntryPointReparsesRuleFile() {
         myFixture.addFileToProject("com/example/lib/Base.java", "package com.example.lib; public class Base {}")
         myFixture.addFileToProject("com/example/rules/InheritedRootRules.java", testData("InheritedRootRules.java"))

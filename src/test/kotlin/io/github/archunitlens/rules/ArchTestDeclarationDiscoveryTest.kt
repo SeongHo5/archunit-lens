@@ -80,6 +80,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
                 UnsupportedDeclarationShape.NOT_STATIC,
                 UnsupportedDeclarationShape.NOT_FINAL,
                 UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE,
+                UnsupportedDeclarationShape.SHARED_ARCHITECTURE,
                 UnsupportedDeclarationShape.NO_INITIALIZER,
                 UnsupportedDeclarationShape.WRAPPED_INITIALIZER,
                 UnsupportedDeclarationShape.REFERENCE_INITIALIZER,

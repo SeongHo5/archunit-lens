@@ -57,9 +57,9 @@ A class that satisfies no side of an <code>orShould()</code> gets one warning.
 Dependency rules are <code>noClasses()</code> rules with any supported class selector after <code>that()</code>, or none,
 and <code>dependOnClassesThat()</code> followed by one supported class predicate. The selector is evaluated on the class whose
 class file holds each dependency, where a nested, local, or anonymous class is a class of its own, and the target on the
-class that the dependency points to; a package target reads only its package. A target in the JDK or a library is
-read from the flags of its class file, as ArchUnit reads it, and a Kotlin target decides only its name and package. An
-array type has the facts that ArchUnit gives it without a class file: the simple name of its element followed by
+class that the dependency points to; a package target reads only its package. A target in the JDK or a library, also one
+written in Kotlin, is read from its class file, as ArchUnit reads it, and a Kotlin class of the project decides only its name
+and package. An array type has the facts that ArchUnit gives it without a class file: the simple name of its element followed by
 <code>[]</code>, the visibility of its element, <code>abstract</code> and <code>final</code>, and no supertype. A selector
 or target that cannot be decided gives no warning, and so does a local or anonymous target class that the target does
 not exclude, since javac numbers its name.
@@ -253,6 +253,8 @@ Warnings shown before indexing are not updated until indexing finishes.
 </p>
 <p>
 Only <code>static final</code> fields declared as <code>ArchRule</code> whose initializer is a rule call chain or a predefined rule of ArchUnit are evaluated.
+A field declared as <code>LayeredArchitecture</code> or <code>OnionArchitecture</code> is evaluated as well when it is <code>private</code> and nothing else in its file uses it. Other code can change the rule through
+any other field of these types, so declare the field as <code>ArchRule</code>.
 Of the predefined rules, recognized by the qualified name of the class they resolve to, three constants of <code>GeneralCodingRules</code> are evaluated
 with their definitions in ArchUnit 1.4.1, which hold up to 1.5.1, also when <code>because(...)</code>, <code>as(...)</code>, or <code>allowEmptyShould(...)</code> follows the constant:
 <code>NO_CLASSES_SHOULD_USE_FIELD_INJECTION</code> (from ArchUnit 1.3.0) reports a field annotated with Spring <code>@Autowired</code> or <code>@Value</code>, or with a Guice, <code>javax</code>, or <code>jakarta</code>

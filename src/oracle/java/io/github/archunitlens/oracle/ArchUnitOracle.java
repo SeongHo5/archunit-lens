@@ -10,6 +10,8 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.core.importer.Location;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.EvaluationResult;
+import com.tngtech.archunit.library.Architectures.LayeredArchitecture;
+import com.tngtech.archunit.library.Architectures.OnionArchitecture;
 
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
@@ -49,8 +51,9 @@ import java.util.stream.Stream;
  * Generates the expected values of the ArchUnit oracle differential tests.
  *
  * <p>Every scenario directory of the corpus is compiled with {@code javac}, imported with the real
- * {@link ClassFileImporter}, and evaluated against the {@code @ArchTest static final ArchRule} fields of its
- * {@value #RULES_FILE_NAME}. The packages of the {@code @AnalyzeClasses} annotation of that file are imported; with an
+ * {@link ClassFileImporter}, and evaluated against the {@code @ArchTest static final} fields of its
+ * {@value #RULES_FILE_NAME} that are declared as {@link ArchRule}, {@link LayeredArchitecture}, or
+ * {@link OnionArchitecture}. All of them are initialized before the first one is evaluated, as in a test run. The packages of the {@code @AnalyzeClasses} annotation of that file are imported; with an
  * empty one, as in most scenarios, every class. The result is one {@code (scenario, rule, class, violated)} line per rule
  * and compiled class, also for a class that is not imported, because ArchUnit can report a dependency of such a class. The
  * IntelliJ fixture tests compare it with the warnings ArchUnit Lens reports for the same sources. A rule whose {@code that()} clause selects no class also gets an
@@ -101,6 +104,7 @@ public final class ArchUnitOracle {
     static final String RULE_DESCRIPTION_MARKER = "rule-description";
     static final String VIOLATION_MESSAGE_MARKER = "violation-message";
     static final String RULE_ERROR_MARKER = "rule-error";
+    private static final Set<Class<?>> RULE_TYPES = Set.of(ArchRule.class, LayeredArchitecture.class, OnionArchitecture.class);
     private static final Pattern EMPTY_LAYER = Pattern.compile("Layer '(.*)' is empty");
     /** A source location of a violation event, {@code (File.java:line)}; the line number is dropped. */
     private static final Pattern SOURCE_LOCATION = Pattern.compile("\\(([^()\\s]+\\.java):\\d+\\)");
@@ -527,7 +531,7 @@ public final class ArchUnitOracle {
         int modifiers = field.getModifiers();
         return Modifier.isStatic(modifiers)
                 && Modifier.isFinal(modifiers)
-                && field.getType() == ArchRule.class
+                && RULE_TYPES.contains(field.getType())
                 && Arrays.stream(field.getAnnotations())
                         .anyMatch(annotation -> annotation.annotationType().getName().equals(ARCH_TEST_ANNOTATION));
     }

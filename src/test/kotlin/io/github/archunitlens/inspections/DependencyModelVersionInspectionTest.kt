@@ -157,7 +157,8 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
 
     /**
      * An onion rule is a layer rule, so it is evaluated for the same releases. Up to ArchUnit 1.2.2, `because(...)` loses
-     * `withOptionalLayers(true)`, which changes no warning, but the Rule Overview tells that an empty layer fails the rule.
+     * `withOptionalLayers(true)`, which changes no warning, but the Rule Overview tells that an empty layer fails the rule, and
+     * so it does when the ArchUnit is unknown.
      */
     fun testOnionRulesAreEvaluatedFromArchUnit101On() {
         myFixture.addArchUnitArchitecturesDeclaration()
@@ -182,7 +183,7 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
         }
         listOf("1.0.1", "1.2.2").forEach { version -> withArchUnit(version) { assertIsEvaluated(version, emptyLayerFails = true) } }
         listOf("1.3.0", "1.5.1").forEach { version -> withArchUnit(version) { assertIsEvaluated(version, emptyLayerFails = false) } }
-        assertIsEvaluated("no ArchUnit JAR", emptyLayerFails = false)
+        assertIsEvaluated("no ArchUnit JAR", emptyLayerFails = true)
     }
 
     /** The editor banner counts a rule that the ArchUnit does not let ArchUnit Lens evaluate as not evaluated, and the search finds nothing for it. */
