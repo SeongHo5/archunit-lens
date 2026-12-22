@@ -86,7 +86,7 @@ codeAccessOwner/intersectionReceiver | no_Port_NAMES | com.example.access.Port |
 
 # Class name leaves (#165)
 simpleName/topLevelDollarName | legacy_names_start_with_Order | com.example.legacy.Order$Legacy | archunit-only | #165: ArchUnit cuts the simple name of a top-level class at the last '$' of its binary name, so Lens leaves it unknown
-classPolarity/generatedClasses | no_numbered_class | com.example.generatedclass.WithAnonymousClass$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so Lens leaves their binary name and the names of classes inside them unknown
+classPolarity/generatedClasses | no_numbered_class | com.example.generatedclass.WithAnonymousClass$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so a pattern that one number matches and another does not is undecided
 fullName/unnamedClasses | names_do_not_end_with_1 | com.example.unnamed.Unnamed$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so a pattern that one number matches and another does not is undecided
 fullName/unnamedClasses | names_do_not_end_with_1 | com.example.unnamed.Unnamed$1$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so a pattern that one number matches and another does not is undecided
 fullName/unnamedClasses | names_do_not_end_with_1 | com.example.unnamed.Unnamed$1Local$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so a pattern that one number matches and another does not is undecided
