@@ -1,6 +1,7 @@
 package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.util.PsiTreeUtil
@@ -47,7 +48,7 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
                     Object d = Other.ON ? keptSelected() : removedUnselected();
                     if (DEBUG) {
                         Runnable task = () -> removedInLambda();
-                        class Local { void go() { removedInLocalClass(); } }
+                        class Local { void go() { removedInLocalClass(); } class Step { void go() { removedInMemberOfLocalClass(); } } }
                         new Object() { void go() { removedInAnonymousClass(); } };
                     }
                     Runnable later = () -> { if (DEBUG) removedInsideLambda(); else keptInsideLambda(); };
@@ -70,6 +71,46 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
         val evaluations = evaluated.size
         calls.forEach(branches::isRemoved)
         assertEquals("a second walk evaluates nothing again", evaluations, evaluated.size)
+    }
+
+    /**
+     * javac writes no class file for a local or anonymous class in a tree that `Lower` removes, nor for a class nested in
+     * one. It writes the one in code that only the code generator skips, and a class in the selected branch.
+     */
+    fun testClassesInARemovedTreeAreRemovedWithTheClassesInThem() {
+        myFixture.configureByText(
+            "Sample.java",
+            """
+            package com.example;
+
+            class Sample {
+                static final boolean DEBUG = false;
+                class Member {}
+
+                void run(boolean open) {
+                    if (DEBUG) {
+                        class Removed { class RemovedStep { void go() { class RemovedInStep {} } } }
+                    } else {
+                        class Kept { class KeptStep {} }
+                    }
+                    if (open && DEBUG) {
+                        class Skipped { class SkippedStep {} void go() { if (DEBUG) { class RemovedInSkipped {} } } }
+                    }
+                }
+            }
+            """.trimIndent(),
+        )
+        val branches = ConstantConditionBranches()
+        val classes = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiClass::class.java)
+
+        assertEquals(
+            listOf("Removed", "RemovedStep", "RemovedInStep", "RemovedInSkipped"),
+            classes.filter(branches::isClassRemoved).map { it.name },
+        )
+        assertEquals(
+            listOf("Sample", "Member", "Kept", "KeptStep", "Skipped", "SkippedStep"),
+            classes.filterNot(branches::isClassRemoved).map { it.name },
+        )
     }
 
     /**

@@ -8,8 +8,10 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.codeUnits;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMembers;
 
 @AnalyzeClasses(packages = "com.example")
 class ArchitectureRules {
@@ -45,6 +47,14 @@ class ArchitectureRules {
     @ArchTest
     static final ArchRule order_fields_are_not_final = noFields().that().areDeclaredInClassesThat().resideInAPackage("..order..")
             .should().beFinal();
+
+    @ArchTest
+    static final ArchRule loader_code_units_are_public = codeUnits().that().areDeclaredInClassesThat().haveSimpleNameEndingWith("Loader")
+            .should().bePublic();
+
+    @ArchTest
+    static final ArchRule no_loader_member_is_named_load = noMembers().that().areDeclaredInClassesThat().haveSimpleNameEndingWith("Loader")
+            .should().haveName("load");
 
     @ArchTest
     static void method_rule(Object classes) {

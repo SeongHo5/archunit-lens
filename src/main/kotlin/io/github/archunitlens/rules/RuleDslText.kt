@@ -198,7 +198,9 @@ internal fun LiveArchRule.archUnitDescription(): String? {
         )
         is MemberConventionRule -> archUnitDescription(
             subject = when (subject) {
+                MemberSubjectKind.Members -> "members"
                 MemberSubjectKind.Fields -> "fields"
+                MemberSubjectKind.CodeUnits -> "code units"
                 MemberSubjectKind.Methods -> "methods"
                 MemberSubjectKind.Constructors -> "constructors"
             },

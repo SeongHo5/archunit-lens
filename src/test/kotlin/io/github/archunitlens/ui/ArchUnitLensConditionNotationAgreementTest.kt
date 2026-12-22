@@ -139,12 +139,16 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
             .takeUnless { detail == ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", shown) }
     }
 
-    /** A `methods()` rule that a member violates names the arguments of the violated leaf. */
+    /** A `methods()` rule that a member violates names the arguments of the violated leaf, or the whole `orShould()` condition. */
     private fun requiredMemberConditionProblem(condition: MemberConditionExpr, shown: String): String? {
-        if (condition is MemberConditionExpr.And || condition is MemberConditionExpr.Or) return null
+        if (condition is MemberConditionExpr.And) return null
         val rule = memberRule(condition, RulePolarity.POSITIVE)
         val violation = memberViolations(rule).firstOrNull() ?: return "$condition: no member of Subjects violates it, so its methods() warning was not checked"
         val detail = ArchUnitViolation.MemberConvention(rule, violation).detailMessage()
+        if (condition is MemberConditionExpr.Or) {
+            return "$condition: the methods() warning '$detail' does not show '$shown'"
+                .takeUnless { detail == ArchUnitLensBundle.message("inspection.problem.member.unmetAlternatives", shown) }
+        }
         val arguments = argumentsOf(shown) ?: return null
         return "$condition: the methods() warning '$detail' does not name '$arguments' of '$shown'".takeUnless { arguments in detail }
     }

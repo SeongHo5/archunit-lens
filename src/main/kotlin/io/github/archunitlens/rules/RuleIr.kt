@@ -357,11 +357,24 @@ sealed interface MemberConditionExpr {
     data class Or(val left: MemberConditionExpr, val right: MemberConditionExpr) : MemberConditionExpr
 }
 
+/** The leaves of this condition tree, from left to right. */
+internal fun MemberConditionExpr.leaves(): List<MemberConditionExpr> = when (this) {
+    is MemberConditionExpr.And -> left.leaves() + right.leaves()
+    is MemberConditionExpr.Or -> left.leaves() + right.leaves()
+    else -> listOf(this)
+}
+
 /**
- * Positive declaration subjects that can be evaluated without visiting method bodies.
+ * The members that a member rule selects from, in rules of either [RulePolarity]; their declarations are evaluated
+ * without visiting method bodies.
  */
 sealed interface MemberSubjectKind {
+    /** `members()`: the fields, methods, and constructors of a class; ArchUnit counts no static initializer as a member. */
+    data object Members : MemberSubjectKind
     data object Fields : MemberSubjectKind
+
+    /** `codeUnits()`: the methods, the constructors, and the static initializer of a class. */
+    data object CodeUnits : MemberSubjectKind
     data object Methods : MemberSubjectKind
     data object Constructors : MemberSubjectKind
 }
@@ -447,7 +460,7 @@ sealed interface UnsupportedReason {
 
     /**
      * The first call [entryPoint] is not an ArchUnit entry point, or one whose rules ArchUnit Lens does not evaluate, such
-     * as `fields()`; after a `priority(...)` prefix, [entryPoint] is the entry point that follows it.
+     * as `theClass(...)`; after a `priority(...)` prefix, [entryPoint] is the entry point that follows it.
      */
     data class UnsupportedEntryPoint(val entryPoint: String) : UnsupportedReason
     data class InvalidArity(
@@ -516,7 +529,10 @@ enum class UnsupportedCallKind {
     /** A method that ArchUnit Lens evaluates at this position only for other member subjects, such as `beStatic()` after `constructors().should()`. */
     UNSUPPORTED_FOR_SUBJECT,
 
-    /** A method that ArchUnit Lens evaluates at this position only in rules of the other polarity, such as `bePublic()` after `noClasses().should()`. */
+    /**
+     * A method that ArchUnit Lens evaluates at this position only in rules of the other polarity, such as `bePublic()` after
+     * `noClasses().should()`. Only a class rule has such a position.
+     */
     UNSUPPORTED_POLARITY,
 
     /** A connective or a second part that joins the rule in a way ArchUnit Lens does not evaluate, such as `orShould()` in a `classes()` rule. */

@@ -12,6 +12,7 @@ import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DependencyKind
 import io.github.archunitlens.rules.LiveArchRule
+import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
@@ -125,6 +126,9 @@ internal sealed interface ViolationTarget {
 
     /** A member that the language mandates without a declaration, such as a record accessor; [signature] names it. */
     data class ImplicitMember(val signature: String) : ViolationTarget
+
+    /** The static initializer `<clinit>()`, the code unit into which javac compiles the `static` blocks of a class. */
+    data object StaticInitializer : ViolationTarget
 }
 
 /** The name under which warnings and their quick fixes show [this] rule, see [io.github.archunitlens.rules.RuleId.label]. */
@@ -166,7 +170,9 @@ private class FixIdentity(val fix: LocalQuickFix) {
  */
 private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (this) {
     is ArchUnitViolation.ClassConvention -> classConventionFixes()
-    is ArchUnitViolation.MemberConvention -> listOfNotNull(removableAnnotation?.let(::RemoveAnnotationQuickFix))
+    is ArchUnitViolation.MemberConvention -> listOfNotNull(
+        removableAnnotation?.takeUnless { (rule as? MemberConventionRule)?.requiresAnnotation() == true }?.let(::RemoveAnnotationQuickFix),
+    )
     is ArchUnitViolation.ForbiddenDependency,
     is ArchUnitViolation.ForbiddenFieldAccess,
     is ArchUnitViolation.ForbiddenMethodCall,
@@ -202,6 +208,13 @@ private fun ConditionExpr.readsNameOtherThan(suffix: String): Boolean = when (th
     -> true
     else -> false
 }
+
+/**
+ * Whether a leaf of this positive rule requires an annotation, which the annotation a removal would delete may satisfy.
+ * The leaf of a negative rule forbids the annotation instead.
+ */
+private fun MemberConventionRule.requiresAnnotation(): Boolean = polarity == RulePolarity.POSITIVE &&
+    condition.leaves().any { it is MemberConditionExpr.BeAnnotatedWith && it.required }
 
 /** A leaf that requires an annotation may be satisfied by the annotation a removal would delete. */
 private fun ConditionExpr.requiresAnnotation(): Boolean = (this is ConditionExpr.BeAnnotatedWith && required) ||
@@ -278,7 +291,9 @@ internal fun LiveArchRule.lensRequirementMessage(): String = when (this) {
     )
     is MemberConventionRule -> requirementMessage(
         subjectKey = when (subject) {
+            MemberSubjectKind.Members -> "inspection.problem.requirement.subject.members"
             MemberSubjectKind.Fields -> "inspection.problem.requirement.subject.fields"
+            MemberSubjectKind.CodeUnits -> "inspection.problem.requirement.subject.codeUnits"
             MemberSubjectKind.Methods -> "inspection.problem.requirement.subject.methods"
             MemberSubjectKind.Constructors -> "inspection.problem.requirement.subject.constructors"
         },
@@ -403,6 +418,7 @@ private fun ViolationTarget.message(): String = when (this) {
     is ViolationTarget.AnonymousClassConstructor -> ArchUnitLensBundle.message("inspection.problem.target.anonymousClassConstructor", typeName, enclosingName)
     is ViolationTarget.PackageInfo -> ArchUnitLensBundle.message("inspection.problem.target.packageInfo", packageName)
     is ViolationTarget.ImplicitMember -> ArchUnitLensBundle.message("inspection.problem.target.implicitMember", signature)
+    ViolationTarget.StaticInitializer -> ArchUnitLensBundle.message("inspection.problem.target.staticInitializer")
 }
 
 private fun MemberConditionViolation.message(): String = when (this) {
@@ -421,6 +437,7 @@ private fun MemberConditionViolation.message(): String = when (this) {
     is MemberConditionViolation.ForbiddenName -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenName", name)
     is MemberConditionViolation.RequiredNamePattern -> ArchUnitLensBundle.message("inspection.problem.member.requiredNamePattern", pattern)
     is MemberConditionViolation.ForbiddenNamePattern -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenNamePattern", pattern)
+    is MemberConditionViolation.UnmetAlternatives -> ArchUnitLensBundle.message("inspection.problem.member.unmetAlternatives", condition.dslText())
     is MemberConditionViolation.ForbiddenCondition -> ArchUnitLensBundle.message("inspection.problem.member.forbiddenCondition", condition.dslText())
 }
 

@@ -39,10 +39,10 @@ import com.intellij.psi.util.PsiUtil
  * Gen rule is applied only to what is certain: an operand that is not a constant, `&&`, `||`, or `!` expression, such
  * as a `?:` or a `switch` expression, has an open state, so the code after it is kept.
  *
- * The walk from an element goes up through lambdas and through local and anonymous classes, and ends at the first
- * class that is neither. For a lambda in a removed branch, javac 17 and 21 still write its synthetic method with the
- * code in it, and ArchUnit 1.4.1 reports no violation from it with any of javac 17, 21, and 25 (oracle): ArchUnit
- * attributes the access of a lambda body to the method that creates the lambda, whose code is gone. javac 17 and 21
+ * The walk from an element goes up through lambdas and classes to the file, because a class nested in a local or
+ * anonymous class shares its fate. For a lambda in a removed branch, javac 17 and 21 still write its synthetic method
+ * with the code in it, and ArchUnit 1.4.1 reports no violation from it with any of javac 17, 21, and 25 (oracle):
+ * ArchUnit attributes the access of a lambda body to the method that creates the lambda, whose code is gone. javac 17 and 21
  * write no class file for a local or anonymous class declared in a branch that `Lower` removes; javac 25 still writes
  * that class file for an `if` or `?:` branch, so the verdict on the code inside it depends on the javac version
  * (`version-dependent.txt`). The code generator skips only the code, so the walk applies its rule only until it leaves
@@ -60,16 +60,22 @@ internal class ConstantConditionBranches(
     private val generatedConditions = HashMap<PsiExpression, GeneratedCondition>()
 
     /** True when javac leaves [element] out of the class file because a constant condition makes it unreachable. */
-    fun isRemoved(element: PsiElement): Boolean {
+    fun isRemoved(element: PsiElement): Boolean = isRemoved(element, isClass = false)
+
+    /**
+     * True when javac writes no class file for [aClass], and so none of its members: a local or anonymous class, or a
+     * class nested in one, declared in a tree that `Lower` removes. A class in code that only the code generator skips is
+     * still written.
+     */
+    fun isClassRemoved(aClass: PsiClass): Boolean = isRemoved(aClass, isClass = true)
+
+    private fun isRemoved(element: PsiElement, isClass: Boolean): Boolean {
         var child = element
         var parent = element.parent
-        var leftInnermostClass = false
+        var leftInnermostClass = isClass
         while (parent != null && parent !is PsiFile) {
             if (isRemovedByLower(child, parent) || (!leftInnermostClass && isSkippedByGen(child, parent))) return true
-            if (parent is PsiClass && parent !is PsiTypeParameter) {
-                if (!PsiUtil.isLocalOrAnonymousClass(parent)) return false
-                leftInnermostClass = true
-            }
+            if (parent is PsiClass && parent !is PsiTypeParameter) leftInnermostClass = true
             child = parent
             parent = parent.parent
         }

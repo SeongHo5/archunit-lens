@@ -28,10 +28,11 @@ is listed in the Rule Overview with its layers and constraints, but it is not ev
 The canonical support contract lives in <code>docs/rule-support-matrix.md</code>. Current live-warning
 families include dependency rules, class suffix rules, forbidden annotations,
 annotation exclusivity, typed class conventions over annotation/meta-annotation/package/suffix/interface/enum/record/final-modifier facts, QueryMapper-style interface rules,
-literal class/method meta-annotation rules, and positive method/constructor declaration conventions for private constructors,
-static methods, resolved exact raw return types, and forbidden meta-annotations of methods, plus statically decidable negative
-<code>noFields()</code>/<code>noMethods()</code> annotation, name, modifier, and declaring-class rules. Negative polarity is applied once
-to the complete supported condition tree. The selector after <code>that()</code> of these member rules, constructors included, takes
+literal class/member meta-annotation rules, and member rules of <code>members()</code>, <code>fields()</code>, <code>codeUnits()</code>,
+<code>methods()</code>, <code>constructors()</code>, and their <code>no...()</code> forms over visibility, <code>static</code> and <code>final</code>
+(fields and methods), annotation, name, and exact raw return type (code units) conditions, joined left to right with
+<code>andShould()</code>/<code>orShould()</code>. Negative polarity is applied once
+to the complete supported condition tree. The selector after <code>that()</code> of these member rules takes
 the visibility, <code>areStatic()</code>/<code>areFinal()</code>, name, raw return type, raw parameter type (class literals), raw field type,
 <code>areDeclaredIn</code>, and annotation predicates and their negations, with any number of <code>areDeclaredInClassesThat()</code>
 predicates, joined left to right with <code>and()</code>/<code>or()</code>. A constructor whose parameters javac extends, of an inner, local,
@@ -44,7 +45,8 @@ Source non-static member constructors include the immediately enclosing class ty
 Compiled inner constructor signatures that cannot be proven produce no warning. As in ArchUnit, class and member rules also evaluate what javac generates
 from mandated forms: implicit default constructors (also of local classes), enum <code>values()</code>/<code>valueOf(String)</code>, record canonical constructors, accessors,
 component fields, and <code>equals</code>/<code>hashCode</code>/<code>toString</code>, anonymous classes and their constructors, and the <code>package-info</code> class of an annotated package with its annotations.
-Compiler-synthesized members such as <code>$values()</code>, <code>$VALUES</code>, and lambda methods are not evaluated. Class predicate <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, and left-associative
+A <code>codeUnits()</code> rule also evaluates the static initializer of a class with <code>static</code> blocks.
+Compiler-synthesized members such as <code>$values()</code>, <code>$VALUES</code>, and bridge methods are not evaluated. Class predicate <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, and left-associative
 code-access <code>andShould()</code>/<code>orShould()</code> are live only when every leaf is exact, statically supported, and resolved.
 </p>
 <p>
@@ -92,7 +94,8 @@ does not select, and the right operand of <code>&amp;&amp;</code> after a consta
 operand of a condition that is not a constant expression, such as the body of <code>if (call() &amp;&amp; DEBUG)</code>, the
 operand after <code>call() &amp;&amp; false</code>, and the body and update of a <code>while</code> or <code>for</code> loop with such
 a condition; the operands before the constant still warn. Any other condition that is not a constant expression keeps the
-warning.
+warning. A member rule gives no warning on the members of a local or anonymous class declared in a removed branch or operand,
+because javac removes the class with it.
 </p>
 <p>
 Class selectors and conditions on the simple name (<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>,
@@ -196,15 +199,15 @@ navigation to each rule.
 </p>
 <p>
 A forbidden annotation or meta-annotation of a <code>classes()</code> rule, the annotation of a <code>noClasses()</code> rule whose only condition is
-<code>beAnnotatedWith(...)</code>, a forbidden meta-annotation of a <code>methods()</code> rule, or that of a <code>noFields()</code>/<code>noMethods()</code> rule
+<code>beAnnotatedWith(...)</code>, an annotation or meta-annotation that a positive member rule such as a <code>methods()</code> rule forbids outside an <code>orShould()</code>, or that of a negative member rule such as a <code>noFields()</code> rule
 whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
-quick fix can remove it. Other warnings, such as those of a <code>noFields()</code>/<code>noMethods()</code> rule with more than one condition, stay on the name. A rename
+quick fix can remove it. Other warnings, such as those of a negative member rule with more than one condition, stay on the name. A rename
 or removal is offered only when applying it cannot make another condition of the same rule fail, and a warning that several
 rules share offers only the fixes that every rule offers.
 </p>
 <p>
 Unsupported, custom, or ambiguous helper-based rules are retained as Rule Overview metadata when possible
-but do not produce warnings. Unsupported field/method/constructor declarations, non-literal method/constructor access schemas,
+but do not produce warnings. Unsupported member conditions, non-literal method/constructor access schemas,
 access predicates, method references, and unsupported siblings remain metadata-only. Open the ArchUnit Lens tool window to review supported and unsupported
 discovered rules, scopes, reasons, unsupported reasons, and scan metrics.
 </p>
@@ -237,7 +240,7 @@ type or an annotation does not resolve, the file is not under a Java source root
 turns this inspection off for the file, or the IDE is indexing. Nothing is shown when every applicable rule was evaluated, or when
 no rule applies. The banner links to the explanation, to the rules of the file in the Rule Overview, and to the setting that turns it off.
 The Rule Overview details of a live rule also list its known blind spots: code that javac generates, such as the calls of an
-enhanced <code>for</code> or of boxing, which ArchUnit checks and this inspection does not.
+enhanced <code>for</code> or of boxing, or the method <code>$values()</code> of an enum, which ArchUnit checks and this inspection does not.
 </p>
 <p>
 IDE suppression does not affect the ArchUnit test result. Suppressing <code>ArchUnitLens</code>, for example with

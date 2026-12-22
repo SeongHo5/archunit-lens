@@ -27,6 +27,7 @@ import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.oracleArchUnitJar
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchUnitWordingSamples
+import io.github.archunitlens.rules.KnownBlindSpots
 import io.github.archunitlens.rules.LAYER_CHAIN_METHODS
 import io.github.archunitlens.rules.LayerRule
 import io.github.archunitlens.rules.RuleModifier
@@ -178,6 +179,36 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         rule.dslLines().filterNot { it.startsWith("ignoreDependency") }.forEach { line ->
             LAYER_CHAIN_METHODS.map { it.name }.filterTo(this) { name -> line.split('.', '(').any { it == name } }
         }
+    }
+
+    /**
+     * The Rule Overview tells the user about every member of the known differences that ArchUnit reports and Lens does not
+     * evaluate (#159): each such entry of a member rule belongs to a blind spot of its rule ([KnownBlindSpots]), whose
+     * generated member the reason of the entry names. A private constructor of a local class is no blind spot: Lens
+     * withholds its verdict.
+     */
+    fun testEveryKnownMissOfAMemberRuleIsABlindSpotOfTheRule() {
+        val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
+        val misses = knownDifferences().filter { it.difference.scenario.startsWith("memberSubject/") && "a private constructor of a" !in it.reason }
+        val described = mutableSetOf<String>()
+        val failures = mutableListOf<String>()
+        misses.groupBy { it.difference.scenario }.forEach { (id, entries) ->
+            withScenarioSources(scenarios.getValue(id)) {
+                val rules = project.service<ArchRuleProjectService>().discoveries().associateBy { it.ruleName }
+                entries.forEach { entry ->
+                    val expected = checkNotNull(BLIND_SPOTS_BY_REASON.firstOrNull { (text, _) -> text in entry.reason }) {
+                        "No blind spot is known for the reason of ${entry.difference.toEntry()}"
+                    }.second
+                    described += expected
+                    val listed = KnownBlindSpots.of(checkNotNull(rules.getValue(entry.difference.rule).liveRule)).map { it.descriptionKey }
+                    if (expected !in listed) failures += "${entry.difference.toEntry()}: expected $expected, listed $listed"
+                }
+            }
+        }
+
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        val memberBlindSpots = KnownBlindSpots.TABLE.filter { it.members.isNotEmpty() }.mapTo(mutableSetOf()) { it.descriptionKey }
+        assertEquals("The oracle confirms every member blind spot", memberBlindSpots, described)
     }
 
     /** Positive control: without its entry on the list, a known difference must fail its scenario. */
@@ -450,6 +481,20 @@ private val NEWEST_JAVAC = JavacMatrix.VERSIONS.max()
 
 /** The scenarios whose rules ArchUnit Lens reads but does not evaluate yet (#168); every other scenario is compared. */
 private val LAYER_RULE_SCENARIOS = setOf("layerRule/scopes", "layerRule/settings")
+
+/** The text that the reason of a known difference of a member rule has for each blind spot; the first match counts. */
+private val BLIND_SPOTS_BY_REASON = listOf(
+    "enum switch" to "blindSpot.enumSwitchClass",
+    "static initializer" to "blindSpot.staticInitializer",
+    "\$assertionsDisabled" to "blindSpot.assertField",
+    "\$values()" to "blindSpot.enumValuesMethod",
+    "\$VALUES" to "blindSpot.enumValuesField",
+    "val\$" to "blindSpot.capturedVariableField",
+    "this\$0" to "blindSpot.enclosingInstanceField",
+    "bridge method" to "blindSpot.bridgeMethod",
+    "\$deserializeLambda\$" to "blindSpot.deserializeLambda",
+    "enum constant body" to "blindSpot.enumConstantBodyConstructor",
+)
 
 private val corpus: File = Path.of("src/test/testData/archunitOracle").toFile()
 private val scenariosRoot: File = corpus.resolve("scenarios")

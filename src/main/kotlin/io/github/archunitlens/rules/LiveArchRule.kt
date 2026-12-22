@@ -89,8 +89,9 @@ internal val ClassConventionRule.conditionEvidence: ConditionEvidence?
     }
 
 /**
- * A positive method or constructor declaration convention composed from typed
- * selector and condition facts.
+ * A declaration convention for the members of [subject], such as `fields()` or `noCodeUnits()`, composed from typed
+ * selector and condition facts. A [RulePolarity.POSITIVE] rule requires its condition of every selected member, a
+ * [RulePolarity.NEGATIVE] rule forbids it.
  */
 data class MemberConventionRule(
     override val id: RuleId,
