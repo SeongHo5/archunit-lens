@@ -1047,6 +1047,15 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertEquals(listOf(ArchUnitLensBundle.message("overview.baseline", unknown, unknown)), baselineLines(true, VerdictBaseline.UNKNOWN))
         // A metadata-only rule gives no verdict, so it has no baseline.
         assertEquals(emptyList<String>(), baselineLines(false, VerdictBaseline(ArchUnitVersion(1, 5, 1), listOf(21))))
+        assertEquals(
+            listOf(ArchUnitLensBundle.message("overview.baseline", "1.5.1-SNAPSHOT", "21")),
+            baselineLines(true, VerdictBaseline(ArchUnitVersion.parse("1.5.1-SNAPSHOT"), listOf(21))),
+        )
+        // The class rule is judged with every ArchUnit that runs it, also with one that a dependency rule is not evaluated for.
+        assertEquals(
+            listOf(ArchUnitLensBundle.message("overview.baseline", "1.0.0, 1.4.1", "17, 21")),
+            baselineLines(true, VerdictBaseline(ArchUnitVersion(1, 0, 0), listOf(17)), VerdictBaseline(ArchUnitVersion(1, 4, 1), listOf(21))),
+        )
     }
 
     private fun controllerSuffixRule(

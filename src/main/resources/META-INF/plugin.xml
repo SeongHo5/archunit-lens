@@ -11,7 +11,7 @@
 </ul>
 <p><b>Supported rule families</b> (Java rules):</p>
 <ul>
-<li>package dependency bans</li>
+<li>dependency and access rules: forbidden packages and classes, and rules that allow only some of them</li>
 <li>class name rules: suffixes, simple names, and fully qualified names</li>
 <li>annotation rules: forbidden annotations, annotation exclusivity, and meta-annotations</li>
 <li>class conventions on package, type kind, visibility, modifiers, declaration position, and inheritance</li>

@@ -47,6 +47,7 @@ import com.intellij.psi.util.PsiUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ClassConventionRule
+import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionEvidence
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DependencyKind
@@ -224,8 +225,12 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         val catchCountingRules = dependencyRules.filterTo(HashSet()) {
             it.dependencyKind?.countsTypeReferences == true && fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it)
         }
+
+        /** Whether each ArchUnit that checks this file against [rule] is known to take every array type as `public`. */
+        fun isArrayPublic(rule: ClassConventionRule): Boolean = fileRules.archUnitLacks(VersionBehaviorTable.ArchUnitBehavior.ARRAY_HAS_ELEMENT_VISIBILITY, rule)
+
         val dependencies = dependencyRules.takeIf { it.isNotEmpty() }?.let { rules ->
-            val dependencyReporter = DependencyReporter(reporter, rules, removedCode, catchCountingRules, hierarchySession, ::dependencySelection, ::importsOf, withheld)
+            val dependencyReporter = DependencyReporter(reporter, rules, removedCode, catchCountingRules, ::isArrayPublic, hierarchySession, ::dependencySelection, ::importsOf, withheld)
             // Without a rule that counts types, such as with access rules only, no declaration is read for dependencies, and
             // without one that counts the accesses javac generates, such as with dependency rules only, none is looked for.
             DependencyEvidenceCollector(
@@ -615,13 +620,14 @@ class ArchUnitLensInspection : LocalInspectionTool() {
  * ([DependencyEvidence.isOwnerProven]) is withheld when the leaf does not permit each of the classes that may be the
  * owner, and always when none of them is known. A dependency that a rule counts is dropped when javac removes its
  * element for a constant condition ([removedCode]). A `catch` clause type counts only for the [catchCountingRules], whose
- * ArchUnit reads it.
+ * ArchUnit reads it, and an array type is `public` whatever its element is for a rule with [isArrayPublic].
  */
 private class DependencyReporter(
     private val reporter: ViolationReporter,
     rules: List<ClassConventionRule>,
     private val removedCode: ConstantConditionBranches,
     private val catchCountingRules: Set<ClassConventionRule>,
+    private val isArrayPublic: (ClassConventionRule) -> Boolean,
     private val session: ClassHierarchySession,
     private val selection: (ClassConventionRule, PsiClass?) -> Boolean?,
     private val imports: (LiveArchRule) -> ImportedClasses,
@@ -664,7 +670,7 @@ private class DependencyReporter(
     ) {
         /** The verdict that the package of the target decides, without its class, or `null`. */
         private val packageVerdicts = conditions.associateTo(IdentityHashMap()) { (rule, condition) ->
-            rule to ClassSubjectEvaluator.packageValue(condition.target, target.packageName)?.let { verdictOf(condition, it) }
+            rule to packageValue(condition.target)?.let { verdictOf(condition, it, ::packageValue) }
         }
         private val classVerdicts = IdentityHashMap<ClassConventionRule, TargetVerdict>()
 
@@ -680,22 +686,28 @@ private class DependencyReporter(
             rule: ClassConventionRule,
             condition: ConditionExpr.Dependency,
         ): TargetVerdict = packageVerdicts[rule] ?: classVerdicts.getOrPut(rule) {
-            classValue(rule, condition.target)?.let { verdictOf(condition, it) } ?: TargetVerdict.Undecided
+            val valueOf = { predicate: PredicateExpr -> packageValue(predicate) ?: classValue(rule, predicate) }
+            valueOf(condition.target)?.let { verdictOf(condition, it, valueOf) } ?: TargetVerdict.Undecided
         }
 
+        /** [valueOf] tells which part of the target predicate of [condition] selects the target, for the warning. */
         private fun verdictOf(
             condition: ConditionExpr.Dependency,
             selects: Boolean,
+            valueOf: (PredicateExpr) -> Boolean?,
         ): TargetVerdict = when (condition.mode) {
-            DependencyMode.ANY -> if (selects) TargetVerdict.Forbidden(condition.target.matchOf(target.packageName)) else TargetVerdict.Permitted
+            DependencyMode.ANY ->
+                if (selects) TargetVerdict.Forbidden(condition.target.selectingPart(valueOf).matchOf(target.packageName)) else TargetVerdict.Permitted
             DependencyMode.ONLY -> if (selects) TargetVerdict.Permitted else TargetVerdict.Forbidden(DependencyTargetMatch.NotAllowed(condition.target))
         }
+
+        private fun packageValue(predicate: PredicateExpr): Boolean? = ClassSubjectEvaluator.packageValue(predicate, target.packageName)
 
         private fun classValue(
             rule: ClassConventionRule,
             predicate: PredicateExpr,
         ): Boolean? = if (target.arrayDimensions > 0) {
-            ArrayTypeFacts.matches(target, predicate) { elementVisibility }
+            ArrayTypeFacts.matches(target, predicate) { if (isArrayPublic(rule)) ClassVisibility.PUBLIC else elementVisibility }
         } else {
             targetClass?.let { ClassSubjectEvaluator.matchesPredicate(it, target.packageName, predicate, session, imports = imports(rule), typeContext = context) }
         }
@@ -715,6 +727,12 @@ private class DependencyReporter(
 /** The kind of the dependency condition of this rule, or `null` for a rule without one. */
 private val ClassConventionRule.dependencyKind: DependencyKind?
     get() = (condition as? ConditionExpr.Dependency)?.kind
+
+/** The first side of an `or` target that selects a class by itself, down to a leaf, or this predicate when it is none. */
+private fun PredicateExpr.selectingPart(valueOf: (PredicateExpr) -> Boolean?): PredicateExpr = when (this) {
+    is PredicateExpr.Or -> listOf(left, right).firstOrNull { valueOf(it) == true }?.selectingPart(valueOf) ?: this
+    else -> this
+}
 
 /** Why this target leaf forbids a class in [packageName] that it selects: the pattern that the package matches, or itself. */
 private fun PredicateExpr.matchOf(packageName: String): DependencyTargetMatch = (this as? PredicateExpr.ResideInPackages)
