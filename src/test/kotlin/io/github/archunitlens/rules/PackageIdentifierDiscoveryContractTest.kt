@@ -1,6 +1,7 @@
 package io.github.archunitlens.rules
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 
 /**
  * Rule models compile their package identifiers and throw for identifiers that ArchUnit rejects, and discovery has

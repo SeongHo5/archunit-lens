@@ -10,7 +10,6 @@ import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.archUnitLensWarnings
 import io.github.archunitlens.inspections.goToRuleTargets
@@ -26,6 +25,7 @@ import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RuleModifier
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.testData

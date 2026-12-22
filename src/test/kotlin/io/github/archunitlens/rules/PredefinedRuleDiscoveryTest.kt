@@ -6,9 +6,11 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.RealJdkProjectDescriptor
-import io.github.archunitlens.addJavaFileAtPackagePath
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addArchUnitJUnitDeclarations
+import io.github.archunitlens.testing.addArchUnitPredefinedRuleDeclarations
+import io.github.archunitlens.testing.addJavaFileAtPackagePath
 import io.github.archunitlens.testing.testData
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewFilter

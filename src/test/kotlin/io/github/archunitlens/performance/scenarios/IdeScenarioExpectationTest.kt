@@ -6,7 +6,7 @@ import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.inspections.ArchUnitLensInspection
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.nio.file.Files

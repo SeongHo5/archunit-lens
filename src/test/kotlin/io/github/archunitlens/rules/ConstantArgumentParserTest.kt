@@ -2,7 +2,8 @@ package io.github.archunitlens.rules
 
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.testData
 
 /**

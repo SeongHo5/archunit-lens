@@ -8,6 +8,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.CompiledClass
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addCompiledLibrary
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.removeCompiledLibrary

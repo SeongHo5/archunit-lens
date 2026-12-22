@@ -12,7 +12,7 @@ import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason.UnresolvedSymbol
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.testData
 

@@ -17,10 +17,10 @@ import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.VerdictBaseline
-import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
-import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.addArchUnitArchitecturesDeclaration
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.unresolvedSourcePointer
@@ -127,10 +127,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
     }
 
     fun testFormatsUnknownAnalyzeClassesScopeAsUnsupportedMetadata() {
-        myFixture.addFileToProject(
-            "src/test/java/com/rules/ArchitectureRules.java",
-            testData("archrules/analyzeScopeUnknownPackages.java"),
-        )
+        myFixture.addFileToProject("src/test/java/com/rules/ArchitectureRules.java", testData("archrules/analyzeScopeUnknownPackages.java"))
         val service = project.service<ArchRuleProjectService>()
         val output = ArchUnitLensRuleOverviewFormatter.render(
             discoveries = service.discoveries().toOverviewItems("ArchitectureRules.java"),
@@ -369,26 +366,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
      * the unsupported rules, and it keeps its `Class.member` row name.
      */
     fun testUnconfirmedRulesHaveTheirOwnGroupCountAndFilter() {
-        myFixture.addFileToProject(
-            "src/test/java/com/example/ArchitectureRules.java",
-            """
-                package com.example;
-
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class RunRules {
-                    @ArchTest
-                    static final ArchRule run_rule = classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
-                }
-
-                class UnrunRules {
-                    @ArchTest
-                    static final ArchRule unrun_rule = classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("executionScope/cases/RunAndUnrunRules.java"))
         val service = project.service<ArchRuleProjectService>()
         val items = service.discoveries().toOverviewItems("ArchitectureRules.java").withShownNames()
         val unconfirmedStatus = ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.unconfirmed"))

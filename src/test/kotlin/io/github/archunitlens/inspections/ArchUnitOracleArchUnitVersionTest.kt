@@ -1,9 +1,9 @@
 package io.github.archunitlens.inspections
 
-import io.github.archunitlens.COMPARED_ARCHUNIT_JAR_PROPERTY
-import io.github.archunitlens.oracleArchUnitJar
 import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.VersionBehaviorTable
+import io.github.archunitlens.testing.COMPARED_ARCHUNIT_JAR_PROPERTY
+import io.github.archunitlens.testing.oracleArchUnitJar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

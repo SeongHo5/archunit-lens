@@ -29,6 +29,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.indexing.UnindexedFilesScanner
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed

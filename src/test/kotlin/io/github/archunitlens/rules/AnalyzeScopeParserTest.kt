@@ -1,5 +1,6 @@
 package io.github.archunitlens.rules
 
+import io.github.archunitlens.testing.addArchUnitImportOptionDeclaration
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.testData
 

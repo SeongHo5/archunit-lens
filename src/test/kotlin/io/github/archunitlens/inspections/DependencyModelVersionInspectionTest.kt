@@ -10,19 +10,21 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.RealJdkProjectDescriptor
-import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
-import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitArchitecturesDeclaration
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitJUnitDeclarations
 import io.github.archunitlens.testing.addJarLibrary
+import io.github.archunitlens.testing.addJavaFileAtPackagePath
 import io.github.archunitlens.testing.archUnitLookalikeJar
 import io.github.archunitlens.testing.archUnitManifest
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.removeCompiledLibrary
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.writeArchUnitLookalikeJar
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
@@ -30,7 +32,6 @@ import io.github.archunitlens.ui.RuleOverviewItem
 import io.github.archunitlens.ui.RuleOverviewSelectionKey
 import io.github.archunitlens.ui.ruleViolationsIn
 import java.io.File
-import java.nio.file.Path
 
 /**
  * A dependency, access, or layer rule, also one with exact access conditions, is evaluated only for an ArchUnit release that
@@ -44,9 +45,7 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
-        listOf("ArchTest.java", "AnalyzeClasses.java").forEach { name ->
-            myFixture.addFileToProject("com/tngtech/archunit/junit/$name", support.resolve(name).readText())
-        }
+        myFixture.addArchUnitJUnitDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
     }
 
@@ -332,7 +331,7 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
         return addFixture("GatewayClient.java")
     }
 
-    private fun addFixture(name: String): VirtualFile = myFixture.addJavaFileAtPackagePath(name, fixtures.resolve(name).readText()).virtualFile
+    private fun addFixture(name: String): VirtualFile = myFixture.addJavaFileAtPackagePath(name, testData("versionDependent/$name")).virtualFile
 
     /** Each warning as `rule on field, method, or class`, sorted. */
     private fun warnings(file: VirtualFile): List<String> {
@@ -347,7 +346,5 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
         val DEPENDENCY_RULES = listOf("no_dependency", "no_access", "only_dependency", "only_access", "no_report")
         val OTHER_RULES = listOf("named_Service", "static_run")
         val WARNINGS_OF_OTHER_RULES = listOf("named_Service on GatewayClient", "static_run on run")
-        val fixtures: File = Path.of("src/test/testData/versionDependent").toFile()
-        val support: File = Path.of("src/test/testData/archunitOracle/support/com/tngtech/archunit/junit").toFile()
     }
 }

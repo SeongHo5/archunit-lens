@@ -6,7 +6,9 @@ import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitArchitecturesDeclaration
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.testData
 
 /**

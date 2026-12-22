@@ -13,6 +13,8 @@ import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.addArchUnitArchitecturesDeclaration
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.testData
@@ -521,27 +523,10 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
      */
     fun testNestedClassInheritingArchitectureFieldNameReparsesRuleFile() {
         myFixture.addArchUnitArchitecturesDeclaration()
-        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        myFixture.addJdkStubs("java.lang.String")
         val inherited = "protected static com.tngtech.archunit.library.Architectures.OnionArchitecture onion;"
         val base = myFixture.addFileToProject("com/example/lib/OnionBase.java", "package com.example.lib; public class OnionBase { $inherited }")
-        myFixture.addFileToProject(
-            "com/example/rules/OnionRules.java",
-            """
-                package com.example.rules;
-
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.library.Architectures;
-
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class OnionRules {
-                    @ArchTest
-                    private static final Architectures.OnionArchitecture onion = Architectures.onionArchitecture().domainModels("..model..");
-
-                    static class Relaxed extends com.example.lib.OnionBase {
-                        static { onion.withOptionalLayers(true); }
-                    }
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/rules/OnionRules.java", fixture("inheritedArchitectureField/OnionRules.java"))
         val unrelated = addUnrelatedJavaFile()
         val service = project.service<ArchRuleProjectService>()
         val shared = SupportStatus.Unsupported(UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.SHARED_ARCHITECTURE))
@@ -565,23 +550,8 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
      */
     fun testAnnotationOfArchitectureFieldThatResolvesDifferentlyReparsesRuleFile() {
         myFixture.addArchUnitArchitecturesDeclaration()
-        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
-        myFixture.addFileToProject("java/lang/Deprecated.java", "package java.lang; public @interface Deprecated {}")
-        myFixture.addFileToProject(
-            "com/example/rules/OnionRules.java",
-            """
-                package com.example.rules;
-
-                import com.tngtech.archunit.junit.ArchTag;
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.library.Architectures;
-
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class OnionRules {
-                    @ArchTest @ArchTag("onion") @Deprecated
-                    private static final Architectures.OnionArchitecture onion = Architectures.onionArchitecture().domainModels("..model..");
-                }
-            """.trimIndent(),
-        )
+        myFixture.addJdkStubs("java.lang.String", "java.lang.Deprecated")
+        myFixture.addFileToProject("com/example/rules/OnionRules.java", fixture("annotatedArchitectureField/OnionRules.java"))
         val unrelated = addUnrelatedJavaFile()
         val service = project.service<ArchRuleProjectService>()
         val shared = SupportStatus.Unsupported(UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.SHARED_ARCHITECTURE))

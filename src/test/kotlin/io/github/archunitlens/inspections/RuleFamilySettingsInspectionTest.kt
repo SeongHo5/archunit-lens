@@ -7,10 +7,10 @@ import com.intellij.psi.PsiFileFactory
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ArchRuleProjectService
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensProjectSettings
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed

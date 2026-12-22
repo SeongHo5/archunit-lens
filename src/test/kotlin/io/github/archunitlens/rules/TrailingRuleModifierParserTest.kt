@@ -1,6 +1,7 @@
 package io.github.archunitlens.rules
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.testData
 

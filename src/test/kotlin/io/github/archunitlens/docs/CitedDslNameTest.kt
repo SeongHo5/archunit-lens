@@ -2,8 +2,8 @@ package io.github.archunitlens.docs
 
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.testing.ArchUnitReferenceDsl
+import io.github.archunitlens.testing.RealJdkAndArchUnitProjectDescriptor
 import java.nio.file.Path
 
 /**

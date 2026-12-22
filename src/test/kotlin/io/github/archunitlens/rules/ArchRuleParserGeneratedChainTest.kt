@@ -17,9 +17,9 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.TypeConversionUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.testing.CaseRandom
 import io.github.archunitlens.testing.GeneratedCases
+import io.github.archunitlens.testing.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.testing.addArchUnitJUnitDeclarations
 
 /**

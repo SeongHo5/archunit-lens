@@ -2,6 +2,7 @@ package io.github.archunitlens.rules
 
 import com.intellij.psi.PsiMethod
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.testData
 
 class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {

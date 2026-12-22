@@ -17,14 +17,14 @@ import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.LayerConventionRule
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConventionRule
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
-import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.rules.asCodeAccessRule
 import io.github.archunitlens.rules.dslText
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.testing.CaseRandom
 import io.github.archunitlens.testing.GeneratedCases
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.testing.testData
 import java.nio.file.Path
 

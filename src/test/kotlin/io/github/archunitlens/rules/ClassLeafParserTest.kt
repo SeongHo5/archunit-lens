@@ -2,6 +2,8 @@ package io.github.archunitlens.rules
 
 import com.intellij.psi.PsiField
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitJavaModifierDeclaration
 
 /** Parses the class predicate and condition leaves of `classes().that()...should()...` rules. */
 class ClassLeafParserTest : BasePlatformTestCase() {

@@ -21,10 +21,10 @@ import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
-import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.RealJdkAndArchUnitProjectDescriptor
+import io.github.archunitlens.testing.addJavaFileAtPackagePath
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.testData

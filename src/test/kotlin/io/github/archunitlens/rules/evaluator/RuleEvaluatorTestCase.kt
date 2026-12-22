@@ -7,7 +7,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleSource
 import io.github.archunitlens.rules.ArchRuleSourceFinder
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 
 /** The fixture of a test that parses a rule and evaluates it on source classes with an evaluator of a subject. */
 abstract class RuleEvaluatorTestCase : BasePlatformTestCase() {

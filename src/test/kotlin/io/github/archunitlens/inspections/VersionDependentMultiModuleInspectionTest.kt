@@ -7,15 +7,14 @@ import com.intellij.psi.PsiMethod
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ARCHUNIT_JAR_PROPERTY
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.COMPARED_ARCHUNIT_JAR_PROPERTY
-import io.github.archunitlens.oracleArchUnitJar
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
+import io.github.archunitlens.testing.ARCHUNIT_JAR_PROPERTY
+import io.github.archunitlens.testing.COMPARED_ARCHUNIT_JAR_PROPERTY
 import io.github.archunitlens.testing.FixtureModule
 import io.github.archunitlens.testing.MultiModuleProjectDescriptor
 import io.github.archunitlens.testing.addArchUnitStubs
@@ -25,6 +24,7 @@ import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.cleanMultiModuleFiles
 import io.github.archunitlens.testing.jdkStubPath
 import io.github.archunitlens.testing.jdkStubSource
+import io.github.archunitlens.testing.oracleArchUnitJar
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.renameModules
 import io.github.archunitlens.testing.testData

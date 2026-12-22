@@ -3,8 +3,8 @@ package io.github.archunitlens.inspections
 import com.intellij.openapi.components.service
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
-import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.testData
 

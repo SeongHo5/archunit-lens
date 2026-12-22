@@ -14,8 +14,6 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
-import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSource
@@ -30,6 +28,8 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.evaluator.DeclarationAnnotationFacts
 import io.github.archunitlens.rules.evaluator.MetaAnnotationFacts
+import io.github.archunitlens.testing.RealJdkAndArchUnitProjectDescriptor
+import io.github.archunitlens.testing.addJavaFileAtPackagePath
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.testData
 

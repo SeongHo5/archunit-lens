@@ -1,4 +1,4 @@
-package io.github.archunitlens
+package io.github.archunitlens.testing
 
 import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.openapi.module.Module

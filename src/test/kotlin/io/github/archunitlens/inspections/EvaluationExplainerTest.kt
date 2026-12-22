@@ -9,12 +9,12 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
-import io.github.archunitlens.rules.addArchUnitPredefinedRuleDeclarations
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.rules.evaluator.codeOrigin
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitPredefinedRuleDeclarations
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.testData

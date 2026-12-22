@@ -2,8 +2,8 @@ package io.github.archunitlens.rules
 
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.testing.ArchUnitReferenceDsl
+import io.github.archunitlens.testing.RealJdkAndArchUnitProjectDescriptor
 
 /**
  * Every DSL name the parser recognizes must exist in the ArchUnit reference version at the position where the parser

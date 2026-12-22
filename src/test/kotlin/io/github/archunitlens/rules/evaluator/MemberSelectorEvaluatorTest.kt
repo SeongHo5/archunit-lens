@@ -6,7 +6,6 @@ import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
@@ -14,6 +13,7 @@ import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
 import io.github.archunitlens.testing.testData
 import io.github.archunitlens.unresolvedSourcePointer
 

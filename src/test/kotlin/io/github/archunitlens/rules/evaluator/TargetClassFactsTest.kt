@@ -12,7 +12,6 @@ import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.CLASS_PREDICATE_LEAVES
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
@@ -23,6 +22,7 @@ import io.github.archunitlens.rules.DslArguments
 import io.github.archunitlens.rules.DslRead
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.TypeLookup
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
 import io.github.archunitlens.testing.testData
 import org.jetbrains.org.objectweb.asm.AnnotationVisitor
 import org.jetbrains.org.objectweb.asm.ClassReader

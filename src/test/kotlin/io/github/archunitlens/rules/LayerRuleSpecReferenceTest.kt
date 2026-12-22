@@ -2,8 +2,8 @@ package io.github.archunitlens.rules
 
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.testing.ArchUnitReferenceDsl
+import io.github.archunitlens.testing.RealJdkAndArchUnitProjectDescriptor
 
 /**
  * Checks [LAYER_CHAIN_METHODS] against the `Architectures` class of the ArchUnit reference version: every row is a method

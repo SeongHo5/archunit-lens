@@ -10,8 +10,8 @@ import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
-import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.rules.conditionEvidence
+import io.github.archunitlens.testing.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.testing.addTestDataSources
 import io.github.archunitlens.testing.testData
 import io.github.archunitlens.unresolvedSourcePointer

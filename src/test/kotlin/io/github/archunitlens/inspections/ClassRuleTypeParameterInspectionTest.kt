@@ -1,7 +1,7 @@
 package io.github.archunitlens.inspections
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.checkHighlightingMarkup
 import io.github.archunitlens.testing.checkedHighlighting

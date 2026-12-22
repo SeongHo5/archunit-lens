@@ -24,12 +24,12 @@ import io.github.archunitlens.inspections.EvaluationStatusKind
 import io.github.archunitlens.inspections.EvaluationStatusResolver
 import io.github.archunitlens.inspections.EvaluationStatusStore
 import io.github.archunitlens.inspections.archUnitLensWarningsByRule
-import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addArchUnitArchitecturesDeclaration
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.checkedHighlighting
