@@ -12,6 +12,8 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -276,7 +278,16 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
                 highlightIn("outer.super()") to dependency("constructorCall", "$constructed\$Inner"),
                 highlightIn("WithoutEnclosingInstance extends Inner") to dependency("inheritance", "$constructed\$Inner"),
             ),
-            warnings(),
+            warnings(
+                ExpectedErrors(
+                    "constructor calls that do not compile",
+                    "new Infra(1)",
+                    "new InfraConstructed.Abstract()",
+                    "new InfraConstructed.Hidden()",
+                    "super(1)",
+                    "WithoutEnclosingInstance extends Inner",
+                ),
+            ),
         )
     }
 
@@ -330,8 +341,8 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
     }
 
     /** Warnings of the file in document order, as the highlighted range and the message. */
-    private fun warnings(): List<Pair<IntRange, String>> {
-        val warnings = myFixture.doHighlighting().archUnitLensWarnings()
+    private fun warnings(expected: ExpectedErrors? = null): List<Pair<IntRange, String>> {
+        val warnings = myFixture.checkedHighlighting(expected).archUnitLensWarnings()
         assertOneWarningPerElementAndRequirement(warnings)
         return warnings.sortedBy { it.startOffset }.map { IntRange(it.startOffset, it.endOffset - 1) to withoutRequirements(it.description).orEmpty() }
     }

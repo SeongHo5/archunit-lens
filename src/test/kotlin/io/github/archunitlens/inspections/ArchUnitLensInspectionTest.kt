@@ -54,6 +54,10 @@ import io.github.archunitlens.rules.suffixConventionRule
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
 import io.github.archunitlens.settings.ArchUnitLensProjectSettings
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.BOX_TYPES
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addJdkStubs
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.nio.file.Path
@@ -218,6 +222,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testPackageDependencyBanHighlightsTheUseOfAForbiddenClassAndNotItsImport() {
+        myFixture.addJdkStubs("java.util.List")
         addArchitectureRulesFixture("packageDependencyBan")
         addDependencyReferenceStubs()
 
@@ -392,6 +397,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testPackageDependencyBanIgnoresAllowedTargets() {
+        myFixture.addJdkStubs("java.util.List")
         addPackageDependencyBanRule()
         addDependencyReferenceStubs()
         myFixture.addFileToProject(
@@ -600,7 +606,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(warningDescriptions().isEmpty())
+        assertTrue(warningDescriptions(ExpectedErrors("an unresolved type is no dependency", "MissingInfrastructureType")).isEmpty())
     }
 
     fun testClassNameSuffixHighlightsMissingSuffix() {
@@ -848,6 +854,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testForbiddenAnnotationIgnoresMethodAndFieldAnnotations() {
+        myFixture.addJdkStubs("java.lang.String")
         addForbiddenServiceRule()
         addSpringServiceAnnotationStub()
 
@@ -1174,7 +1181,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 } else {
                     emptyList()
                 },
-                warningDescriptions(),
+                warningDescriptions(ExpectedErrors("an unresolved annotation gets no warning", annotation).takeIf { annotation == "com.example.missing.Unresolved" }),
             )
         }
     }
@@ -1235,7 +1242,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 } else {
                     emptyList()
                 },
-                warningDescriptions(),
+                warningDescriptions(ExpectedErrors("an unresolved annotation gets no warning", annotation).takeIf { annotation == "com.example.missing.Unresolved" }),
             )
         }
     }
@@ -1399,6 +1406,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testHelperBackedCustomConditionRemainsMetadataOnlyWithoutWarning() {
+        myFixture.addJdkStubs("java.lang.Object")
         addArchitectureRulesFixture("helperBackedCustomConditions")
 
         myFixture.configureByText(
@@ -1702,7 +1710,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(warningDescriptions().isEmpty())
+        assertTrue(warningDescriptions(ExpectedErrors("classes with unresolved annotations get no warning", "com.example.missing.Required", "com.example.missing.Forbidden")).isEmpty())
     }
 
     fun testClassConventionPredicateExclusionProducesNoWarning() {
@@ -1854,6 +1862,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testExactCodeAccessUsesResolvedOwnerSignatureAndStaticImportUse() {
         addCodeAccessJdkStubs()
+        myFixture.addJdkStubs("java.lang.Override")
         addArchitectureRulesFixture("exactCodeAccess")
         myFixture.addFileToProject(
             "com/example/Other.java",
@@ -1957,8 +1966,9 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testExactCodeAccessErasesGenericReceiverTypeParameters() {
         addCodeAccessJdkStubs()
+        myFixture.addJdkStubs("java.lang.Override")
         myFixture.addFileToProject(
-            "src/test/java/java/lang/Object.java",
+            "java/lang/Object.java",
             "package java.lang; public class Object { public String toString() { return \"\"; } }",
         )
         addArchitectureRulesFixture("exactCodeAccess")
@@ -2009,6 +2019,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testSignatureAwareLoggerRulesMatchOnlyExactOrderedOverloads() {
         addSignatureCodeAccessStubs()
+        myFixture.addJdkStubs("java.lang.Override")
         addArchitectureRulesFixture("signatureCodeAccess")
         myFixture.configureByText(
             "LoggerCalls.java",
@@ -2033,7 +2044,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                     }
                 }
 
-                class LoggerImplementation implements org.slf4j.Logger {
+                abstract class LoggerImplementation implements org.slf4j.Logger {
                     @Override public void error(java.lang.String message, java.lang.Throwable failure) {}
                     @Override public void warn(java.lang.String message, java.lang.Throwable failure) {}
                     @Override public void info(java.lang.String message, java.lang.Throwable failure) {}
@@ -2041,7 +2052,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        val warnings = warningHighlights()
+        val warnings = warningHighlights(ExpectedErrors("a call on an unresolved receiver gets no warning", "missing"))
         assertEquals(warnings.mapNotNull { it.description }.toString(), 3, warnings.size)
         assertEquals(listOf("error", "warn", "info"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         assertEquals(
@@ -2096,7 +2107,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             "package com.other; public class PageImpl<T> { public PageImpl(java.util.List<T> values) {} }",
         )
         myFixture.addFileToProject(
-            "src/test/java/com/example/CustomPageImpl.java",
+            "com/example/CustomPageImpl.java",
             "package com.example; public class CustomPageImpl<T> extends org.springframework.data.domain.PageImpl<T> { " +
                 "public CustomPageImpl(java.util.List<T> items) { super(items); } }",
         )
@@ -2133,7 +2144,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .mapNotNull { it.asCodeAccessRule }
             .single { it.ruleName == "no_page_impl_constructors" }
         assertEquals(2, liveRule.condition.testCodeAccessLeaves().size)
-        val allHighlights = myFixture.doHighlighting()
+        val allHighlights = myFixture.checkedHighlighting(ExpectedErrors("a constructor call of an unresolved class gets no warning", "missing"))
         val warnings = allHighlights.archUnitLensWarnings()
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 3, warnings.size)
         // The anonymous class calls PageImpl(List) from its constructor, reported on its base type reference (#139).
@@ -2273,7 +2284,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .mapNotNull { it.asCodeAccessRule }
             .single { it.ruleName == "exact_owners" }
         assertEquals(3, liveRule.condition.testCodeAccessLeaves().size)
-        val allHighlights = myFixture.doHighlighting()
+        val allHighlights = myFixture.checkedHighlighting()
         val warnings = allHighlights.archUnitLensWarnings()
             .sortedWith(compareBy({ it.startOffset }, { it.description }))
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 8, warnings.size)
@@ -2328,7 +2339,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .mapNotNull { it.asCodeAccessRule }
             .single { it.ruleName == "exact_constructor_delegation" }
         assertEquals(2, liveRule.condition.testCodeAccessLeaves().size)
-        val allHighlights = myFixture.doHighlighting()
+        val allHighlights = myFixture.checkedHighlighting()
         val warnings = allHighlights.archUnitLensWarnings()
         assertEquals(allHighlights.map { "${it.startOffset}-${it.endOffset}:${it.description}" }.toString(), 2, warnings.size)
         assertEquals(listOf("this", "super"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
@@ -2395,13 +2406,24 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     fun testInnerConstructorRulesFailClosedWithoutValidEnclosingInstances() {
         addSignatureCodeAccessStubs()
         myFixture.addFileToProject(
-            "src/test/java/org/example/Outer.java",
+            "org/example/Outer.java",
             testData("codeAccess/innerConstructors/Outer.java"),
         )
         addArchitectureRulesFixture("invalidInnerConstructorEnclosingInstances")
-        myFixture.configureByText("InvalidCalls.java", testData("codeAccess/innerConstructors/InvalidCalls.java"))
+        val calls = myFixture.addFileToProject("org/example/InvalidCalls.java", testData("codeAccess/innerConstructors/InvalidCalls.java"))
+        myFixture.configureFromExistingVirtualFile(calls.virtualFile)
 
-        assertEmpty(warningDescriptions())
+        val invalidCalls = ExpectedErrors(
+            "constructor calls of an inner class without a valid enclosing instance",
+            "InvalidCalls extends Outer.ExplicitInner",
+            "wrong.super(\"\")",
+            "new Outer.ImplicitInner()",
+            "new Outer.ExplicitInner()",
+            "wrong.new ImplicitInner()",
+            "wrong.new ExplicitInner()",
+            "new Outer.ImplicitInner(;",
+        )
+        assertEmpty(warningDescriptions(invalidCalls))
     }
 
     fun testInnerConstructorRulesFailClosedForCompiledSignatures() {
@@ -2447,7 +2469,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         addArchitectureRulesFixture("implicitInnerSuperclassConstructor")
         myFixture.configureFromExistingVirtualFile(constructorTargets.virtualFile)
 
-        val warnings = warningHighlights()
+        val warnings = warningHighlights(ExpectedErrors("an inner superclass without a valid enclosing instance", "ExternalChild extends Outer.InnerParent", "wrong.super()"))
         assertEquals(warnings.mapNotNull { it.description }.toString(), 3, warnings.size)
         assertEquals(listOf("super", "super", "super"), warnings.map { myFixture.file.text.substring(it.startOffset, it.endOffset) })
         assertTrue(warnings.all { it.description.orEmpty().contains("inner_default_constructor") })
@@ -2509,7 +2531,16 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             .mapNotNull { it.asCodeAccessRule }
             .single { it.ruleName == "implicit_default_constructors" }
         assertEquals(4, liveRule.condition.testCodeAccessLeaves().size)
-        assertTrue(warningHighlights().isEmpty())
+        val invalidCalls = ExpectedErrors(
+            "constructor calls that do not compile get no warning",
+            "super(\"argument\")",
+            "new org.example.ImplicitTarget(\"argument\")",
+            "new org.example.AbstractImplicit()",
+            "new org.example.ExplicitTarget()",
+            "new org.example.PackageTarget()",
+            "missing",
+        )
+        assertTrue(warningHighlights(invalidCalls).isEmpty())
 
         myFixture.configureByText(
             "ImplicitCall.java",
@@ -2577,10 +2608,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        fun warnedLines(file: PsiFile): List<String> {
+        fun warnedLines(file: PsiFile, expected: ExpectedErrors? = null): List<String> {
             myFixture.configureFromExistingVirtualFile(file.virtualFile)
             val document = myFixture.editor.document
-            return warningHighlights().sortedBy { it.startOffset }.map { warning ->
+            return warningHighlights(expected).sortedBy { it.startOffset }.map { warning ->
                 val line = document.getLineNumber(warning.startOffset)
                 document.getText(TextRange(document.getLineStartOffset(line), document.getLineEndOffset(line))).trim()
             }
@@ -2591,7 +2622,16 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 "static class ValidSuper extends ImplicitTarget { ValidSuper() { super(); } }",
                 "new ImplicitTarget();",
             ),
-            warnedLines(otherPackage),
+            warnedLines(
+                otherPackage,
+                ExpectedErrors(
+                    "constructor calls that do not compile get no warning",
+                    "super(1)",
+                    "new ImplicitTarget(1)",
+                    "new AbstractImplicit()",
+                    "new org.example.PackageTarget()",
+                ),
+            ),
         )
         assertEquals(
             listOf(
@@ -2731,14 +2771,29 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                 "int read = target.instanceField;",
                 "org.example.Visible.sharedField = 1;",
             ),
-            warnedLines(calls),
+            warnedLines(
+                calls,
+                ExpectedErrors(
+                    "accesses that do not compile get no warning",
+                    "super(1)",
+                    "new org.example.Target()",
+                    "new org.example.Target(1.5)",
+                    "new org.example.HiddenTarget(\"x\")",
+                    "new org.example.AbstractTarget()",
+                    "org.example.Target.call(1)",
+                    "org.example.Target.hidden()",
+                    "org.example.Target.instanceMethod()",
+                    "org.example.Target.secret",
+                    "org.example.Target.instanceField",
+                ),
+            ),
         )
         assertEquals(
             listOf("Sub() { super(\"x\"); }", "other.guardedMethod();", "int value = other.guardedField;"),
             warnedLines(subclass),
         )
         assertEquals(listOf("Object make() { return new Nest(\"x\"); }"), warnedLines(nest))
-        assertEquals(listOf("Chained(boolean flag) { this(\"x\"); }"), warnedLines(chained))
+        assertEquals(listOf("Chained(boolean flag) { this(\"x\"); }"), warnedLines(chained, ExpectedErrors("a delegation that does not compile gets no warning", "this(1)")))
         assertEquals(listOf("new org.example.HiddenTarget(\"x\");"), warnedLines(samePackage))
     }
 
@@ -2794,7 +2849,19 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
         // The superclass is a dependency either way; only the valid super(...) adds a constructor call.
         val badSuper = "static class BadSuper extends org.example.Base { BadSuper() { super(1); } }"
-        assertEquals(listOf(badSuper), warnedLines(invalid))
+        val invalidCalls = ExpectedErrors(
+            "calls and accesses that do not compile are no dependency",
+            "super(1)",
+            "new org.example.Target()",
+            "new org.example.HiddenTarget(\"x\")",
+            "new org.example.AbstractTarget()",
+            "org.example.Target.call(1)",
+            "org.example.Target.hidden()",
+            "org.example.Target.instanceMethod()",
+            "org.example.Target.secret",
+            "org.example.Target.instanceField",
+        )
+        assertEquals(listOf(badSuper), warnedLines(invalid, invalidCalls))
         val goodSuper = "static class GoodSuper extends org.example.Base { GoodSuper() { super(\"x\"); } }"
         assertEquals(
             listOf(goodSuper, goodSuper, "new org.example.Target(\"x\");", "org.example.Target.call(\"x\");", "org.example.Target.open = 1;"),
@@ -2848,10 +2915,10 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     /** The trimmed source line of each warning in [file], in file order. */
-    private fun warnedLines(file: PsiFile): List<String> {
+    private fun warnedLines(file: PsiFile, expected: ExpectedErrors? = null): List<String> {
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
         val document = myFixture.editor.document
-        return warningHighlights().sortedBy { it.startOffset }.map { warning ->
+        return warningHighlights(expected).sortedBy { it.startOffset }.map { warning ->
             val line = document.getLineNumber(warning.startOffset)
             document.getText(TextRange(document.getLineStartOffset(line), document.getLineEndOffset(line))).trim()
         }
@@ -2892,6 +2959,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     fun testExactCodeAccessIncludesAccessesInsideTargetClassLambdas() {
         addCodeAccessJdkStubs()
+        myFixture.addJdkStubs("java.lang.Runnable")
         addArchitectureRulesFixture("exactCodeAccess")
         myFixture.configureByText(
             "LambdaAccess.java",
@@ -2918,7 +2986,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             "UnresolvedAccess.java",
             "package com.example; class UnresolvedAccess { void run() { Missing.out.println(); missing.printStackTrace(); } }",
         )
-        assertTrue(warningHighlights().isEmpty())
+        assertTrue(warningHighlights(ExpectedErrors("accesses of unresolved symbols get no warning", "Missing", "missing")).isEmpty())
 
         myFixture.configureByText(
             "ResolvedAccess.java",
@@ -2935,7 +3003,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             "package com.example; class UnresolvedSignatureAccess { void run() { " +
                 "Missing.out.println(); missing.printStackTrace(); new missing.PageImpl(); } }",
         )
-        assertTrue(warningHighlights().isEmpty())
+        assertTrue(warningHighlights(ExpectedErrors("accesses of unresolved symbols get no warning", "Missing", "missing")).isEmpty())
 
         myFixture.configureByText(
             "ResolvedSignatureAccess.java",
@@ -3328,6 +3396,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testControllerMethodConventionUsesDirectAndTransitiveMetaAnnotationsAndRawReturnTypes() {
+        myFixture.addJdkStubs("java.lang.String")
         addMemberConventionStubs()
         addArchitectureRulesFixture("methodConstructorConventions")
         myFixture.configureByText(
@@ -3390,7 +3459,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(warningDescriptions().isEmpty())
+        assertTrue(warningDescriptions(ExpectedErrors("a member with an unresolved annotation and type gets no warning", "com.example.missing.RequestMapping", "com.example.missing.ResponseEntity")).isEmpty())
     }
 
     fun testUnresolvedCandidateMetaAnnotationMakesOrPredicateFailClosed() {
@@ -3424,7 +3493,9 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertTrue(warningDescriptions().isEmpty())
+        // Once the return type resolves the rule warns, because the declaring class alone decides the or() of the selector.
+        val unresolved = ExpectedErrors("an unresolved annotation and return type get no warning", "com.example.missing.RequestMapping", "String")
+        assertTrue(warningDescriptions(unresolved).isEmpty())
     }
 
     fun testUnsupportedMemberConventionSiblingProducesNoWarning() {
@@ -3452,6 +3523,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testNegativeFieldAndMethodRulesReportOnlySelectedForbiddenDeclarations() {
+        myFixture.addJdkStubs("java.lang.String")
         addNegativeMemberStubs()
         addArchitectureRules(
             """
@@ -3500,6 +3572,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testNegativeRootNegatesEntireConditionTreeExactlyOnce() {
+        myFixture.addJdkStubs("java.lang.String")
         addNegativeMemberStubs()
         addArchitectureRules(
             """
@@ -3536,6 +3609,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testForbiddenMemberModifierWarningNamesTheDslMethod() {
+        myFixture.addJdkStubs("java.lang.String")
         addArchitectureRules(
             """
                 import com.tngtech.archunit.junit.ArchTest;
@@ -3610,6 +3684,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testNegativeMemberRuleWithUnresolvedTargetIsMetadataOnlyAndProducesNoWarning() {
+        myFixture.addJdkStubs("java.lang.String")
         addNegativeMemberStubs()
         addArchitectureRules(
             """
@@ -3634,6 +3709,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testHelperBackedNegativeMemberRuleIsMetadataOnlyAsWholeRuleAndProducesNoWarning() {
+        myFixture.addJdkStubs("java.lang.String")
         addNegativeMemberStubs()
         addArchitectureRules(
             """
@@ -3683,6 +3759,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     fun testNegativeBeanFieldInjectionRuleSupportsDeclaringAndMemberMetaAnnotations() {
+        myFixture.addJdkStubs("java.lang.Object")
         addNegativeMemberStubs()
         addArchitectureRules(
             """
@@ -3775,38 +3852,18 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     private fun addCodeAccessJdkStubs() {
-        myFixture.addFileToProject(
-            "src/test/java/java/lang/String.java",
-            "package java.lang; public final class String {}",
-        )
-        myFixture.addFileToProject(
-            "src/test/java/java/io/PrintStream.java",
-            "package java.io; public class PrintStream { public void println() {} public void println(String value) {} }",
-        )
-        myFixture.addFileToProject(
-            "src/test/java/java/lang/Throwable.java",
-            "package java.lang; public class Throwable { " +
-                "public void printStackTrace() {} }",
-        )
-        myFixture.addFileToProject(
-            "src/test/java/java/lang/Exception.java",
-            "package java.lang; public class Exception extends java.lang.Throwable { " +
-                "public Exception() {} public Exception(java.lang.String message) {} }",
-        )
-        myFixture.addFileToProject(
-            "src/test/java/java/lang/System.java",
-            "package java.lang; public final class System { " +
-                "public static java.io.PrintStream out; public static java.io.PrintStream err; " +
-                "public static String lineSeparator() { return \"\"; } }",
+        myFixture.addJdkStubs(
+            "java.lang.String",
+            "java.io.PrintStream",
+            "java.lang.Throwable",
+            "java.lang.Exception",
+            "java.lang.System",
         )
     }
 
     private fun addSignatureCodeAccessStubs() {
         addCodeAccessJdkStubs()
-        myFixture.addFileToProject(
-            "src/test/java/java/lang/Object.java",
-            "package java.lang; public class Object {}",
-        )
+        myFixture.addJdkStubs("java.lang.Object", "java.util.List")
         myFixture.addFileToProject(
             "src/test/java/org/slf4j/Logger.java",
             """
@@ -3822,10 +3879,6 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
                     void info(java.lang.String message, java.lang.Object argument);
                 }
             """.trimIndent(),
-        )
-        myFixture.addFileToProject(
-            "src/test/java/java/util/List.java",
-            "package java.util; public interface List<E> {}",
         )
         myFixture.addFileToProject(
             "src/test/java/org/springframework/data/domain/Pageable.java",
@@ -3849,6 +3902,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
 
     private fun addConstantFieldAccessFixture(): PsiFile {
         addCodeAccessJdkStubs()
+        myFixture.addJdkStubs("java.lang.Object", *BOX_TYPES)
         val constants = myFixture.addFileToProject(
             "src/main/java/com/example/constants/Constants.java",
             testData("$CONSTANT_FIELD_ACCESS_SCENARIO/Constants.java"),
@@ -4031,7 +4085,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    private fun warningHighlights(): List<HighlightInfo> = myFixture.doHighlighting().archUnitLensWarnings()
+    private fun warningHighlights(expected: ExpectedErrors? = null): List<HighlightInfo> = myFixture.checkedHighlighting(expected).archUnitLensWarnings()
 
     /** The rules of every warning, once for each warning that names them. */
     private fun warnedRuleNames(): List<String> {
@@ -4041,7 +4095,7 @@ class ArchUnitLensInspectionTest : BasePlatformTestCase() {
     }
 
     /** The descriptions of the warnings, [withoutRequirements]. */
-    private fun warningDescriptions(): List<String> = warningHighlights().mapNotNull { withoutRequirements(it.description) }
+    private fun warningDescriptions(expected: ExpectedErrors? = null): List<String> = warningHighlights(expected).mapNotNull { withoutRequirements(it.description) }
 
     private fun highlightedText(highlight: HighlightInfo): String = myFixture.file.text.substring(highlight.startOffset, highlight.endOffset)
 

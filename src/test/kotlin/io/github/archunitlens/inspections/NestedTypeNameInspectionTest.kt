@@ -13,6 +13,7 @@ import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason.UnresolvedSymbol
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /** Issue #134: rule type names are JVM binary names, so `Outer$Nested` matches a nested type and `Outer.Nested` does not. */
@@ -45,7 +46,7 @@ class NestedTypeNameInspectionTest : BasePlatformTestCase() {
             listOf("BrokenAdapter", "serve", "OrderGateway"),
             warnings("com/example/adapters/Adapters.java").map { it.first },
         )
-        val gatewayDescription = myFixture.doHighlighting()
+        val gatewayDescription = myFixture.checkedHighlighting()
             .single { violatedRuleNames(it.description) == listOf("gateways_assignable_by_binary_name") }
             .description.orEmpty()
         assertEquals(
@@ -117,7 +118,7 @@ class NestedTypeNameInspectionTest : BasePlatformTestCase() {
     /** Each rule of each warning as `highlighted text to rule`, in the order of the warnings. */
     private fun warnings(path: String): List<Pair<String, String>> {
         myFixture.configureFromTempProjectFile(path)
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting()
         assertOneWarningPerElementAndRequirement(highlights)
         return highlights
             .archUnitLensWarnings()

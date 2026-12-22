@@ -34,6 +34,7 @@ import io.github.archunitlens.testing.FixtureModule
 import io.github.archunitlens.testing.MultiModuleProjectDescriptor
 import io.github.archunitlens.testing.addArchUnitStubs
 import io.github.archunitlens.testing.addModuleFile
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.cleanMultiModuleFiles
 import io.github.archunitlens.testing.renameModules
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
@@ -202,7 +203,7 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
         val shared = project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/shared/Shared.java", target("Shared", "com.example.shared"))
 
         myFixture.configureFromExistingVirtualFile(shared)
-        val warning = myFixture.doHighlighting().archUnitLensWarnings().single()
+        val warning = myFixture.checkedHighlighting().archUnitLensWarnings().single()
         assertEquals(listOf("ArchitectureTest.dup_rule [a]", "ArchitectureTest.dup_rule [app.test]"), violatedRuleLabels(warning.description))
         val fixNames = myFixture.getAllQuickFixes().map { it.text }.filter { it.contains("dup_rule") }
         assertEquals(2, fixNames.distinct().size)
@@ -610,7 +611,7 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
 
     private fun warnedRules(file: VirtualFile): List<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        return myFixture.doHighlighting().archUnitLensWarningsByRule().map { it.first }
+        return myFixture.checkedHighlighting().archUnitLensWarningsByRule().map { it.first }
     }
 
     private companion object {

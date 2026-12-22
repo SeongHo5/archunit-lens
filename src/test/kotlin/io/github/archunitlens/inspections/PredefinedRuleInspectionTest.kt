@@ -23,6 +23,7 @@ import io.github.archunitlens.rules.addArchUnitPredefinedRuleDeclarations
 import io.github.archunitlens.testing.addJarLibrary
 import io.github.archunitlens.testing.archUnitLookalikeJar
 import io.github.archunitlens.testing.archUnitManifest
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.removeCompiledLibrary
 import io.github.archunitlens.testing.withJarLibrary
 import org.jetbrains.org.objectweb.asm.ClassWriter
@@ -90,7 +91,7 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
                 "Dependency on 'java.util.Date' (field type), which is one of the forbidden classes 'haveFullyQualifiedName(java.util.Date)'",
                 "Dependency on 'org.joda.time.DateTime' (field type), whose package matches 'org.joda.time'",
             ),
-            myFixture.doHighlighting().archUnitLensWarningsByRule().map { (_, info) -> info.description.lines()[1] }.sorted(),
+            myFixture.checkedHighlighting().archUnitLensWarningsByRule().map { (_, info) -> info.description.lines()[1] }.sorted(),
         )
     }
 
@@ -106,7 +107,7 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
             listOf("another_description on sqlDates", "another_description on utilDate", "another_reason on jodaTime", "every_modifier on sqlDates", "every_modifier on utilDate"),
             warnings(targets),
         )
-        val descriptions = myFixture.doHighlighting().archUnitLensWarningsByRule().map { it.second.description }
+        val descriptions = myFixture.checkedHighlighting().archUnitLensWarningsByRule().map { it.second.description }
         assertTrue(descriptions.toString(), descriptions.any { "modern Java projects use the [java.time] API instead, because the platform has a better API" in it })
         assertTrue(descriptions.toString(), descriptions.any { "java.time replaces them" in it })
         assertFalse(descriptions.toString(), descriptions.any { "dropped" in it })
@@ -348,7 +349,7 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
     /** Each warning as `rule on field, method, or class`, sorted. */
     private fun warnings(file: VirtualFile): List<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarningsByRule()
             .map { (rule, info) -> "$rule on ${PsiTreeUtil.getParentOfType(myFixture.file.findElementAt(info.startOffset), PsiMember::class.java)?.name}" }
             .sorted()

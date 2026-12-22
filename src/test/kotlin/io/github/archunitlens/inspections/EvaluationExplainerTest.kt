@@ -14,6 +14,9 @@ import io.github.archunitlens.rules.addArchUnitPredefinedRuleDeclarations
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.rules.evaluator.codeOrigin
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addJdkStubs
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.ui.EvaluationExplanationFormatter
 import java.nio.file.Path
 
@@ -28,6 +31,7 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addJdkStubs("java.lang.String", "java.lang.System", "java.io.PrintStream")
         myFixture.addFileToProject(
             "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
             "package com.tngtech.archunit.junit; public @interface ArchTest {}",
@@ -437,7 +441,7 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
 
     private fun highlightedRules(name: String) = myFixture.run {
         configureFromExistingVirtualFile(targets.getValue(name))
-        doHighlighting().archUnitLensWarningsByRule()
+        checkedHighlighting(EXPECTED_ERRORS[name]).archUnitLensWarningsByRule()
     }
 
     private fun warnedRules(name: String): Set<String> = highlightedRules(name).map { it.first }.toSet()
@@ -459,3 +463,8 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
 
     private fun testData(name: String): String = Path.of("src/test/testData/explainEvaluation", name).toFile().readText()
 }
+
+private val EXPECTED_ERRORS = mapOf(
+    "OrderEntity" to ExpectedErrors("a superclass that does not resolve", "Missing"),
+    "OrderWidget" to ExpectedErrors("an annotation that does not resolve", "@Service"),
+)

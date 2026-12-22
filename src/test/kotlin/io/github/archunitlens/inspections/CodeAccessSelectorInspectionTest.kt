@@ -5,6 +5,7 @@ import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -100,7 +101,7 @@ class CodeAccessSelectorInspectionTest : BasePlatformTestCase() {
     /** The warnings in source order, each as its rule and the name in the comment at the end of its line. */
     private fun warnings(): List<Pair<String, String>> {
         val document = myFixture.editor.document
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarningsByRule()
             .sortedBy { (_, info) -> info.startOffset }
             .map { (rule, info) ->

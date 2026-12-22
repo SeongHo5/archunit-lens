@@ -22,6 +22,7 @@ import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ImplicitMembers
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -110,13 +111,13 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
             ),
             warnings("com/example/service/OrderService.java"),
         )
-        val anonymousWarning = myFixture.doHighlighting().first { myFixture.file.text.substring(it.startOffset, it.endOffset) == "Runnable" }
+        val anonymousWarning = myFixture.checkedHighlighting().first { myFixture.file.text.substring(it.startOffset, it.endOffset) == "Runnable" }
         assertTrue(
             anonymousWarning.description.orEmpty().contains(
                 ArchUnitLensBundle.message("inspection.problem.target.anonymousClass", "Runnable", "com.example.service.OrderService"),
             ),
         )
-        val enumConstantBodyWarning = myFixture.doHighlighting().first { myFixture.file.text.substring(it.startOffset, it.endOffset) == "{" }
+        val enumConstantBodyWarning = myFixture.checkedHighlighting().first { myFixture.file.text.substring(it.startOffset, it.endOffset) == "{" }
         assertTrue(
             enumConstantBodyWarning.description.orEmpty().contains(
                 ArchUnitLensBundle.message("inspection.problem.target.anonymousClass", "ModeService", "com.example.service.OrderService\$ModeService"),
@@ -133,7 +134,7 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("services_are_marked", "services_end_with_Service"), packageInfoWarnings.map { it.second }.sorted())
         val statement = checkNotNull((myFixture.file as PsiJavaFile).packageStatement)
         assertEquals(setOf(statement.packageReference.textRange.startOffset), packageInfoWarnings.map { it.first }.toSet())
-        myFixture.doHighlighting().archUnitLensWarnings().forEach { warning ->
+        myFixture.checkedHighlighting().archUnitLensWarnings().forEach { warning ->
             assertTrue(
                 warning.description.orEmpty().contains(ArchUnitLensBundle.message("inspection.problem.target.packageInfo", "com.example.service")),
             )
@@ -174,7 +175,7 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
         val taggedRules = warnings("com/example/annotated/Tagged.java").map { it.second }
         assertTrue(taggedRules.toString(), taggedRules.containsAll(listOf("annotated_classes_are_not_Marker", "annotated_no_classes_are_Marker")))
         myFixture.configureFromTempProjectFile("com/example/annotated/package-info.java")
-        val warning = myFixture.doHighlighting().archUnitLensWarnings().first()
+        val warning = myFixture.checkedHighlighting().archUnitLensWarnings().first()
         assertTrue(
             warning.description.orEmpty().contains(ArchUnitLensBundle.message("inspection.problem.target.packageInfo", "com.example.annotated")),
         )
@@ -195,7 +196,7 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
             ),
             warnings("com/example/ctor/Factory.java"),
         )
-        val highlights = myFixture.doHighlighting().archUnitLensWarnings()
+        val highlights = myFixture.checkedHighlighting().archUnitLensWarnings()
         val anonymousWarning = highlights.single { myFixture.file.text.substring(it.startOffset, it.endOffset) == "Runnable" }
         assertTrue(
             anonymousWarning.description.orEmpty().contains(
@@ -245,7 +246,7 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
     fun testSuppressionOnTheEnclosingMethodHidesAnonymousAndLocalClassConstructorWarnings() {
         // Only the anonymous class outside the suppressed method is reported.
         assertEquals(listOf(Triple("Runnable", "ctor_constructors_are_private", null)), warnings("com/example/ctor/SuppressedFactory.java"))
-        val warning = myFixture.doHighlighting().archUnitLensWarnings().single()
+        val warning = myFixture.checkedHighlighting().archUnitLensWarnings().single()
         val unsuppressed = myFixture.file.text.indexOf("unsuppressed()")
         assertTrue(warning.startOffset > unsuppressed)
     }
@@ -305,7 +306,7 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
         val targetPattern = Regex(
             Regex.escape(ArchUnitLensBundle.message("inspection.problem.target.implicitMember", "\u0000")).replace("\u0000", "\\E(.+)\\Q"),
         )
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarningsByRule()
             .map { (rule, warning) ->
                 val lines = warning.description.orEmpty().lines()
@@ -320,7 +321,7 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
 
     private fun warningHighlights(path: String): List<Pair<Int, String>> {
         myFixture.configureFromTempProjectFile(path)
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarningsByRule()
             .map { (rule, info) -> info.startOffset to rule }
     }

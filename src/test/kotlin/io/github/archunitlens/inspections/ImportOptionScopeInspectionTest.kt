@@ -20,6 +20,7 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitImportOptionDeclaration
 import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.archUnitLookalikeJar
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.markSourceFolder
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withJarLibrary
@@ -431,7 +432,7 @@ class ImportOptionScopeInspectionTest : BasePlatformTestCase() {
 
     private fun warnedRules(file: VirtualFile): Set<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        return myFixture.doHighlighting().archUnitLensWarningsByRule().map { it.first }.toSet()
+        return myFixture.checkedHighlighting().archUnitLensWarningsByRule().map { it.first }.toSet()
     }
 
     private companion object {

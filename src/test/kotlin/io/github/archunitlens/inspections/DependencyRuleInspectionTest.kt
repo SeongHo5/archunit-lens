@@ -15,6 +15,7 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.rules.dslText
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
+import io.github.archunitlens.testing.checkedHighlighting
 
 /**
  * Issue #167: a `dependOnClassesThat()` rule evaluates its selector on the class whose class file holds each
@@ -87,7 +88,7 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
         )
         myFixture.configureByText("package-info.java", "@com.example.infra.Legacy\npackage com.example.app;")
 
-        val warnings = myFixture.doHighlighting().archUnitLensWarnings()
+        val warnings = myFixture.checkedHighlighting().archUnitLensWarnings()
         assertEquals(listOf(listOf("rule1")), warnings.map { violatedRuleNames(it.description) })
     }
 
@@ -131,7 +132,7 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
                 "Port port" to setOf(dependency("Port", 2), dependency("Port", 3)),
                 "Exact exact" to setOf(dependency("Exact", 4)),
             ),
-            myFixture.doHighlighting().archUnitLensWarnings()
+            myFixture.checkedHighlighting().archUnitLensWarnings()
                 .groupBy { highlightedField(myFixture.file, it.startOffset) }
                 .mapValues { (_, infos) -> infos.mapTo(HashSet()) { violationLine(it.description).orEmpty() } }
                 .toList()
@@ -258,7 +259,7 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
                     classDependency("java.lang.String", PredicateExpr.Implement("com.example.infra.Port", expected = false)),
                 ),
             ),
-            myFixture.doHighlighting().archUnitLensWarnings()
+            myFixture.checkedHighlighting().archUnitLensWarnings()
                 .groupBy { highlightedField(myFixture.file, it.startOffset) }
                 .mapValues { (_, infos) -> infos.mapTo(HashSet()) { violationLine(it.description).orEmpty() } }
                 .toList()
@@ -281,7 +282,7 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
             "package com.example.app; import com.example.infra.Infra; class Holder { Object make() { return new Object() { Infra field; }; } }",
         )
 
-        val warnings = myFixture.doHighlighting().archUnitLensWarnings()
+        val warnings = myFixture.checkedHighlighting().archUnitLensWarnings()
         assertEquals(listOf(listOf("rule1")), warnings.map { violatedRuleNames(it.description) })
         assertEquals(listOf("Infra field" to packageDependency("com.example.infra.Infra", "..infra..")), warnings())
         assertEquals(setOf("Infra"), withheldTexts(file))
@@ -326,7 +327,7 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
             "package com.example.app; enum Mode { PLAIN { } } class Tasks { Object make() { return new Object() { }; } }",
         )
 
-        val warned = myFixture.doHighlighting().archUnitLensWarnings().mapTo(HashSet()) { file.text.substring(it.startOffset, it.endOffset) }
+        val warned = myFixture.checkedHighlighting().archUnitLensWarnings().mapTo(HashSet()) { file.text.substring(it.startOffset, it.endOffset) }
         assertFalse(warned.toString(), "PLAIN" in warned || "new" in warned)
         assertEquals(setOf("PLAIN", "new"), withheldTexts(file))
     }
@@ -348,7 +349,7 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
     }
 
     /** The warnings of the configured file in document order, as the field declaration they lie in and the violation. */
-    private fun warnings(): List<Pair<String, String>> = myFixture.doHighlighting().archUnitLensWarnings()
+    private fun warnings(): List<Pair<String, String>> = myFixture.checkedHighlighting().archUnitLensWarnings()
         .sortedBy { it.startOffset }
         .map { highlightedField(myFixture.file, it.startOffset) to violationLine(it.description).orEmpty() }
 

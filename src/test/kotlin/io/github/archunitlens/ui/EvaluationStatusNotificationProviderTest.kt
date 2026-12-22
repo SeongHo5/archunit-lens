@@ -29,7 +29,10 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.waitForDaemonFileStatusUpdate
 import io.github.archunitlens.testing.withContentRoot
@@ -104,6 +107,7 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
      */
     fun testWithheldVerdictOfALayerRule() {
         myFixture.addArchUnitArchitecturesDeclaration()
+        myFixture.addJdkStubs("java.lang.Runnable")
         myFixture.addFileToProject(
             "src/test/java/com/rules/LayerStatusRules.java",
             """
@@ -141,7 +145,7 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
         val widget = javaFile("com/withheld/Widget.java", "package com.withheld; @Marker public class Widget { void run() { int a = 1; } }")
         val gadget = javaFile("com/withheld/Gadget.java", "package com.withheld; @com.withheld.annotations.Marker public class Gadget {}")
 
-        assertEmpty(warnedRules(widget))
+        assertEmpty(warnedRules(widget, UNRESOLVED_MARKER))
         assertEquals(EvaluationStatus(EvaluationStatusKind.WITHHELD_UNKNOWN, applicableRules = 1, withheldRules = 1), statusOf(widget))
         assertEquals(ArchUnitLensBundle.message("status.banner.withheldUnknown", 1), bannerText(widget))
         assertEquals(listOf("marked_classes_end_with_Service"), warnedRules(gadget))
@@ -171,7 +175,7 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
         val bothRules = setOf("partial_marked_classes_end_with_Service", "marked_methods_are_static")
-        assertEquals(listOf("marked_methods_are_static"), highlight())
+        assertEquals(listOf("marked_methods_are_static"), highlight(UNRESOLVED_MARKER))
         assertEquals(bothRules, withheldRuleNames(widget))
         assertEquals(EvaluationStatus(EvaluationStatusKind.WITHHELD_UNKNOWN, applicableRules = 2, withheldRules = 2), statusOf(widget))
 
@@ -185,7 +189,7 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
         assertTrue("dirty $dirty within run() $run", run.contains(dirty))
         assertFalse("dirty $dirty does not reach other()", dirty.intersects(methodRange("other")))
 
-        assertEquals(listOf("marked_methods_are_static"), highlight())
+        assertEquals(listOf("marked_methods_are_static"), highlight(UNRESOLVED_MARKER))
         assertEquals(bothRules, withheldRuleNames(widget))
         assertEquals(EvaluationStatusKind.WITHHELD_UNKNOWN, statusOf(widget)?.kind)
 
@@ -207,7 +211,7 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
             "package com.access; @com.withheld.annotations.Marker public class Shown { void a() { com.helper.Helper.touch(); } }",
         )
 
-        assertEmpty(warnedRules(caller))
+        assertEmpty(warnedRules(caller, UNRESOLVED_MARKER))
         assertEquals(EvaluationStatus(EvaluationStatusKind.WITHHELD_UNKNOWN, applicableRules = 1, withheldRules = 1), statusOf(caller))
         assertEquals(setOf("marked_classes_do_not_touch"), withheldRuleNames(caller))
         assertEquals(listOf("marked_classes_do_not_touch"), warnedRules(shown))
@@ -219,7 +223,7 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
         val unresolved = javaFile("com/entity/OrderEntity.java", "package com.entity; public class OrderEntity extends Missing {}")
         val unrelated = javaFile("com/entity/CustomerEntity.java", "package com.entity; public class CustomerEntity {}")
 
-        assertEmpty(warnedRules(unresolved))
+        assertEmpty(warnedRules(unresolved, ExpectedErrors("a superclass that does not resolve", "Missing")))
         assertEquals(EvaluationStatus(EvaluationStatusKind.WITHHELD_UNKNOWN, applicableRules = 1, withheldRules = 1), statusOf(unresolved))
         assertEquals(listOf("entities_extend_Base"), warnedRules(unrelated))
         assertEquals(EvaluationStatusKind.COMPLIANT, statusOf(unrelated)?.kind)
@@ -316,7 +320,7 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
     /** Closing the last editor of a file forgets its withheld verdicts. */
     fun testClosingTheFileForgetsItsStatus() {
         val widget = javaFile("com/withheld/Widget.java", "package com.withheld; @Marker public class Widget {}")
-        assertEmpty(warnedRules(widget))
+        assertEmpty(warnedRules(widget, UNRESOLVED_MARKER))
         val store = project.service<EvaluationStatusStore>()
         assertFalse(store.withheldRules(widget).isEmpty())
 
@@ -336,13 +340,16 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
     }
 
     /** Highlights [file] in its editor, as the daemon does, and returns the names of the rules it warns about. */
-    private fun warnedRules(file: VirtualFile): List<String> {
+    private fun warnedRules(
+        file: VirtualFile,
+        expected: ExpectedErrors? = null,
+    ): List<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        return myFixture.doHighlighting().archUnitLensWarningsByRule().map { it.first }.distinct()
+        return myFixture.checkedHighlighting(expected).archUnitLensWarningsByRule().map { it.first }.distinct()
     }
 
     /** Highlights the file of the fixture's editor as it stands, with the daemon's dirty range, and returns the rules it warns about. */
-    private fun highlight(): List<String> = myFixture.doHighlighting().archUnitLensWarningsByRule().map { it.first }.distinct()
+    private fun highlight(expected: ExpectedErrors? = null): List<String> = myFixture.checkedHighlighting(expected).archUnitLensWarningsByRule().map { it.first }.distinct()
 
     private fun withheldRuleNames(file: VirtualFile): Set<String> = project.service<EvaluationStatusStore>().withheldRules(file).mapTo(HashSet()) { it.name }
 
@@ -380,3 +387,5 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
 
     private fun testData(name: String): String = Path.of("src/test/testData/evaluationStatus", name).toFile().readText()
 }
+
+private val UNRESOLVED_MARKER = ExpectedErrors("an annotation that does not resolve withholds the verdict", "@Marker")

@@ -20,6 +20,8 @@ import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addJdkStubs
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.waitForDaemonFileStatusUpdate
 
@@ -148,6 +150,7 @@ class AggregateCodeAccessPartialRehighlightTest : BasePlatformTestCase() {
      * warning in `second` must go, and its own warnings stay although the partial pass does not visit it.
      */
     fun testCommentingOutAccessKeepsPairOfAnonymousClassInAnotherMethod() {
+        myFixture.addJdkStubs("java.lang.Runnable")
         val result = editAndHighlight(
             """
                 package com.example.app;
@@ -218,7 +221,7 @@ class AggregateCodeAccessPartialRehighlightTest : BasePlatformTestCase() {
 
     private fun warnings(): List<String> {
         val file = myFixture.file
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarnings()
             .map { info ->
                 val range = info.highlighter?.textRange ?: TextRange(info.startOffset, info.endOffset)

@@ -10,6 +10,8 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.withSdk
 
@@ -282,7 +284,7 @@ class AccessRuleInspectionTest : BasePlatformTestCase() {
             """.trimIndent(),
         )
 
-        assertEquals(emptyList<Pair<String, String>>(), warningsByRule())
+        assertEquals(emptyList<Pair<String, String>>(), warningsByRule(ExpectedErrors("accesses without a known owner", "missing", "Missing")))
         assertEquals(setOf("rule0" to "call"), withheld(file))
         assertEquals(1, withheldSites(file))
     }
@@ -357,12 +359,12 @@ class AccessRuleInspectionTest : BasePlatformTestCase() {
     }
 
     /** The warnings of the configured file in document order, as the highlighted text and the violation. */
-    private fun warnings(): List<Pair<String, String>> = myFixture.doHighlighting().archUnitLensWarnings()
+    private fun warnings(): List<Pair<String, String>> = myFixture.checkedHighlighting().archUnitLensWarnings()
         .sortedBy { it.startOffset }
         .map { myFixture.file.text.substring(it.startOffset, it.endOffset) to violationLine(it.description).orEmpty() }
 
     /** The warnings of the configured file in document order, as the rule and the highlighted text. */
-    private fun warningsByRule(): List<Pair<String, String>> = myFixture.doHighlighting().archUnitLensWarningsByRule()
+    private fun warningsByRule(expected: ExpectedErrors? = null): List<Pair<String, String>> = myFixture.checkedHighlighting(expected).archUnitLensWarningsByRule()
         .sortedBy { (_, info) -> info.startOffset }
         .map { (rule, info) -> rule to myFixture.file.text.substring(info.startOffset, info.endOffset) }
 

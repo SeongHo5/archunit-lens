@@ -7,6 +7,8 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -58,7 +60,7 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
     fun testRulesReportingTheSameDetailOnTheSameNameShareOneWarning() {
         myFixture.configureByText("Ports.java", testData("javaSources/interfaceNamingUnknownAssignability/Ports.java"))
 
-        val onPlainPort = myFixture.doHighlighting()
+        val onPlainPort = myFixture.checkedHighlighting(UNRESOLVED_SUPERCLASS)
             .filter { violatedRuleNames(it.description) != null }
             .filter { myFixture.file.text.substring(it.startOffset, it.endOffset) == "PlainPort" }
             .map { info ->
@@ -91,7 +93,7 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
     private fun label(ruleName: String) = "ArchitectureRules.$ruleName"
 
     /** Each rule of each warning as `rule: enclosing class: detail`, sorted, keeping duplicates. */
-    private fun warnings(): List<String> = myFixture.doHighlighting()
+    private fun warnings(): List<String> = myFixture.checkedHighlighting(UNRESOLVED_SUPERCLASS)
         .flatMap { info ->
             val rules = violatedRuleNames(info.description).orEmpty()
             val details = violationLines(info.description).joinToString(" / ")
@@ -103,6 +105,7 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 
     private companion object {
+        val UNRESOLVED_SUPERCLASS = ExpectedErrors("a superclass that does not resolve", "com.example.gen.MissingBase")
         val MUST_BE_INTERFACE: String = ArchUnitLensBundle.message("inspection.problem.class.mustBeInterface")
         val MUST_BE_ASSIGNABLE: String = ArchUnitLensBundle.message("inspection.problem.class.assignableTo", "com.example.shared.BasePort")
     }

@@ -4,6 +4,7 @@ import com.intellij.codeInsight.daemon.impl.HighlightInfo
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.xml.util.XmlStringUtil
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.util.Locale
 
@@ -210,7 +211,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
     fun testTooltipEscapesTheDescriptionForHtml() {
         val target = myFixture.addFileToProject("com/example/markup/Page.java", "package com.example.markup;\n\npublic class Page {}\n")
         myFixture.configureFromExistingVirtualFile(target.virtualFile)
-        val warning = myFixture.doHighlighting().archUnitLensWarnings().single()
+        val warning = myFixture.checkedHighlighting().archUnitLensWarnings().single()
         val description = warning.description.orEmpty()
         assertEquals(
             listOf(
@@ -233,7 +234,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
     private fun assertWarnings(path: String, text: String, vararg expected: Warning) {
         val target = myFixture.addFileToProject(path, text)
         myFixture.configureFromExistingVirtualFile(target.virtualFile)
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting()
         val actual = highlights.archUnitLensWarnings().sortedBy { it.startOffset }.map { info ->
             Warning(myFixture.file.text.substring(info.startOffset, info.endOffset), info.description.orEmpty().lines(), info.fixTexts())
         }

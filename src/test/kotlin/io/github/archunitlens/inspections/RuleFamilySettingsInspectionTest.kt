@@ -11,6 +11,7 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensProjectSettings
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.io.File
@@ -87,7 +88,7 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
 
     private fun warnedRules(file: VirtualFile): Set<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        return myFixture.doHighlighting().archUnitLensWarningsByRule().mapTo(mutableSetOf()) { (rule, _) -> rule }
+        return myFixture.checkedHighlighting().archUnitLensWarningsByRule().mapTo(mutableSetOf()) { (rule, _) -> rule }
     }
 
     /** Adds [source] at the path its package declaration implies. */

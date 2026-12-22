@@ -5,6 +5,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 class Issue85UnsupportedPackagePatternInspectionTest : BasePlatformTestCase() {
@@ -50,7 +51,7 @@ class Issue85UnsupportedPackagePatternInspectionTest : BasePlatformTestCase() {
             service.rulesForPackage("com.example.domain").map { it.ruleName },
         )
 
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting()
         assertTrue(highlights.any { it.description?.contains("domain_should_not_depend_on_infrastructure") == true })
         assertTrue(
             highlights.none {

@@ -8,7 +8,9 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.CaseRandom
+import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.GeneratedCases
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 
 /**
@@ -77,7 +79,7 @@ class CodeAccessUnresolvedCallGeneratedTest : BasePlatformTestCase() {
         myFixture.configureFromTempProjectFile("com/example/Subjects.java")
         val warned = chains.indices.associate { ruleName(it) to mutableSetOf<String>() }
         // Rules that forbid the same call share its warning.
-        myFixture.doHighlighting().archUnitLensWarningsByRule().forEach { (rule, warning) ->
+        myFixture.checkedHighlighting(ExpectedErrors("calls that do not resolve must not change a verdict", "Unresolved")).archUnitLensWarningsByRule().forEach { (rule, warning) ->
             val element = myFixture.file.findElementAt(warning.startOffset)
             val subject = PsiTreeUtil.getParentOfType(element, PsiClass::class.java)?.name ?: error("Warning outside a class")
             warned.getValue(rule) += subject

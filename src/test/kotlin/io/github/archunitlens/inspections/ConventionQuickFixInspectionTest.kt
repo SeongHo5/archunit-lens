@@ -13,6 +13,8 @@ import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
+import io.github.archunitlens.testing.addJdkStubs
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.unresolvedSourcePointer
 import java.nio.file.Path
 
@@ -25,6 +27,7 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addJdkStubs("java.lang.Deprecated")
         myFixture.enableInspections(ArchUnitLensInspection())
         myFixture.addFileToProject("com/example/fixes/Marker.java", "package com.example.fixes; public @interface Marker {}")
         myFixture.addFileToProject("com/example/fixes/Audit.java", "package com.example.fixes; public @interface Audit {}")
@@ -151,7 +154,7 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
     /** The warnings of [fileName], in the order of the file, each with the names of its quick fixes. */
     private fun warnings(fileName: String): List<Warning> {
         myFixture.configureByText(fileName, testData("javaSources/conventionQuickFixes/$fileName"))
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarnings()
             .sortedWith(compareBy({ it.startOffset }, { it.description }))
             .map { info ->

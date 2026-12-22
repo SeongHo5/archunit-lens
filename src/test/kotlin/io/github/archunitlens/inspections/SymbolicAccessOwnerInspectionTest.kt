@@ -14,6 +14,7 @@ import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.SymbolicAccessOwner
 import io.github.archunitlens.rules.evaluator.SymbolicOwner
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /** Issue #136: exact access owners follow the symbolic owner javac records, which ArchUnit compares with the rule owner. */
@@ -263,7 +264,7 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
     private fun warningsIn(className: String): List<Pair<String, String>> {
         myFixture.configureFromTempProjectFile("com/example/$className.java")
         val document = myFixture.editor.document
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarningsByRule()
             .sortedWith(compareBy({ it.second.startOffset }, { it.second.description }))
             .map { (rule, warning) ->
