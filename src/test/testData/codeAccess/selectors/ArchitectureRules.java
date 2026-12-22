@@ -17,6 +17,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
             .should().callMethod(Base.class, "sm");
     @ArchTest static final ArchRule aggregates_must_not_read_counter_and_construct_base = noClasses().that().areAnnotatedWith(Aggregate.class)
             .should().accessField(Base.class, "counter").andShould().callConstructor(Base.class);
+    @ArchTest static final ArchRule first_local_workers_must_not_call_sm = noClasses().that().haveNameMatching(".*\\$1LocalWorker")
+            .should().callMethod(Base.class, "sm");
     @ArchTest static final ArchRule workers_must_not_call_sm = noClasses().that().haveNameMatching(".*Worker")
             .should().callMethod(Base.class, "sm");
 }

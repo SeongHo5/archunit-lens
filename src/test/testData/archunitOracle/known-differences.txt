@@ -53,6 +53,7 @@ onlyRule/unnamedAndSelf | app_must_only_access_java | com.example.app.CreatesAno
 onlyRule/unnamedAndSelf | app_must_only_access_java | com.example.app.CreatesLocal | archunit-only | #165: javac numbers local and anonymous classes, so a warning cannot name the class that the access points to and Lens withholds the verdict
 onlyRule/unnamedAndSelf | app_must_only_access_java | com.example.app.HoldsLocalArray | archunit-only | #165: javac numbers local and anonymous classes, so a warning cannot name the array of the class that the access points to and Lens withholds the verdict
 onlyRule/unnamedAndSelf | app_must_only_access_java | com.example.app.HoldsLocalArray$1Row | archunit-only | #165: the accesses of a local record to its own fields point to a class that javac numbers, so a warning cannot name it and Lens withholds the verdict
+onlyRule/nameTargets | app_must_only_access_names_of_app | com.example.app.CreatesLocal | archunit-only | #165: javac numbers local and anonymous classes, so a warning cannot name the array of the class that the access points to and Lens withholds the verdict
 
 # Exact access owners: the order of an intersection that javac infers is not proven (#324)
 codeAccessOwner/intersectionReceiver | no_Api_call | com.example.access.AssignedVarCall | archunit-only | #324: javac keeps the written order of the cast that reaches the receiver type, which the PSI does not prove, so the owner stays unknown
@@ -85,10 +86,11 @@ codeAccessOwner/intersectionReceiver | no_Port_NAMES | com.example.access.Port |
 
 # Class name leaves (#165)
 simpleName/topLevelDollarName | legacy_names_start_with_Order | com.example.legacy.Order$Legacy | archunit-only | #165: ArchUnit cuts the simple name of a top-level class at the last '$' of its binary name, so Lens leaves it unknown
-fullName/binaryNames | Line_has_the_binary_name_of_the_member | com.example.fullname.Order$1Line | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so Lens leaves their binary name and the names of classes inside them unknown
-fullName/binaryNames | names_are_capitalized_member_chains | com.example.fullname.Order$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so Lens leaves their binary name and the names of classes inside them unknown
-fullName/binaryNames | names_are_capitalized_member_chains | com.example.fullname.Order$1Line | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so Lens leaves their binary name and the names of classes inside them unknown
-fullName/binaryNames | names_are_capitalized_member_chains | com.example.fullname.Order$1Line$Part | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so Lens leaves their binary name and the names of classes inside them unknown
+fullName/unnamedClasses | names_do_not_end_with_1 | com.example.unnamed.Unnamed$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so a pattern that one number matches and another does not is undecided
+fullName/unnamedClasses | names_do_not_end_with_1 | com.example.unnamed.Unnamed$1$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so a pattern that one number matches and another does not is undecided
+fullName/unnamedClasses | names_do_not_end_with_1 | com.example.unnamed.Unnamed$1Local$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so a pattern that one number matches and another does not is undecided
+fullName/unnamedClasses | names_do_not_end_with_1 | com.example.unnamed.Unnamed$Member$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so a pattern that one number matches and another does not is undecided
+fullName/unnamedClasses | names_do_not_end_with_1 | com.example.unnamed.Unnamed$Mode$1 | archunit-only | #165: javac numbers local and anonymous classes in attribution order, so a pattern that one number matches and another does not is undecided
 
 # Class modifier leaves (#165)
 visibilityModifier/classFileModifiers | abstract_classes_are_interfaces | com.example.modifiers.Modifiers$EnumImplementingInterface | archunit-only | #165: javac marks an enum with constant bodies abstract when an interface method stays unimplemented, which only resolution could tell, so Lens leaves ABSTRACT unknown

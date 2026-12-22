@@ -118,6 +118,47 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
      * expression, whatever the operands before it. Only the code is skipped: a local or anonymous class declared there
      * is still written, so its code stays, unlike a class in a branch that `Lower` removes.
      */
+    /**
+     * javac compiles no `catch` clause of a `try` block without code. A class in the clause goes only when the block holds no
+     * statement at all, which `Lower` removes; the code generator leaves the class file.
+     */
+    fun testCatchClausesOfATryBlockWithoutCodeAreRemoved() {
+        myFixture.configureByText(
+            "Sample.java",
+            """
+            package com.example;
+
+            class Sample {
+                static final boolean DEBUG = false;
+
+                void run(AutoCloseable resource) throws Exception {
+                    try { } catch (RuntimeException e) { removedEmpty(); class Removed {} } finally { keptFinally(); }
+                    try { ; } catch (RuntimeException e) { removedStatement(); class Kept { void go() { keptInClass(); } } }
+                    try { { } int unused; class Local {} } catch (RuntimeException e) { removedDeclarations(); }
+                    try { if (DEBUG) removedThen(); } catch (RuntimeException e) { removedBranch(); }
+                    try { if (DEBUG) removedThen(); else keptElse(); } catch (RuntimeException e) { keptBranch(); }
+                    try { try { ; } catch (RuntimeException e) { } } catch (RuntimeException e) { removedNested(); }
+                    try { try { ; } finally { keptFinally(); } } catch (RuntimeException e) { keptNested(); }
+                    try (resource) { } catch (Exception e) { keptResource(); }
+                    try { int used = 1; } catch (RuntimeException e) { keptInitializer(); }
+                    try { return; } catch (RuntimeException e) { keptReturn(); }
+                }
+            }
+            """.trimIndent(),
+        )
+
+        val branches = ConstantConditionBranches()
+        val calls = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiMethodCallExpression::class.java)
+        assertTrue(calls.size > 10)
+        calls.forEach { call ->
+            val name = call.methodExpression.referenceName.orEmpty()
+            assertEquals(name, name.startsWith("removed"), branches.isRemoved(call))
+        }
+        val classes = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiClass::class.java).associateBy { it.name }
+        assertTrue(branches.isClassRemoved(classes.getValue("Removed")))
+        assertFalse(branches.isClassRemoved(classes.getValue("Kept")))
+    }
+
     fun testCodeAfterAConstantOperandOfAChainIsRemovedLikeTheCodeGeneratorSkipsIt() {
         myFixture.configureByText(
             "Sample.java",

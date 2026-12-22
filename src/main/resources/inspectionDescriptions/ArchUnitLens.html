@@ -102,7 +102,8 @@ does not select, and the right operand of <code>&amp;&amp;</code> after a consta
 operand of a condition that is not a constant expression, such as the body of <code>if (call() &amp;&amp; DEBUG)</code>, the
 operand after <code>call() &amp;&amp; false</code>, and the body and update of a <code>while</code> or <code>for</code> loop with such
 a condition; the operands before the constant still warn. Any other condition that is not a constant expression keeps the
-warning. A member rule gives no warning on the members of a local or anonymous class declared in a removed branch or operand,
+warning. A <code>catch</code> clause of a <code>try</code> block that javac generates no code for, such as an empty one, is not
+compiled either. A member rule gives no warning on the members of a local or anonymous class declared in a removed branch or operand,
 because javac removes the class with it.
 </p>
 <p>
@@ -110,9 +111,9 @@ Class selectors and conditions on the simple name (<code>haveSimpleName</code>, 
 <code>haveSimpleNameContaining</code>) and on the fully qualified name (<code>haveFullyQualifiedName</code>, <code>haveNameMatching</code>),
 and their negations, take one string literal or String constant and use the names that ArchUnit reads from the class file: the simple name of an
 anonymous class is empty, and the fully qualified name is the binary name, such as <code>com.example.Outer$Nested</code>.
-A top-level class whose name contains <code>$</code> gets no simple-name warning, and local and anonymous classes and the classes
-inside them get no full-name warning, because the source does not determine those names. A pattern that is not a valid Java
-regular expression keeps the rule metadata-only.
+A top-level class whose name contains <code>$</code> gets no simple-name warning, because the source does not determine that name.
+The full name of a local or anonymous class, or of a class inside one, contains a number that javac assigns, so it gets a full-name
+warning only when the number cannot change the verdict. A pattern that is not a valid Java regular expression keeps the rule metadata-only.
 Declaration position leaves (<code>areTopLevelClasses</code>, <code>areNestedClasses</code>, <code>areMemberClasses</code>,
 <code>areInnerClasses</code>, <code>areAnonymousClasses</code>, <code>areLocalClasses</code>, the matching <code>be...Classes</code> conditions,
 and their negations) follow ArchUnit: an inner class is a nested class that javac does not mark static, so local enums and
@@ -125,8 +126,8 @@ An enum with constant bodies that implements an interface and declares no abstra
 <code>areAnnotations</code>, <code>areAssignableTo</code>, <code>areAssignableFrom</code>, <code>implement</code>, <code>beAssignableTo</code>,
 <code>beAssignableFrom</code>, and their negations take one class literal or String naming a type that resolves. <code>implement</code> holds only
 for classes that are assignable to the interface, never for interfaces; with a class literal that is not an interface,
-which ArchUnit rejects, the rule stays metadata-only. A class whose supertype hierarchy does not resolve gets no warning from a
-negated or condition form. <code>areAssignableFrom(X)</code> is unknown for supertypes of X when X is library code or outside the
+which ArchUnit rejects, the rule stays metadata-only. A class whose supertype hierarchy does not resolve is not decided
+by any of them. <code>areAssignableFrom(X)</code> is unknown for supertypes of X when X is library code or outside the
 <code>@AnalyzeClasses</code> packages, because ArchUnit finds X only among the imported classes.
 </p>
 <p>

@@ -232,6 +232,95 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
     }
 
     /**
+     * A class that extends one that does not resolve, such as a generated class that is not indexed yet, may be of the type
+     * that the rule names, so a target leaf on the type withholds the verdict on it in both polarities. The controls are a
+     * class that certainly is of the type and one that certainly is not.
+     */
+    fun testTargetWithAnUnresolvedSupertypeIsWithheld() {
+        addRules(
+            """classes().that().haveSimpleNameEndingWith("Client").should().onlyDependOnClassesThat().areAssignableTo(com.example.infra.Port.class)""",
+            """classes().that().haveSimpleNameEndingWith("Client").should().onlyDependOnClassesThat().implement(com.example.infra.Port.class)""",
+            """classes().that().haveSimpleNameEndingWith("Client").should().onlyDependOnClassesThat().areNotAssignableTo(com.example.infra.Port.class)""",
+            """classes().that().haveSimpleNameEndingWith("Client").should().onlyDependOnClassesThat().doNotImplement(com.example.infra.Port.class)""",
+            """noClasses().that().haveSimpleNameEndingWith("Client").should().dependOnClassesThat().areAssignableTo(com.example.infra.Port.class)""",
+            """noClasses().that().haveSimpleNameEndingWith("Client").should().dependOnClassesThat().doNotImplement(com.example.infra.Port.class)""",
+        )
+        addSource("Adapter", "class Adapter extends GeneratedBase {}")
+        addSource("PortAdapter", "class PortAdapter extends GeneratedBase implements com.example.infra.Port {}")
+        addSource("Plain", "class Plain {}")
+        val file = myFixture.configureByText(
+            "AdapterClient.java",
+            "package com.example.app; interface AdapterClient { Adapter adapter(); PortAdapter port(); Plain plain(); }",
+        )
+
+        assertEquals(
+            setOf("rule0" to "Plain", "rule1" to "Plain", "rule2" to "PortAdapter", "rule3" to "PortAdapter", "rule4" to "PortAdapter", "rule5" to "Plain"),
+            warningsByRule().toSet(),
+        )
+        assertEquals((0..5).mapTo(HashSet()) { "rule$it" to "Adapter" }, withheld(file))
+    }
+
+    /**
+     * The same leaves in a selector or a condition: an undecided hierarchy withholds the verdict of a rule that reaches it,
+     * and changes nothing where the other side of `and()` or `or()` decides. No rule warns because of it.
+     */
+    fun testSelectorOnAnUnresolvedHierarchyIsWithheldUnlessTheOtherSideDecidesIt() {
+        addRules(
+            """classes().that().areAssignableTo(com.example.infra.Port.class).should().onlyDependOnClassesThat().resideInAPackage("java..")""",
+            """classes().that().implement(com.example.infra.Port.class).or().haveSimpleName("Adapter").should().onlyDependOnClassesThat().resideInAPackage("java..")""",
+            """classes().that().implement(com.example.infra.Port.class).and().haveSimpleName("Other").should().onlyDependOnClassesThat().resideInAPackage("java..")""",
+            """classes().that().areAssignableTo(com.example.infra.Port.class).should().bePublic()""",
+            """classes().that().haveSimpleName("Adapter").or().areAssignableTo(com.example.infra.Port.class).should().bePublic()""",
+            """noClasses().that().implement(com.example.infra.Port.class).should().callMethod(com.example.infra.Infra.class, "run")""",
+            """methods().that().areDeclaredInClassesThat().implement(com.example.infra.Port.class).should().bePublic()""",
+            """methods().that().haveName("start").or().areDeclaredInClassesThat().implement(com.example.infra.Port.class).should().bePublic()""",
+        )
+        val adapter = myFixture.configureByText(
+            "Adapter.java",
+            "package com.example.app; class Adapter extends GeneratedBase { void start() { com.example.infra.Infra.run(); } }",
+        )
+
+        assertEquals(listOf("rule4" to "Adapter", "rule7" to "start", "rule1" to "run"), warningsByRule())
+        assertEquals(setOf("rule0", "rule3", "rule5", "rule6"), withheld(adapter).mapTo(HashSet()) { it.first })
+
+        val control = myFixture.configureByText(
+            "PortAdapter.java",
+            "package com.example.app; class PortAdapter extends GeneratedBase implements com.example.infra.Port { void start() { com.example.infra.Infra.run(); } }",
+        )
+        assertEquals(setOf("rule0", "rule1", "rule3", "rule4", "rule5", "rule6", "rule7"), warningsByRule().mapTo(HashSet()) { it.first })
+        assertEquals(emptySet<Pair<String, String>>(), withheld(control))
+    }
+
+    /**
+     * javac puts a number into the full name of a local or anonymous class. A pattern that allows the name whatever the
+     * number is neither warns nor withholds; one that the number decides withholds, and so does a name that is forbidden,
+     * for want of a name to warn with. The class that the creation of a class inside another one names is `Rows$1Row$1`.
+     */
+    fun testNamePatternDecidesAnUnnamedTargetWhenItsNumberDoesNotMatter() {
+        addRules(
+            """classes().should().onlyDependOnClassesThat().haveNameMatching("com\\.example\\.app\\..*|java\\..*")""",
+            """classes().should().onlyDependOnClassesThat().haveNameNotMatching(".*Repository")""",
+            """classes().should().onlyDependOnClassesThat().doNotHaveFullyQualifiedName("com.example.infra.OldRepository")""",
+            """classes().should().onlyDependOnClassesThat().haveNameNotMatching(".*\\$1(Row)?")""",
+            """classes().should().onlyDependOnClassesThat().haveNameNotMatching(".*Row")""",
+        )
+        val file = myFixture.configureByText(
+            "Rows.java",
+            """
+            package com.example.app;
+            class Rows {
+                static Object anonymous() { return new Object() { }; }
+                static Object local() { class Row { Object part() { return new Object() { }; } } return new Row(); }
+                com.example.infra.OldRepository control;
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(setOf("rule0" to "OldRepository", "rule1" to "OldRepository", "rule2" to "OldRepository"), warningsByRule().toSet())
+        assertEquals(setOf("rule3" to "new", "rule3" to "Row", "rule4" to "Row"), withheld(file))
+    }
+
+    /**
      * Only the name and the package of a class of another JVM language are certain to be those of its class file, so a rule
      * on them warns and a rule on any other fact withholds the verdict instead of reporting a class that it may allow.
      */
@@ -268,6 +357,10 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
         assertEquals(setOf("rule3" to "Foreign"), withheld(file))
     }
 
+    private fun addSource(name: String, declaration: String) {
+        myFixture.addFileToProject("com/example/app/$name.java", "package com.example.app; $declaration")
+    }
+
     /** Adds the rules file, with the rules [initializers] named `rule0`, `rule1`, and so on. */
     private fun addRules(vararg initializers: String) {
         myFixture.addFileToProject(
@@ -276,7 +369,7 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
             package com.example.rules;
             import com.tngtech.archunit.junit.ArchTest;
             import com.tngtech.archunit.lang.ArchRule;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;
             @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
             """.trimIndent() + initializers.withIndex().joinToString("") { (index, initializer) ->
                 "\n    @ArchTest static final ArchRule rule$index = $initializer;"
