@@ -156,13 +156,14 @@ Work through the list in the pull request that changes the version, and search f
 When changing rule behavior or user-visible messages, update the same slice:
 
 - `docs/rule-support-matrix.md`
+- `docs/evaluation-model.md`, when the change affects how rules are evaluated (scope, unknown verdicts, indexing, or what a missing warning means) rather than which rules are
 - `README.md` and `README.ko.md`
 - inspection descriptions under `src/main/resources/inspectionDescriptions/`
 - `CHANGELOG.md`
 
 `DslSupportAppendixTest` gates the appendix "Appendix: supported DSL methods" of `docs/rule-support-matrix.md`, which lists for each position and each method of the rows in `rules/DslSpec.kt` the arguments, whether a target must resolve, and the rule polarity, and at a member position the subjects: the entry points of `MEMBER_ENTRY_POINTS` (in `DslSpecPositionTest.kt`, which proves that the parser takes each row at them) that take the row. That list holds the rows of the entry point table `ARCHUNIT_ENTRY_POINTS` whose rules the member rule path evaluates, so an entry point that becomes evaluated joins it without an edit; the appendix begins with the entry point table itself. The block between the two `dsl-appendix` marker comments is rendered from `DSL_LEAF_TABLES`, never written by hand: when a row is added, changed or removed, `test` fails and prints the expected block, so the update is a copy. A new table needs a title in the test (`POSITIONS`).
 
-`CitedDslNameTest` gates the documents above except `CHANGELOG.md`: a method name that `docs/rule-support-matrix.md`, `README.md`, `README.ko.md` or an inspection description cites in code (an entry-point chain such as `classes().that()...`, or a code span that starts with `name(`) must be an ArchUnit method of the reference version, so a misspelled name fails `test`. An unsupported ArchUnit method such as `areNotAnonymousClasses` passes. The test documents its extraction rule; when a document cites a Java API, fixture or Lens-specific name in a code span that starts with a bare call, add it to `NON_DSL_BARE_CALLS` with its reason.
+`CitedDslNameTest` gates the documents above except `docs/evaluation-model.md` and `CHANGELOG.md`: a method name that `docs/rule-support-matrix.md`, `README.md`, `README.ko.md` or an inspection description cites in code (an entry-point chain such as `classes().that()...`, or a code span that starts with `name(`) must be an ArchUnit method of the reference version, so a misspelled name fails `test`. An unsupported ArchUnit method such as `areNotAnonymousClasses` passes. The test documents its extraction rule; when a document cites a Java API, fixture or Lens-specific name in a code span that starts with a bare call, add it to `NON_DSL_BARE_CALLS` with its reason.
 
 When you fix or newly find a verdict difference from ArchUnit, update the "Known differences from ArchUnit" section of `docs/rule-support-matrix.md` and keep it consistent with `src/test/testData/archunitOracle/known-differences.txt`.
 
