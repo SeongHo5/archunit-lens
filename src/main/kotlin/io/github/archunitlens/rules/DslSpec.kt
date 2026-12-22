@@ -404,11 +404,21 @@ internal data class DependencyRelation(
  * Class conditions after `should()` that select the target classes of a dependency for the next call, one row per DSL
  * method. The next call is one [CLASS_PREDICATE_LEAVES] row, the target. A class rule never mixes them with other
  * conditions.
+ *
+ * A row takes the polarity in which one dependency alone violates the rule ([DependencyMode]). In the other one,
+ * `classes().should().dependOnClassesThat()` and `noClasses().should().onlyDependOnClassesThat()`, a class violates the
+ * rule by what it lacks, which the source does not prove: ArchUnit also reads dependencies that Lens does not model.
  */
 internal val DEPENDENCY_CONDITION_LEAVES: List<DslLeaf<*, DependencyRelation>> = dslTable(NEGATIVE_ONLY) {
     flag("dependOnClassesThat", DependencyRelation(DependencyKind.DEPEND_ON, DependencyMode.ANY))
     flag("accessClassesThat", DependencyRelation(DependencyKind.ACCESS, DependencyMode.ANY))
+    flag("onlyDependOnClassesThat", DependencyRelation(DependencyKind.DEPEND_ON, DependencyMode.ONLY), POSITIVE_ONLY)
+    flag("onlyAccessClassesThat", DependencyRelation(DependencyKind.ACCESS, DependencyMode.ONLY), POSITIVE_ONLY)
 }
+
+/** The polarities in which a rule with this condition is live, those of its [DEPENDENCY_CONDITION_LEAVES] row. */
+internal val ConditionExpr.Dependency.livePolarities: Set<RulePolarity>
+    get() = DEPENDENCY_CONDITION_LEAVES.single { it.name == dslMethodName }.polarities
 
 /**
  * Class predicates after `areDeclaredInClassesThat()` of a member rule, one row per DSL method. A member rule has no

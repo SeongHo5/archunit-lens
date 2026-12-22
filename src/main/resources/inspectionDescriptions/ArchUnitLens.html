@@ -69,6 +69,16 @@ declaration, and the accesses of an enum to its constants and of a record to its
 for the enclosing instance, captured variables, and <code>assert</code>, and calls from bridge methods are not reported.
 </p>
 <p>
+Rules that allow only some classes are <code>classes()</code> rules with <code>onlyDependOnClassesThat()</code> or
+<code>onlyAccessClassesThat()</code> followed by one supported class predicate. They read the same dependencies and accesses,
+and warn on each one whose target the predicate does not select. Primitive types and references of a class to itself are
+no dependencies, but accesses of a class to its own members count. The JDK types that a class has without naming them,
+such as its superclass <code>java.lang.Object</code>, and the JDK calls that javac adds, such as boxing, are not reported
+when the rule does not allow them, except the constructor call of an implicit <code>super()</code>, which an
+<code>onlyAccessClassesThat()</code> rule reports. <code>classes()</code> with <code>dependOnClassesThat()</code> and
+<code>noClasses()</code> with <code>onlyDependOnClassesThat()</code> are not evaluated.
+</p>
+<p>
 Dependency rules warn where ArchUnit 1.4.1 reads a dependency from the class file: supertypes; field, return,
 parameter, and <code>throws</code> types with the classes in their type arguments; type parameter bounds; retained
 annotations and their member values; field accesses, calls, and method references with the owner javac records;

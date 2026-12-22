@@ -13,6 +13,7 @@ import io.github.archunitlens.rules.ConditionEvidence
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DSL_AND
 import io.github.archunitlens.rules.DSL_OR
+import io.github.archunitlens.rules.DependencyMode
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
@@ -89,7 +90,13 @@ internal object EvaluationExplanationFormatter {
             out.step(
                 "${label("explain.step.should")}${rule.condition.dslText()}",
                 INDENT,
-                ArchUnitLensBundle.message(if (evidence == ConditionEvidence.DEPENDENCY) "explain.perDependency" else "explain.perAccess"),
+                ArchUnitLensBundle.message(
+                    when {
+                        evidence != ConditionEvidence.DEPENDENCY -> "explain.perAccess"
+                        (rule.condition as? ConditionExpr.Dependency)?.mode == DependencyMode.ONLY -> "explain.perDependency.only"
+                        else -> "explain.perDependency"
+                    },
+                ),
             )
         }
         out.text("$ARROW${outcomeText(explanation.outcome)}", INDENT)

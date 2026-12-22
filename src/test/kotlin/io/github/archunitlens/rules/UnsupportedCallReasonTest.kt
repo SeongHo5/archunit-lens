@@ -53,8 +53,15 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             "methods_be_public" to ("methods().should().bePublic()" to call("bePublic", 2, UNSUPPORTED_POLARITY)),
             "fields_be_private" to ("fields().should().bePrivate()" to UnsupportedReason.UnsupportedEntryPoint("fields")),
             "only_depend_on" to (
-                "classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to
-                    call("onlyDependOnClassesThat", 4, UNSUPPORTED_METHOD)
+                "classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to LIVE
+                ),
+            "no_classes_only_depend_on" to (
+                "noClasses().should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to
+                    call("onlyDependOnClassesThat", 2, UNSUPPORTED_POLARITY)
+                ),
+            "only_have_dependents" to (
+                "classes().that().resideInAPackage(\"..domain..\").should().onlyHaveDependentClassesThat().resideInAPackage(\"..domain..\")" to
+                    call("onlyHaveDependentClassesThat", 4, UNSUPPORTED_METHOD)
                 ),
             "have_simple_name" to ("classes().that().haveSimpleName(\"Base\").should().bePublic()" to LIVE),
             "top_level_classes" to ("classes().that().areTopLevelClasses().should().bePublic()" to LIVE),

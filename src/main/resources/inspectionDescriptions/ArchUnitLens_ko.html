@@ -41,6 +41,14 @@ supertype, field·parameter·return 타입, annotation, <code>instanceof</code> 
 enclosing instance, 캡처한 변수, <code>assert</code>를 위해 javac가 추가하는 field에 대한 access와 bridge method가 하는 호출은 보고하지 않습니다.
 </p>
 <p>
+일부 class만 허용하는 rule은 <code>onlyDependOnClassesThat()</code>이나 <code>onlyAccessClassesThat()</code> 뒤에 지원되는 class predicate 하나가 오는
+<code>classes()</code> rule입니다. 같은 dependency와 access를 읽고, predicate가 선택하지 않는 target마다 경고합니다. primitive type과 class가 자신을 참조하는 것은
+dependency가 아니지만, class가 자기 member에 하는 access는 셉니다. superclass <code>java.lang.Object</code>처럼 소스에 적지 않아도 class가 갖는 JDK 타입과
+boxing처럼 javac가 추가하는 JDK 호출은 rule이 허용하지 않아도 보고하지 않습니다. 다만 암묵적 <code>super()</code>의 생성자 호출은
+<code>onlyAccessClassesThat()</code> rule이 보고합니다. <code>dependOnClassesThat()</code>을 쓴 <code>classes()</code>와
+<code>onlyDependOnClassesThat()</code>을 쓴 <code>noClasses()</code>는 평가하지 않습니다.
+</p>
+<p>
 dependency rule은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽는 위치에서 경고합니다. supertype, field·return·parameter·<code>throws</code>
 타입과 그 type argument의 class, type parameter bound, class 파일에 남는 annotation과 member 값, javac가 기록한 owner의 field access·호출·method reference,
 <code>instanceof</code> 검사와 class literal, 그리고 try-with-resources, 향상된 <code>for</code>, enum <code>switch</code>, record pattern에서 javac가 생성하는 호출,

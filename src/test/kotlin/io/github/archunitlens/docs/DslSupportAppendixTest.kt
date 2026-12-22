@@ -222,8 +222,9 @@ class DslSupportAppendixTest {
             AppendixPosition(
                 DEPENDENCY_CONDITION_LEAVES,
                 "Dependency conditions after `should()`",
-                "Conditions that the inspection matches dependency by dependency. Only a `noClasses()` rule takes one, as its " +
-                    "whole condition, followed by one class predicate of the first table that selects the target classes.",
+                "Conditions that the inspection matches dependency by dependency. A rule of the listed polarity takes one as its " +
+                    "whole condition, followed by one class predicate of the first table that selects the target classes: a " +
+                    "negative rule forbids them, and a positive rule allows no other class.",
             ),
             AppendixPosition(
                 MEMBER_DECLARING_CLASS_PREDICATE_LEAVES,

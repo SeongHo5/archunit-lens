@@ -39,7 +39,7 @@ internal sealed interface ArchUnitViolation {
 
     /**
      * [targetName] is the JVM binary name, or the array type name, of the class the source depends on, and [target]
-     * tells why the dependency condition of the rule counts that class. [kind] is the kind of that condition: an access
+     * tells why the dependency condition of the rule forbids that class. [kind] is the kind of that condition: an access
      * of a class to itself violates an access rule, but is no dependency.
      */
     data class ForbiddenDependency(
@@ -101,13 +101,16 @@ internal sealed interface ArchUnitViolation {
     }
 }
 
-/** Why the dependency condition of a rule counts the class that a dependency points to. */
+/** Why the dependency condition of a rule forbids the class that a dependency points to. */
 internal sealed interface DependencyTargetMatch {
     /** The target is a package leaf, and [pattern] is the first of its patterns that the package of the class matches. */
     data class Package(val pattern: String) : DependencyTargetMatch
 
     /** The target is any other class predicate, [predicate], and selects the class. */
     data class Classes(val predicate: PredicateExpr) : DependencyTargetMatch
+
+    /** The rule allows only the classes that its target, [predicate], selects, and the class is none of them. */
+    data class NotAllowed(val predicate: PredicateExpr) : DependencyTargetMatch
 }
 
 /**
@@ -388,6 +391,12 @@ internal fun ArchUnitViolation.detailMessage(): String = when (this) {
                 ArchUnitLensBundle.message("inspection.problem.dependencyOnClasses", category.label(), targetName, target.predicate.dslText())
             DependencyKind.ACCESS ->
                 ArchUnitLensBundle.message("inspection.problem.accessToClasses", category.label(), targetName, target.predicate.dslText())
+        }
+        is DependencyTargetMatch.NotAllowed -> when (kind) {
+            DependencyKind.DEPEND_ON ->
+                ArchUnitLensBundle.message("inspection.problem.dependencyNotAllowed", category.label(), targetName, target.predicate.dslText())
+            DependencyKind.ACCESS ->
+                ArchUnitLensBundle.message("inspection.problem.accessNotAllowed", category.label(), targetName, target.predicate.dslText())
         }
     }
     is ArchUnitViolation.ClassConvention -> detail.message()

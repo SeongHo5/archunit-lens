@@ -671,6 +671,73 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
     }
 
     /**
+     * Issue #167: an `only` rule evaluates every dependency of the classes that it selects, most of which it allows. A file
+     * that the selector or the scope of the test class excludes resolves nothing, each element of any other file is
+     * resolved once, and the class of a target name is looked up once per pass, whatever number of dependencies names it.
+     */
+    fun testOnlyRuleReadsEachDependencyOfTheFilesItAppliesToOnce() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        myFixture.addFileToProject(
+            "com/example/infra/Dependency.java",
+            "package com.example.infra; public class Dependency { public static int value; public static void run() {} }",
+        )
+        myFixture.addFileToProject("com/example/app/Allowed.java", "package com.example.app; public class Allowed { public static void run() {} }")
+        myFixture.addFileToProject(
+            "com/example/rules/OnlyRules.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class OnlyRules {
+                    @ArchTest static final ArchRule packages = classes().that().resideInAPackage("..app..").should()
+                            .onlyDependOnClassesThat().resideInAnyPackage("..app..", "java..");
+                    @ArchTest static final ArchRule names = classes().that().resideInAPackage("..app..").should()
+                            .onlyDependOnClassesThat().haveSimpleNameNotStartingWith("Dep");
+                }
+            """.trimIndent(),
+        )
+        val uses = "{ void run() { Allowed.run(); Dependency.run(); new Dependency(); int value = Dependency.value; helper(); } void helper() {} }"
+        fun users(packageName: String) = myFixture.addFileToProject(
+            "${packageName.replace('.', '/')}/Users.java",
+            "package $packageName;\nimport com.example.app.Allowed;\nimport com.example.infra.Dependency;\n" +
+                (1..WORK_CLASSES).joinToString("\n") { "class Work$it $uses" },
+        ) as PsiJavaFile
+        val selected = users("com.example.app.work")
+        val notSelected = users("com.example.other")
+        val outOfScope = users("org.elsewhere.app")
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(
+            listOf(2, 0, 0),
+            listOf(selected, notSelected, outOfScope).map { file -> service.rulesForPackage(file.packageName).count { it.asDependencyRule != null } },
+        )
+
+        val withheld = WithheldVerdictCollector()
+        val counts = countInspectionResolutions(selected, withheld)
+
+        val references = PsiTreeUtil.findChildrenOfType(selected, PsiReferenceExpression::class.java).filter { it.parent !is PsiMethodCallExpression }
+        assertEquals(PsiTreeUtil.findChildrenOfType(selected, PsiMethodCallExpression::class.java).size, counts.methodResolves)
+        assertEquals(PsiTreeUtil.findChildrenOfType(selected, PsiNewExpression::class.java).size, counts.constructorResolves)
+        assertEquals(references.size, counts.fieldResolves)
+        assertEquals("a call, a construction, and a field read per class and rule", 2 * 3 * WORK_CLASSES, counts.problems)
+        assertSame("every target is decided", emptyList<Any>(), withheld.found)
+        listOf(notSelected, outOfScope).forEach { assertEquals(it.packageName, ResolutionCounts(0, 0, 0, 0, 0, 0), countInspectionResolutions(it)) }
+
+        var lookups = 0
+        val session = ClassHierarchySession { project, binaryName, scope ->
+            lookups++
+            findClassByBinaryName(project, binaryName, scope)
+        }
+        val visitor = ArchUnitLensInspection().buildVisitor(ProblemsHolder(InspectionManager.getInstance(project), selected, false), session)
+        PsiTreeUtil.processElements(selected) { element ->
+            element.accept(visitor)
+            true
+        }
+        assertEquals("the name rule looks up Allowed and Dependency once each, the package rule nothing", 2, lookups)
+    }
+
+    /**
      * Issue #167: an access rule counts no type that a declaration names, so a file in a package that only access rules
      * apply to reads no field type, method signature, or annotation for them, and of the class header only what the call of
      * the superclass constructor needs, while the paths that hold accesses, the enhanced `for`, the resources, the

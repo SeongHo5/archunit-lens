@@ -292,6 +292,8 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
             ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.HaveSimpleNameEndingWith("Adapter")),
             ConditionExpr.Dependency(DependencyKind.ACCESS, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..infrastructure.."))),
             ConditionExpr.Dependency(DependencyKind.ACCESS, DependencyMode.ANY, PredicateExpr.HaveSimpleNameEndingWith("Adapter")),
+            ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ONLY, PredicateExpr.ResideInPackages(listOf("..infrastructure.."))),
+            ConditionExpr.Dependency(DependencyKind.ACCESS, DependencyMode.ONLY, PredicateExpr.ResideInPackages(listOf("..infrastructure.."))),
             ConditionExpr.And(ConditionExpr.BeInterfaces(true), ConditionExpr.HaveModifier(ClassModifier.FINAL, false)),
             ConditionExpr.Or(ConditionExpr.BeEnums(true), ConditionExpr.BeRecords(false)),
         )

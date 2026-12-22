@@ -173,10 +173,10 @@ sealed interface ConditionExpr {
     ) : ConditionExpr
 
     /**
-     * A dependency condition, such as `dependOnClassesThat().resideInAnyPackage(...)`: the dependencies of [kind] of a
-     * class, counted by [mode], whose target class [target] selects. [target] is the single class predicate leaf that
-     * follows the DSL method, the same leaf a selector after `that()` would be. The inspection decides this leaf
-     * dependency by dependency, so it has no negation as a class fact.
+     * A dependency condition, such as `dependOnClassesThat().resideInAnyPackage(...)`: which of the dependencies of
+     * [kind] of a class, by [mode], must have a target class that [target] selects. [target] is the single class
+     * predicate leaf that follows the DSL method, the same leaf a selector after `that()` would be. The inspection
+     * decides this leaf dependency by dependency, so it has no negation as a class fact.
      */
     data class Dependency(
         val kind: DependencyKind,
@@ -188,9 +188,11 @@ sealed interface ConditionExpr {
             get() = when (kind) {
                 DependencyKind.DEPEND_ON -> when (mode) {
                     DependencyMode.ANY -> "dependOnClassesThat"
+                    DependencyMode.ONLY -> "onlyDependOnClassesThat"
                 }
                 DependencyKind.ACCESS -> when (mode) {
                     DependencyMode.ANY -> "accessClassesThat"
+                    DependencyMode.ONLY -> "onlyAccessClassesThat"
                 }
             }
     }
@@ -216,10 +218,21 @@ enum class DependencyKind {
     ACCESS,
 }
 
-/** How many of the dependencies that a [ConditionExpr.Dependency] leaf reads must have a matching target. */
+/**
+ * How many of the dependencies that a [ConditionExpr.Dependency] leaf reads must have a matching target. A mode decides
+ * which single dependency violates a rule, and so in which polarity the rule can be judged dependency by dependency
+ * (the polarities of its `DEPENDENCY_CONDITION_LEAVES` row): the opposite polarity asks whether the class has such a
+ * dependency at all, which also depends on those that ArchUnit reads and Lens does not.
+ */
 enum class DependencyMode {
     /** At least one; a `noClasses()` rule is violated by each dependency whose target matches. */
     ANY,
+
+    /**
+     * Every one, which a class without dependencies satisfies; a `classes()` rule is violated by each dependency whose
+     * target does not match.
+     */
+    ONLY,
 }
 
 /**

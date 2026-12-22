@@ -50,6 +50,7 @@ import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionEvidence
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DependencyKind
+import io.github.archunitlens.rules.DependencyMode
 import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
@@ -87,7 +88,6 @@ import io.github.archunitlens.rules.jvmBinaryName
 import io.github.archunitlens.rules.leaves
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
 import io.github.archunitlens.settings.archUnitLensSettingsFor
-import java.util.EnumSet
 import java.util.IdentityHashMap
 
 /**
@@ -585,12 +585,14 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 }
 
 /**
- * Reports each dependency on every rule whose [ConditionExpr.Dependency] leaf counts its target and whose selector
+ * Reports each dependency on every rule whose [ConditionExpr.Dependency] leaf forbids its target, one that the target
+ * leaf selects for [DependencyMode.ANY] and one that it does not select for [DependencyMode.ONLY], and whose selector
  * selects the class whose class file holds it ([selection]), at most once per element and rule, through [reporter], so
  * rules that report the same dependency on one element share a warning. The [rules] have [ConditionEvidence.DEPENDENCY].
  * All rules share one collection, so each element is resolved once however many rules apply. The kind of a leaf decides
  * which evidence it counts ([isCountedBy]): an access rule counts only access targets, an access of a class to itself
- * and one that javac generates included, and a dependency rule every dependency except such an access.
+ * and one that javac generates included, and a dependency rule every dependency except such an access, but an access
+ * whose owner is not proven only for [DependencyMode.ONLY].
  *
  * A target leaf that the package decides ([ClassSubjectEvaluator.packageValue]) reads only the package of the target.
  * Any other is evaluated on the class that the dependency resolved, or else on the class of its name in the resolve
@@ -598,10 +600,10 @@ class ArchUnitLensInspection : LocalInspectionTool() {
  * this file ([imports]), which decide `areAssignableFrom`; a target whose class is not found leaves such a leaf
  * undecided. An array type is evaluated on the facts that ArchUnit stubs for it ([ArrayTypeFacts]), where only a leaf
  * on the visibility looks up its element class. Each target is decided once per rule. A selector or a target leaf that
- * is not decided reports nothing and is collected in [withheld], and so is a target without a name that the leaf does
- * not exclude: a warning names the class, and javac numbers a local or anonymous class. An access whose owner is not
- * proven ([DependencyEvidence.isOwnerProven]) is withheld when the leaf does not exclude one of the classes that may be
- * the owner, and always when none of them is known. A dependency that a rule counts is dropped when javac removes its
+ * is not decided reports nothing and is collected in [withheld], and so is a target without a name that the leaf forbids:
+ * a warning names the class, and javac numbers a local or anonymous class. An access whose owner is not proven
+ * ([DependencyEvidence.isOwnerProven]) is withheld when the leaf does not permit each of the classes that may be the
+ * owner, and always when none of them is known. A dependency that a rule counts is dropped when javac removes its
  * element for a constant condition ([removedCode]). A `catch` clause type counts only for the [catchCountingRules], whose
  * ArchUnit reads it.
  */
@@ -616,25 +618,29 @@ private class DependencyReporter(
     private val withheld: WithheldVerdictCollector?,
 ) {
     private val conditions = rules.mapNotNull { rule -> (rule.condition as? ConditionExpr.Dependency)?.let { rule to it } }
-    private val kinds = conditions.mapTo(EnumSet.noneOf(DependencyKind::class.java)) { (_, condition) -> condition.kind }
 
-    /** The rules that count each target, each with why it counts, or with `null` when the target leaf is undecided. */
+    /** One condition per kind and mode, which decide what evidence a condition counts. */
+    private val countingConditions = conditions.map { (_, condition) -> condition }.distinctBy { it.kind to it.mode }
+
+    /** The rules that forbid each target, each with the reason, or with `null` when the target leaf is undecided. */
     private val matchesByTarget = HashMap<DependencyTarget, List<TargetMatch>>()
     private val reported = HashSet<Pair<PsiElement, ClassConventionRule>>()
 
     /** Every rule, undecided: the matches of an access whose owner is unknown. */
-    private val matchesOfUnknownTarget by lazy(LazyThreadSafetyMode.NONE) { conditions.map { (rule, condition) -> TargetMatch(rule, condition.kind, null) } }
+    private val matchesOfUnknownTarget by lazy(LazyThreadSafetyMode.NONE) { conditions.map { (rule, condition) -> TargetMatch(rule, condition, null) } }
 
     fun report(evidence: DependencyEvidence) {
         // Evidence that no rule counts, such as an access of a class to itself for dependency rules, looks up no target.
-        if (kinds.none(evidence::isCountedBy)) return
+        if (countingConditions.none(evidence::isCountedBy)) return
         val matches = evidence.target?.let { target -> matchesByTarget.getOrPut(target) { targetMatches(target, evidence.anchor) } } ?: matchesOfUnknownTarget
-        if (matches.isEmpty() || removedCode.isRemoved(evidence.anchor)) return
-        matches.forEach { (rule, kind, match) ->
-            if (!evidence.isCountedBy(kind)) return@forEach
+        if (matches.isEmpty()) return
+        val removed by lazy(LazyThreadSafetyMode.NONE) { removedCode.isRemoved(evidence.anchor) }
+        matches.forEach { (rule, condition, match) ->
+            if (!evidence.isCountedBy(condition)) return@forEach
             if (evidence.category == DependencyCategory.CATCH_CLAUSE && rule !in catchCountingRules) return@forEach
+            // The selection of a class is kept, so the code of a class that no rule selects reads no condition.
             val selected = selection(rule, evidence.origin)
-            if (selected == false) return@forEach
+            if (selected == false || removed) return@forEach
             val site = evidence.anchor to rule
             val targetName = evidence.target?.name?.takeIf { evidence.isOwnerProven }
             if (selected == null || match == null || targetName == null) {
@@ -643,7 +649,7 @@ private class DependencyReporter(
                 return@forEach
             }
             if (!reported.add(site)) return@forEach
-            reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, targetName, match, evidence.category, kind))
+            reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, targetName, match, evidence.category, condition.kind))
         }
     }
 
@@ -664,17 +670,20 @@ private class DependencyReporter(
             targetClass?.let { ClassSubjectEvaluator.matchesPredicate(it, target.packageName, predicate, session, imports = imports(rule), typeContext = context) }
         }
         return conditions.mapNotNull { (rule, condition) ->
-            val counts = ClassSubjectEvaluator.packageValue(condition.target, target.packageName)
+            val selects = ClassSubjectEvaluator.packageValue(condition.target, target.packageName)
                 ?: classValue(rule, condition.target)
-                ?: return@mapNotNull TargetMatch(rule, condition.kind, null)
-            if (counts) TargetMatch(rule, condition.kind, condition.target.matchOf(target.packageName)) else null
+                ?: return@mapNotNull TargetMatch(rule, condition, null)
+            when (condition.mode) {
+                DependencyMode.ANY -> if (selects) TargetMatch(rule, condition, condition.target.matchOf(target.packageName)) else null
+                DependencyMode.ONLY -> if (selects) null else TargetMatch(rule, condition, DependencyTargetMatch.NotAllowed(condition.target))
+            }
         }
     }
 
-    /** A [rule] whose target leaf selects a target, with the [kind] of its condition and why it counts, or `null` when undecided. */
+    /** A [rule] whose [condition] forbids a target, with the reason, or `null` when undecided. */
     private data class TargetMatch(
         val rule: ClassConventionRule,
-        val kind: DependencyKind,
+        val condition: ConditionExpr.Dependency,
         val match: DependencyTargetMatch?,
     )
 }
@@ -683,7 +692,7 @@ private class DependencyReporter(
 private val ClassConventionRule.dependencyKind: DependencyKind?
     get() = (condition as? ConditionExpr.Dependency)?.kind
 
-/** Why this target leaf counts a class in [packageName] that it selects: the pattern that the package matches, or itself. */
+/** Why this target leaf forbids a class in [packageName] that it selects: the pattern that the package matches, or itself. */
 private fun PredicateExpr.matchOf(packageName: String): DependencyTargetMatch = (this as? PredicateExpr.ResideInPackages)
     ?.compiledPatterns
     ?.firstOrNull { it.matches(packageName) }

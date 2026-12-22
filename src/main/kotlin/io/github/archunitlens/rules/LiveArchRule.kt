@@ -64,26 +64,27 @@ internal enum class ConditionEvidence {
     CODE_ACCESS,
 
     /**
-     * The dependencies of the classes of a file, matched dependency by dependency: a `noClasses()` rule whose condition
-     * is a single [ConditionExpr.Dependency] leaf. The selector is evaluated on the class whose class file holds each
-     * matched dependency, after `ArchRuleProjectService` dropped the rule from the packages it cannot select.
+     * The dependencies of the classes of a file, matched dependency by dependency: a rule whose condition is a single
+     * [ConditionExpr.Dependency] leaf, in the polarity that its DSL method takes ([livePolarities]). The selector is
+     * evaluated on the class whose class file holds each dependency that the target leaf forbids, after
+     * `ArchRuleProjectService` dropped the rule from the packages it cannot select.
      */
     DEPENDENCY,
 }
 
 /**
  * The evidence the condition of this rule reads, or `null` when nothing can evaluate it: code access or dependency
- * leaves together with other leaves, or such leaves in a [RulePolarity.POSITIVE] rule. The parser builds none of them.
+ * leaves together with other leaves, code access leaves in a [RulePolarity.POSITIVE] rule, or a dependency leaf in a
+ * polarity that it does not take. The parser builds none of them.
  */
 internal val ClassConventionRule.conditionEvidence: ConditionEvidence?
     get() {
         val leaves = condition.leaves()
         return when {
             leaves.none { it.isCodeAccessLeaf || it is ConditionExpr.Dependency } -> ConditionEvidence.DECLARATION
-            // A matched access or dependency violates the rule, which is what `noClasses()` means.
-            polarity != RulePolarity.NEGATIVE -> null
-            leaves.all { it.isCodeAccessLeaf } -> ConditionEvidence.CODE_ACCESS
-            condition is ConditionExpr.Dependency -> ConditionEvidence.DEPENDENCY
+            condition is ConditionExpr.Dependency -> ConditionEvidence.DEPENDENCY.takeIf { polarity in condition.livePolarities }
+            // A matched access violates the rule, which is what `noClasses()` means.
+            polarity == RulePolarity.NEGATIVE && leaves.all { it.isCodeAccessLeaf } -> ConditionEvidence.CODE_ACCESS
             else -> null
         }
     }

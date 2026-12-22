@@ -2,7 +2,9 @@ package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElement
+import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DependencyKind
+import io.github.archunitlens.rules.DependencyMode
 
 /**
  * The kinds of dependency ArchUnit 1.4.1 `JavaClassDependencies` reads from a class file.
@@ -67,7 +69,8 @@ internal data class DependencyTarget(
  *
  * [isOwnerProven] is false when [target] is only one of the classes that javac may record as the owner of the access;
  * each of them comes as evidence of its own. [target] is `null` when not even those are known. Neither can name the
- * class of a warning, and only an access rule, for which the owner is the only evidence, counts them.
+ * class of a warning. An access rule, for which the owner is the only evidence, counts them, and so does a dependency
+ * rule that allows only some classes ([isCountedBy]).
  */
 internal data class DependencyEvidence(
     val origin: PsiClass?,
@@ -80,11 +83,22 @@ internal data class DependencyEvidence(
     val isOwnerProven: Boolean = true,
 )
 
-/** Whether a dependency condition of [kind] counts this evidence. */
-internal fun DependencyEvidence.isCountedBy(kind: DependencyKind): Boolean = when (kind) {
-    DependencyKind.DEPEND_ON -> !isSelf && !isGenerated && isOwnerProven
+/** Whether [condition] counts this evidence, whatever class it points to. */
+internal fun DependencyEvidence.isCountedBy(condition: ConditionExpr.Dependency): Boolean = when (condition.kind) {
+    DependencyKind.DEPEND_ON -> !isSelf && !isGenerated && (isOwnerProven || condition.mode.countsUnprovenOwners)
     DependencyKind.ACCESS -> isAccessTarget
 }
+
+/**
+ * Whether a dependency rule of this mode counts an access whose owner is not proven, which withholds its verdict. A rule
+ * that forbids some classes stays silent on it; one that allows only some classes cannot tell that the owner is one of
+ * them, which concerns any access.
+ */
+private val DependencyMode.countsUnprovenOwners: Boolean
+    get() = when (this) {
+        DependencyMode.ANY -> false
+        DependencyMode.ONLY -> true
+    }
 
 /**
  * Whether a dependency condition of this kind counts evidence other than accesses: the types that declarations,

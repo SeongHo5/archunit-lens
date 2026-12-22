@@ -1,5 +1,7 @@
 package io.github.archunitlens.rules
 
+import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
+
 /** The DSL leaf whose live evaluation a [KnownBlindSpot] concerns. */
 internal enum class BlindSpotLeaf {
     ACCESS_FIELD,
@@ -11,14 +13,23 @@ internal enum class BlindSpotLeaf {
 
     /** `accessClassesThat()`, whatever the target packages, as for [DEPEND_ON_CLASSES_THAT]. */
     ACCESS_CLASSES_THAT,
+
+    /**
+     * `onlyDependOnClassesThat()` with a target whose packages do not allow every class of [GENERATED_CODE_PACKAGES]:
+     * what javac writes there violates the rule in ArchUnit. [DEPEND_ON_CLASSES_THAT] concerns such a rule as well.
+     */
+    ONLY_DEPEND_ON_CLASSES_THAT,
+
+    /** `onlyAccessClassesThat()` with such a target, as for [ONLY_DEPEND_ON_CLASSES_THAT]. */
+    ONLY_ACCESS_CLASSES_THAT,
 }
 
 /**
  * A member that javac accesses in code it generates, named as a leaf of [BlindSpotLeaf] names its target. `null`
  * matches any value: any [owner] (the JVM binary name of the class), any [member] name, or any [parameterTypes]. An
  * owner declared directly in one of [excludedOwnerPackages] does not match: a JDK type there that is known, by its name
- * alone, not to be the kind of type javac generates the access on, such as `java.util.Map` for `values()`. A
- * [BlindSpotLeaf.DEPEND_ON_CLASSES_THAT] or [BlindSpotLeaf.ACCESS_CLASSES_THAT] blind spot has no target.
+ * alone, not to be the kind of type javac generates the access on, such as `java.util.Map` for `values()`. The blind
+ * spots of the dependency conditions have no target.
  */
 internal data class BlindSpotTarget(
     val owner: String? = null,
@@ -127,6 +138,11 @@ internal object KnownBlindSpots {
         KnownBlindSpot("blindSpot.syntheticFields", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
         KnownBlindSpot("blindSpot.assert", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
         KnownBlindSpot("blindSpot.bridgeMethodCall", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
+        // A rule that allows only some classes is violated by every other class, so also by those of the JDK that only the
+        // code of javac names. A target that packages do not decide lists them too: the table looks up no class.
+        KnownBlindSpot("blindSpot.implicitJdkTypes", BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT, emptyList(), issue = 167),
+        KnownBlindSpot("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT, emptyList(), issue = 167),
+        KnownBlindSpot("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT, emptyList(), issue = 167),
     )
 
     /**
@@ -148,12 +164,19 @@ internal object KnownBlindSpots {
         is ConditionExpr.CallConstructor ->
             this.leaf == BlindSpotLeaf.CALL_CONSTRUCTOR &&
                 targets.any { it.matches(leaf.ownerQualifiedName, null, leaf.parameterTypeQualifiedNames) }
-        is ConditionExpr.Dependency -> this.leaf == when (leaf.kind) {
-            DependencyKind.DEPEND_ON -> BlindSpotLeaf.DEPEND_ON_CLASSES_THAT
-            DependencyKind.ACCESS -> BlindSpotLeaf.ACCESS_CLASSES_THAT
+        is ConditionExpr.Dependency -> when (this.leaf) {
+            BlindSpotLeaf.DEPEND_ON_CLASSES_THAT -> leaf.kind == DependencyKind.DEPEND_ON
+            BlindSpotLeaf.ACCESS_CLASSES_THAT -> leaf.kind == DependencyKind.ACCESS
+            BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> leaf.kind == DependencyKind.DEPEND_ON && leaf.mayForbidGeneratedCode()
+            BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT -> leaf.kind == DependencyKind.ACCESS && leaf.mayForbidGeneratedCode()
+            else -> false
         }
         else -> false
     }
+
+    /** Whether this condition allows only some classes, and its packages do not allow all of [GENERATED_CODE_PACKAGES]. */
+    private fun ConditionExpr.Dependency.mayForbidGeneratedCode(): Boolean = mode == DependencyMode.ONLY &&
+        GENERATED_CODE_PACKAGES.any { ClassSubjectEvaluator.packageValue(target, it) != true }
 
     private fun BlindSpotTarget.matches(
         leafOwner: String,
@@ -167,6 +190,12 @@ internal object KnownBlindSpots {
     /** The package that declares the class of this binary name directly; `null` for a nested class. */
     private fun String.declaringPackage(): String? = if ('$' in this) null else substringBeforeLast('.', "")
 }
+
+/**
+ * The packages of the JDK classes that javac names in a class file without a source element: the implicit supertypes and
+ * the types of the members of enums and records, the wrapper classes, and `java.util.Objects`.
+ */
+private val GENERATED_CODE_PACKAGES = listOf("java.lang", "java.util")
 
 /** The JDK packages whose classes are not `Iterable`, by name: the streams, which declare `iterator()`. */
 private val NOT_ITERABLE_PACKAGES = setOf("java.util.stream")
