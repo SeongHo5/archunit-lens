@@ -905,38 +905,37 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         }
     }
 
-    fun testNoClassesIsLiveOnlyWithASingleBeAnnotatedWithCondition() {
+    /**
+     * `noClasses()` takes every condition that `classes()` takes, alone and joined from left to right as ArchUnit joins them
+     * (#159): the rule keeps the condition as written, with the negative polarity.
+     */
+    fun testNoClassesReadsTheConditionsOfClassesWithTheNegativePolarity() {
+        val annotated = ConditionExpr.BeAnnotatedWith("com.example.Service", required = true)
+        val interfaces = ConditionExpr.BeInterfaces(required = true)
+        val service = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true)
+        val annotatedCall = "beAnnotatedWith(com.example.Service.class)"
         listOf(
-            "noClasses().should().beAnnotatedWith(com.example.Service.class)",
-            "noClasses().that().areNotEnums().should().beAnnotatedWith(com.example.Service.class)",
-            "noClasses().that().areAnnotatedWith(org.springframework.stereotype.Service.class).should().beAnnotatedWith(\"com.example.Service\")",
-        ).forEach { chain ->
-            val rule = parseSingleRule(exactRule(chain, "noClasses")) as ClassConventionRule
-            assertEquals(chain, ConditionExpr.BeAnnotatedWith("com.example.Service", required = true), rule.condition)
-            assertEquals(chain, RulePolarity.NEGATIVE, rule.polarity)
-        }
-
-        // The blocking call is the first condition call that a negative class rule does not take, at its own index.
-        listOf(
-            "beAssignableTo(com.example.QueryMapper.class)" to ("beAssignableTo" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
-            "resideInAPackage(\"..domain..\")" to ("resideInAPackage" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
-            "haveSimpleNameEndingWith(\"Service\")" to ("haveSimpleNameEndingWith" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
-            "beInterfaces()" to ("beInterfaces" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
-            "implement(com.example.QueryMapper.class)" to ("implement" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
-            "notBeAnnotatedWith(com.example.Service.class)" to ("notBeAnnotatedWith" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
-            "beMetaAnnotatedWith(com.example.Service.class)" to ("beMetaAnnotatedWith" to UnsupportedCallKind.UNSUPPORTED_POLARITY),
-            "beAnnotatedWith(com.example.Service.class).andShould().beInterfaces()" to
-                ("andShould" to UnsupportedCallKind.UNSUPPORTED_COMBINATION),
-            "beAnnotatedWith(com.example.Service.class).orShould().beAnnotatedWith(org.springframework.stereotype.Service.class)" to
-                ("orShould" to UnsupportedCallKind.UNSUPPORTED_COMBINATION),
-        ).forEach { (condition, cause) ->
-            listOf("noClasses()" to 2, "noClasses().that().areNotEnums()" to 4).forEach { (selector, conditionIndex) ->
-                val chain = "$selector.should().$condition"
-                val discovery = discoverSingleRule(exactRule(chain, "noClasses"))
-                val (name, kind) = cause
-                val index = if (name == "andShould" || name == "orShould") conditionIndex + 1 else conditionIndex
-                assertNull(chain, discovery.liveRule)
-                assertEquals(chain, UnsupportedReason.UnsupportedCall(name, index, kind), discovery.unsupportedReason())
+            annotatedCall to annotated,
+            "beAnnotatedWith(\"com.example.Service\")" to annotated,
+            "notBeAnnotatedWith(com.example.Service.class)" to annotated.copy(required = false),
+            "beMetaAnnotatedWith(com.example.Service.class)" to ConditionExpr.BeMetaAnnotatedWith("com.example.Service", required = true),
+            "beAssignableTo(com.example.QueryMapper.class)" to ConditionExpr.BeAssignableTo("com.example.QueryMapper", required = true),
+            "implement(com.example.QueryMapper.class)" to ConditionExpr.Implement("com.example.QueryMapper", required = true),
+            "resideInAPackage(\"..domain..\")" to ConditionExpr.ResideInPackages(listOf("..domain..")),
+            "$annotatedCall.andShould().beInterfaces()" to ConditionExpr.And(annotated, interfaces),
+            "$annotatedCall.orShould().beInterfaces()" to ConditionExpr.Or(annotated, interfaces),
+            "$annotatedCall.andShould().beInterfaces().orShould().haveSimpleNameEndingWith(\"Service\")" to
+                ConditionExpr.Or(ConditionExpr.And(annotated, interfaces), service),
+            "$annotatedCall.orShould().beInterfaces().andShould().haveSimpleNameEndingWith(\"Service\")" to
+                ConditionExpr.And(ConditionExpr.Or(annotated, interfaces), service),
+        ).forEach { (call, condition) ->
+            listOf("classes" to RulePolarity.POSITIVE, "noClasses" to RulePolarity.NEGATIVE).forEach { (entryPoint, polarity) ->
+                listOf("$entryPoint()", "$entryPoint().that().areNotEnums()").forEach { selector ->
+                    val chain = "$selector.should().$call"
+                    val rule = parseSingleRule(exactRule(chain, entryPoint)) as ClassConventionRule
+                    assertEquals(chain, condition, rule.condition)
+                    assertEquals(chain, polarity, rule.polarity)
+                }
             }
         }
     }
@@ -2293,7 +2292,7 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 ("noClasses" to call("orShould", 4, UnsupportedCallKind.UNSUPPORTED_COMBINATION)),
             // A dependency condition after another condition is left to the path of that condition.
             "noClasses().should().beAnnotatedWith(\"com.example.Marker\").andShould().dependOnClassesThat().areEnums()" to
-                ("noClasses" to call("andShould", 3, UnsupportedCallKind.UNSUPPORTED_COMBINATION)),
+                ("noClasses" to call("dependOnClassesThat", 4, UnsupportedCallKind.UNSUPPORTED_AT_POSITION)),
             "noClasses().should().dependOnClassesThat()" to
                 ("noClasses" to call("dependOnClassesThat", 2, UnsupportedCallKind.INCOMPLETE_CHAIN)),
             "noClasses().should().dependOnClassesThat().beInterfaces()" to

@@ -103,6 +103,8 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             ClassConditionViolation.ForbiddenAssignableFrom("com.example.A"),
             ClassConditionViolation.MissingImplementation("com.example.A"),
             ClassConditionViolation.ForbiddenImplementation("com.example.A"),
+            ClassConditionViolation.UnmetAlternatives(ConditionExpr.Or(ConditionExpr.BeInterfaces(true), ConditionExpr.BeEnums(true))),
+            ClassConditionViolation.ForbiddenCondition(ConditionExpr.Or(ConditionExpr.BeInterfaces(true), ConditionExpr.BeEnums(true))),
         )
         assertSamplesCoverSealedLeaves(ClassConditionViolation::class.java, violations)
 

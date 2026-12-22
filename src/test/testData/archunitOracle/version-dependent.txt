@@ -82,6 +82,43 @@ memberSubject/removedCode | no_method_is_package_private | com.example.removed.R
 memberSubject/removedCode | no_method_is_package_private | com.example.removed.RemovedOperand$2 | absent | absent | true | 17,21
 memberSubject/removedCode | code_units_are_public | com.example.removed.TakenIfBranch$1Local$Step | true | true | true | 17,21,25
 memberSubject/removedCode | code_units_are_public | com.example.removed.GeneratorSkipped$1 | true | true | true | 17,21,25
+# The same javac versions decide on a local or anonymous class in a removed branch for class rules, which ArchUnit Lens
+# does not evaluate (#159). The controls are the class in the branch that the condition selects and the class in code that
+# only the code generator skips.
+classPolarity/removedCode | classes_are_public_or_interfaces | com.example.removedclass.RemovedIfBranch$1 | absent | absent | true | 17,21
+classPolarity/removedCode | classes_are_public_or_interfaces | com.example.removedclass.RemovedIfBranch$1Local | absent | absent | true | 17,21
+classPolarity/removedCode | classes_are_public_or_interfaces | com.example.removedclass.RemovedIfBranch$1Local$Step | absent | absent | true | 17,21
+classPolarity/removedCode | classes_are_public_or_interfaces | com.example.removedclass.RemovedOperand$2 | absent | absent | true | 17,21
+classPolarity/removedCode | classes_are_top_level | com.example.removedclass.RemovedIfBranch$1 | absent | absent | true | 17,21
+classPolarity/removedCode | classes_are_top_level | com.example.removedclass.RemovedIfBranch$1Local | absent | absent | true | 17,21
+classPolarity/removedCode | classes_are_top_level | com.example.removedclass.RemovedIfBranch$1Local$Step | absent | absent | true | 17,21
+classPolarity/removedCode | classes_are_top_level | com.example.removedclass.RemovedOperand$2 | absent | absent | true | 17,21
+classPolarity/removedCode | no_anonymous_or_local_class | com.example.removedclass.RemovedIfBranch$1 | absent | absent | true | 17,21
+classPolarity/removedCode | no_anonymous_or_local_class | com.example.removedclass.RemovedIfBranch$1Local | absent | absent | true | 17,21
+classPolarity/removedCode | no_anonymous_or_local_class | com.example.removedclass.RemovedIfBranch$1Local$Step | absent | absent | false | 17,21,25
+classPolarity/removedCode | no_anonymous_or_local_class | com.example.removedclass.RemovedOperand$2 | absent | absent | true | 17,21
+classPolarity/removedCode | no_nested_class | com.example.removedclass.RemovedIfBranch$1 | absent | absent | true | 17,21
+classPolarity/removedCode | no_nested_class | com.example.removedclass.RemovedIfBranch$1Local | absent | absent | true | 17,21
+classPolarity/removedCode | no_nested_class | com.example.removedclass.RemovedIfBranch$1Local$Step | absent | absent | true | 17,21
+classPolarity/removedCode | no_nested_class | com.example.removedclass.RemovedOperand$2 | absent | absent | true | 17,21
+classPolarity/removedCode | classes_named_nested_are_public | com.example.removedclass.RemovedIfBranch$1 | absent | absent | true | 17,21
+classPolarity/removedCode | classes_named_nested_are_public | com.example.removedclass.RemovedIfBranch$1Local | absent | absent | true | 17,21
+classPolarity/removedCode | classes_named_nested_are_public | com.example.removedclass.RemovedIfBranch$1Local$Step | absent | absent | true | 17,21
+classPolarity/removedCode | classes_named_nested_are_public | com.example.removedclass.RemovedOperand$2 | absent | absent | true | 17,21
+classPolarity/removedCode | names_are_top_level | com.example.removedclass.RemovedIfBranch$1 | absent | absent | true | 17,21
+classPolarity/removedCode | names_are_top_level | com.example.removedclass.RemovedIfBranch$1Local | absent | absent | true | 17,21
+classPolarity/removedCode | names_are_top_level | com.example.removedclass.RemovedIfBranch$1Local$Step | absent | absent | true | 17,21
+classPolarity/removedCode | names_are_top_level | com.example.removedclass.RemovedOperand$2 | absent | absent | true | 17,21
+classPolarity/removedCode | no_name_is_nested | com.example.removedclass.RemovedIfBranch$1 | absent | absent | true | 17,21
+classPolarity/removedCode | no_name_is_nested | com.example.removedclass.RemovedIfBranch$1Local | absent | absent | true | 17,21
+classPolarity/removedCode | no_name_is_nested | com.example.removedclass.RemovedIfBranch$1Local$Step | absent | absent | true | 17,21
+classPolarity/removedCode | no_name_is_nested | com.example.removedclass.RemovedOperand$2 | absent | absent | true | 17,21
+classPolarity/removedCode | no_other_name | com.example.removedclass.RemovedIfBranch$1 | absent | absent | true | 17,21
+classPolarity/removedCode | no_other_name | com.example.removedclass.RemovedIfBranch$1Local | absent | absent | true | 17,21
+classPolarity/removedCode | no_other_name | com.example.removedclass.RemovedIfBranch$1Local$Step | absent | absent | true | 17,21
+classPolarity/removedCode | no_other_name | com.example.removedclass.RemovedOperand$2 | absent | absent | true | 17,21
+classPolarity/removedCode | classes_are_top_level | com.example.removedclass.TakenIfBranch$1Local$Step | true | true | true | 17,21,25
+classPolarity/removedCode | no_nested_class | com.example.removedclass.GeneratorSkipped$1 | true | true | true | 17,21,25
 
 # A local or anonymous class stores each variable it captures in a synthetic field of the variable's type (#251). When
 # only a class nested in the capturing class reads the variable, javac 17 and 21 read it through the outer instance of

@@ -1,6 +1,8 @@
 package io.github.archunitlens.rules
 
+import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.RealJdkProjectDescriptor
 
 /**
  * Every row of a specification table is accepted at its position, and a name is accepted at no position whose table has
@@ -9,6 +11,9 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
  * row. The target of a dependency condition is a position of the class predicate table.
  */
 class DslSpecPositionTest : BasePlatformTestCase() {
+    /** Without a JDK, `theClass(Class)` and `theClass(String)` are ambiguous, since neither parameter type resolves. */
+    override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
+
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
@@ -35,12 +40,27 @@ class DslSpecPositionTest : BasePlatformTestCase() {
         assertTrue(cases.any { !it.accepted && it.table !== it.position.table })
     }
 
-    /** `noClasses()` evaluates a single class condition as a convention only when its row takes a negative rule. */
-    fun testOnlyClassConditionRowsThatTakeANegativeRuleAreAcceptedByNoClasses() {
-        val outcomes = live(CLASS_CONDITION_LEAVES.map { row -> "noClasses().should().${call(row)}" })
-        val accepted = CLASS_CONDITION_LEAVES.zip(outcomes).filter { it.second }.map { it.first.name }
-        assertEquals(CLASS_CONDITION_LEAVES.filter { RulePolarity.NEGATIVE in it.polarities }.map { it.name }, accepted)
-        assertEquals(listOf("beAnnotatedWith"), accepted)
+    /**
+     * Every class condition is evaluated in rules of both polarities, alone and on either side of `andShould()` and
+     * `orShould()`, for every entry point of a class subject (#159); the conditions that are matched access by access or
+     * dependency by dependency are evaluated in negative rules only, and never next to a class condition.
+     */
+    fun testClassConditionRowsAreAcceptedByBothPolaritiesAndOnEitherSideOfAJoin() {
+        val entryPoints = ARCHUNIT_ENTRY_POINTS.filterIsInstance<SubjectEntryPoint>().filter { it.path == EntryPointPath.CLASS_RULE }
+        assertEquals(setOf("classes", "noClasses", "theClass", "noClass"), entryPoints.map { it.name }.toSet())
+        entryPoints.forEach { entry ->
+            val start = "${entry.name}(${if (entry.argument == EntryPointArgument.CLASS) "Base.class" else ""}).should()"
+            val templates = listOf("$start.%s") + listOf("andShould", "orShould").flatMap { join ->
+                listOf("$start.beEnums().$join().%s", "$start.%s.$join().beEnums()")
+            }
+            templates.forEach { template ->
+                val outcomes = live(CLASS_CONDITION_LEAVES.map { row -> template.format(call(row)) })
+                assertEquals(template, emptyList<String>(), CLASS_CONDITION_LEAVES.zip(outcomes).filterNot { it.second }.map { it.first.name })
+                val accesses = live(CODE_ACCESS_CONDITION_LEAVES.map { row -> template.format(call(row)) })
+                val alone = template == templates.first()
+                assertEquals(template, setOf(alone && entry.polarity == RulePolarity.NEGATIVE), accesses.toSet())
+            }
+        }
     }
 
     /** The subject column lists only member subjects, and only member positions have one. */

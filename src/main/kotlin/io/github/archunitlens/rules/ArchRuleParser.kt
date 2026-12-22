@@ -411,17 +411,22 @@ object ArchRuleParser {
             EntryPointPath.CLASS_RULE -> when {
                 // A condition that starts with a dependency condition, or that has a code access condition, decides the
                 // shape of a class rule, whatever its other calls are.
-                calls.hasDependencyCondition() -> parseDependencyConvention(source, chain, entryPoint.polarity)
-                calls.hasCodeAccessCondition() -> parseCodeAccessConvention(source, chain, entryPoint.polarity)
-                // Of the conditions of a negative rule, only a single class condition row that takes a negative rule is
-                // evaluated as a class convention; classCondition rejects any other.
-                else -> parseClassConvention(source, chain, entryPoint.polarity)
+                calls.hasDependencyCondition() -> parseDependencyConvention(source, chain, entryPoint)
+                calls.hasCodeAccessCondition() -> parseCodeAccessConvention(source, chain, entryPoint)
+                else -> parseClassConvention(source, chain, entryPoint)
             }
             EntryPointPath.MEMBER_RULE -> parseMemberConvention(source, chain, entryPoint)
-            // An entry point whose rules are not evaluated, such as theClass(...) or all(...), or a first call that is no
-            // ArchUnit entry point.
-            EntryPointPath.METADATA_ONLY, null -> RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedEntryPoint(calls.first().name))
+            EntryPointPath.METADATA_ONLY -> RuleParseDecision.Unsupported(calls.first().customTransformerReason())
+            // The first call is no ArchUnit entry point.
+            null -> RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedEntryPoint(calls.first().name))
         }
+    }
+
+    /** Why `all(...)` or `no(...)` is not evaluated: its `ClassesTransformer` is project code, which decides the objects of the rule. */
+    private fun RawCall.customTransformerReason(): UnsupportedReason = if (arguments.size == 1) {
+        UnsupportedReason.UnsupportedArgument(name, 0, "custom ClassesTransformer")
+    } else {
+        UnsupportedReason.InvalidArity(name, "1", arguments.size)
     }
 
     /**
@@ -441,7 +446,7 @@ object ArchRuleParser {
     private fun parseDependencyConvention(
         source: ArchRuleSource,
         chain: ChainCalls,
-        polarity: RulePolarity,
+        entryPoint: SubjectEntryPoint,
     ): RuleParseDecision {
         val calls = chain.calls
         val factResolver = StaticClassFactResolver(source, chain.callsWithSource)
@@ -450,19 +455,10 @@ object ArchRuleParser {
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
         val predicate = calls.take(shouldIndex)
             .withIndexes()
-            .classPredicate(chain, source.initializer, factResolver, polarity)
+            .classPredicate(chain, source.initializer, factResolver, entryPoint)
             .valueOr { return it.decision() }
-        val condition = chain.dependencyCondition(shouldIndex, source.initializer, factResolver, polarity).valueOr { return it.decision() }
-        return RuleParseDecision.Matched(
-            ClassConventionRule(
-                id = source.id,
-                predicate = predicate,
-                condition = condition,
-                sourcePointer = source.fieldPointer,
-                analyzeScope = source.analyzeScope,
-                polarity = polarity,
-            ),
-        )
+        val condition = chain.dependencyCondition(shouldIndex, source.initializer, factResolver, entryPoint.polarity).valueOr { return it.decision() }
+        return classRule(source, chain, entryPoint, predicate, condition)
     }
 
     /**
@@ -498,7 +494,7 @@ object ArchRuleParser {
     private fun List<RawCall>.hasCodeAccessCondition(): Boolean = dropAfterShould().any { it.name in CODE_ACCESS_CONDITION_NAMES }
 
     /**
-     * A class rule with a code access condition is live only as a `noClasses()` rule whose conditions are all
+     * A class rule with a code access condition is live only as a negative rule whose conditions are all
      * [CODE_ACCESS_CONDITION_LEAF_NAMES] leaves (see [codeAccessCondition]) and whose `that()` section, if any, is a
      * class selector of the convention path ([classPredicate]). Any other such rule is unsupported with the first
      * argument that its calls reject, else with the first call of the selector, then of the condition, that blocks it.
@@ -506,7 +502,7 @@ object ArchRuleParser {
     private fun parseCodeAccessConvention(
         source: ArchRuleSource,
         chain: ChainCalls,
-        polarity: RulePolarity,
+        entryPoint: SubjectEntryPoint,
     ): RuleParseDecision {
         val calls = chain.calls
         // A code access condition follows a should() call, so the selector is never the whole chain.
@@ -516,30 +512,21 @@ object ArchRuleParser {
         // The selector takes the arguments of the convention path, such as a constant array of package identifiers.
         (selectorCalls.validateStaticClassArguments(factResolver) ?: calls.drop(selectorCalls.size).validateStaticArguments())
             ?.let { return RuleParseDecision.Unsupported(it) }
-        val predicate = selectorCalls.withIndexes().classPredicate(chain, source.initializer, factResolver, polarity)
+        val predicate = selectorCalls.withIndexes().classPredicate(chain, source.initializer, factResolver, entryPoint)
             .valueOr { return it.decision() }
-        val condition = chain.codeAccessCondition(shouldIndex, source.initializer, polarity).valueOr { return it.decision() }
-        return RuleParseDecision.Matched(
-            ClassConventionRule(
-                id = source.id,
-                predicate = predicate,
-                condition = condition,
-                sourcePointer = source.fieldPointer,
-                analyzeScope = source.analyzeScope,
-                polarity = polarity,
-            ),
-        )
+        val condition = chain.codeAccessCondition(shouldIndex, source.initializer, entryPoint.polarity).valueOr { return it.decision() }
+        return classRule(source, chain, entryPoint, predicate, condition)
     }
 
     /**
-     * A `classes()` or `noClasses()` rule: the selector before the first `should()` by [classPredicate], then the
+     * A class rule of either polarity: the selector before the first `should()` by [classPredicate], then the
      * condition after it by [classCondition]. Unsupported with the first argument that its calls reject, else with the
      * first call that blocks the selector or the condition, or the last call of a chain without `should()`.
      */
     private fun parseClassConvention(
         source: ArchRuleSource,
         chain: ChainCalls,
-        polarity: RulePolarity,
+        entryPoint: SubjectEntryPoint,
     ): RuleParseDecision {
         val calls = chain.calls
         val factResolver = StaticClassFactResolver(source, chain.callsWithSource)
@@ -547,25 +534,35 @@ object ArchRuleParser {
         val shouldIndex = calls.indexOfFirst { it.name == "should" }
         val predicate = calls.take(if (shouldIndex < 0) calls.size else shouldIndex)
             .withIndexes()
-            .classPredicate(chain, source.initializer, factResolver, polarity)
+            .classPredicate(chain, source.initializer, factResolver, entryPoint)
             .valueOr { return it.decision() }
         if (shouldIndex < 0) return chain.blocked(calls.lastIndex, UnsupportedCallKind.INCOMPLETE_CHAIN).decision()
         val condition = calls.drop(shouldIndex + 1)
             .withIndexes(shouldIndex + 1)
-            .classCondition(chain, shouldIndex, source.initializer, factResolver, polarity)
+            .classCondition(chain, shouldIndex, source.initializer, factResolver, entryPoint.polarity)
             .valueOr { return it.decision() }
-
-        return RuleParseDecision.Matched(
-            ClassConventionRule(
-                id = source.id,
-                predicate = predicate,
-                condition = condition,
-                sourcePointer = source.fieldPointer,
-                analyzeScope = source.analyzeScope,
-                polarity = polarity,
-            ),
-        )
+        return classRule(source, chain, entryPoint, predicate, condition)
     }
+
+    /** The class rule of [entryPoint], the first call of [chain], over the classes that [predicate] selects. */
+    private fun classRule(
+        source: ArchRuleSource,
+        chain: ChainCalls,
+        entryPoint: SubjectEntryPoint,
+        predicate: PredicateExpr,
+        condition: ConditionExpr,
+    ): RuleParseDecision = RuleParseDecision.Matched(
+        ClassConventionRule(
+            id = source.id,
+            predicate = predicate,
+            condition = condition,
+            sourcePointer = source.fieldPointer,
+            analyzeScope = source.analyzeScope,
+            polarity = entryPoint.polarity,
+            singleClassName = (predicate as? PredicateExpr.HaveFullyQualifiedName)?.name?.takeIf { entryPoint.argument == EntryPointArgument.CLASS },
+            isSingleClassNamedByString = chain.calls.first().arguments.singleOrNull() is RawArgument.StringLiteral,
+        ),
+    )
 
     /**
      * A rule of an [EntryPointPath.MEMBER_RULE] entry point, of its member subject and polarity: the selector before the
@@ -652,8 +649,7 @@ object ArchRuleParser {
      * The condition of a rule of [polarity] whose conditions after the `should()` at [shouldIndex] are all
      * [CODE_ACCESS_CONDITION_LEAVES] rows that take that polarity, joined left to right by `andShould()` and
      * `orShould()`, or the call that blocks it; a class condition there is an [UnsupportedCallKind.UNSUPPORTED_COMBINATION].
-     * `orShould()` is accepted here only, since the inspection decides these leaves access by access. The selector
-     * before `should()` is left to [classPredicate].
+     * The selector before `should()` is left to [classPredicate].
      */
     private fun ChainCalls.codeAccessCondition(
         shouldIndex: Int,
@@ -921,15 +917,22 @@ object ArchRuleParser {
     internal val MEMBER_CONDITION_LEAF_NAMES: Set<String> = MEMBER_CONDITIONS_BY_NAME.keys
 
     /**
-     * The argument check of every name the parser validates: the entry points of a subject without an argument, the grammar
-     * calls, then the check of every row. Checks run by name over the whole chain, so rows of one name at different
+     * The argument check of every name the parser validates: the entry points of a subject on the evaluated paths, the
+     * grammar calls, then the check of every row. Checks run by name over the whole chain, so rows of one name at different
      * positions, such as `beAnnotatedWith`, share theirs. The entry points of `Architectures` have none: a call of that name
      * with an argument is a project method, whose own arguments are no reason.
      */
     private val ARGUMENT_EXPECTATIONS: Map<String, ArgumentExpectation> = buildMap {
-        ARCHUNIT_ENTRY_POINTS.filter { it is SubjectEntryPoint && it.argument == EntryPointArgument.NONE }.forEach { put(it.name, ArgumentExpectation.None) }
+        ARCHUNIT_ENTRY_POINTS.filterIsInstance<SubjectEntryPoint>().forEach { row -> row.argument.expectation()?.let { put(row.name, it) } }
         listOf("that", "should", "andShould", "orShould", "and", "or", "areDeclaredInClassesThat").forEach { put(it, ArgumentExpectation.None) }
         DSL_LEAF_TABLES.flatten().forEach { row -> row.arguments.check.expectation()?.let { put(row.name, it) } }
+    }
+
+    /** The expectation of an entry point; `null` for an argument that never makes a rule live, or that never blocks one. */
+    private fun EntryPointArgument.expectation(): ArgumentExpectation? = when (this) {
+        EntryPointArgument.NONE -> ArgumentExpectation.None
+        EntryPointArgument.CLASS -> ArgumentExpectation.Annotation
+        EntryPointArgument.CLASSES_TRANSFORMER, EntryPointArgument.PRIORITY -> null
     }
 
     /**
@@ -1133,17 +1136,23 @@ object ArchRuleParser {
     private fun <T> StaticArgumentResult<T>.resolvedOrNull(): T? = (this as? StaticArgumentResult.Resolved)?.value
 
     /**
-     * The selector of a class rule: `classes()` alone, or `that()` and [CLASS_PREDICATE_LEAVES] rows that take
-     * [polarity], joined left to right by `and()` and `or()`; otherwise the call that blocks it.
+     * The selector of a class rule of [entryPoint]: the entry point alone, or `that()` and [CLASS_PREDICATE_LEAVES] rows
+     * that take its polarity, joined left to right by `and()` and `or()`; otherwise the call that blocks it. An entry
+     * point that names a class, `theClass(...)` or `noClass(...)`, selects the class of that binary name, and ArchUnit's
+     * `GivenClass` continues with `should()` only.
      */
     private fun List<IndexedRawCall>.classPredicate(
         chain: ChainCalls,
         context: PsiExpression,
         factResolver: StaticClassFactResolver,
-        polarity: RulePolarity,
+        entryPoint: SubjectEntryPoint,
     ): DslRead<PredicateExpr> {
-        // parseConvention takes only a classes() or noClasses() chain here.
         val remaining = drop(1)
+        if (entryPoint.argument == EntryPointArgument.CLASS) {
+            remaining.firstOrNull()?.let { return chain.unplaced(it.index) }
+            return first().classArgumentReader(context, factResolver).typeName(TypeLookup.RESOLVED_CLASS)
+                .map { PredicateExpr.HaveFullyQualifiedName(it, expected = true) }
+        }
         if (remaining.isEmpty()) return DslRead.Value(PredicateExpr.All)
         val that = remaining.first()
         if (that.call.name != "that") return chain.unplaced(that.index)
@@ -1157,7 +1166,7 @@ object ArchRuleParser {
                 pendingOperator = call
             } else {
                 if (expression != null && pendingOperator == null) return chain.adjacent(call.index, CLASS_PREDICATE_LEAF_NAMES)
-                val leaf = CLASS_PREDICATES_BY_NAME.convertAt(chain, call.index, polarity, call.classArgumentReader(context, factResolver))
+                val leaf = CLASS_PREDICATES_BY_NAME.convertAt(chain, call.index, entryPoint.polarity, call.classArgumentReader(context, factResolver))
                     .valueOr { return it }
                 expression = expression.appendPredicate(leaf, pendingOperator?.call?.name)
                 pendingOperator = null
@@ -1174,7 +1183,8 @@ object ArchRuleParser {
 
     /**
      * The condition of a class rule after the `should()` at [shouldIndex]: [CLASS_CONDITION_LEAVES] rows that take
-     * [polarity], joined by `andShould()`, or the call that blocks it. A `noClasses()` rule takes a single condition.
+     * [polarity], joined left to right by `andShould()` and `orShould()` as ArchUnit joins them, or the call that blocks
+     * it. A negative rule forbids the whole joined condition.
      */
     private fun List<IndexedRawCall>.classCondition(
         chain: ChainCalls,
@@ -1187,21 +1197,17 @@ object ArchRuleParser {
         var expression: ConditionExpr? = null
         var pendingOperator: IndexedRawCall? = null
         forEach { call ->
-            when {
-                call.call.name == "andShould" -> {
-                    if (expression == null || pendingOperator != null || polarity == RulePolarity.NEGATIVE) {
-                        return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
-                    }
-                    pendingOperator = call
-                }
-                call.call.name == "orShould" -> return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
-                expression != null && pendingOperator == null -> return chain.adjacent(call.index, CLASS_CONDITION_LEAF_NAMES)
-                else -> {
-                    val leaf = CLASS_CONDITIONS_BY_NAME.convertAt(chain, call.index, polarity, call.classArgumentReader(context, factResolver))
-                        .valueOr { return it }
-                    expression = expression?.let { ConditionExpr.And(it, leaf) } ?: leaf
-                    pendingOperator = null
-                }
+            if (call.call.name == "andShould" || call.call.name == "orShould") {
+                if (expression == null || pendingOperator != null) return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
+                pendingOperator = call
+            } else {
+                if (expression != null && pendingOperator == null) return chain.adjacent(call.index, CLASS_CONDITION_LEAF_NAMES)
+                val leaf = CLASS_CONDITIONS_BY_NAME.convertAt(chain, call.index, polarity, call.classArgumentReader(context, factResolver))
+                    .valueOr { return it }
+                expression = expression?.let {
+                    if (pendingOperator?.call?.name == "orShould") ConditionExpr.Or(it, leaf) else ConditionExpr.And(it, leaf)
+                } ?: leaf
+                pendingOperator = null
             }
         }
         pendingOperator?.let { return chain.blocked(it.index, UnsupportedCallKind.INCOMPLETE_CHAIN) }
@@ -1411,7 +1417,7 @@ object ArchRuleParser {
     /** The descriptor of a live rule; a member rule keeps its predicate and condition as their [dslText]. */
     internal fun LiveArchRule.toDescriptor(): RuleDescriptor = when (this) {
         is ClassConventionRule -> RuleDescriptor(
-            subject = SubjectKind.Classes,
+            subject = if (singleClassName == null) SubjectKind.Classes else SubjectKind.SingleClass,
             sourcePointer = sourcePointer,
             scope = analyzeScope,
             predicate = predicate,

@@ -63,6 +63,15 @@ class ArchUnitOracleComparisonTest {
     }
 
     @Test
+    fun parsesRulesThatArchUnitCannotEvaluate() {
+        val scenarios = ArchUnitOracleComparison.parseVerdicts(
+            listOf("a/b\trule\tcom.example.A\tfalse", "a/c\trule\tcom.example.A\tfalse", "rule-error\ta/c\trule\t\"no such class\""),
+        ).scenarios
+
+        assertEquals(listOf(emptyMap(), mapOf("rule" to "no such class")), scenarios.map { it.ruleErrors })
+    }
+
+    @Test
     fun rejectsMalformedDuplicateAndBadlyEscapedWordingLines() {
         val verdict = "a/b\trule\tcom.example.A\ttrue"
         listOf(
@@ -72,6 +81,8 @@ class ArchUnitOracleComparisonTest {
             listOf(verdict, "rule-description\ta/b\trule\t\"bad \\q escape\""),
             listOf(verdict, "violation-message\ta/b\trule\t\"text\""),
             listOf(verdict, "violation-message\ta/b\trule\tcom.example.A\tunquoted"),
+            listOf(verdict, "rule-error\ta/b\trule\tunquoted"),
+            listOf(verdict, "rule-error\ta/b\trule\t\"one\"", "rule-error\ta/b\trule\t\"two\""),
         ).forEach { lines ->
             assertThrows(lines.toString(), IllegalArgumentException::class.java) { ArchUnitOracleComparison.parseVerdicts(lines) }
         }

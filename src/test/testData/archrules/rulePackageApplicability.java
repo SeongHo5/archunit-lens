@@ -8,7 +8,9 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClass;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.theClass;
 
 @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
     static String suffix = "Service";
@@ -46,6 +48,11 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
             .or().areInterfaces()
             .should().haveSimpleNameEndingWith("Service");
     @ArchTest static final ArchRule convention_outside_package_selector = classes().that().resideOutsideOfPackage("..svc..")
+            .should().haveSimpleNameEndingWith("Service");
+    @ArchTest static final ArchRule single_class = theClass("com.example.svc.Order").should().haveSimpleNameEndingWith("Service");
+    @ArchTest static final ArchRule single_class_by_literal = noClass(Util.class).should().beInterfaces();
+    @ArchTest static final ArchRule single_class_of_the_default_package = theClass(Order.class).should().beInterfaces();
+    @ArchTest static final ArchRule convention_not_full_name = classes().that().doNotHaveFullyQualifiedName("com.example.svc.Order")
             .should().haveSimpleNameEndingWith("Service");
     @ArchTest static final ArchRule unsupported_package_selector = classes().that().resideInAPackage("..svc..")
             .should().haveSimpleNameEndingWith(suffix);

@@ -249,11 +249,49 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
                 listOf("  OrderLoader() (implicit)") + declaringClass + listOf("    should not haveName(load) ✘ <init>", "    → satisfied: no warning"),
             ruleBlock("OrderLoader", "ArchitectureRules.no_loader_member_is_named_load"),
         )
-        assertEquals(setOf("loader_code_units_are_public", "no_loader_member_is_named_load"), warnedRules("OrderLoader"))
+        assertEquals(
+            setOf(
+                "loader_code_units_are_public",
+                "no_loader_member_is_named_load",
+                "no_loader_is_package_private_and_top_level",
+                "loaders_are_interfaces_or_enums",
+            ),
+            warnedRules("OrderLoader"),
+        )
     }
 
-    /** javac removes a class in the branch of a constant condition, so its members get no warning and the outcome says why. */
-    fun testMembersOfAClassInRemovedCodeAreNotEvaluated() {
+    /** A joined condition shows the verdict of both sides, and gives one warning in both polarities (#159). */
+    fun testJoinedClassConditionsShowBothSidesAndOneWarning() {
+        val selector = listOf(
+            "  scope packages=com.example ✔ includes com.example.order",
+            "  that haveSimpleNameEndingWith(Loader) ✔ OrderLoader",
+        )
+        assertEquals(
+            listOf("ArchitectureRules.loaders_are_interfaces_or_enums") + selector + listOf(
+                "  should OR ✘",
+                "             beInterfaces ✘",
+                "             beEnums ✘",
+                "  → violated: warning with 1 violation(s)",
+            ),
+            ruleBlock("OrderLoader", "ArchitectureRules.loaders_are_interfaces_or_enums"),
+        )
+        assertEquals(
+            listOf("ArchitectureRules.no_loader_is_package_private_and_top_level") + selector + listOf(
+                "  Negative rule: a selected class must satisfy the negation of the condition, which follows",
+                "  should OR ✘",
+                "             notBePackagePrivate ✘",
+                "             notBeTopLevelClasses ✘",
+                "  → violated: warning with 1 violation(s)",
+            ),
+            ruleBlock("OrderLoader", "ArchitectureRules.no_loader_is_package_private_and_top_level"),
+        )
+    }
+
+    /**
+     * javac removes a class in the branch of a constant condition, so neither the class nor its members get a warning, and
+     * the outcome says why.
+     */
+    fun testAClassInRemovedCodeAndItsMembersAreNotEvaluated() {
         val rule = "loader_code_units_are_public"
         val classes = PsiTreeUtil.findChildrenOfType(psiClass("OrderReport"), PsiClass::class.java).associateBy { it.name }
         fun explanation(name: String) = EvaluationExplainer.explainClass(project, classes.getValue(name))
@@ -265,6 +303,12 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
         val reported = ExplanationOutcome.Reported(violations = 1, suppressed = false)
         assertEquals(mapOf("load()" to reported, "KeptLoader()" to reported), outcomes("KeptLoader"))
         assertEquals("the members of KeptLoader only", 2, highlightedRules("OrderReport").count { it.first == rule })
+
+        val classRule = "loaders_are_interfaces_or_enums"
+        fun classOutcome(name: String) = explanation(name).rules.single { it.id.name == classRule }.classRule?.outcome
+        assertEquals(ExplanationOutcome.RemovedCode, classOutcome("RemovedLoader"))
+        assertEquals(reported, classOutcome("KeptLoader"))
+        assertEquals("KeptLoader only", 1, highlightedRules("OrderReport").count { it.first == classRule })
     }
 
     /** The rules that the explanation reports on a class are the rules that the editor warns about in its own code. */
@@ -327,7 +371,7 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
                 "ArchitectureRules.order_classes_are_not_services",
                 "  scope packages=com.example ✔ includes com.example.order",
                 "  that resideInPackages(..order..) ✔ com.example.order",
-                "  noClasses(): a selected class must satisfy the negation of the condition, which follows",
+                "  Negative rule: a selected class must satisfy the negation of the condition, which follows",
                 "  should notBeAnnotatedWith(com.example.app.Service) ✘",
                 "  → violated: warning with 1 violation(s)",
             ),

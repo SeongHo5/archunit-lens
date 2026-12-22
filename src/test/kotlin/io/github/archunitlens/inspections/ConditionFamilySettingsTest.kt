@@ -8,8 +8,7 @@ import org.junit.Test
 /**
  * Pins the family verdict of class rule conditions for every combination of the rule family settings: a condition tree
  * is enabled only while the family of each of its leaves is on, whether the leaves are joined by `andShould()` or
- * `orShould()`. It is a unit table because no live rule reaches the `orShould()` branch until `orShould()` of class
- * conventions is evaluated (#159); `RuleFamilySettingsInspectionTest` covers the live `andShould()` case.
+ * `orShould()`. `RuleFamilySettingsInspectionTest` covers live rules of the annotation and class naming families.
  */
 class ConditionFamilySettingsTest {
     @Test
