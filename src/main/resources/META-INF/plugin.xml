@@ -11,15 +11,17 @@
 </ul>
 <p><b>Supported rule families</b> (Java rules):</p>
 <ul>
-<li>dependency and access rules: forbidden packages and classes, and rules that allow only some of them</li>
+<li>dependency and access rules: classes forbidden by package, name, annotation, or another supported property, and rules that allow only some classes</li>
 <li>class name rules: suffixes, simple names, and fully qualified names</li>
-<li>annotation rules: forbidden annotations, annotation exclusivity, and meta-annotations</li>
-<li>class conventions on package, type kind, visibility, modifiers, declaration position, and inheritance</li>
+<li>annotation rules: required and forbidden annotations, annotation exclusivity, and meta-annotations</li>
+<li>class conventions on package, type kind, visibility, modifiers, declaration position, and inheritance, for selected classes or one named class</li>
 <li>exact field, method, and constructor access bans</li>
-<li>field, method, and constructor declaration conventions</li>
+<li>field, method, and constructor conventions on visibility, modifiers, names, annotations, and return types</li>
+<li>ArchUnit's predefined rules against field injection, Joda-Time, and the old JDK date and time classes</li>
 <li>package scopes from <b>@AnalyzeClasses</b></li>
 </ul>
-<p><b>Limitations:</b> ArchUnit Lens evaluates only the part of the Java DSL that it can prove statically from source, and it never runs ArchUnit or project code. When a fact cannot be proven, no warning is shown. Rules and target code written in Kotlin are not analyzed. Java rules outside the supported forms are listed in the Rule Overview as unsupported and are not evaluated. Your ArchUnit tests remain the final authority and must still run in the build.</p>
+<p>Class and member rules can require or forbid a condition, and can combine several with and / or.</p>
+<p><b>Limitations:</b> ArchUnit Lens evaluates only the part of the Java DSL that it can prove statically from source, and it never runs ArchUnit or project code. When a fact cannot be proven, no warning is shown. Rules written in Kotlin are not read, and Kotlin classes get no warnings; Java code that uses Kotlin classes is checked. Dependency and access rules, including the exact access bans, are not evaluated with ArchUnit versions before 1.0.1. Java rules outside the supported forms are listed in the Rule Overview as unsupported and are not evaluated. Your ArchUnit tests remain the final authority and must still run in the build.</p>
 <p>Read more in the <a href="https://github.com/SeongHo5/archunit-lens">repository</a> and in the <a href="https://github.com/SeongHo5/archunit-lens/blob/main/docs/rule-support-matrix.md">rule support matrix</a>, which also lists the known differences from ArchUnit.</p>
 ]]></description>
     <resource-bundle>messages.ArchUnitLensBundle</resource-bundle>
