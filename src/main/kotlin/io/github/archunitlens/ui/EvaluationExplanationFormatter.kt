@@ -58,14 +58,21 @@ internal object EvaluationExplanationFormatter {
             out.text(ArchUnitLensBundle.message("explain.section.skipped", skipped.size))
             skipped.forEach { rule ->
                 out.text("${rule.id.label}  ${ARROW}${skippedReason(rule.applicability, explanation.packageName)}", INDENT)
+                renderPredefinedRule(out, rule, INDENT * 2)
             }
         }
         return out.render()
     }
 
+    /** The predefined rule of ArchUnit that the field is assigned; the steps of the rule then show what it stands for. */
+    private fun renderPredefinedRule(out: Lines, rule: RuleExplanation, indent: Int) {
+        rule.predefinedRule?.let { out.text(ArchUnitLensBundle.message("explain.predefinedRule", it), indent) }
+    }
+
     private fun renderEvaluated(out: Lines, rule: RuleExplanation) {
         out.blank()
         out.text(rule.id.label)
+        renderPredefinedRule(out, rule, INDENT)
         rule.classRule?.let { renderClassRule(out, it, (rule.applicability as RuleApplicability.Evaluated).rule as? ClassConventionRule) }
         val subject = rule.subject ?: return
         out.text(ArchUnitLensBundle.message("explain.subject", subjectName(subject)), INDENT)

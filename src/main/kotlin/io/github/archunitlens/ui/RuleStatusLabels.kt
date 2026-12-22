@@ -8,6 +8,7 @@ import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.ExecutionPath
 import io.github.archunitlens.rules.ExecutionVia
+import io.github.archunitlens.rules.PredefinedRuleGap
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedCallKind
@@ -128,9 +129,14 @@ internal fun UnsupportedReason.label(): String = when (this) {
     UnsupportedReason.UnsupportedOrAmbiguousRuleChain -> ArchUnitLensBundle.message("overview.unsupported.ambiguous")
     UnsupportedReason.LayerRuleNotEvaluated -> ArchUnitLensBundle.message("overview.unsupported.layerRuleNotEvaluated")
     is UnsupportedReason.UnsupportedDeclaration -> ArchUnitLensBundle.message(shape.labelKey())
-    is UnsupportedReason.PredefinedRule -> when (val version = unknownDefinitionIn) {
-        null -> ArchUnitLensBundle.message("overview.unsupported.predefinedRule")
-        else -> ArchUnitLensBundle.message("overview.unsupported.predefinedRule.unknownVersion", version.toString())
+    is UnsupportedReason.PredefinedRule -> {
+        val version = unknownDefinitionIn
+        val gap = gap
+        when {
+            version != null -> ArchUnitLensBundle.message("overview.unsupported.predefinedRule.unknownVersion", version.toString())
+            gap != null -> ArchUnitLensBundle.message("overview.unsupported.predefinedRule.gap", ArchUnitLensBundle.message(gap.descriptionKey()))
+            else -> ArchUnitLensBundle.message("overview.unsupported.predefinedRule")
+        }
     }
 }
 
@@ -138,6 +144,15 @@ internal fun UnsupportedReason.label(): String = when (this) {
 internal fun UnsupportedReason.hint(): String? = when (this) {
     is UnsupportedReason.UnsupportedDeclaration -> ArchUnitLensBundle.message(shape.hintKey())
     else -> null
+}
+
+private fun PredefinedRuleGap.descriptionKey(): String = when (this) {
+    PredefinedRuleGap.SUPERTYPE_OF_CALLED_CLASS -> "overview.predefinedRuleGap.supertypeOfCalledClass"
+    PredefinedRuleGap.SUPERTYPE_OF_CALLING_CLASS -> "overview.predefinedRuleGap.supertypeOfCallingClass"
+    PredefinedRuleGap.TYPE_OF_WRITTEN_FIELD -> "overview.predefinedRuleGap.typeOfWrittenField"
+    PredefinedRuleGap.ANNOTATION_OF_ACCESSED_MEMBER -> "overview.predefinedRuleGap.annotationOfAccessedMember"
+    PredefinedRuleGap.PACKAGE_OF_DEPENDENT_CLASS -> "overview.predefinedRuleGap.packageOfDependentClass"
+    PredefinedRuleGap.GENERATED_ASSERTION_ERROR -> "overview.predefinedRuleGap.generatedAssertionError"
 }
 
 private fun UnsupportedCallKind.labelKey(): String = when (this) {

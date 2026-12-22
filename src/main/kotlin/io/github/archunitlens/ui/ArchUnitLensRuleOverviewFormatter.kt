@@ -380,6 +380,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
         appendLine(ArchUnitLensBundle.message("overview.rule.index", index, item.shownName))
         appendLine(indented("overview.status", discovery.statusLabel()))
         discovery.statusHint()?.let { appendLine(indented("overview.hint", it)) }
+        descriptor.predefinedRule?.let { appendLine(indented("overview.predefinedRule", it)) }
         appendLine(indented("overview.subject", descriptor.subject.label()))
         if (discovery.hasSelectorAndCondition()) {
             appendLine(indented("overview.polarity", descriptor.polarity.label()))
@@ -451,6 +452,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
             // An unconfirmed rule shows no scope, so its scope is not searched either.
             descriptor.scope.label().takeUnless { discovery.executionPathUnconfirmed },
             descriptor.reason,
+            descriptor.predefinedRule,
             discovery.statusLabel(),
             discovery.unsupportedReasonLabel(),
             discovery.statusHint(),

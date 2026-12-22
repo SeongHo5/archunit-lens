@@ -27,7 +27,8 @@ internal data class PredefinedRuleReference(
 
 /**
  * The definition of one predefined rule in the ArchUnit releases [since] to [until], as [rule] evaluates it. [description]
- * and [reason] are the texts of its `as(...)` and `because(...)`, which make up the rule text ArchUnit reports.
+ * and [reason] make up the rule text ArchUnit reports: the text of `because(...)`, and the description before it, which
+ * the definition gives with `as(...)` or ArchUnit composes from the described condition.
  */
 internal class PredefinedRuleDefinition(
     val className: String,
@@ -38,7 +39,7 @@ internal class PredefinedRuleDefinition(
     val reason: String,
     private val rule: (ArchRuleSource) -> LiveArchRule,
 ) {
-    /** The trailing modifiers of the definition, in the order ArchUnit applies them. */
+    /** The [description] and the [reason] as the trailing modifiers that give them, in the order ArchUnit applies them. */
     val modifiers: List<RuleModifier>
         get() = listOf(RuleModifier.As(description), RuleModifier.Because(reason))
 
@@ -58,7 +59,8 @@ internal sealed interface PredefinedRuleLookup {
 
 /**
  * The predefined rules of ArchUnit (#169), such as `GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION`, that
- * ArchUnit Lens evaluates through the rule model, and the ArchUnit releases whose definition of each it knows.
+ * ArchUnit Lens evaluates through the rule model, the ArchUnit releases whose definition of each it knows, and what the
+ * rule model lacks for the others.
  *
  * A predefined rule is a `static final` field of a class of ArchUnit's `com.tngtech.archunit.library` package or its
  * subpackages, recognized by the qualified name of the class it resolves to, never by the written name. Its meaning is
@@ -67,8 +69,9 @@ internal sealed interface PredefinedRuleLookup {
  * compared with every release up to [VersionBehaviorTable.NEWEST_KNOWN_ARCHUNIT].
  *
  * A reference is evaluated only when the ArchUnit release it resolves into has the definition of the table, or when that
- * release is unknown. Any other predefined rule, and one whose release defines it otherwise or is not known to the table,
- * is listed as not evaluated.
+ * release is unknown. One whose release defines it otherwise or is not known to the table is listed as not evaluated, and
+ * so is a rule whose definition the rule model can express only in part: a rule is evaluated with the exact meaning of
+ * its definition or not at all.
  */
 internal object PredefinedRuleCatalog {
     private const val GENERAL_CODING_RULES = "$ARCHUNIT_LIBRARY_PACKAGE.GeneralCodingRules"
@@ -85,6 +88,15 @@ internal object PredefinedRuleCatalog {
         "javax.annotation.Resource",
         "jakarta.inject.Inject",
         "jakarta.annotation.Resource",
+    )
+
+    /** The classes of `GeneralCodingRules.OLD_DATE_AND_TIME_CLASSES_SHOULD_NOT_BE_USED`, in the order it joins them. */
+    private val OLD_DATE_AND_TIME_CLASSES = listOf(
+        "java.sql.Date",
+        "java.sql.Time",
+        "java.sql.Timestamp",
+        "java.util.Calendar",
+        "java.util.Date",
     )
 
     /** The table; every entry ends at [VersionBehaviorTable.NEWEST_KNOWN_ARCHUNIT], which a test checks. */
@@ -111,18 +123,87 @@ internal object PredefinedRuleCatalog {
                 analyzeScope = source.analyzeScope,
             )
         },
+        PredefinedRuleDefinition(
+            className = GENERAL_CODING_RULES,
+            fieldName = "NO_CLASSES_SHOULD_USE_JODATIME",
+            since = ArchUnitVersion(0, 10, 0),
+            until = ArchUnitVersion(1, 5, 1),
+            description = "no classes should use JodaTime",
+            reason = "modern Java projects use the [java.time] API instead",
+        ) { source ->
+            // noClasses().should(dependOnClassesThat(resideInAPackage("org.joda.time"))), which leaves out the subpackages.
+            source.noClassesDependOn(PredicateExpr.ResideInPackages(listOf("org.joda.time")))
+        },
+        PredefinedRuleDefinition(
+            className = GENERAL_CODING_RULES,
+            fieldName = "OLD_DATE_AND_TIME_CLASSES_SHOULD_NOT_BE_USED",
+            since = ArchUnitVersion(1, 4, 0),
+            until = ArchUnitVersion(1, 5, 1),
+            description = "java.time API should be used",
+            reason = "legacy date/time APIs have been replaced since Java 8 (JSR 310)",
+        ) { source ->
+            // noClasses().should().dependOnClassesThat().haveFullyQualifiedName(...) for each class, joined with orShould().
+            source.noClassesDependOn(
+                OLD_DATE_AND_TIME_CLASSES
+                    .map<String, PredicateExpr> { PredicateExpr.HaveFullyQualifiedName(it, expected = true) }
+                    .reduce(PredicateExpr::Or),
+            )
+        },
     )
 
     private val definitionsByConstant = definitions.associateBy { it.className to it.fieldName }
 
+    /**
+     * What the rule model lacks for the other predefined rules, by class and field name, in every ArchUnit release up to
+     * [VersionBehaviorTable.NEWEST_KNOWN_ARCHUNIT] that defines them. `GeneralCodingRules` also has a method that returns a
+     * predefined rule, `testClassesShouldResideInTheSamePackageAsImplementation()`; it is not a field, and its condition
+     * compares the classes of the whole import, so the parser lists it as an unsupported entry point.
+     */
+    val gaps: Map<Pair<String, String>, PredefinedRuleGap> = mapOf(
+        // callMethodWhere(target owner assignable to Throwable, named printStackTrace), next to System.out and System.err.
+        (GENERAL_CODING_RULES to "NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS") to PredefinedRuleGap.SUPERTYPE_OF_CALLED_CLASS,
+        // The constructors of Exception and RuntimeException are allowed in a class assignable to the same exception.
+        (GENERAL_CODING_RULES to "NO_CLASSES_SHOULD_THROW_GENERIC_EXCEPTIONS") to PredefinedRuleGap.SUPERTYPE_OF_CALLING_CLASS,
+        // setFieldWhere(raw type of the target resides in "java.util.logging..").
+        (GENERAL_CODING_RULES to "NO_CLASSES_SHOULD_USE_JAVA_UTIL_LOGGING") to PredefinedRuleGap.TYPE_OF_WRITTEN_FIELD,
+        // callConstructor(AssertionError.class), which is the call that javac writes for `assert condition;`.
+        (GENERAL_CODING_RULES to "ASSERTIONS_SHOULD_HAVE_DETAIL_MESSAGE") to PredefinedRuleGap.GENERATED_ASSERTION_ERROR,
+        // accessTargetWhere(target annotated with Deprecated), next to a dependency on an annotated class.
+        (GENERAL_CODING_RULES to "DEPRECATED_API_SHOULD_NOT_BE_USED") to PredefinedRuleGap.ANNOTATION_OF_ACCESSED_MEMBER,
+        // dependOnUpperPackages(): the package of the target encloses that of the class.
+        ("$ARCHUNIT_LIBRARY_PACKAGE.DependencyRules" to "NO_CLASSES_SHOULD_DEPEND_UPPER_PACKAGES") to PredefinedRuleGap.PACKAGE_OF_DEPENDENT_CLASS,
+    )
+
+    /** `noClasses().should(dependOnClassesThat(target))`. */
+    private fun ArchRuleSource.noClassesDependOn(target: PredicateExpr) = ClassConventionRule(
+        id = id,
+        predicate = PredicateExpr.All,
+        condition = ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, target),
+        sourcePointer = fieldPointer,
+        analyzeScope = analyzeScope,
+        polarity = RulePolarity.NEGATIVE,
+    )
+
     /** The definition of [reference] for its ArchUnit release, or the reason it is not evaluated. */
     fun lookup(reference: PredefinedRuleReference): PredefinedRuleLookup {
-        val definition = definitionsByConstant[reference.className to reference.fieldName]
-            ?: return PredefinedRuleLookup.NotEvaluated(UnsupportedReason.PredefinedRule(reference.constant))
+        val definition = definitionsByConstant[reference.className to reference.fieldName] ?: return notEvaluated(reference)
         if (!definition.appliesTo(reference.archUnit)) {
             return PredefinedRuleLookup.NotEvaluated(UnsupportedReason.PredefinedRule(reference.constant, reference.archUnit))
         }
         return PredefinedRuleLookup.Evaluated(definition)
+    }
+
+    /** Why a [reference] to a rule without a definition in the table is not evaluated; a later release may define it otherwise. */
+    private fun notEvaluated(reference: PredefinedRuleReference): PredefinedRuleLookup.NotEvaluated {
+        val gap = gaps[reference.className to reference.fieldName]
+        val unknownRelease = reference.archUnit?.takeUnless(VersionBehaviorTable::isKnownArchUnit)
+        return PredefinedRuleLookup.NotEvaluated(
+            if (gap != null && unknownRelease != null) {
+                UnsupportedReason.PredefinedRule(reference.constant, unknownDefinitionIn = unknownRelease)
+            } else {
+                UnsupportedReason.PredefinedRule(reference.constant, gap = gap)
+            },
+        )
     }
 
     /** Whether [initializer] refers to a predefined rule of ArchUnit; see [referenceOf]. */

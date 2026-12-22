@@ -10,6 +10,7 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.rules.addArchUnitPredefinedRuleDeclarations
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.rules.evaluator.codeOrigin
 import io.github.archunitlens.settings.ArchUnitLensSettings
@@ -177,6 +178,31 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
             ),
             ruleBlock("OrderManager", "ArchitectureRules.order_must_only_access_order_and_java"),
         )
+    }
+
+    /** A predefined rule of ArchUnit is named below the field that is assigned it, above the rule that it stands for. */
+    fun testPredefinedRuleShowsTheConstantAndTheRuleItStandsFor() {
+        myFixture.addArchUnitPredefinedRuleDeclarations()
+        add("src/test/java/com/example/rules/PredefinedRules.java", "PredefinedRules.java")
+        myFixture.addFileToProject("src/main/java/org/joda/time/DateTime.java", "package org.joda.time; public class DateTime {}")
+        targets["OrderCalendar"] = add("src/main/java/com/example/order/OrderCalendar.java", "OrderCalendar.java")
+
+        assertEquals(1, ownCodeWarnings("OrderCalendar", "no_jodatime"))
+        assertEquals(
+            listOf(
+                "PredefinedRules.no_jodatime",
+                "  predefined rule com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_JODATIME",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  that all ✔",
+                "  should dependOnClassesThat(resideInPackages(org.joda.time)) judged per dependency, not per class",
+                "  → warnings on dependencies in this class: 1 shown, 0 suppressed",
+            ),
+            ruleBlock("OrderCalendar", "PredefinedRules.no_jodatime"),
+        )
+        val skipped = skippedLines("OrderCalendar")
+        val upperPackages = skipped.indexOfFirst { it.startsWith("PredefinedRules.no_upper_packages") }
+        assertTrue(skipped.toString(), upperPackages >= 0)
+        assertEquals("predefined rule com.tngtech.archunit.library.DependencyRules.NO_CLASSES_SHOULD_DEPEND_UPPER_PACKAGES", skipped[upperPackages + 1])
     }
 
     fun testMemberRuleShowsEachMember() {

@@ -34,9 +34,10 @@ import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
 
 /**
- * `GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION` (#169) warns on a field annotated with one of the injection
- * annotations of ArchUnit's definition, never on constructor or setter injection, and only for an ArchUnit release whose
- * definition ArchUnit Lens knows.
+ * A predefined rule of ArchUnit that ArchUnit Lens evaluates (#169, #167) warns as the rule its definition stands for:
+ * `GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION` on a field annotated with one of the injection annotations
+ * of the definition, never on constructor or setter injection, and the rules on Joda-Time and on the legacy date and time
+ * classes on each dependency. It does so only for an ArchUnit release whose definition ArchUnit Lens knows.
  */
 class PredefinedRuleInspectionTest : BasePlatformTestCase() {
     override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
@@ -71,6 +72,45 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
         )
     }
 
+    /** The fields without a warning are the controls: a subpackage of Joda-Time, a subclass of a named class, and `java.time`. */
+    fun testDateRulesWarnOnEachDependencyAndNameTheClassThatForbidsIt() {
+        myFixture.addArchUnitPredefinedRuleDeclarations()
+        addFixture("PredefinedRules.java")
+        listOf("DateTime.java", "DateTimeFormatter.java").forEach(::addFixture)
+        val targets = addFixture("DateTargets.java")
+
+        assertEquals(
+            listOf("no_jodatime on jodaTime", "no_old_date_and_time on sqlDates", "no_old_date_and_time on utilDate"),
+            warnings(targets),
+        )
+        assertEquals(
+            listOf(
+                "Dependency on 'java.sql.Date' (field type), which is one of the forbidden classes 'haveFullyQualifiedName(java.sql.Date)'",
+                "Dependency on 'java.util.Date' (field type), which is one of the forbidden classes 'haveFullyQualifiedName(java.util.Date)'",
+                "Dependency on 'org.joda.time.DateTime' (field type), whose package matches 'org.joda.time'",
+            ),
+            myFixture.doHighlighting().archUnitLensWarningsByRule().map { (_, info) -> info.description.lines()[1] }.sorted(),
+        )
+    }
+
+    /** The modifiers of a constant change what the warning says, never where it is. */
+    fun testRuleModifiersOnAPredefinedRuleKeepItsWarnings() {
+        myFixture.addArchUnitPredefinedRuleDeclarations()
+        myFixture.addJavaFileAtPackagePath("GeneralCodingRules.java", fixtureText("ProjectGeneralCodingRules.java"))
+        addFixture("ModifiedPredefinedRules.java")
+        listOf("DateTime.java", "DateTimeFormatter.java").forEach(::addFixture)
+        val targets = addFixture("DateTargets.java")
+
+        assertEquals(
+            listOf("another_description on sqlDates", "another_description on utilDate", "another_reason on jodaTime", "every_modifier on sqlDates", "every_modifier on utilDate"),
+            warnings(targets),
+        )
+        val descriptions = myFixture.doHighlighting().archUnitLensWarningsByRule().map { it.second.description }
+        assertTrue(descriptions.toString(), descriptions.any { "modern Java projects use the [java.time] API instead, because the platform has a better API" in it })
+        assertTrue(descriptions.toString(), descriptions.any { "java.time replaces them" in it })
+        assertFalse(descriptions.toString(), descriptions.any { "dropped" in it })
+    }
+
     fun testFieldInjectionIsEvaluatedForArchUnitReleasesWithTheKnownDefinition() {
         addFixture("PredefinedRules.java")
         myFixture.addJavaFileAtPackagePath("GeneralCodingRules.java", fixtureText("ProjectGeneralCodingRules.java"))
@@ -103,14 +143,25 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
      * tells the cache that the constant now resolves into another JAR. Each swap attaches the next release before it
      * detaches the previous one, so no collection sees the reference unresolved in between.
      */
-    fun testCachedRuleFileFollowsTheArchUnitLibraryOfTheConstant() {
-        addFixture("FieldInjectionRules.java")
+    fun testCachedRuleFileFollowsTheArchUnitLibraryOfTheConstant() = assertFollowsTheArchUnitLibrary(
+        "FieldInjectionRules.java",
+        unresolved = UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.REFERENCE_INITIALIZER),
+    )
+
+    /** The same for a constant with a rule modifier, which without ArchUnit is a chain that begins with an unknown call. */
+    fun testCachedRuleFileFollowsTheArchUnitLibraryOfAModifiedConstant() = assertFollowsTheArchUnitLibrary(
+        "ModifiedFieldInjectionRules.java",
+        unresolved = UnsupportedReason.UnsupportedEntryPoint("because"),
+    )
+
+    private fun assertFollowsTheArchUnitLibrary(
+        fixture: String,
+        unresolved: UnsupportedReason,
+    ) {
+        addFixture(fixture)
         val notes = myFixture.addFileToProject("notes.txt", "notes")
         val service = project.service<ArchRuleProjectService>()
-        assertEquals(
-            SupportStatus.Unsupported(UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.REFERENCE_INITIALIZER)),
-            service.statusOf("no_field_injection"),
-        )
+        assertEquals(SupportStatus.Unsupported(unresolved), service.statusOf("no_field_injection"))
 
         val known = module.addJarLibrary(testRootDisposable, "ArchUnit 1.5.1", archUnitJarWithPredefinedRules("1.5.1"))
         assertEquals(1, service.recollect().parsedRuleCandidateFiles)
@@ -187,7 +238,8 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
             output.closeEntry()
             output.writeClass("com/tngtech/archunit/core/importer/ClassFileImporter") {}
             listOf(
-                "com/tngtech/archunit/library/GeneralCodingRules" to listOf("NO_CLASSES_SHOULD_USE_FIELD_INJECTION", "NO_CLASSES_SHOULD_USE_JODATIME"),
+                "com/tngtech/archunit/library/GeneralCodingRules" to
+                    listOf("NO_CLASSES_SHOULD_USE_FIELD_INJECTION", "NO_CLASSES_SHOULD_USE_JODATIME", "OLD_DATE_AND_TIME_CLASSES_SHOULD_NOT_BE_USED"),
                 "com/tngtech/archunit/library/DependencyRules" to listOf("NO_CLASSES_SHOULD_DEPEND_UPPER_PACKAGES"),
             ).forEach { (className, constants) ->
                 output.writeClass(className) { writer ->

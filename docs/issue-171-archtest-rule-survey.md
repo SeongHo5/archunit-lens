@@ -1,5 +1,7 @@
 # Issue #171: ArchUnit rule shapes in public repositories
 
+This report is a snapshot of the commit it names and is not updated. #167, the second step of its recommended order, is complete; the [rule support matrix](rule-support-matrix.md) lists what ArchUnit Lens evaluates now.
+
 ## Decision
 
 **ORDER THE RULE-COVERAGE WORK BY MEASURED REACH.** The survey classified 2,370 rules from 146 public Java repositories. ArchUnit Lens evaluates 37 of them today (1.6%). The recommended order is #177, #167, FEAT-14 (new issue), #165, #156, FEAT-22 (new issue, inline factories only), #159, #160, evaluation of `@ArchTest` fields that are not `static final` (new issue), #169. In the classifier model, these ten steps make 1,130 rules (47.7%) parseable. #166 and #168 come after them.

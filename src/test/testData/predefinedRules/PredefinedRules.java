@@ -18,6 +18,9 @@ import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_
     static final ArchRule no_jodatime = GeneralCodingRules.NO_CLASSES_SHOULD_USE_JODATIME;
 
     @ArchTest
+    static final ArchRule no_old_date_and_time = GeneralCodingRules.OLD_DATE_AND_TIME_CLASSES_SHOULD_NOT_BE_USED;
+
+    @ArchTest
     static final ArchRule no_upper_packages = DependencyRules.NO_CLASSES_SHOULD_DEPEND_UPPER_PACKAGES;
 
     // A class of the project with the simple name and the constant name of ArchUnit's: not a predefined rule.

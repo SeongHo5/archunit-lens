@@ -663,7 +663,7 @@ private class DependencyReporter(
     ) {
         /** The verdict that the package of the target decides, without its class, or `null`. */
         private val packageVerdicts = conditions.associateTo(IdentityHashMap()) { (rule, condition) ->
-            rule to ClassSubjectEvaluator.packageValue(condition.target, target.packageName)?.let { verdictOf(condition, it) }
+            rule to packageValue(condition.target)?.let { verdictOf(condition, it, ::packageValue) }
         }
         private val classVerdicts = IdentityHashMap<ClassConventionRule, TargetVerdict>()
 
@@ -679,16 +679,22 @@ private class DependencyReporter(
             rule: ClassConventionRule,
             condition: ConditionExpr.Dependency,
         ): TargetVerdict = packageVerdicts[rule] ?: classVerdicts.getOrPut(rule) {
-            classValue(rule, condition.target)?.let { verdictOf(condition, it) } ?: TargetVerdict.Undecided
+            val valueOf = { predicate: PredicateExpr -> packageValue(predicate) ?: classValue(rule, predicate) }
+            valueOf(condition.target)?.let { verdictOf(condition, it, valueOf) } ?: TargetVerdict.Undecided
         }
 
+        /** [valueOf] tells which part of the target predicate of [condition] selects the target, for the warning. */
         private fun verdictOf(
             condition: ConditionExpr.Dependency,
             selects: Boolean,
+            valueOf: (PredicateExpr) -> Boolean?,
         ): TargetVerdict = when (condition.mode) {
-            DependencyMode.ANY -> if (selects) TargetVerdict.Forbidden(condition.target.matchOf(target.packageName)) else TargetVerdict.Permitted
+            DependencyMode.ANY ->
+                if (selects) TargetVerdict.Forbidden(condition.target.selectingPart(valueOf).matchOf(target.packageName)) else TargetVerdict.Permitted
             DependencyMode.ONLY -> if (selects) TargetVerdict.Permitted else TargetVerdict.Forbidden(DependencyTargetMatch.NotAllowed(condition.target))
         }
+
+        private fun packageValue(predicate: PredicateExpr): Boolean? = ClassSubjectEvaluator.packageValue(predicate, target.packageName)
 
         private fun classValue(
             rule: ClassConventionRule,
@@ -714,6 +720,12 @@ private class DependencyReporter(
 /** The kind of the dependency condition of this rule, or `null` for a rule without one. */
 private val ClassConventionRule.dependencyKind: DependencyKind?
     get() = (condition as? ConditionExpr.Dependency)?.kind
+
+/** The first side of an `or` target that selects a class by itself, down to a leaf, or this predicate when it is none. */
+private fun PredicateExpr.selectingPart(valueOf: (PredicateExpr) -> Boolean?): PredicateExpr = when (this) {
+    is PredicateExpr.Or -> listOf(left, right).firstOrNull { valueOf(it) == true }?.selectingPart(valueOf) ?: this
+    else -> this
+}
 
 /** Why this target leaf forbids a class in [packageName] that it selects: the pattern that the package matches, or itself. */
 private fun PredicateExpr.matchOf(packageName: String): DependencyTargetMatch = (this as? PredicateExpr.ResideInPackages)
