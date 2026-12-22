@@ -51,7 +51,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.theClass;
             .should().haveSimpleNameEndingWith("Service");
     @ArchTest static final ArchRule single_class = theClass("com.example.svc.Order").should().haveSimpleNameEndingWith("Service");
     @ArchTest static final ArchRule single_class_by_literal = noClass(Util.class).should().beInterfaces();
-    @ArchTest static final ArchRule single_class_of_the_default_package = theClass("Order").should().beInterfaces();
+    @ArchTest static final ArchRule single_class_of_the_default_package = theClass(Order.class).should().beInterfaces();
     @ArchTest static final ArchRule convention_not_full_name = classes().that().doNotHaveFullyQualifiedName("com.example.svc.Order")
             .should().haveSimpleNameEndingWith("Service");
     @ArchTest static final ArchRule unsupported_package_selector = classes().that().resideInAPackage("..svc..")
