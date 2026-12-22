@@ -3,4 +3,3 @@
 
                 /** @noinspection ArchUnitLens */
                 public class LegacyManager {}
-            

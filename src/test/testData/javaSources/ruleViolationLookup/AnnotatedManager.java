@@ -3,4 +3,3 @@
 
                 @SuppressWarnings("ArchUnitLens")
                 public class AnnotatedManager {}
-            
