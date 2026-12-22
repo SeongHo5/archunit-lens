@@ -56,7 +56,8 @@ internal sealed interface ArchUnitViolation {
     /**
      * [targetName] names the class the source depends on, as for a [ForbiddenDependency]. The class that has the dependency
      * is in [originLayers] and the target in [targetLayers], either of which can be empty, and the dependency violates each
-     * of [constraints].
+     * of [constraints]. [switchMapClassOf] is the simple name of the top-level class for a dependency that only the class
+     * has that javac writes for the enum `switch` statements of it, because the rule ignores the one of the class around.
      */
     data class ForbiddenLayerDependency(
         override val rule: LiveArchRule,
@@ -65,6 +66,7 @@ internal sealed interface ArchUnitViolation {
         val originLayers: Set<String>,
         val targetLayers: Set<String>,
         val constraints: List<LayerConstraint>,
+        val switchMapClassOf: String? = null,
     ) : ArchUnitViolation
 
     /**
@@ -446,14 +448,17 @@ internal fun ArchUnitViolation.detailMessage(): String = when (this) {
                 ArchUnitLensBundle.message("inspection.problem.accessNotAllowed", category.label(), targetName, target.predicate.dslText())
         }
     }
-    is ArchUnitViolation.ForbiddenLayerDependency -> ArchUnitLensBundle.message(
-        "inspection.problem.layerDependency",
-        category.label(),
-        targetName,
-        layersText(originLayers),
-        layersText(targetLayers),
-        constraints.joinToString { "'${it.dslText()}'" },
-    )
+    is ArchUnitViolation.ForbiddenLayerDependency -> listOfNotNull(
+        ArchUnitLensBundle.message(
+            "inspection.problem.layerDependency",
+            category.label(),
+            targetName,
+            layersText(originLayers),
+            layersText(targetLayers),
+            constraints.joinToString { "'${it.dslText()}'" },
+        ),
+        switchMapClassOf?.let { ArchUnitLensBundle.message("inspection.problem.layerDependency.switchMapClass", it) },
+    ).joinToString(separator = "\n")
     is ArchUnitViolation.ClassConvention -> detail.message()
     is ArchUnitViolation.ForbiddenFieldAccess -> ArchUnitLensBundle.message("inspection.problem.fieldAccess", condition.dslTarget())
     is ArchUnitViolation.ForbiddenMethodCall -> ArchUnitLensBundle.message("inspection.problem.methodCall", condition.dslTarget())

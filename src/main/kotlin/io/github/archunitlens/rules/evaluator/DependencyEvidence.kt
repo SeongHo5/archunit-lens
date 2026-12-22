@@ -71,6 +71,11 @@ internal data class DependencyTarget(
  * each of them comes as evidence of its own. [target] is `null` when not even those are known. Neither can name the
  * class of a warning. An access rule, for which the owner is the only evidence, counts them, and so does a dependency
  * rule that allows only some classes ([isCountedBy]).
+ *
+ * [isInSwitchMapClass] is true for a call that is not in the class file of [origin] but in the synthetic class that javac
+ * writes for the enum `switch` statements of its top-level class: `Outer$` and a number. The call of [origin] on the same
+ * [anchor] is evidence of its own. A dependency condition does not count the one of the synthetic class; a layer rule does,
+ * because it may ignore a dependency of [origin] by name.
  */
 internal data class DependencyEvidence(
     val origin: PsiClass?,
@@ -81,12 +86,16 @@ internal data class DependencyEvidence(
     val isSelf: Boolean = false,
     val isGenerated: Boolean = false,
     val isOwnerProven: Boolean = true,
+    val isInSwitchMapClass: Boolean = false,
 )
 
 /** Whether [condition] counts this evidence, whatever class it points to. */
-internal fun DependencyEvidence.isCountedBy(condition: ConditionExpr.Dependency): Boolean = when (condition.kind) {
-    DependencyKind.DEPEND_ON -> !isSelf && !isGenerated && (isOwnerProven || condition.mode.countsUnprovenOwners)
-    DependencyKind.ACCESS -> isAccessTarget
+internal fun DependencyEvidence.isCountedBy(condition: ConditionExpr.Dependency): Boolean {
+    if (isInSwitchMapClass) return false
+    return when (condition.kind) {
+        DependencyKind.DEPEND_ON -> !isSelf && !isGenerated && (isOwnerProven || condition.mode.countsUnprovenOwners)
+        DependencyKind.ACCESS -> isAccessTarget
+    }
 }
 
 /**

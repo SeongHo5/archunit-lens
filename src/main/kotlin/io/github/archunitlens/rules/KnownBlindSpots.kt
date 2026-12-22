@@ -28,7 +28,10 @@ internal enum class BlindSpotLeaf {
     /** `onlyAccessClassesThat()` with such a target, as for [ONLY_DEPEND_ON_CLASSES_THAT]. */
     ONLY_ACCESS_CLASSES_THAT,
 
-    /** The selector and the condition of a class rule, which read the declaration of a [GeneratedClass]. */
+    /**
+     * The selector and the condition of a class rule, which read the declaration of a [GeneratedClass], and a constraint of a
+     * layer rule on what a layer accesses that forbids its superclass, `java.lang.Object`.
+     */
     CLASS_DECLARATION,
 
     /** The selector and the condition of a member rule, which read the declaration of a member that javac generates. */
@@ -36,6 +39,12 @@ internal enum class BlindSpotLeaf {
 
     /** `layer(...)` of a layer rule that lets no layer be empty, neither all of them nor each by `optionalLayer(...)`. */
     LAYER,
+
+    /**
+     * A constraint of a layer rule on who may access a layer, in a rule that does not import every package: ArchUnit finds
+     * the dependencies on the layer also among the classes that it only resolves.
+     */
+    LAYER_ACCESS,
 }
 
 /**
@@ -165,6 +174,8 @@ internal object KnownBlindSpots {
         generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT, GENERATED_CALL_PACKAGES),
         // Whether a layer has a class is a question about every imported class, which no inspected file answers.
         KnownBlindSpot("blindSpot.emptyLayer", BlindSpotLeaf.LAYER, emptyList(), issue = 168),
+        // Which classes ArchUnit resolves depends on every imported class, and on the archunit.properties of the project.
+        KnownBlindSpot("blindSpot.unimportedOrigin", BlindSpotLeaf.LAYER_ACCESS, emptyList(), issue = 168),
         KnownBlindSpot("blindSpot.generatedClass", BlindSpotLeaf.CLASS_DECLARATION, emptyList(), issue = 159),
         KnownBlindSpot("blindSpot.generatedConstructorClass", BlindSpotLeaf.CLASS_DECLARATION, emptyList(), issue = 325),
         generatedMember("blindSpot.enumValuesField", GeneratedMember.ENUM_VALUES_FIELD),
@@ -184,7 +195,8 @@ internal object KnownBlindSpots {
      * generated class when its selector and its declaration conditions do not rule it out; and for a member rule those of
      * the generated members that its subject, selector, and condition do not rule out, so a `fields()` rule lists no
      * method and a rule that a private member satisfies lists no private one. A layer rule has those of the dependencies
-     * that its constraints judge, and the empty layer.
+     * that its constraints judge, the generated class when it may not access `java.lang.Object`, and what no single file
+     * shows: an empty layer, and who accesses a layer from a package that the rule does not import.
      */
     fun of(rule: LiveArchRule): List<KnownBlindSpot> = when (rule) {
         is ClassConventionRule -> {
@@ -193,7 +205,7 @@ internal object KnownBlindSpots {
             TABLE.filter { spot -> if (spot.leaf == BlindSpotLeaf.CLASS_DECLARATION) generatedClass else leaves.any { spot.matches(it) } }
         }
         is MemberConventionRule -> TABLE.filter { spot -> spot.members.any { it.mayViolate(rule) } }
-        is LayerConventionRule -> TABLE.filter { it.concerns(rule.layerRule) }
+        is LayerConventionRule -> TABLE.filter { it.concerns(rule) }
     }.distinctBy { it.descriptionKey }
 
     private fun generatedMember(
@@ -228,11 +240,17 @@ internal object KnownBlindSpots {
         else -> false
     }
 
-    private fun KnownBlindSpot.concerns(rule: LayerRule): Boolean = when (leaf) {
-        BlindSpotLeaf.DEPEND_ON_CLASSES_THAT -> rule.constraints.isNotEmpty()
-        BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> packages.any { LayerRuleEvaluator.mayForbidTargetsIn(rule, it) }
-        BlindSpotLeaf.LAYER -> !rule.optionalLayers && rule.layers.any { !it.optional }
-        else -> false
+    private fun KnownBlindSpot.concerns(rule: LayerConventionRule): Boolean {
+        val layerRule = rule.layerRule
+        return when (leaf) {
+            BlindSpotLeaf.DEPEND_ON_CLASSES_THAT -> layerRule.constraints.isNotEmpty()
+            BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> packages.any { LayerRuleEvaluator.mayForbidTargetsIn(layerRule, it) }
+            BlindSpotLeaf.CLASS_DECLARATION -> LayerRuleEvaluator.mayForbidTargetsIn(layerRule, "java.lang")
+            BlindSpotLeaf.LAYER -> !layerRule.optionalLayers && layerRule.layers.any { !it.optional }
+            // Only a scope of all packages includes the root package.
+            BlindSpotLeaf.LAYER_ACCESS -> layerRule.constraints.any { it.restrictedEnd == DependencyEnd.ORIGIN } && !rule.analyzeScope.includes("")
+            else -> false
+        }
     }
 
     /** Whether this condition allows only some classes, and its packages do not allow every class of [packages]. */

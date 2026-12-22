@@ -1,8 +1,8 @@
 package io.github.archunitlens.inspections
 
-import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElement
+import com.intellij.psi.util.PsiUtil
 import io.github.archunitlens.rules.DependencyEnd
 import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.LayerConstraint
@@ -22,12 +22,16 @@ import io.github.archunitlens.rules.evaluator.LayerRuleEvaluator
 /**
  * Reports each dependency of the classes in [packageName] that violates a constraint of one of the layer [rules], through
  * [reporter]: one warning per element and rule that names every constraint the dependency violates. A second dependency of
- * the element, such as the one on the element class of an array type, adds only the constraints that are not named yet.
+ * the element, such as the one on the element class of an array type, adds only the constraints that are not named yet. The
+ * selector of an enum `switch` has two, of the class that holds the `switch` and of the one that javac writes for it, and the
+ * second one warns only when the rule ignores the first.
  *
  * ArchUnit finds a violation of a constraint on who may access a layer ([DependencyEnd.ORIGIN]) while it checks the classes
  * of the layer. Lens reports it on the dependency, in the file of the class that has it, and only when the rule imports the
- * target class together with this file ([imports]): an array type is never an imported class, a library class in the scope
- * of the rule may be one, which withholds the verdict, and any other class that is not imported is not checked.
+ * target class together with this file ([imports]): an array type is never an imported class, and a class in the scope of
+ * the rule that is neither proven to be imported nor proven not to be withholds the verdict. A class with a dependency on the
+ * layer that is itself not imported has no warning, although ArchUnit reports its declarations when an imported class refers
+ * to it: a known blind spot of the rule.
  *
  * The packages of the two classes decide everything else, so a dependency that every rule allows looks up no class, and the
  * names of the two are read only for a rule with ignored dependencies. A verdict that a name or a class leaves open, and an
@@ -76,7 +80,15 @@ internal class LayerDependencyReporter(
             if (constraints.isEmpty()) return
             reporter.report(
                 evidence.anchor,
-                ArchUnitViolation.ForbiddenLayerDependency(rule, targetName, evidence.category, origin.layers, verdict.target.layers, constraints),
+                ArchUnitViolation.ForbiddenLayerDependency(
+                    rule,
+                    targetName,
+                    evidence.category,
+                    origin.layers,
+                    verdict.target.layers,
+                    constraints,
+                    switchMapClassOf = evidence.origin?.takeIf { evidence.isInSwitchMapClass }?.let(PsiUtil::getTopLevelClass)?.name,
+                ),
             )
         }
 
@@ -92,7 +104,7 @@ internal class LayerDependencyReporter(
             }
             if (byPackage.constraints.isEmpty()) return Verdict.Permitted
             if (rule.layerRule.ignoredDependencies.isNotEmpty()) {
-                when (LayerRuleEvaluator.isIgnored(rule.layerRule, originName(evidence.origin), targetName(target))) {
+                when (LayerRuleEvaluator.isIgnored(rule.layerRule, originName(evidence), targetName(target))) {
                     true -> return Verdict.Permitted
                     null -> return Verdict.Undecided
                     false -> Unit
@@ -110,7 +122,8 @@ internal class LayerDependencyReporter(
 
         /**
          * Whether ArchUnit checks the rule on the class of [target], one of those that it imports together with this file, or
-         * `null` when that is not known: the class is not found, or it is a class of a library in the scope of the rule.
+         * `null` when that is not known: the class is not found, or it is one in the scope of the rule of which neither is
+         * proven, such as a class of a library, one that the build may put in a JAR, and one of another JVM language.
          */
         private fun isImported(
             target: DependencyTarget,
@@ -123,17 +136,23 @@ internal class LayerDependencyReporter(
         }
 
         private fun isClassImported(aClass: PsiClass): Boolean? {
-            if (imports(rule).includes(aClass)) return true
-            val file = aClass.containingFile?.virtualFile ?: return null
-            return if (ProjectFileIndex.getInstance(aClass.project).isInSourceContent(file)) false else null
+            val imports = imports(rule)
+            return when {
+                imports.includes(aClass) -> true
+                imports.excludes(aClass) -> false
+                else -> null
+            }
         }
     }
 
-    /** The binary name of the class that has a dependency, or for `null` that of the `package-info` class of the file. */
-    private fun originName(origin: PsiClass?): BinaryNameShape? = if (origin == null) {
-        BinaryNameShape(listOf("$packageName.package-info"))
-    } else {
-        ClassDeclarationFacts.binaryNameShape(origin)
+    /**
+     * The binary name of the class that has the dependency of [evidence]: its origin, the synthetic class of the top-level
+     * class around it, or without an origin the `package-info` class of the file.
+     */
+    private fun originName(evidence: DependencyEvidence): BinaryNameShape? {
+        val origin = evidence.origin ?: return BinaryNameShape(listOf("$packageName.package-info"))
+        if (!evidence.isInSwitchMapClass) return ClassDeclarationFacts.binaryNameShape(origin)
+        return PsiUtil.getTopLevelClass(origin)?.let(ClassDeclarationFacts::binaryNameShape)?.followedBy("$")?.followedByNumber()
     }
 
     private fun targetName(target: DependencyTarget): BinaryNameShape? = when {

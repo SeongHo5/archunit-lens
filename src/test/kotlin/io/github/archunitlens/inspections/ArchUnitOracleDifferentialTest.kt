@@ -202,8 +202,8 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         val failures = mutableListOf<String>()
         val reported = mutableSetOf<Boolean>()
         layerScenarios().forEach { scenario ->
-            val packages = scenario.classNames.map { it.substringBeforeLast('.', "") }.toSet()
             layerRulesOf(scenario).forEach { (name, rule) ->
+                val packages = scenario.classNames.map { it.substringBeforeLast('.', "") }.filter(rule.analyzeScope::includes).toSet()
                 val layers = rule.layerRule.layers
                 val filled = packages.flatMapTo(mutableSetOf()) { LayerRuleEvaluator.placeOf(rule.layerRule, it).layers }
                 val lens = if (rule.layerRule.optionalLayers) emptySet() else layers.filter { !it.optional && it.name !in filled }.mapTo(mutableSetOf()) { it.name }
@@ -262,6 +262,30 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
         val memberBlindSpots = KnownBlindSpots.TABLE.filter { it.members.isNotEmpty() }.mapTo(mutableSetOf()) { it.descriptionKey }
         assertEquals("The oracle confirms every member blind spot", memberBlindSpots, described)
+    }
+
+    /**
+     * Each class of a layer rule that ArchUnit reports and Lens does not (#168) belongs to a blind spot that the Rule Overview
+     * lists for the rule, unless a number that javac assigns decides it (#165) and Lens withholds the verdict.
+     */
+    fun testEveryKnownMissOfALayerRuleIsABlindSpotOfTheRule() {
+        val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
+        val described = mutableSetOf<String>()
+        val failures = mutableListOf<String>()
+        knownDifferences().filter { it.difference.scenario.startsWith("layerRule/") && !it.reason.startsWith("#165: ") }.groupBy { it.difference.scenario }.forEach { (id, entries) ->
+            val rules = layerRulesOf(scenarios.getValue(id))
+            entries.forEach { entry ->
+                val expected = checkNotNull(LAYER_BLIND_SPOTS_BY_REASON.firstOrNull { (text, _) -> text in entry.reason }) {
+                    "No blind spot is known for the reason of ${entry.difference.toEntry()}"
+                }.second
+                described += expected
+                val listed = KnownBlindSpots.of(rules.getValue(entry.difference.rule)).map { it.descriptionKey }
+                if (expected !in listed) failures += "${entry.difference.toEntry()}: expected $expected, listed $listed"
+            }
+        }
+
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        assertEquals("The oracle confirms each of them", LAYER_BLIND_SPOTS_BY_REASON.mapTo(mutableSetOf()) { it.second }, described)
     }
 
     /** Positive control: without its entry on the list, a known difference must fail its scenario. */
@@ -394,15 +418,20 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
                 harnessProblems += "${target.name}: warning of a rule outside the scenario: $description"
                 return@forEach
             }
-            file.blamedClassNames(info.startOffset).forEach { className ->
+            // The warning on the selector of an enum switch says so when only the generated class has the violation.
+            val onlySwitchMapClass = SWITCH_MAP_CLASS_LINE in description
+            (if (onlySwitchMapClass) emptyList() else file.blamedClassNames(info.startOffset)).forEach { className ->
                 // A type parameter is a class for PSI only, so it never has a compiled counterpart.
                 if (className !in scenario.classNames && TYPE_PARAMETER_MARKER !in className) {
                     harnessProblems += "${target.name}: warning of ${rules.joinToString()} in $className, which javac did not compile to a class"
                 }
                 rules.forEach { rule -> violations += RuleClass(rule, className) }
             }
-            file.switchMapClass(info.startOffset, info.endOffset, scenario)?.let { switchMap ->
-                rules.forEach { rule -> violations += RuleClass(rule, switchMap) }
+            val switchMapClass = file.switchMapClass(info.startOffset, info.endOffset, scenario)
+            if (switchMapClass != null) {
+                rules.forEach { rule -> violations += RuleClass(rule, switchMapClass) }
+            } else if (onlySwitchMapClass) {
+                harnessProblems += "${target.name}: warning about a switch map class that javac did not write: $description"
             }
         }
         return violations
@@ -532,8 +561,20 @@ private const val TYPE_PARAMETER_MARKER = "<"
 private const val JAVAC_MATRIX_TABLE = JavacMatrix.VERSION_TABLE_FILE
 private val NEWEST_JAVAC = JavacMatrix.VERSIONS.max()
 
+/** The start of the line that a warning has when only the class that javac writes for an enum `switch` violates the rule. */
+private const val SWITCH_MAP_CLASS_LINE = "The class that javac generates for this switch, "
+
 /** The scenarios in which every layer rule must have a violating and a passing class. */
 private val LAYER_RULE_CONTROLS = setOf("layerRule/scopes", "layerRule/settings")
+
+/** The text that the reason of a known difference of a layer rule has for each blind spot; the first match counts. */
+private val LAYER_BLIND_SPOTS_BY_REASON = listOf(
+    "the test does not import the class" to "blindSpot.unimportedOrigin",
+    "synthetic class" to "blindSpot.generatedClass",
+    "boxes the value" to "blindSpot.generatedJdkCalls",
+    "of an assert statement" to "blindSpot.generatedJdkCalls",
+    "javac writes java.lang." to "blindSpot.implicitJdkTypes",
+)
 
 /** The text that the reason of a known difference of a member rule has for each blind spot; the first match counts. */
 private val BLIND_SPOTS_BY_REASON = listOf(

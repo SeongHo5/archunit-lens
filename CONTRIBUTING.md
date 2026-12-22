@@ -108,6 +108,8 @@ To add a scenario, create a directory `scenarios/<family>/<scenario>/` that hold
 - `ArchitectureRules.java` with the `@ArchTest static final ArchRule` fields. Use only rule forms that ArchUnit accepts and that ArchUnit Lens reports as supported.
 - The Java sources the rules are evaluated on. Every file is placed by its `package` declaration, so the directory can stay flat. Use `com.example` packages.
 
+Both sides evaluate the rules on every class of the scenario, unless the `@AnalyzeClasses` annotation of a rule class names packages: then the oracle imports these packages as ArchUnit does, with the other classes of the scenario on the class path, and still writes a verdict for every class (`layerRule/restrictedScope`).
+
 No test code changes are needed. Run the comparison alone with `./gradlew test --tests '*ArchUnitOracle*'`.
 
 When the two disagree, the test prints the line to add to `src/test/testData/archunitOracle/known-differences.txt`. List a difference there with a one-line reason and its tracking issue instead of bending a verdict to make the scenario pass. A listed difference that no longer occurs fails the test too, so remove the entry in the change that fixes the verdict.

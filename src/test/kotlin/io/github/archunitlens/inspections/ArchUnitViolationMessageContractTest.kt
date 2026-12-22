@@ -171,11 +171,21 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             origin: Set<String> = setOf("Web"),
             target: Set<String> = setOf("Service"),
             violated: List<LayerConstraint> = constraints.first(),
-        ) = ArchUnitViolation.ForbiddenLayerDependency(rule, "com.example.Target", category, origin, target, violated)
+            switchMapClassOf: String? = null,
+        ) = ArchUnitViolation.ForbiddenLayerDependency(rule, "com.example.Target", category, origin, target, violated, switchMapClassOf)
 
         assertDistinctResolvedMessages(DependencyCategory.entries.map { it to violation(category = it) })
         assertDistinctResolvedMessages(layers.flatMap { origin -> layers.map { target -> (origin to target) to violation(origin = origin, target = target) } })
         assertDistinctResolvedMessages((constraints + listOf(constraints.flatten())).map { it to violation(violated = it) })
+
+        // The line about the class that javac writes for an enum switch follows the line about the dependency.
+        val ofOuterClass = violation().renderedMessage().lines()
+        val ofSwitchMapClass = listOf("Outer", "Other").map { violation(switchMapClassOf = it).renderedMessage().lines() }
+        ofSwitchMapClass.forEach {
+            assertEquals(ofOuterClass, it.dropLast(1))
+            assertNoUnresolvedKey("switchMapClass", it.last())
+        }
+        assertEquals(ofSwitchMapClass.size, ofSwitchMapClass.map { it.last() }.distinct().size)
     }
 
     fun testEveryArchUnitViolationTypeResolvesItsMessage() {

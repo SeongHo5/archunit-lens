@@ -600,6 +600,11 @@ internal class FileRules(
                 return paths.any { it.importsFile(context, classpaths) }
             }
 
+            override fun excludes(aClass: PsiClass): Boolean {
+                val context = contextOf(aClass) ?: return false
+                return paths.all { it.leavesOutFile(context, classpaths) }
+            }
+
             override fun includesAlone(
                 aClass: PsiClass,
                 namesakes: Collection<PsiClass>,

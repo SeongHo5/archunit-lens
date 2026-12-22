@@ -3,8 +3,14 @@ package io.github.archunitlens.inspections
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
+import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiElementFinder
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.PsiModifier
+import com.intellij.psi.PsiPackage
+import com.intellij.psi.impl.light.LightPsiClassBuilder
+import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -170,6 +176,43 @@ class LayerRuleInspectionTest : BasePlatformTestCase() {
     }
 
     /**
+     * The class that javac writes for an enum `switch`, `Dispatcher$1`, depends on the enum as well, and an ignored dependency
+     * of the class that holds the `switch` does not name it: the warning says so. An ignored `Dispatcher$1` may be that class,
+     * which withholds the verdict. The class belongs to the top-level class, also for a `switch` in a nested one.
+     */
+    fun testIgnoredDependencyOfAClassWithAnEnumSwitchLeavesItsGeneratedClass() {
+        addSource("data", "State", "public enum State { OPEN, DONE }")
+        fun ignoring(vararg origins: String) = layered(
+            ".whereLayer(\"Web\").mayNotAccessAnyLayer()" +
+                origins.joinToString("") { ".ignoreDependency(\"com.example.web.$it\", \"com.example.data.State\")" },
+        )
+        addRules(
+            ignoring(),
+            ignoring("Dispatcher"),
+            ignoring("Dispatcher", "Dispatcher\$1"),
+            ignoring("Dispatcher\$Nested"),
+            ignoring("Dispatcher", "Dispatcher\$Nested", "Dispatcher\$Nested\$1"),
+        )
+        val switch = "(com.example.data.State %1\$s) { switch (%1\$s) { case OPEN: return 1; default: return 0; } }"
+        configure("web", "interface Dispatcher { static int read${switch.format("outer")} interface Nested { static int read${switch.format("inner")} } }")
+
+        val warnings = warningsByRule()
+        assertEquals(listOf("State", "State", "inner", "outer"), warnings.filter { it.first == "rule0" }.map { it.second }.sorted())
+        assertEquals(listOf("State", "inner", "outer"), warnings.filter { it.first == "rule1" }.map { it.second }.sorted())
+        assertEquals(listOf("State", "inner"), warnings.filter { it.first == "rule2" }.map { it.second }.sorted())
+        assertEquals(listOf("State", "inner", "outer"), warnings.filter { it.first == "rule3" }.map { it.second }.sorted())
+        assertEquals(listOf("inner", "outer"), warnings.filter { it.first == "rule4" }.map { it.second }.sorted())
+        assertEquals(setOf("rule2" to "outer"), withheld(myFixture.file))
+
+        val generatedClassLine = ArchUnitLensBundle.message("inspection.problem.layerDependency.switchMapClass", "Dispatcher")
+        fun rulesWarningForTheGeneratedClass(selector: String) = myFixture.doHighlighting().archUnitLensWarningsByRule()
+            .filter { (_, info) -> info.text == selector && generatedClassLine in info.description.lines() }
+            .mapTo(sortedSetOf()) { (rule, _) -> rule }
+        assertEquals(setOf("rule1", "rule4"), rulesWarningForTheGeneratedClass("outer"))
+        assertEquals(setOf("rule3", "rule4"), rulesWarningForTheGeneratedClass("inner"))
+    }
+
+    /**
      * ArchUnit checks who accesses a layer on the imported classes of the layer only. A target outside the scope of the test
      * class is not imported, and a library class in the scope may be, which withholds the verdict. A constraint on what the
      * layer of this class accesses does not need the target to be imported.
@@ -188,6 +231,41 @@ class LayerRuleInspectionTest : BasePlatformTestCase() {
 
         assertEquals(listOf("access0" to "Shop", "rule0" to "Shop"), warningsByRule().sortedBy { it.first })
         assertEquals(setOf("rule0" to "String"), withheld(myFixture.file).mapTo(HashSet()) { (rule, text) -> rule to text.removeSuffix("[]") })
+    }
+
+    /**
+     * A class of another JVM language has a file that tells nothing about the class file that ArchUnit imports, so whether a
+     * rule checks who accesses it is withheld. Its package decides a constraint on what this class accesses.
+     */
+    fun testAConstraintOnWhoAccessesALayerIsWithheldForATargetOfAnotherJvmLanguage() {
+        val declaringFile = myFixture.addFileToProject("com/example/service/kt/Foreign.kt", "package com.example.service.kt")
+        val foreign = object : LightPsiClassBuilder(declaringFile, "Foreign") {
+            override fun getQualifiedName(): String = "com.example.service.kt.Foreign"
+
+            override fun getContainingFile(): PsiFile = declaringFile
+        }
+        foreign.modifierList.addModifier(PsiModifier.PUBLIC)
+        PsiElementFinder.EP.getPoint(project).registerExtension(
+            object : PsiElementFinder() {
+                override fun findClass(qualifiedName: String, scope: GlobalSearchScope): PsiClass? = foreign.takeIf { qualifiedName == it.qualifiedName }
+
+                override fun findClasses(qualifiedName: String, scope: GlobalSearchScope): Array<PsiClass> = listOfNotNull(findClass(qualifiedName, scope)).toTypedArray()
+
+                override fun getClasses(
+                    psiPackage: PsiPackage,
+                    scope: GlobalSearchScope,
+                ): Array<PsiClass> = if (psiPackage.qualifiedName == "com.example.service.kt") arrayOf(foreign) else PsiClass.EMPTY_ARRAY
+            },
+            testRootDisposable,
+        )
+        addRules(
+            layered(".whereLayer(\"Service\").mayNotBeAccessedByAnyLayer()"),
+            layered(".whereLayer(\"Web\").mayNotAccessAnyLayer()"),
+        )
+        configure("web", "interface Controller { com.example.service.kt.Foreign foreign(); com.example.service.Shop shop(); }")
+
+        assertEquals(listOf("rule1" to "Foreign", "rule0" to "Shop", "rule1" to "Shop"), warningsByRule())
+        assertEquals(setOf("rule0" to "Foreign"), withheld(myFixture.file))
     }
 
     /** A dependency whose class is not found, or whose owner is not proven, is withheld, also next to a certain one. */
@@ -338,16 +416,16 @@ class LayerRuleInspectionTest : BasePlatformTestCase() {
         .filter { rule in violatedRuleNames(it.description).orEmpty() }
         .minBy { it.startOffset }
         .description.lines()
+}
 
-    /** The withheld verdicts of [file], as the rule and the last name of the text of the element. */
-    private fun withheld(file: PsiFile): Set<Pair<String, String>> {
-        val withheld = WithheldVerdictCollector()
-        val holder = ProblemsHolder(InspectionManager.getInstance(project), file, true)
-        val visitor = ArchUnitLensInspection().buildVisitor(holder, ClassHierarchySession(), withheld = withheld)
-        PsiTreeUtil.processElements(file) { element ->
-            element.accept(visitor)
-            true
-        }
-        return withheld.found.mapTo(HashSet()) { it.ruleId.name to it.range.substring(file.text).substringAfterLast('.') }
+/** The withheld verdicts of [file], as the rule and the last name of the text of the element. */
+internal fun withheld(file: PsiFile): Set<Pair<String, String>> {
+    val withheld = WithheldVerdictCollector()
+    val holder = ProblemsHolder(InspectionManager.getInstance(file.project), file, true)
+    val visitor = ArchUnitLensInspection().buildVisitor(holder, ClassHierarchySession(), withheld = withheld)
+    PsiTreeUtil.processElements(file) { element ->
+        element.accept(visitor)
+        true
     }
+    return withheld.found.mapTo(HashSet()) { it.ruleId.name to it.range.substring(file.text).substringAfterLast('.') }
 }

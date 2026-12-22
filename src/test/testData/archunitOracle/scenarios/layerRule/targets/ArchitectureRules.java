@@ -85,4 +85,30 @@ import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
             .layer("Internal").definedBy("..internal..")
             .whereLayer("App").mayNotAccessAnyLayer()
             .ignoreDependency("com.example.app.package-info", "com.example.internal.Marker");
+
+    @ArchTest
+    static final ArchRule ignored_switch = layeredArchitecture()
+            .consideringOnlyDependenciesInLayers()
+            .layer("App").definedBy("..app..")
+            .layer("Internal").definedBy("..internal..")
+            .whereLayer("App").mayNotAccessAnyLayer()
+            .ignoreDependency("com.example.app.SwitchesOnStatus", "com.example.internal.Status");
+
+    @ArchTest
+    static final ArchRule ignored_switch_with_its_generated_class = layeredArchitecture()
+            .consideringOnlyDependenciesInLayers()
+            .layer("App").definedBy("..app..")
+            .layer("Internal").definedBy("..internal..")
+            .whereLayer("App").mayNotAccessAnyLayer()
+            .ignoreDependency("com.example.app.SwitchesOnStatus", "com.example.internal.Status")
+            .ignoreDependency("com.example.app.SwitchesOnStatus$1", "com.example.internal.Status");
+
+    @ArchTest
+    static final ArchRule ignored_switch_with_another_number = layeredArchitecture()
+            .consideringOnlyDependenciesInLayers()
+            .layer("App").definedBy("..app..")
+            .layer("Internal").definedBy("..internal..")
+            .whereLayer("App").mayNotAccessAnyLayer()
+            .ignoreDependency("com.example.app.SwitchesOnStatus", "com.example.internal.Status")
+            .ignoreDependency("com.example.app.SwitchesOnStatus$2", "com.example.internal.Status");
 }
