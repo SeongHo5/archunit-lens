@@ -26,7 +26,7 @@ class the scenarios check.
 `ide-scenarios.ijperf` runs them in this order:
 
 1. Suffix rename. `SuffixRenameScenario.prepare` opens `service/Billing.java`, waits up to 180 s for the warning
-   `Class name must end with Service`, and puts the caret on it. The script then runs `%altEnter Rename class to end
+   `Class name does not end with 'Service'`, and puts the caret on it. The script then runs `%altEnter Rename class to end
    with|true`, the command of the bundled performance testing plugin that invokes an intention the way the Alt+Enter
    popup does (`ShowIntentionActionsHandler.chooseActionAndInvoke`), so the platform starts the quick fix in a write
    action exactly when the fix asks for one. `SuffixRenameScenario.verify` waits until `service/Billing.java` is gone
@@ -37,7 +37,7 @@ class the scenarios check.
    waits for a daemon pass without a warning, selects the rule `handlers_should_end_with_handler` in the Rule Overview,
    and changes its `haveSimpleNameEndingWith("Handler")` to `"Command"` in the document of the rule file, in a write
    command as a user edit. Without any refresh by the scenario, the details of the still selected rule must show
-   `Command` and a daemon pass must put the warning `Class name must end with Command` on `OrderHandler`.
+   `Command` and a daemon pass must put the warning `Class name does not end with 'Command'` on `OrderHandler`.
 
 3. Plugin unload, after the scenarios above used the plugin and with the Rule Overview still shown.
    `PluginUnloadScenario.unload` first checks its class loader path matcher against six embedded reports (see
@@ -75,6 +75,10 @@ the plugin's class loader as that parent, the unload check failed in run
 [49193132559](https://github.com/SeongHo5/archunit-lens/actions/runs/49193132559): an editor that a scenario opened kept
 the scenario's class loader in its access control context, and with it the class loader of the plugin. The
 `ArchUnitLens` inspection, the Rule Overview, and the quick fix text are found by their identifiers and English texts.
+`IdeScenarioExpectationTest`, part of `./gradlew test`, highlights the files of `scenario-java-project` in a light
+fixture and fails when a warning text that the scenario classes wait for, or the intention name of the script's
+`%altEnter`, is not one that the plugin shows there. It reads both from the scenario classes and the script, so a
+changed warning text fails the pull request instead of the scheduled run (#389).
 
 ## Error check
 

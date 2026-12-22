@@ -57,8 +57,10 @@ class VersionDependentVerdictInspectionTest : BasePlatformTestCase() {
     fun testInterfaceOwnsObjectMethodWithJdk21() {
         val receiver = addOwnerFixture()
 
-        assertEquals(listOf("no_Runnable_run", "no_Runnable_toString"), warnedRules(receiver))
-        assertEquals(VerdictBaseline(archUnit = null, javac = listOf(21)), ownerRulesBaseline())
+        module.withSdk(registerTestJdk(testRootDisposable, "JDK 21 (test)", "java version \"21.0.2\"")) {
+            assertEquals(listOf("no_Runnable_run", "no_Runnable_toString"), warnedRules(receiver))
+            assertEquals(VerdictBaseline(archUnit = null, javac = listOf(21)), ownerRulesBaseline())
+        }
     }
 
     fun testObjectOwnsObjectMethodWithJdk17() {
@@ -114,6 +116,10 @@ class VersionDependentVerdictInspectionTest : BasePlatformTestCase() {
         }
     }
 
+    /**
+     * The module goes back to the JDK of the test run, whose version string no test sets: the JetBrains Runtime of the
+     * IDE under test, 21 in IntelliJ IDEA 2025.3 and 25 from 2026.1 on. Both give the same owner.
+     */
     fun testModuleSdkChangeRefreshesTheOwnerOfObjectMethod() {
         val receiver = addOwnerFixture()
         val jdk17 = registerTestJdk(testRootDisposable, "JDK 17 (test)", "java version \"17.0.2\"")
@@ -121,7 +127,7 @@ class VersionDependentVerdictInspectionTest : BasePlatformTestCase() {
         module.withSdk(jdk17) { assertEquals(listOf("no_Object_toString", "no_Runnable_run"), warnedRules(receiver)) }
 
         assertEquals(listOf("no_Runnable_run", "no_Runnable_toString"), warnedRules(receiver))
-        assertEquals(listOf(21), ownerRulesBaseline().javac)
+        assertEquals(listOf(Runtime.version().feature()), ownerRulesBaseline().javac)
     }
 
     fun testCatchClauseIsADependencyWithArchUnit150AndLater() {

@@ -8,7 +8,7 @@ import com.intellij.openapi.util.Disposer
 private const val VIOLATING_FILE = "src/main/java/com/example/service/Billing.java"
 private const val RENAMED_FILE = "src/main/java/com/example/service/BillingService.java"
 private const val USAGE_FILE = "src/main/java/com/example/app/App.java"
-private const val MISSING_SUFFIX_WARNING = "Class name must end with Service"
+private const val MISSING_SUFFIX_WARNING = "Class name does not end with 'Service'"
 
 /** Startup includes the module setup of the opened directory and the first indexing. */
 private const val FIRST_WARNING_TIMEOUT_SECONDS = 180L
