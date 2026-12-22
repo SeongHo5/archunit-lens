@@ -42,7 +42,7 @@ static final ArchRule mapperAnnotationMustBeExclusive =
         .because("Mapper annotations must be exclusive.");
 ```
 
-## 0.5.0 support scope
+## 0.6.0 support scope
 
 ArchUnit Lens supports only statically provable Java rule-field patterns. Unsupported or ambiguous DSL chains are retained as Rule Overview metadata when possible and never produce live warnings. The canonical support reference is [`docs/rule-support-matrix.md`](docs/rule-support-matrix.md). Verdicts that are known to differ from ArchUnit are listed in [Known differences from ArchUnit](docs/rule-support-matrix.md#known-differences-from-archunit). How a rule is evaluated, and what a warning or its absence means, is explained in [How ArchUnit Lens evaluates rules](docs/evaluation-model.md).
 
@@ -196,7 +196,7 @@ Use **Settings | Tools | ArchUnit Lens** for per-rule-family enable/disable, ove
 
 ## Compatibility and local development
 
-- Plugin version: `0.5.0`
+- Plugin version: `0.6.0`
 - Supported IDEs: IntelliJ IDEA 2025.3 (build 253) and later. The [compatibility policy](docs/compatibility-policy.md) defines the supported range and when support for a version ends.
 - Gradle toolchain and GitHub Actions CI: use JDK 21.
 - ArchUnit reference sources are pinned by the `archunit` version in `gradle/libs.versions.toml` and unpacked only for local DSL analysis; ArchUnit is not on the plugin compile/runtime classpath.
