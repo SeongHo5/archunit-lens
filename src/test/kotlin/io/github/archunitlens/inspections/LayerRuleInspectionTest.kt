@@ -71,6 +71,25 @@ class LayerRuleInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("rule0" to "sell", "rule0" to "open"), warningsByRule())
     }
 
+    /** The example rule of issue #168: a service may access the persistence layer and not the controllers. */
+    fun testTheServiceOfTheUsualArchitectureMayNotAccessAController() {
+        addSource("controller", "ShopController", "public class ShopController { public static void show() {} }")
+        addSource("persistence", "Orders", "public class Orders { public static void save() {} }")
+        addRules(
+            "layeredArchitecture().consideringAllDependencies()" +
+                ".layer(\"Controller\").definedBy(\"..controller..\")" +
+                ".layer(\"Service\").definedBy(\"..service..\")" +
+                ".layer(\"Persistence\").definedBy(\"..persistence..\")" +
+                ".whereLayer(\"Controller\").mayNotBeAccessedByAnyLayer()" +
+                ".whereLayer(\"Persistence\").mayOnlyBeAccessedByLayers(\"Service\")",
+        )
+
+        configure("service", "class Checkout { void run() { com.example.persistence.Orders.save(); com.example.controller.ShopController.show(); } }")
+        assertEquals(listOf("rule0" to "show"), warningsByRule())
+        configure("controller", "class OrderController { void run() { ShopController.show(); com.example.persistence.Orders.save(); } }")
+        assertEquals(listOf("rule0" to "save"), warningsByRule())
+    }
+
     /** A constraint on what a layer accesses, with the same positions. */
     fun testDependencyOfALayerThatMayNotAccessTheTargetWarns() {
         addRules(layered(".whereLayer(\"Data\").mayNotAccessAnyLayer().whereLayer(\"Web\").mayOnlyAccessLayers(\"Service\")"))
@@ -519,8 +538,7 @@ class LayerRuleInspectionTest : BasePlatformTestCase() {
     /** The class that javac writes for an enum `switch` accesses the part of the enum as well, as in a layered architecture. */
     fun testIgnoredDependencyOfAnOnionArchitectureLeavesTheGeneratedClassOfAnEnumSwitch() {
         addSource("data", "State", "public enum State { OPEN, DONE }")
-        fun ignoring(vararg origins: String) =
-            onion(origins.joinToString("") { ".ignoreDependency(\"com.example.web.$it\", \"com.example.data.State\")" })
+        fun ignoring(vararg origins: String) = onion(origins.joinToString("") { ".ignoreDependency(\"com.example.web.$it\", \"com.example.data.State\")" })
         addRules(ignoring(), ignoring("Dispatcher"), ignoring("Dispatcher", "Dispatcher\$1"), ignoring("Other"))
         configure("web", "interface Dispatcher { static int read(com.example.data.State state) { switch (state) { case OPEN: return 1; default: return 0; } } }")
 
