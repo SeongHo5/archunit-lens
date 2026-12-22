@@ -10,6 +10,7 @@ import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.DependencyKind
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
@@ -39,13 +40,15 @@ internal sealed interface ArchUnitViolation {
 
     /**
      * [targetName] is the JVM binary name, or the array type name, of the class the source depends on, and [target]
-     * tells why the dependency condition of the rule counts that class.
+     * tells why the dependency condition of the rule counts that class. [kind] is the kind of that condition: an access
+     * of a class to itself violates an access rule, but is no dependency.
      */
     data class ForbiddenDependency(
         override val rule: LiveArchRule,
         val targetName: String,
         val target: DependencyTargetMatch,
         val category: DependencyCategory,
+        val kind: DependencyKind,
     ) : ArchUnitViolation
 
     /**
@@ -391,9 +394,16 @@ private fun ArchUnitViolation.navigationFix(): LocalQuickFix = GoToArchRuleQuick
 /** The requirement that [this] violates, without the rule; violations of several rules with the same detail are reported together. */
 internal fun ArchUnitViolation.detailMessage(): String = when (this) {
     is ArchUnitViolation.ForbiddenDependency -> when (target) {
-        is DependencyTargetMatch.Package -> ArchUnitLensBundle.message("inspection.problem.dependency", category.label(), targetName, target.pattern)
-        is DependencyTargetMatch.Classes ->
-            ArchUnitLensBundle.message("inspection.problem.dependencyOnClasses", category.label(), targetName, target.predicate.dslText())
+        is DependencyTargetMatch.Package -> when (kind) {
+            DependencyKind.DEPEND_ON -> ArchUnitLensBundle.message("inspection.problem.dependency", category.label(), targetName, target.pattern)
+            DependencyKind.ACCESS -> ArchUnitLensBundle.message("inspection.problem.access", category.label(), targetName, target.pattern)
+        }
+        is DependencyTargetMatch.Classes -> when (kind) {
+            DependencyKind.DEPEND_ON ->
+                ArchUnitLensBundle.message("inspection.problem.dependencyOnClasses", category.label(), targetName, target.predicate.dslText())
+            DependencyKind.ACCESS ->
+                ArchUnitLensBundle.message("inspection.problem.accessToClasses", category.label(), targetName, target.predicate.dslText())
+        }
     }
     is ArchUnitViolation.ClassConvention -> detail.message()
     is ArchUnitViolation.ForbiddenFieldAccess -> ArchUnitLensBundle.message("inspection.problem.fieldAccess", condition.dslTarget())

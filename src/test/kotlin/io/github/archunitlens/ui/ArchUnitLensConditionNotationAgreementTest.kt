@@ -162,7 +162,7 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
         is ConditionExpr.Dependency -> {
             val target = (leaf.target as? PredicateExpr.ResideInPackages)?.let { DependencyTargetMatch.Package(it.patterns.single()) }
                 ?: DependencyTargetMatch.Classes(leaf.target)
-            ArchUnitViolation.ForbiddenDependency(rule, "com.other.Target", target, DependencyCategory.METHOD_CALL).detailMessage()
+            ArchUnitViolation.ForbiddenDependency(rule, "com.other.Target", target, DependencyCategory.METHOD_CALL, leaf.kind).detailMessage()
         }
         else -> FIXTURE_CLASSES.asSequence()
             .flatMap { ClassSubjectEvaluator.violations(rule, fixtureClass(it), "com.example") }
@@ -294,6 +294,8 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
             ConditionExpr.CallConstructor("com.example.Dto", emptyList()),
             ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..infrastructure.."))),
             ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.HaveSimpleNameEndingWith("Adapter")),
+            ConditionExpr.Dependency(DependencyKind.ACCESS, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..infrastructure.."))),
+            ConditionExpr.Dependency(DependencyKind.ACCESS, DependencyMode.ANY, PredicateExpr.HaveSimpleNameEndingWith("Adapter")),
             ConditionExpr.And(ConditionExpr.BeInterfaces(true), ConditionExpr.HaveModifier(ClassModifier.FINAL, false)),
             ConditionExpr.Or(ConditionExpr.BeEnums(true), ConditionExpr.BeRecords(false)),
         )

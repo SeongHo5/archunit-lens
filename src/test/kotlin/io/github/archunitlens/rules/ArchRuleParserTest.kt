@@ -2207,6 +2207,31 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         }
     }
 
+    /** Issue #167: `accessClassesThat()` is a dependency condition of the access kind, with the same selectors and targets. */
+    fun testAccessRulesTakeAnyClassSelectorAndAnyClassPredicateTarget() {
+        val adapter = PredicateExpr.ResideInPackages(listOf("..adapter.."))
+        listOf(
+            Triple("noClasses().should().accessClassesThat().resideInAPackage(\"..adapter..\")", PredicateExpr.All, adapter),
+            Triple(
+                "noClasses().that().haveSimpleNameEndingWith(\"Service\").should().accessClassesThat().haveSimpleNameEndingWith(\"Adapter\")",
+                PredicateExpr.HaveSimpleNameEndingWith("Service"),
+                PredicateExpr.HaveSimpleNameEndingWith("Adapter"),
+            ),
+            Triple(
+                "noClasses().that().resideInAPackage(\"..domain..\").and().areNotInterfaces().should().accessClassesThat()" +
+                    ".areAnnotatedWith(\"com.example.Legacy\")",
+                PredicateExpr.And(PredicateExpr.ResideInPackages(listOf("..domain..")), PredicateExpr.AreInterfaces(false)),
+                PredicateExpr.AreAnnotatedWith("com.example.Legacy"),
+            ),
+        ).forEach { (initializer, selector, target) ->
+            val rule = discoverSingleRule(exactRule(initializer, "noClasses")).liveRule.asDependencyRule
+            assertNotNull(initializer, rule)
+            assertEquals(initializer, selector, rule!!.predicate)
+            assertEquals(initializer, ConditionExpr.Dependency(DependencyKind.ACCESS, DependencyMode.ANY, target), rule.condition)
+            assertEquals(initializer, RulePolarity.NEGATIVE, rule.polarity)
+        }
+    }
+
     /**
      * A target joined to another leaf, a dependency condition with another condition, a dependency condition without a
      * target, a target that is no class predicate row, and a rule of a polarity that the row does not take stay
@@ -2235,6 +2260,12 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 ("classes" to call("dependOnClassesThat", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY)),
             "classes().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().areInterfaces()" to
                 ("classes" to call("dependOnClassesThat", 4, UnsupportedCallKind.UNSUPPORTED_POLARITY)),
+            "noClasses().should().accessClassesThat()" to
+                ("noClasses" to call("accessClassesThat", 2, UnsupportedCallKind.INCOMPLETE_CHAIN)),
+            "noClasses().should().accessClassesThat().areInterfaces().orShould().dependOnClassesThat().areEnums()" to
+                ("noClasses" to call("orShould", 4, UnsupportedCallKind.UNSUPPORTED_COMBINATION)),
+            "classes().should().accessClassesThat().resideInAPackage(\"..adapter..\")" to
+                ("classes" to call("accessClassesThat", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY)),
         ).forEach { (initializer, expected) ->
             val (entryPoint, reason) = expected
             val discovered = discoverSingleRule(exactRule(initializer, entryPoint))

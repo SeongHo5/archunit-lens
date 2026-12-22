@@ -263,6 +263,9 @@ internal fun ConditionExpr.archUnitText(): String? = when (this) {
             DependencyKind.DEPEND_ON -> when (mode) {
                 DependencyMode.ANY -> "depend on classes that $target"
             }
+            DependencyKind.ACCESS -> when (mode) {
+                DependencyMode.ANY -> "access classes that $target"
+            }
         }
     }
     is ConditionExpr.And -> archUnitJoined(left.archUnitText(), "and should", right.archUnitText())

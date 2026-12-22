@@ -8,6 +8,9 @@ internal enum class BlindSpotLeaf {
 
     /** `dependOnClassesThat()`, whatever the target packages: the blind spot depends on the code, not on the target. */
     DEPEND_ON_CLASSES_THAT,
+
+    /** `accessClassesThat()`, whatever the target packages, as for [DEPEND_ON_CLASSES_THAT]. */
+    ACCESS_CLASSES_THAT,
 }
 
 /**
@@ -15,7 +18,7 @@ internal enum class BlindSpotLeaf {
  * matches any value: any [owner] (the JVM binary name of the class), any [member] name, or any [parameterTypes]. An
  * owner declared directly in one of [excludedOwnerPackages] does not match: a JDK type there that is known, by its name
  * alone, not to be the kind of type javac generates the access on, such as `java.util.Map` for `values()`. A
- * [BlindSpotLeaf.DEPEND_ON_CLASSES_THAT] blind spot has no target.
+ * [BlindSpotLeaf.DEPEND_ON_CLASSES_THAT] or [BlindSpotLeaf.ACCESS_CLASSES_THAT] blind spot has no target.
  */
 internal data class BlindSpotTarget(
     val owner: String? = null,
@@ -120,6 +123,10 @@ internal object KnownBlindSpots {
         KnownBlindSpot("blindSpot.diamondAnonymousClass", BlindSpotLeaf.DEPEND_ON_CLASSES_THAT, emptyList(), issue = 251),
         KnownBlindSpot("blindSpot.enclosingInstance", BlindSpotLeaf.DEPEND_ON_CLASSES_THAT, emptyList(), issue = 251),
         KnownBlindSpot("blindSpot.recordPatternMerge", BlindSpotLeaf.DEPEND_ON_CLASSES_THAT, emptyList(), issue = 251),
+        // An access rule counts an access of a class to itself, and these are the ones that Lens does not synthesize.
+        KnownBlindSpot("blindSpot.syntheticFields", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
+        KnownBlindSpot("blindSpot.assert", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
+        KnownBlindSpot("blindSpot.bridgeMethodCall", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
     )
 
     /**
@@ -142,7 +149,10 @@ internal object KnownBlindSpots {
         is ConditionExpr.CallConstructor ->
             this.leaf == BlindSpotLeaf.CALL_CONSTRUCTOR &&
                 targets.any { it.matches(leaf.ownerQualifiedName, null, leaf.parameterTypeQualifiedNames) }
-        is ConditionExpr.Dependency -> this.leaf == BlindSpotLeaf.DEPEND_ON_CLASSES_THAT
+        is ConditionExpr.Dependency -> this.leaf == when (leaf.kind) {
+            DependencyKind.DEPEND_ON -> BlindSpotLeaf.DEPEND_ON_CLASSES_THAT
+            DependencyKind.ACCESS -> BlindSpotLeaf.ACCESS_CLASSES_THAT
+        }
         else -> false
     }
 

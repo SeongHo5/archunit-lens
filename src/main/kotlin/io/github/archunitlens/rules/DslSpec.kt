@@ -396,6 +396,7 @@ internal data class DependencyRelation(
  */
 internal val DEPENDENCY_CONDITION_LEAVES: List<DslLeaf<*, DependencyRelation>> = dslTable(NEGATIVE_ONLY) {
     flag("dependOnClassesThat", DependencyRelation(DependencyKind.DEPEND_ON, DependencyMode.ANY))
+    flag("accessClassesThat", DependencyRelation(DependencyKind.ACCESS, DependencyMode.ANY))
 }
 
 /**

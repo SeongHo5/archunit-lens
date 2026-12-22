@@ -59,6 +59,18 @@ or target that cannot be decided gives no warning, and so does a local or anonym
 not exclude, since javac numbers its name.
 </p>
 <p>
+Access rules are the same rules with <code>accessClassesThat()</code> in place of <code>dependOnClassesThat()</code>. They
+count only accesses: field accesses, method and constructor calls, and method and constructor references, including the
+calls javac generates for try-with-resources, enhanced <code>for</code>, enum <code>switch</code>, and record patterns, each to
+the owner that javac records. For a call on an array, that owner is the array type, not its element class. As in
+ArchUnit, an access of a class to its own members counts. A type that a class only names, such as a supertype, a field,
+parameter, or return type, an annotation, an <code>instanceof</code> check, or a class literal, is no access and gives no
+warning. The accesses that javac writes without code in the source count as well: the superclass constructor call of an
+implicit <code>super()</code>, reported on the class name or the constructor name, the write of a field initialized in its
+declaration, and the accesses of an enum to its constants and of a record to its components. The fields that javac adds
+for the enclosing instance, captured variables, and <code>assert</code>, and calls from bridge methods are not reported.
+</p>
+<p>
 Dependency rules warn where ArchUnit 1.4.1 reads a dependency from the class file: supertypes; field, return,
 parameter, and <code>throws</code> types with the classes in their type arguments; type parameter bounds; retained
 annotations and their member values; field accesses, calls, and method references with the owner javac records;
