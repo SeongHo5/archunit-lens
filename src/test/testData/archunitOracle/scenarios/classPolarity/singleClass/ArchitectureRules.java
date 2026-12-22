@@ -28,5 +28,11 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.theClass;
             .should().accessClassesThat().haveSimpleNameEndingWith("Repository");
     @ArchTest static final ArchRule order_does_not_save = noClass(Order.class).should().callMethod(OrderRepository.class, "save");
     @ArchTest static final ArchRule line_does_not_save = noClass(Order.Line.class).should().callMethod(OrderRepository.class, "save");
+    @ArchTest static final ArchRule order_depends_on_java_only = theClass(Order.class)
+            .should().onlyDependOnClassesThat().resideInAPackage("java..");
+    @ArchTest static final ArchRule order_accesses_java_only = theClass(Order.class)
+            .should().onlyAccessClassesThat().resideInAPackage("java..");
+    @ArchTest static final ArchRule line_accesses_java_only = theClass("com.example.single.Order$Line")
+            .should().onlyAccessClassesThat().resideInAPackage("java..");
     @ArchTest static final ArchRule not_imported = theClass(String.class).should().beInterfaces();
 }

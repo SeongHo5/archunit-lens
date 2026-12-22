@@ -37,7 +37,8 @@ import java.util.jar.JarOutputStream
  * the JDK and of libraries, and classes that another JVM language declares, such as Kotlin light classes, not only the
  * Java sources that a selector meets. Each row of the class predicate table, which every target position takes, is
  * evaluated on such classes with arguments derived from each class. A verdict must be the one ArchUnit 1.4.1 reads from
- * the class file, or `null`; never another one.
+ * the class file, or `null`; never another one. A rule that allows only some targets reports each `false`, so a fact that
+ * is not proven is `null` in both polarities of a leaf, never the `false` of the positive one.
  *
  * What ArchUnit reads comes from the bytes of each class, read here with ASM the way ArchUnit's `JavaClassProcessor`
  * imports a class ([ArchUnitClassFile]), independently of the PSI. The `dependencyRule/compiledTargets` oracle scenario
@@ -79,6 +80,66 @@ class TargetClassFactsTest : BasePlatformTestCase() {
         assertEquals(true, verdict("lib.Marked", PredicateExpr.AreAnnotatedWith("lib.ClassRetained")))
         assertEquals(true, verdict("lib.Marked", PredicateExpr.AreMetaAnnotatedWith("lib.Meta", expected = true)))
         assertNull(verdict("lib.Synth", PredicateExpr.HaveModifier(ClassModifier.SYNTHETIC, expected = true)))
+        // The library lacks the supertypes and the annotation of `lib.Orphan`.
+        listOf(
+            PredicateExpr.AreAssignableTo("lib.Impl", expected = true),
+            PredicateExpr.Implement("java.lang.Runnable", expected = true),
+            PredicateExpr.AreMetaAnnotatedWith("lib.Meta", expected = true),
+            PredicateExpr.AreAnnotatedWith("gone.Mark"),
+        ).forEach { predicate -> assertNull("$predicate", verdict("lib.Orphan", predicate)) }
+        assertEquals(false, verdict("lib.Orphan", PredicateExpr.AreAnnotatedWith("lib.ClassRetained")))
+    }
+
+    /**
+     * A Java source that is not complete, such as one that uses a generated class that is not indexed yet. The leaves that
+     * read the part that does not resolve are undecided on the class and on its subclass, and the others are decided.
+     */
+    fun testAFactThatDoesNotResolveIsUndecidedInBothPolarities() {
+        addLibrary(libraryClasses())
+        myFixture.addFileToProject(
+            "com/example/Broken.java",
+            """
+            package com.example;
+            class NoSuperclass extends Generated {}
+            class Subclass extends NoSuperclass {}
+            class NoInterface implements GeneratedPort {}
+            interface NoParent extends GeneratedPort {}
+            @GeneratedMark class NoAnnotation {}
+            class Complete implements Runnable { public void run() {} }
+            """.trimIndent(),
+        )
+        val inheritance: (PredicateExpr) -> Boolean = { it is PredicateExpr.AreAssignableTo || it is PredicateExpr.Implement }
+        mapOf<String, (PredicateExpr) -> Boolean>(
+            "NoSuperclass" to inheritance,
+            "Subclass" to inheritance,
+            "NoInterface" to inheritance,
+            "NoParent" to inheritance,
+            // Java has no import aliases, so the annotation is none of another simple name, but it may have any meta-annotation.
+            "NoAnnotation" to { it is PredicateExpr.AreMetaAnnotatedWith },
+            "Complete" to { false },
+        ).forEach { (name, readsUnresolved) ->
+            val binaryName = "com.example.$name"
+            val psiClass = checkNotNull(JavaPsiFacade.getInstance(project).findClass("com.example.$name", GlobalSearchScope.allScope(project)))
+            var undecided = 0
+            CLASS_PREDICATE_LEAVES.forEach { row ->
+                samplePredicates(row.arguments, ArchUnitClassFile.Facts.ofName(binaryName)) { row.convert(it) }.forEach { predicate ->
+                    val verdict = decideBothPolarities(psiClass, "com.example", predicate)
+                    val holdsAnyway = psiClass.isInterface &&
+                        predicate is PredicateExpr.Implement ||
+                        predicate is PredicateExpr.AreAssignableTo &&
+                        predicate.qualifiedName in setOf(binaryName, "java.lang.Object")
+                    if (readsUnresolved(predicate) && !holdsAnyway) {
+                        assertNull("$name: $predicate", verdict)
+                        undecided++
+                    } else if (predicate !is PredicateExpr.AreAssignableFrom) {
+                        assertNotNull("$name: $predicate", verdict)
+                    }
+                }
+            }
+            assertEquals(name, name != "Complete", undecided > 0)
+        }
+        val marked = checkNotNull(JavaPsiFacade.getInstance(project).findClass("com.example.NoAnnotation", GlobalSearchScope.allScope(project)))
+        assertNull(decideBothPolarities(marked, "com.example", PredicateExpr.AreAnnotatedWith("com.example.generated.GeneratedMark")))
     }
 
     /**
@@ -96,7 +157,7 @@ class TargetClassFactsTest : BasePlatformTestCase() {
         var decidedNames = 0
         CLASS_PREDICATE_LEAVES.forEach { row ->
             samplePredicates(row.arguments, ArchUnitClassFile.Facts.ofName("com.example.kt.ForeignTarget")) { row.convert(it) }.forEach { predicate ->
-                val verdict = ClassSubjectEvaluator.matchesPredicate(foreign, "com.example.kt", predicate, ClassHierarchySession())
+                val verdict = decideBothPolarities(foreign, "com.example.kt", predicate)
                 if (predicate.readsOnlyNameOrPackage()) {
                     assertNotNull("${row.name}: $predicate", verdict)
                     decidedNames++
@@ -120,7 +181,7 @@ class TargetClassFactsTest : BasePlatformTestCase() {
         val mismatches = mutableListOf<String>()
         CLASS_PREDICATE_LEAVES.forEach { row ->
             samplePredicates(row.arguments, facts) { row.convert(it) }.forEach { predicate ->
-                val lens = ClassSubjectEvaluator.matchesPredicate(psiClass, facts.packageName, predicate, ClassHierarchySession())
+                val lens = decideBothPolarities(psiClass, facts.packageName, predicate)
                 if (lens != null) {
                     decided++
                     val archUnit = classFiles.verdict(facts, predicate)
@@ -130,6 +191,18 @@ class TargetClassFactsTest : BasePlatformTestCase() {
         }
         assertEquals(binaryName, emptyList<String>(), mismatches)
         return decided
+    }
+
+    /** The verdict of [predicate], after checking that its negation gives the opposite one, or none when it gives none. */
+    private fun decideBothPolarities(
+        psiClass: PsiClass,
+        packageName: String,
+        predicate: PredicateExpr,
+    ): Boolean? {
+        val verdict = ClassSubjectEvaluator.matchesPredicate(psiClass, packageName, predicate, ClassHierarchySession())
+        val negated = ClassSubjectEvaluator.matchesPredicate(psiClass, packageName, predicate.negated(), ClassHierarchySession())
+        assertEquals("negation of $predicate on ${psiClass.qualifiedName}", verdict?.not(), negated)
+        return verdict
     }
 
     private fun verdict(
@@ -178,7 +251,7 @@ class TargetClassFactsTest : BasePlatformTestCase() {
             "java.util.AbstractList",
         )
 
-        val LIBRARY_CLASSES = listOf("lib.Mode", "lib.Outer", "lib.Outer\$Prot", "lib.Outer\$Bare", "lib.Marked", "lib.Rec", "lib.Impl", "lib.Meta", "lib.Synth")
+        val LIBRARY_CLASSES = listOf("lib.Mode", "lib.Outer", "lib.Outer\$Prot", "lib.Outer\$Bare", "lib.Marked", "lib.Rec", "lib.Impl", "lib.Meta", "lib.Synth", "lib.Orphan")
 
         /** The library, by internal name, as a JVM language compiler other than javac could write it. */
         fun libraryClasses(): Map<String, ByteArray> {
@@ -210,6 +283,9 @@ class TargetClassFactsTest : BasePlatformTestCase() {
                 },
                 "lib/Impl" to classFile("lib/Impl", Opcodes.ACC_PUBLIC or Opcodes.ACC_SUPER, superName = "java/util/AbstractList", interfaces = arrayOf("java/lang/Runnable")),
                 "lib/Synth" to classFile("lib/Synth", Opcodes.ACC_PUBLIC or Opcodes.ACC_SUPER or Opcodes.ACC_SYNTHETIC),
+                "lib/Orphan" to classFile("lib/Orphan", Opcodes.ACC_PUBLIC or Opcodes.ACC_SUPER, superName = "gone/Base", interfaces = arrayOf("gone/Port")) {
+                    it.visitAnnotation("Lgone/Mark;", true).visitEnd()
+                },
             )
         }
 
@@ -268,6 +344,33 @@ class TargetClassFactsTest : BasePlatformTestCase() {
                     is DslRead.Rejected -> error("$sample was rejected: ${read.reason}")
                 }
             }
+        }
+
+        /** The leaf with the opposite requirement; without an `else`, so that a new leaf has to say what its negation is. */
+        private fun PredicateExpr.negated(): PredicateExpr = when (this) {
+            is PredicateExpr.AreAnnotatedWith -> PredicateExpr.AreNotAnnotatedWith(qualifiedName)
+            is PredicateExpr.AreNotAnnotatedWith -> PredicateExpr.AreAnnotatedWith(qualifiedName)
+            is PredicateExpr.ResideInPackages -> PredicateExpr.ResideOutsideOfPackages(patterns)
+            is PredicateExpr.ResideOutsideOfPackages -> PredicateExpr.ResideInPackages(patterns)
+            is PredicateExpr.HaveSimpleNameEndingWith -> PredicateExpr.HaveSimpleNameNotEndingWith(suffix)
+            is PredicateExpr.HaveSimpleNameNotEndingWith -> PredicateExpr.HaveSimpleNameEndingWith(suffix)
+            is PredicateExpr.AreMetaAnnotatedWith -> copy(expected = !expected)
+            is PredicateExpr.AreAssignableTo -> copy(expected = !expected)
+            is PredicateExpr.Implement -> copy(expected = !expected)
+            is PredicateExpr.AreAssignableFrom -> copy(expected = !expected)
+            is PredicateExpr.AreAnnotations -> copy(expected = !expected)
+            is PredicateExpr.HaveSimpleName -> copy(expected = !expected)
+            is PredicateExpr.HaveSimpleNameStartingWith -> copy(expected = !expected)
+            is PredicateExpr.HaveSimpleNameContaining -> copy(expected = !expected)
+            is PredicateExpr.HaveFullyQualifiedName -> copy(expected = !expected)
+            is PredicateExpr.HaveNameMatching -> copy(expected = !expected)
+            is PredicateExpr.HavePosition -> copy(expected = !expected)
+            is PredicateExpr.HaveVisibility -> copy(expected = !expected)
+            is PredicateExpr.HaveModifier -> copy(expected = !expected)
+            is PredicateExpr.AreInterfaces -> copy(expected = !expected)
+            is PredicateExpr.AreEnums -> copy(expected = !expected)
+            is PredicateExpr.AreRecords -> copy(expected = !expected)
+            PredicateExpr.All, is PredicateExpr.Leaf, is PredicateExpr.And, is PredicateExpr.Or -> error("$this is no row of the class predicate table")
         }
 
         private fun PredicateExpr.readsOnlyNameOrPackage(): Boolean = this is PredicateExpr.ResideInPackages ||

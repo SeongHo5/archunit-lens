@@ -40,8 +40,8 @@ import io.github.archunitlens.unresolvedSourcePointer
  * Leaves are calibrated against the subject class first (positive control), so a leaf whose fact changes cannot make
  * the invariant hold vacuously.
  *
- * The evaluators combine predicates strictly today (an unknown operand makes the result unknown), so every definite
- * selection comes from a tree without unknown leaves. A short-circuit added later must keep the invariant.
+ * An `and` or `or` predicate is definite as soon as one operand decides it, so its result is unknown only when the
+ * replacements disagree: a hierarchy that cannot be proven withholds no verdict that the other operand already gives.
  */
 class ThreeValuedEvaluationGeneratedTest : BasePlatformTestCase() {
     private lateinit var subjectClass: PsiClass
@@ -95,20 +95,18 @@ class ThreeValuedEvaluationGeneratedTest : BasePlatformTestCase() {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
 
-    fun testDefiniteClassPredicateResultsDoNotDependOnUnknownLeaves() {
+    fun testClassPredicateResultsAreDefiniteExactlyWhenNoUnknownLeafMatters() {
         val cases = GeneratedCases.generate(SEED, CASES) { random, _ -> randomTree(random) }
         var definite = 0
         GeneratedCases.assertInvariant(
-            "a definite class predicate result is the same for every replacement of its unknown leaves",
+            "a class predicate result is definite exactly when it is the same for every replacement of its unknown leaves",
             SEED,
             cases,
             problemOf = { tree ->
                 val result = ClassSubjectEvaluator.matchesPredicate(subjectClass, PACKAGE, tree.toPredicate())
                 if (result != null) definite++
-                result?.let { expected ->
-                    tree.substitutions().firstOrNull { ClassSubjectEvaluator.matchesPredicate(subjectClass, PACKAGE, it.toPredicate()) != expected }
-                        ?.let { "result $expected, but ${it.render()} gives ${!expected}" }
-                }
+                val replaced = tree.substitutions().map { ClassSubjectEvaluator.matchesPredicate(subjectClass, PACKAGE, it.toPredicate()) }.toSet()
+                "result $result, but the replacements give $replaced".takeIf { replaced.singleOrNull() != result }
             },
             shrinkCandidates = Tree::shrinkCandidates,
             render = Tree::render,

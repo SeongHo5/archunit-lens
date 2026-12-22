@@ -74,8 +74,8 @@ internal object PackageInfoFacts {
         is PredicateExpr.AreNotAnnotatedWith -> DeclarationAnnotationFacts.isAnnotatedWith(statement, predicate.qualifiedName)?.not()
         is PredicateExpr.AreMetaAnnotatedWith -> MetaAnnotationFacts.matches(statement, predicate.qualifiedName)
             ?.let { isMetaAnnotated -> isMetaAnnotated == predicate.expected }
-        is PredicateExpr.And -> combine(evaluatePredicate(statement, packageName, predicate.left), evaluatePredicate(statement, packageName, predicate.right), Boolean::and)
-        is PredicateExpr.Or -> combine(evaluatePredicate(statement, packageName, predicate.left), evaluatePredicate(statement, packageName, predicate.right), Boolean::or)
+        is PredicateExpr.And -> conjunction(evaluatePredicate(statement, packageName, predicate.left), evaluatePredicate(statement, packageName, predicate.right))
+        is PredicateExpr.Or -> disjunction(evaluatePredicate(statement, packageName, predicate.left), evaluatePredicate(statement, packageName, predicate.right))
         is PredicateExpr.Leaf,
         is PredicateExpr.AreAssignableTo,
         is PredicateExpr.AreAssignableFrom,
@@ -199,6 +199,4 @@ internal object PackageInfoFacts {
     }
 
     private fun violationUnless(satisfied: Boolean, violation: ClassConditionViolation): List<ClassConditionViolation> = if (satisfied) emptyList() else listOf(violation)
-
-    private fun combine(left: Boolean?, right: Boolean?, operation: (Boolean, Boolean) -> Boolean): Boolean? = if (left == null || right == null) null else operation(left, right)
 }

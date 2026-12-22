@@ -135,7 +135,13 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
 
     /** A dependency and an access of the same category differ too: an access of a class to itself is no dependency (#167). */
     fun testEveryDependencyKindTargetAndCategoryHasADistinctResolvedMessage() {
-        val targets = listOf(DependencyTargetMatch.Package("..p.."), DependencyTargetMatch.Classes(PredicateExpr.HaveSimpleName("Target", true)))
+        val predicate = PredicateExpr.HaveSimpleName("Target", true)
+        val targets = listOf(
+            DependencyTargetMatch.Package("..p.."),
+            DependencyTargetMatch.Classes(predicate),
+            DependencyTargetMatch.NotAllowed(predicate),
+        )
+        assertSamplesCoverSealedLeaves(DependencyTargetMatch::class.java, targets)
         assertDistinctResolvedMessages(
             DependencyKind.entries.flatMap { kind ->
                 targets.flatMap { target ->
@@ -313,6 +319,17 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
                 subject("classes"),
                 "resideInPackages(..domain..)",
                 "dependOnClassesThat(resideInPackages(..adapter.., ..web..))",
+            ),
+            ClassConventionRule(
+                id,
+                PredicateExpr.ResideInPackages(listOf("..domain..")),
+                ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ONLY, PredicateExpr.ResideInPackages(listOf("..domain..", "java.."))),
+                pointer,
+            ) to ArchUnitLensBundle.message(
+                "inspection.problem.requirement.selected",
+                subject("classes"),
+                "resideInPackages(..domain..)",
+                "onlyDependOnClassesThat(resideInPackages(..domain.., java..))",
             ),
             ClassConventionRule(id, PredicateExpr.All, ConditionExpr.AccessField("com.example.A", "field"), pointer, polarity = RulePolarity.NEGATIVE) to
                 ArchUnitLensBundle.message("inspection.problem.requirement.none", subject("classes"), "accessField(com.example.A.field)"),

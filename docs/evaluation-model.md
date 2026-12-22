@@ -42,14 +42,14 @@ The **Run by** lines of the Rule Overview show each test class with its scope, a
 
 ## Three verdicts, and no warning without proof
 
-Every step of an evaluation is true, false, or **unknown**. A step is unknown when the source does not settle it, for example because an annotation or a supertype does not resolve, or because javac chooses the name that a class gets. The principle is: **no warning when the verdict cannot be reached.** Lens prefers a missed warning to a false one, because your ArchUnit test still reports what Lens misses.
+Every step of an evaluation is true, false, or **unknown**. A step is unknown when the source does not settle it, for example because an annotation or a supertype does not resolve, or because a pattern depends on the number that javac puts into the name of an anonymous class. The principle is: **no warning when the verdict cannot be reached.** Lens prefers a missed warning to a false one, because your ArchUnit test still reports what Lens misses.
 
 - The negation of unknown is unknown, so a negated selector never selects a class by accident.
-- An undecided part of a selector leaves the whole selector undecided.
-- A condition is decided when its known parts are enough: `andShould()` does not hold when one part certainly does not hold, and `orShould()` holds when one part certainly holds. The parts are joined from left to right, as in ArchUnit.
+- A selector or a condition is decided when its known parts are enough. `and()` selects nothing when one part is certainly false, and `or()` selects when one part is certainly true; `andShould()` does not hold when one part certainly does not, and `orShould()` holds when one part certainly does. Otherwise an undecided part leaves the whole undecided. The parts are joined from left to right, as in ArchUnit.
 - A rule such as `classes()` or `methods()` is violated when its condition certainly does not hold, and a negative rule such as `noClasses()` or `noMethods()` when its condition, taken as a whole, certainly holds. An unknown condition therefore gives no warning in either kind of rule.
+- A dependency or an access is judged by its target. A rule that forbids some classes, such as `noClasses().should().dependOnClassesThat()`, warns only on a target that it certainly selects, and a rule that allows only some classes, such as `classes().should().onlyDependOnClassesThat()`, only on one that it certainly does not. An unknown target is therefore never reported as "not allowed". A forbidden local or anonymous class counts as undecided too, because the warning could not name it.
 
-An unknown selector or condition **withholds** the verdict for that class, member, access, or dependency. The rule stays live and is still evaluated elsewhere in the file. The banner at the top of the editor reports the number of rules with a withheld verdict. It does not count a call or field access whose target does not resolve, which gives no warning either.
+An unknown selector, condition, or target **withholds** the verdict for that class, member, access, or dependency. The rule stays live and is still evaluated elsewhere in the file. The banner at the top of the editor reports the number of rules with a withheld verdict. It does not count a call or field access whose target does not resolve, which gives no warning either.
 
 ## What "no warning" can mean
 
@@ -90,11 +90,11 @@ Finding rules and resolving types both need the index. While the IDE is indexing
 
 ## Source and bytecode
 
-ArchUnit reads class files, and Lens reads the source they are compiled from. Lens aims at the verdict that ArchUnit reaches on the class file, so what exists only in source, such as an import, Javadoc, an annotation with `SOURCE` retention, or code that javac removes for a constant condition, with the local and anonymous classes declared in it, does not count. The other direction is harder, because javac writes code that has no position in the source:
+ArchUnit reads class files, and Lens reads the source they are compiled from. Lens aims at the verdict that ArchUnit reaches on the class file, so what exists only in source, such as an import, Javadoc, an annotation with `SOURCE` retention, or code that javac removes for a constant condition or in the `catch` clause of an empty `try` block, with the local and anonymous classes declared in it, does not count. The other direction is harder, because javac writes code that has no position in the source:
 
 - **Members that the Java language prescribes**, such as an implicit default constructor, `values()` of an enum, or the accessors of a record, are evaluated like declared members. The warning is placed on the nearest element that exists, such as the class name or the record component.
 - **Classes and members that are an implementation detail of javac**, such as the class that it writes for a `switch` on an enum or the field in which an inner class keeps its enclosing instance, are mostly not evaluated.
-- **Accesses and dependencies in generated code** are evaluated only in part. An implicit `super()` call, for example, is evaluated, while a rule that forbids a method does not see the calls of it that boxing adds. A bridge method can count for one kind of rule and be missed by another.
+- **Accesses and dependencies in generated code** are evaluated only in part. An implicit `super()` call, for example, is evaluated, while a rule that forbids a method does not see the calls of it that boxing adds, and a rule that allows only some packages does not see the superclass `java.lang.Object` that a class does not name. A bridge method can count for one kind of rule and be missed by another.
 
 What javac generates and Lens does not evaluate is a **known blind spot**. The Rule Overview lists those that concern a rule in its details.
 
@@ -131,7 +131,7 @@ Report a defect with the [bug report form](https://github.com/SeongHo5/archunit-
 
 A new leaf (one supported DSL method) has to keep the model above intact:
 
-- Return `null` for a fact that the source does not settle, and pass it on. Do not turn it into `false`: a negation around the leaf would make it `true` and cause a false warning. An unknown verdict reaches the banner and the explanation only when it stays `null`.
+- Return `null` for a fact that the source does not settle, and pass it on. Do not turn it into `false`: a negation around the leaf would make it `true` and cause a false warning, and a rule that allows only some classes warns on every target whose leaf is `false`. `TargetClassFactsTest` checks each class predicate in both polarities. An unknown verdict reaches the banner and the explanation only when it stays `null`.
 - Decide what ArchUnit reads from the class file, not what the source looks like, and let an oracle scenario confirm it. List a remaining difference instead of adjusting the scenario.
 - Do not add a path for dumb mode. The extensions that evaluate rules are not `DumbAware`, so evaluation code may use the index and resolve types freely. `ExtensionDumbAwarenessTest` fails when one of them becomes dumb-aware. The banner is the one exception, and it only repeats what it knew before indexing started.
 

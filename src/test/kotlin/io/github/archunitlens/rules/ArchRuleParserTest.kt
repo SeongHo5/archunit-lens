@@ -1676,9 +1676,9 @@ class ArchRuleParserTest : BasePlatformTestCase() {
     }
 
     /**
-     * Only a negative rule whose leaves are all code access leaves is matched access by access, and only a negative rule
-     * whose condition is a single dependency leaf and whose selector is a single package leaf is matched dependency by
-     * dependency; the parser builds no other one.
+     * Only a negative rule whose leaves are all code access leaves is matched access by access, and only a rule whose
+     * condition is a single dependency leaf, in the polarity that the leaf takes, is matched dependency by dependency; the
+     * parser builds no other one.
      */
     fun testConditionEvidenceSeparatesDeclarationCodeAccessAndDependencyConditions() {
         val codeAccess = parseSingleRule(codeAccessRule()) as ClassConventionRule
@@ -1692,6 +1692,11 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertNull(codeAccess.copy(polarity = RulePolarity.POSITIVE).conditionEvidence)
         assertNull(codeAccess.copy(condition = ConditionExpr.Or(codeAccess.condition, declaration.condition)).conditionEvidence)
         assertNull(dependency.copy(polarity = RulePolarity.POSITIVE).conditionEvidence)
+        DependencyKind.entries.forEach { kind ->
+            val only = dependency.copy(condition = ConditionExpr.Dependency(kind, DependencyMode.ONLY, PredicateExpr.AreInterfaces(true)))
+            assertNull(only.conditionEvidence)
+            assertEquals(ConditionEvidence.DEPENDENCY, only.copy(polarity = RulePolarity.POSITIVE).conditionEvidence)
+        }
         // The inspection evaluates the selector of a dependency rule on each class, so any selector is evaluable.
         assertEquals(ConditionEvidence.DEPENDENCY, dependency.copy(predicate = PredicateExpr.All).conditionEvidence)
         assertEquals(
@@ -2231,6 +2236,43 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         }
     }
 
+    /** Issue #167: the `only` conditions are positive rules, with the selectors and targets of the other dependency rules. */
+    fun testOnlyRulesTakeAnyClassSelectorAndAnyClassPredicateTarget() {
+        val domain = PredicateExpr.ResideInPackages(listOf("..domain.."))
+        listOf(
+            Triple(
+                "classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAnyPackage(\"..domain..\", \"java..\")",
+                domain,
+                ConditionExpr.Dependency(
+                    DependencyKind.DEPEND_ON,
+                    DependencyMode.ONLY,
+                    PredicateExpr.ResideInPackages(listOf("..domain..", "java..")),
+                ),
+            ),
+            Triple(
+                "classes().should().onlyDependOnClassesThat().arePublic()",
+                PredicateExpr.All,
+                ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ONLY, PredicateExpr.HaveVisibility(ClassVisibility.PUBLIC, true)),
+            ),
+            Triple(
+                "classes().that().resideInAPackage(\"..domain..\").and().areNotInterfaces().should().onlyAccessClassesThat()" +
+                    ".areNotAnnotatedWith(\"com.example.Legacy\")",
+                PredicateExpr.And(domain, PredicateExpr.AreInterfaces(false)),
+                ConditionExpr.Dependency(
+                    DependencyKind.ACCESS,
+                    DependencyMode.ONLY,
+                    PredicateExpr.AreNotAnnotatedWith("com.example.Legacy"),
+                ),
+            ),
+        ).forEach { (initializer, selector, condition) ->
+            val rule = discoverSingleRule(exactRule(initializer, "classes")).liveRule.asDependencyRule
+            assertNotNull(initializer, rule)
+            assertEquals(initializer, selector, rule!!.predicate)
+            assertEquals(initializer, condition, rule.condition)
+            assertEquals(initializer, RulePolarity.POSITIVE, rule.polarity)
+        }
+    }
+
     /**
      * A target joined to another leaf, a dependency condition with another condition, a dependency condition without a
      * target, a target that is no class predicate row, and a rule of a polarity that the row does not take stay
@@ -2265,6 +2307,16 @@ class ArchRuleParserTest : BasePlatformTestCase() {
                 ("noClasses" to call("orShould", 4, UnsupportedCallKind.UNSUPPORTED_COMBINATION)),
             "classes().should().accessClassesThat().resideInAPackage(\"..adapter..\")" to
                 ("classes" to call("accessClassesThat", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY)),
+            "noClasses().should().onlyDependOnClassesThat().resideInAPackage(\"..adapter..\")" to
+                ("noClasses" to call("onlyDependOnClassesThat", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY)),
+            "noClasses().that().resideInAPackage(\"..domain..\").should().onlyAccessClassesThat().areInterfaces()" to
+                ("noClasses" to call("onlyAccessClassesThat", 4, UnsupportedCallKind.UNSUPPORTED_POLARITY)),
+            "classes().should().onlyDependOnClassesThat()" to
+                ("classes" to call("onlyDependOnClassesThat", 2, UnsupportedCallKind.INCOMPLETE_CHAIN)),
+            "classes().should().onlyDependOnClassesThat().areInterfaces().andShould().bePublic()" to
+                ("classes" to call("andShould", 4, UnsupportedCallKind.UNSUPPORTED_COMBINATION)),
+            "classes().should().onlyDependOnClassesThat().areInterfaces().orShould().onlyAccessClassesThat().areEnums()" to
+                ("classes" to call("orShould", 4, UnsupportedCallKind.UNSUPPORTED_COMBINATION)),
         ).forEach { (initializer, expected) ->
             val (entryPoint, reason) = expected
             val discovered = discoverSingleRule(exactRule(initializer, entryPoint))

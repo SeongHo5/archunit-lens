@@ -10,7 +10,6 @@ import com.intellij.psi.PsiEnumConstantInitializer
 import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.impl.light.LightElement
-import com.intellij.psi.util.PsiTreeUtil
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
@@ -70,21 +69,19 @@ internal object ClassDeclarationFacts {
     fun binaryName(aClass: PsiClass): String? = aClass.jvmBinaryName
 
     /**
-     * Whether [name] is the [binaryName] of [aClass]. javac names a local or anonymous class after the class around it,
-     * `Outer$1` or `Outer$1Local`, so only a [name] that continues the known name of a class around it in this way may be
-     * its name; any other is not.
+     * The JVM binary name of a class of a Java source or a class file, with a gap for each number that javac puts into the
+     * name of a local or anonymous class: `Outer$` and the number, followed by the name of a local class
+     * (`Check.localClassName`), where `Outer` is the class whose code declares it. A class nested in one continues that name.
      */
-    fun hasBinaryName(
-        aClass: PsiClass,
-        name: String,
-    ): Boolean? {
-        if (aClass is PsiTypeParameter) return null
-        binaryName(aClass)?.let { return it == name }
-        val enclosingName = generateSequence(PsiTreeUtil.getParentOfType(aClass, PsiClass::class.java)) {
-            PsiTreeUtil.getParentOfType(it, PsiClass::class.java)
-        }.firstNotNullOfOrNull(::binaryName) ?: return null
-        val numbered = name.startsWith("$enclosingName$") && name.getOrNull(enclosingName.length + 1) in '0'..'9'
-        return if (numbered) null else false
+    fun binaryNameShape(aClass: PsiClass): BinaryNameShape? {
+        binaryName(aClass)?.let { return BinaryNameShape(listOf(it)) }
+        if (aClass is PsiTypeParameter || ClassFactSource.of(aClass) != ClassFactSource.JAVA_SOURCE) return null
+        val outer = aClass.codeOrigin()?.let(::binaryNameShape) ?: return null
+        return when {
+            aClass is PsiAnonymousClass -> outer.followedBy("$").followedByNumber()
+            aClass.isLocal -> aClass.name?.let { outer.followedBy("$").followedByNumber().followedBy(it) }
+            else -> aClass.name?.let { outer.followedBy("$$it") }
+        }
     }
 
     /** `null` only for a type parameter, which ArchUnit does not see as a class. */

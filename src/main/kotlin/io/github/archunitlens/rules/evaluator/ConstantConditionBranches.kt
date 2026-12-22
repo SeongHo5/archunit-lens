@@ -2,15 +2,24 @@ package io.github.archunitlens.rules.evaluator
 
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.JavaTokenType
+import com.intellij.psi.PsiAssertStatement
+import com.intellij.psi.PsiBlockStatement
+import com.intellij.psi.PsiCatchSection
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiConditionalExpression
+import com.intellij.psi.PsiDeclarationStatement
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiEmptyStatement
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiForStatement
 import com.intellij.psi.PsiIfStatement
+import com.intellij.psi.PsiLabeledStatement
+import com.intellij.psi.PsiLocalVariable
 import com.intellij.psi.PsiPolyadicExpression
 import com.intellij.psi.PsiPrefixExpression
+import com.intellij.psi.PsiStatement
+import com.intellij.psi.PsiTryStatement
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.PsiWhileStatement
 import com.intellij.psi.util.PsiUtil
@@ -26,6 +35,7 @@ import com.intellij.psi.util.PsiUtil
  *   of the language (`PsiConstantEvaluationHelper`), with constants of other classes and `final` local variables with
  *   a constant initializer, or when javac reduces it to one by these rules: `DEBUG && call()` with a constant `false`
  *   `DEBUG` is `false`, and so is the negation of a reduced `true`. Classes declared in the removed tree vanish with it.
+ *   The detail message of an `assert` whose condition is constant `true` goes with the whole statement (`visitAssert`).
  * - The code generator (`Gen.genCond`, `visitBinary`, `visitIf`, `visitConditional`, `genLoop`) skips the code that a
  *   condition item decides, with no constant condition in the language sense: an `&&` chain with a constant `false`
  *   operand is always false, an `||` chain with a constant `true` operand is always true, whatever the operands before
@@ -33,7 +43,15 @@ import com.intellij.psi.util.PsiUtil
  *   or `?:` whose condition is always false, the `else` branch of one whose condition is always true, and the body and
  *   the update of a `while` or `for` loop whose condition is always false (a `do` loop generates its body first). The
  *   operands before the constant are still generated. Only the code is skipped: a local or anonymous class declared in
- *   it is still written to the class file, with its code (oracle `dependencyBan/generatorFoldedCondition`).
+ *   it is still written to the class file, with its code (oracle `dependencyBan/generatorFoldedCondition`). `Lower`
+ *   compiles `assert condition : detail` into an `if` that throws, so its detail is skipped when the condition is always
+ *   true.
+ *
+ * Both also drop the `catch` clauses of a `try` statement without resources whose block does nothing, since nothing in it
+ * can throw: `Lower` (`visitTry`) replaces the statement by its `finally` block when the `try` block holds no statement at
+ * all, and the code generator (`genTry`) writes no handler for a block that it generates no code for, such as one of only
+ * `;`, labels, nested blocks, local class declarations, and variables without an initializer ([isCodeless]). A `finally`
+ * block stays (oracle `dependencyBan/tryWithoutCode`).
  *
  * A condition that neither phase decides, such as a local variable that is only effectively final, keeps the code. The
  * Gen rule is applied only to what is certain: an operand that is not a constant, `&&`, `||`, or `!` expression, such
@@ -98,6 +116,8 @@ internal class ConstantConditionBranches(
             val index = if (shortCircuit == null) -1 else parent.operands.indexOf(child)
             shortCircuit != null && index > 0 && reducedPrefix(parent, index, shortCircuit) == shortCircuit
         }
+        is PsiAssertStatement -> child == parent.assertDescription && reduced(parent.assertCondition) == true
+        is PsiTryStatement -> child is PsiCatchSection && parent.resourceList == null && parent.tryBlock?.statements?.isEmpty() == true
         else -> false
     }
 
@@ -120,6 +140,31 @@ internal class ConstantConditionBranches(
             val index = if (shortCircuit == null) -1 else parent.operands.indexOf(child)
             shortCircuit != null && index > 0 && parent.operands.take(index).any { generated(it) == GeneratedCondition.of(shortCircuit) }
         }
+        is PsiAssertStatement -> child == parent.assertDescription && generated(parent.assertCondition) == GeneratedCondition.ALWAYS_TRUE
+        is PsiTryStatement ->
+            child is PsiCatchSection && parent.resourceList == null && parent.tryBlock?.statements?.all { it.isCodeless() } == true
+        else -> false
+    }
+
+    /**
+     * True when javac certainly generates no code for this statement. An `if` statement whose condition `Lower` reduces to
+     * a constant leaves only the selected branch, and a label adds nothing to its statement. A variable with an
+     * initializer counts as code, although javac may write none for a constant one, which depends on its debug options.
+     */
+    private fun PsiStatement.isCodeless(): Boolean = when (this) {
+        is PsiEmptyStatement -> true
+        is PsiBlockStatement -> codeBlock.statements.all { it.isCodeless() }
+        is PsiLabeledStatement -> statement?.isCodeless() == true
+        is PsiDeclarationStatement -> declaredElements.all { it is PsiClass || (it is PsiLocalVariable && it.initializer == null) }
+        is PsiIfStatement -> when (reduced(condition)) {
+            true -> thenBranch?.isCodeless() == true
+            false -> elseBranch?.isCodeless() != false
+            null -> false
+        }
+        is PsiTryStatement ->
+            resourceList == null &&
+                tryBlock?.statements?.all { it.isCodeless() } == true &&
+                finallyBlock?.statements.orEmpty().all { it.isCodeless() }
         else -> false
     }
 

@@ -3,6 +3,7 @@ package io.github.archunitlens.inspections
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
+import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.util.PsiTreeUtil
@@ -114,12 +115,35 @@ class ClassPolarityInspectionTest : BasePlatformTestCase() {
     /** javac writes no class for the classes of a removed branch, which are neither reported nor withheld. */
     fun testClassesInRemovedCodeAreNotEvaluated() {
         addPolarityRules()
-        val rules = listOf("no_removed_class_is_nested", "removed_classes_are_top_level_or_internal")
+        val undecidedRule = "removed_classes_are_top_level_or_internal"
+        val rules = listOf("no_removed_class_is_nested", undecidedRule, "removed_classes_have_top_level_names")
         assertEquals(
-            listOf("KeptLocal", "KeptStep", "KeptUndecided", "Thread").flatMap { name -> rules.map { name to it } } - ("KeptUndecided" to rules.last()),
+            listOf("KeptInCatch", "KeptLocal", "KeptStep", "KeptUndecided", "Thread").flatMap { name -> rules.map { name to it } } -
+                ("KeptUndecided" to undecidedRule),
             warnings("polarity/removed/Removed.java"),
         )
-        assertEquals(setOf("KeptUndecided" to rules.last()), withheldVerdicts())
+        assertEquals(setOf("KeptUndecided" to undecidedRule), withheldVerdicts())
+
+        val outcomes = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiClass::class.java).filterNot { it.name == "Removed" }.associate { aClass ->
+            val explained = EvaluationExplainer.explainClass(project, aClass).rules.filter { it.id.name in rules }
+            assertEquals(rules.toSet(), explained.map { it.id.name }.toSet())
+            (aClass.name ?: "new ${(aClass as PsiAnonymousClass).baseClassReference.text}") to explained.map { it.classRule?.outcome == ExplanationOutcome.RemovedCode }.distinct()
+        }
+        assertEquals(
+            mapOf(
+                "new Object" to listOf(true),
+                "RemovedLocal" to listOf(true),
+                "RemovedStep" to listOf(true),
+                "RemovedUndecided" to listOf(true),
+                "RemovedInCatch" to listOf(true),
+                "new Thread" to listOf(false),
+                "KeptLocal" to listOf(false),
+                "KeptStep" to listOf(false),
+                "KeptUndecided" to listOf(false),
+                "KeptInCatch" to listOf(false),
+            ),
+            outcomes,
+        )
     }
 
     /** `theClass(...)` and `noClass(...)` judge the class of the binary name and no class named like it. */
@@ -180,7 +204,7 @@ class ClassPolarityInspectionTest : BasePlatformTestCase() {
         listOf("Published.java", "Internal.java").forEach { name ->
             myFixture.addFileToProject("com/example/polarity/$name", testData("javaSources/classPolarity/$name"))
         }
-        addRules("polarityRules.java", supported = 12)
+        addRules("polarityRules.java", supported = 13)
     }
 
     private fun addRules(

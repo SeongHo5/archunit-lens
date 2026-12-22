@@ -82,6 +82,24 @@ class PackageInfoAnnotationFactsTest : BasePlatformTestCase() {
         assertEquals(false, MetaAnnotationFacts.matches(statement, "$PACKAGE.Marker"))
     }
 
+    /** As for a class, `and()` and `or()` need the undecided side of a selector only when the other one does not decide it. */
+    fun testSelectorWithAnUndecidedSideIsDecidedByTheOtherOne() {
+        val statement = configurePackageInfo("@$PACKAGE.Marker")
+        val undecided = PredicateExpr.AreAssignableTo("java.lang.Runnable", expected = true)
+        val selected = PredicateExpr.ResideInPackages(listOf(PACKAGE))
+        val notSelected = PredicateExpr.ResideOutsideOfPackages(listOf(PACKAGE))
+        mapOf(
+            undecided to null,
+            PredicateExpr.And(undecided, selected) to null,
+            PredicateExpr.And(undecided, notSelected) to false,
+            PredicateExpr.Or(undecided, selected) to true,
+            PredicateExpr.Or(undecided, notSelected) to null,
+        ).forEach { (predicate, expected) ->
+            val rule = ClassConventionRule(rule(), predicate, ConditionExpr.HaveSimpleNameEndingWith("Info", true), SmartPointerManager.createPointer(statement))
+            assertEquals("$predicate", expected, PackageInfoFacts.selection(rule, statement, PACKAGE))
+        }
+    }
+
     private fun assertFacts(annotation: String, expected: Boolean?, count: Int = 1, queried: String = annotation) {
         val statement = configurePackageInfo(List(count) { "@$PACKAGE.$annotation" }.joinToString(" "))
         assertTrue(PackageInfoFacts.isCompiledToClass(statement))

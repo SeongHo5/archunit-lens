@@ -1,6 +1,8 @@
 package io.github.archunitlens.rules
 
 import com.intellij.psi.PsiModifier
+import io.github.archunitlens.rules.evaluator.conjunction
+import io.github.archunitlens.rules.evaluator.disjunction
 
 /** What a [GeneratedMember] is in the class file. */
 internal enum class GeneratedMemberKind {
@@ -64,8 +66,8 @@ internal data class GeneratedMember(
         is MemberPredicateExpr.HaveRawReturnType -> hasType(predicate.qualifiedName).holds(predicate.required)
         is MemberPredicateExpr.HaveRawParameterTypes -> parameterTypes?.let { it == predicate.qualifiedNames }.holds(predicate.required)
         is MemberPredicateExpr.HaveRawType -> hasType(predicate.qualifiedName).holds(predicate.required)
-        is MemberPredicateExpr.And -> threeValuedAnd(holds(predicate.left), holds(predicate.right))
-        is MemberPredicateExpr.Or -> threeValuedOr(holds(predicate.left), holds(predicate.right))
+        is MemberPredicateExpr.And -> conjunction(holds(predicate.left), holds(predicate.right))
+        is MemberPredicateExpr.Or -> disjunction(holds(predicate.left), holds(predicate.right))
     }
 
     private fun holds(condition: MemberConditionExpr): Boolean? = when (condition) {
@@ -76,8 +78,8 @@ internal data class GeneratedMember(
         is MemberConditionExpr.HaveModifier -> hasModifier(condition.modifier).holds(condition.required)
         is MemberConditionExpr.HaveName -> hasName(condition.name).holds(condition.required)
         is MemberConditionExpr.HaveNameMatching -> matches(condition.compiledPattern).holds(condition.required)
-        is MemberConditionExpr.And -> threeValuedAnd(holds(condition.left), holds(condition.right))
-        is MemberConditionExpr.Or -> threeValuedOr(holds(condition.left), holds(condition.right))
+        is MemberConditionExpr.And -> conjunction(holds(condition.left), holds(condition.right))
+        is MemberConditionExpr.Or -> disjunction(holds(condition.left), holds(condition.right))
     }
 
     private fun isAnnotated(): Boolean? = if (isBridge) null else false

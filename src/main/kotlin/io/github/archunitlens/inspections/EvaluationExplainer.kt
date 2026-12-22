@@ -148,7 +148,8 @@ internal sealed interface ExplanationOutcome {
 
     /**
      * The class or member would be reported or withheld, but javac writes no class file for the class, which is declared
-     * in code that a constant condition removes, so the inspection shows no warning.
+     * in code that a constant condition removes or in the `catch` clause of an empty `try` block, so the inspection shows
+     * no warning.
      */
     data object RemovedCode : ExplanationOutcome
 
@@ -302,8 +303,7 @@ internal object EvaluationExplainer {
                 }
                 else -> perAccessOutcome(rule, evidence)
             }
-            val shown = if (evidence == ConditionEvidence.DECLARATION) outcome.unlessRemoved() else outcome
-            return ClassRuleExplanation(trace.steps, evidence, rule.polarity == RulePolarity.NEGATIVE, shown)
+            return ClassRuleExplanation(trace.steps, evidence, rule.polarity == RulePolarity.NEGATIVE, outcome.unlessRemoved())
         }
 
         fun explain(rule: MemberConventionRule): List<MemberExplanation> = membersOf(rule.subject).map { member ->

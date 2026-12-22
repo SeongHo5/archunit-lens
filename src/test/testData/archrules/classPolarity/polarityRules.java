@@ -59,4 +59,8 @@ class ArchitectureRules {
     @ArchTest
     static final ArchRule removed_classes_are_top_level_or_internal = classes()
             .that().resideInAPackage("..removed..").should().beTopLevelClasses().orShould().beAnnotatedWith(Internal.class);
+
+    @ArchTest
+    static final ArchRule removed_classes_have_top_level_names = classes()
+            .that().resideInAPackage("..removed..").should().haveNameMatching("com\\.example\\.polarity\\.removed\\.\\w+");
 }

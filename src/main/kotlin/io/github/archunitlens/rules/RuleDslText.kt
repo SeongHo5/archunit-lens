@@ -319,9 +319,11 @@ internal fun ConditionExpr.archUnitText(): String? = when (this) {
         when (kind) {
             DependencyKind.DEPEND_ON -> when (mode) {
                 DependencyMode.ANY -> "depend on classes that $target"
+                DependencyMode.ONLY -> "only depend on classes that $target"
             }
             DependencyKind.ACCESS -> when (mode) {
                 DependencyMode.ANY -> "access classes that $target"
+                DependencyMode.ONLY -> "only access classes that $target"
             }
         }
     }

@@ -91,6 +91,12 @@ internal sealed interface SymbolicOwner {
      */
     data class Unnamed(val declaration: PsiClass) : SymbolicOwner
 
+    /** An erased array type of [dimensions] whose innermost component is an [Unnamed] class, [elementDeclaration]. */
+    data class UnnamedArray(
+        val elementDeclaration: PsiClass,
+        val dimensions: Int,
+    ) : SymbolicOwner
+
     /**
      * One of [candidates], at least two: javac records one of them, but which one depends on the javac version of a
      * module that has no known one, or on the order of an intersection that the PSI does not prove. A rule that names an
@@ -107,7 +113,7 @@ internal val SymbolicOwner.binaryNameOrNull: String?
     get() = when (this) {
         is SymbolicOwner.Type -> binaryName
         is SymbolicOwner.Array -> typeName
-        is SymbolicOwner.Unnamed, is SymbolicOwner.OneOf, SymbolicOwner.Unknown -> null
+        is SymbolicOwner.Unnamed, is SymbolicOwner.UnnamedArray, is SymbolicOwner.OneOf, SymbolicOwner.Unknown -> null
     }
 
 /**
@@ -405,12 +411,12 @@ internal object SymbolicAccessOwner {
             return PsiUtil.resolveClassInClassTypeOnly(erasedType)?.owner() ?: SymbolicOwner.Unknown
         }
         val component = erasedType.deepComponentType
-        val elementTypeName = if (component is PsiPrimitiveType) {
-            component.canonicalText
-        } else {
-            PsiUtil.resolveClassInClassTypeOnly(component)?.jvmBinaryName ?: return SymbolicOwner.Unknown
+        if (component is PsiPrimitiveType) return SymbolicOwner.Array(component.canonicalText, erasedType.arrayDimensions, primitiveElement = true)
+        return when (val element = PsiUtil.resolveClassInClassTypeOnly(component)?.owner()) {
+            is SymbolicOwner.Type -> SymbolicOwner.Array(element.binaryName, erasedType.arrayDimensions, primitiveElement = false)
+            is SymbolicOwner.Unnamed -> SymbolicOwner.UnnamedArray(element.declaration, erasedType.arrayDimensions)
+            else -> SymbolicOwner.Unknown
         }
-        return SymbolicOwner.Array(elementTypeName, erasedType.arrayDimensions, component is PsiPrimitiveType)
     }
 
     private fun unqualifiedOwner(

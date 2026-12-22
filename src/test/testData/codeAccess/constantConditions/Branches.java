@@ -38,4 +38,9 @@ class Branches {
         boolean removed = DEBUG && Infra.enabled() || !DEBUG || Infra.level > 0;
         return Infra.level > 0 && DEBUG;
     }
+
+    void assertion() {
+        assert !DEBUG : Infra.enabled();
+        assert DEBUG : new Infra();
+    }
 }

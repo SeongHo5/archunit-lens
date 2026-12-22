@@ -1,5 +1,8 @@
 package io.github.archunitlens.rules
 
+import io.github.archunitlens.rules.evaluator.conjunction
+import io.github.archunitlens.rules.evaluator.disjunction
+
 /**
  * A class that javac writes without a source element, so ArchUnit checks it and ArchUnit Lens does not evaluate it: the
  * class `Outer$1` that holds the case numbers of a `switch` on an enum, or the field `$assertionsDisabled` of an
@@ -41,8 +44,8 @@ internal object GeneratedClass {
         is PredicateExpr.AreInterfaces -> !predicate.expected
         is PredicateExpr.AreEnums -> !predicate.expected
         is PredicateExpr.AreRecords -> !predicate.expected
-        is PredicateExpr.And -> threeValuedAnd(holds(predicate.left), holds(predicate.right))
-        is PredicateExpr.Or -> threeValuedOr(holds(predicate.left), holds(predicate.right))
+        is PredicateExpr.And -> conjunction(holds(predicate.left), holds(predicate.right))
+        is PredicateExpr.Or -> disjunction(holds(predicate.left), holds(predicate.right))
     }
 
     private fun holds(condition: ConditionExpr): Boolean? = when (condition) {
@@ -72,8 +75,8 @@ internal object GeneratedClass {
         is ConditionExpr.BeInterfaces -> !condition.required
         is ConditionExpr.BeEnums -> !condition.required
         is ConditionExpr.BeRecords -> !condition.required
-        is ConditionExpr.And -> threeValuedAnd(holds(condition.left), holds(condition.right))
-        is ConditionExpr.Or -> threeValuedOr(holds(condition.left), holds(condition.right))
+        is ConditionExpr.And -> conjunction(holds(condition.left), holds(condition.right))
+        is ConditionExpr.Or -> disjunction(holds(condition.left), holds(condition.right))
     }
 
     /** Whether [binaryName] may be the name of the class, which ends with `$` and a number. */
@@ -88,13 +91,3 @@ internal object GeneratedClass {
 }
 
 internal fun Boolean?.holds(required: Boolean): Boolean? = this?.let { it == required }
-
-/** Three-valued `and`: `false` as soon as one side is. */
-internal fun threeValuedAnd(left: Boolean?, right: Boolean?): Boolean? = when {
-    left == false || right == false -> false
-    left == null || right == null -> null
-    else -> true
-}
-
-/** Three-valued `or`: `true` as soon as one side is. */
-internal fun threeValuedOr(left: Boolean?, right: Boolean?): Boolean? = threeValuedAnd(left?.not(), right?.not())?.not()

@@ -52,8 +52,15 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             "methods_be_public" to ("methods().should().bePublic()" to LIVE),
             "fields_be_private" to ("fields().should().bePrivate()" to LIVE),
             "only_depend_on" to (
-                "classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to
-                    call("onlyDependOnClassesThat", 4, UNSUPPORTED_METHOD)
+                "classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to LIVE
+                ),
+            "no_classes_only_depend_on" to (
+                "noClasses().should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to
+                    call("onlyDependOnClassesThat", 2, UNSUPPORTED_POLARITY)
+                ),
+            "only_have_dependents" to (
+                "classes().that().resideInAPackage(\"..domain..\").should().onlyHaveDependentClassesThat().resideInAPackage(\"..domain..\")" to
+                    call("onlyHaveDependentClassesThat", 4, UNSUPPORTED_METHOD)
                 ),
             "have_simple_name" to ("classes().that().haveSimpleName(\"Base\").should().bePublic()" to LIVE),
             "top_level_classes" to ("classes().that().areTopLevelClasses().should().bePublic()" to LIVE),
@@ -150,6 +157,12 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             "positive_dependency" to (
                 "theClass(Base.class).should().dependOnClassesThat().resideInAPackage(\"..infra..\")" to call("dependOnClassesThat", 2, UNSUPPORTED_POLARITY)
                 ),
+            "only_dependency" to ("theClass(Base.class).should().onlyDependOnClassesThat().resideInAPackage(\"java..\")" to LIVE),
+            "only_access" to ("theClass(Base.class).should().onlyAccessClassesThat().resideInAPackage(\"java..\")" to LIVE),
+            "negative_only_dependency" to (
+                "noClass(Base.class).should().onlyDependOnClassesThat().resideInAPackage(\"java..\")" to
+                    call("onlyDependOnClassesThat", 2, UNSUPPORTED_POLARITY)
+                ),
             "missing_class" to ("theClass(\"com.example.Missing\").should().bePublic()" to UnsupportedReason.UnresolvedSymbol("theClass", "com.example.Missing")),
             "canonical_name" to ("noClass(\"com.example.Outer.Nested\").should().bePublic()" to UnsupportedReason.UnresolvedSymbol("noClass", "com.example.Outer.Nested")),
             "computed_class" to (
@@ -159,24 +172,43 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
     }
 
     /**
-     * A dependency condition and a code access condition are violated by each match in a negative rule, and a positive
-     * rule needs a proof that a match exists. Neither is therefore joined to a class condition, in either polarity (#159).
+     * A condition that is decided dependency by dependency or access by access has the polarity in which one match alone
+     * violates the rule. No join makes it live in the other one, or next to another condition in its own (#159, #167).
      */
-    fun testNoJoinMakesADependencyOrCodeAccessConditionLiveNextToAClassCondition() {
-        val dependency = "dependOnClassesThat().resideInAPackage(\"..infra..\")"
+    fun testNoJoinMakesADependencyOrCodeAccessConditionLiveNextToAnotherCondition() {
         val access = "accessField(Base.class, \"x\")"
+        val dependencies = mapOf(
+            "dependOnClassesThat" to "noClasses",
+            "accessClassesThat" to "noClasses",
+            "onlyDependOnClassesThat" to "classes",
+            "onlyAccessClassesThat" to "classes",
+        )
+        val target = "resideInAPackage(\"..infra..\")"
         assertReasons(
+            *dependencies.flatMap { (method, liveSubject) ->
+                listOf("classes", "noClasses").flatMap { subject ->
+                    val alone = "$subject().should().$method().$target"
+                    val blocked = { join: String ->
+                        if (subject == liveSubject) call(join, 4, UNSUPPORTED_COMBINATION) else call(method, 2, UNSUPPORTED_POLARITY)
+                    }
+                    listOf("${subject}_$method" to (alone to if (subject == liveSubject) LIVE else call(method, 2, UNSUPPORTED_POLARITY))) +
+                        listOf("andShould", "orShould").flatMap { join ->
+                            listOf(
+                                "${subject}_class_${join}_$method" to (
+                                    "$subject().should().bePublic().$join().$method().$target" to call(method, 4, UNSUPPORTED_AT_POSITION)
+                                    ),
+                                "${subject}_${method}_${join}_class" to ("$alone.$join().bePublic()" to blocked(join)),
+                                "${subject}_${method}_${join}_access" to ("$alone.$join().$access" to blocked(join)),
+                            ) + dependencies.keys.map { second ->
+                                "${subject}_${method}_${join}_$second" to ("$alone.$join().$second().$target" to blocked(join))
+                            }
+                        }
+                }
+            }.toTypedArray(),
             *listOf("classes", "noClasses").flatMap { subject ->
                 listOf("andShould", "orShould").flatMap { join ->
                     val positive = subject == "classes"
                     listOf(
-                        "${subject}_class_${join}_dependency" to (
-                            "$subject().should().bePublic().$join().$dependency" to call("dependOnClassesThat", 4, UNSUPPORTED_AT_POSITION)
-                            ),
-                        "${subject}_dependency_${join}_class" to (
-                            "$subject().should().$dependency.$join().bePublic()" to
-                                if (positive) call("dependOnClassesThat", 2, UNSUPPORTED_POLARITY) else call(join, 4, UNSUPPORTED_COMBINATION)
-                            ),
                         "${subject}_class_${join}_access" to ("$subject().should().bePublic().$join().$access" to call("bePublic", 2, UNSUPPORTED_COMBINATION)),
                         "${subject}_access_${join}_class" to (
                             "$subject().should().$access.$join().bePublic()" to
@@ -185,7 +217,7 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
                     )
                 }
             }.toTypedArray(),
-            "control" to ("noClasses().should().$dependency" to LIVE),
+            "control" to ("noClasses().should().$access" to LIVE),
         )
     }
 
@@ -217,6 +249,9 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             "noClasses().should().beAnnotatedWith(Marker.class)",
             "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().resideInAPackage(\"..infra..\")",
             "noClasses().should().accessField(Base.class, \"x\")",
+            "classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")",
+            "classes().should().onlyAccessClassesThat().arePublic()",
+            "noClasses().should().onlyDependOnClassesThat().arePublic()",
             "methods().should().beStatic()",
             "noMethods().should().bePublic()",
             "noFields().should().beFinal()",
@@ -257,7 +292,25 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             }
         }
         assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
-        assertEquals(14, shapes.indices.count { discoveries.getValue("prioritized_$it").liveRule != null })
+        assertEquals(16, shapes.indices.count { discoveries.getValue("prioritized_$it").liveRule != null })
+    }
+
+    /** Issue #167: the polarity that a dependency condition takes is the one of the entry point after the prefix. */
+    fun testOnlyConditionsAfterThePriorityPrefixAreLiveForClassesOnly() {
+        assertReasons(
+            "classes_only_depend_on" to (
+                "priority(HIGH).classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to LIVE
+                ),
+            "classes_only_access" to ("priority(HIGH).classes().should().onlyAccessClassesThat().arePublic()" to LIVE),
+            "no_classes_only_depend_on" to (
+                "priority(HIGH).noClasses().should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to
+                    call("onlyDependOnClassesThat", 3, UNSUPPORTED_POLARITY)
+                ),
+            "no_classes_only_access" to (
+                "priority(HIGH).noClasses().that().arePublic().should().onlyAccessClassesThat().arePublic()" to
+                    call("onlyAccessClassesThat", 5, UNSUPPORTED_POLARITY)
+                ),
+        )
     }
 
     /** The priority of a rule whose prefix names no constant of ArchUnit's `Priority` is unknown, and the rule is still evaluated. */

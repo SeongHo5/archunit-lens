@@ -27,4 +27,18 @@ class Removed {
             }
         }
     }
+
+    void handle() {
+        try {
+        } catch (RuntimeException e) {
+            class RemovedInCatch {
+            }
+        }
+        try {
+            ;
+        } catch (RuntimeException e) {
+            class KeptInCatch {
+            }
+        }
+    }
 }

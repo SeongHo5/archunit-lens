@@ -26,24 +26,24 @@ internal object ArrayTypeFacts {
     )
 
     /**
-     * Whether [predicate] selects the array type [typeName], its element name followed by `[]` per dimension
-     * (`pkg.Outer$Inner[]`, `int[][]`), in [packageName]. [elementVisibility] gives the visibility of a class element,
-     * `null` when its class does not decide it; it is read only by a leaf on the visibility.
+     * Whether [predicate] selects the array type [array], or `null` when it does not decide that: the element of an
+     * array without a [DependencyTarget.name] is a local or anonymous class, or a class nested in one, whose full name
+     * is known but for a number ([BinaryNameShape]). [elementVisibility] gives the visibility of a class element, `null` when its class does not decide
+     * it; it is read only by a leaf on the visibility.
      */
     fun matches(
-        typeName: String,
-        packageName: String,
+        array: DependencyTarget,
         predicate: PredicateExpr,
         elementVisibility: () -> ClassVisibility?,
     ): Boolean? {
         val visibility by lazy(LazyThreadSafetyMode.NONE) {
-            if (elementName(typeName) in PRIMITIVE_DESCRIPTORS) ClassVisibility.PUBLIC else elementVisibility()
+            if (elementName(array) in PRIMITIVE_DESCRIPTORS) ClassVisibility.PUBLIC else elementVisibility()
         }
-        return value(typeName, packageName, predicate) { visibility }
+        return value(array, predicate) { visibility }
     }
 
-    /** The element name of the array type [typeName]: a JVM binary name or a primitive keyword. */
-    fun elementName(typeName: String): String = typeName.substringBefore("[]")
+    /** The name of the element of [array]: a JVM binary name or a primitive keyword, or `null` when it is not known. */
+    fun elementName(array: DependencyTarget): String? = array.name?.substringBefore("[]")
 
     /** The visibility of [aClass] as ArchUnit reads it, or `null` when the class does not decide it. */
     fun visibilityOf(aClass: PsiClass): ClassVisibility? {
@@ -60,8 +60,7 @@ internal object ArrayTypeFacts {
     }
 
     private fun value(
-        typeName: String,
-        packageName: String,
+        array: DependencyTarget,
         predicate: PredicateExpr,
         visibility: () -> ClassVisibility?,
     ): Boolean? = when (predicate) {
@@ -77,26 +76,26 @@ internal object ArrayTypeFacts {
         is PredicateExpr.AreInterfaces -> !predicate.expected
         is PredicateExpr.AreEnums -> !predicate.expected
         is PredicateExpr.AreRecords -> !predicate.expected
-        is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
-        is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
-        is PredicateExpr.HaveSimpleNameEndingWith -> simpleName(typeName).endsWith(predicate.suffix)
-        is PredicateExpr.HaveSimpleNameNotEndingWith -> !simpleName(typeName).endsWith(predicate.suffix)
-        is PredicateExpr.HaveSimpleName -> (simpleName(typeName) == predicate.name) == predicate.expected
-        is PredicateExpr.HaveSimpleNameStartingWith -> simpleName(typeName).startsWith(predicate.prefix) == predicate.expected
-        is PredicateExpr.HaveSimpleNameContaining -> simpleName(typeName).contains(predicate.infix) == predicate.expected
-        is PredicateExpr.HaveFullyQualifiedName -> (descriptorName(typeName) == predicate.name) == predicate.expected
-        is PredicateExpr.HaveNameMatching -> predicate.compiledPattern.matches(descriptorName(typeName)) == predicate.expected
+        is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(array.packageName) }
+        is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(array.packageName) }
+        is PredicateExpr.HaveSimpleNameEndingWith -> array.simpleName.endsWith(predicate.suffix)
+        is PredicateExpr.HaveSimpleNameNotEndingWith -> !array.simpleName.endsWith(predicate.suffix)
+        is PredicateExpr.HaveSimpleName -> (array.simpleName == predicate.name) == predicate.expected
+        is PredicateExpr.HaveSimpleNameStartingWith -> array.simpleName.startsWith(predicate.prefix) == predicate.expected
+        is PredicateExpr.HaveSimpleNameContaining -> array.simpleName.contains(predicate.infix) == predicate.expected
+        is PredicateExpr.HaveFullyQualifiedName -> array.descriptorName?.isNamed(predicate.name)?.let { it == predicate.expected }
+        is PredicateExpr.HaveNameMatching -> array.descriptorName?.matches(predicate.compiledPattern)?.let { it == predicate.expected }
         is PredicateExpr.HavePosition -> (predicate.position == ClassPosition.TOP_LEVEL) == predicate.expected
         is PredicateExpr.HaveVisibility -> visibility()?.let { (it == predicate.visibility) == predicate.expected }
         is PredicateExpr.HaveModifier -> modifier(predicate.modifier, visibility)?.let { it == predicate.expected }
         is PredicateExpr.And -> {
-            val left = value(typeName, packageName, predicate.left, visibility) ?: return null
-            val right = value(typeName, packageName, predicate.right, visibility) ?: return null
+            val left = value(array, predicate.left, visibility) ?: return null
+            val right = value(array, predicate.right, visibility) ?: return null
             left && right
         }
         is PredicateExpr.Or -> {
-            val left = value(typeName, packageName, predicate.left, visibility) ?: return null
-            val right = value(typeName, packageName, predicate.right, visibility) ?: return null
+            val left = value(array, predicate.left, visibility) ?: return null
+            val right = value(array, predicate.right, visibility) ?: return null
             left || right
         }
     }
@@ -112,17 +111,24 @@ internal object ArrayTypeFacts {
         ClassModifier.PRIVATE -> visibility()?.let { it == ClassVisibility.PRIVATE }
     }
 
-    /** ArchUnit's `Formatters.ensureSimpleName` of the type name: after the last `.` and `$`, from an identifier start. */
-    private fun simpleName(typeName: String): String {
-        val candidate = typeName.substringAfterLast('.').substringAfterLast('$')
-        val start = candidate.indexOfFirst(Character::isJavaIdentifierStart)
-        return if (start < 0) "" else candidate.substring(start)
-    }
+    /**
+     * ArchUnit's `Formatters.ensureSimpleName` of the type name: after the last `.` and `$`, from an identifier start.
+     * The type name of a local class ends with its number and its name (`pkg.Outer$1Local[]`), that of an anonymous one
+     * with its number, so that nothing is left.
+     */
+    private val DependencyTarget.simpleName: String
+        get() {
+            val typeName = name ?: return declaration?.name?.let { it + "[]".repeat(arrayDimensions) }.orEmpty()
+            val candidate = typeName.substringAfterLast('.').substringAfterLast('$')
+            val start = candidate.indexOfFirst(Character::isJavaIdentifierStart)
+            return if (start < 0) "" else candidate.substring(start)
+        }
 
     /** The name of the array class, as `Class.getName()` gives it with `.` separators: `[Lpkg.Outer$Inner;`, `[[I`. */
-    private fun descriptorName(typeName: String): String {
-        val element = elementName(typeName)
-        val dimensions = (typeName.length - element.length) / 2
-        return "[".repeat(dimensions) + (PRIMITIVE_DESCRIPTORS[element] ?: "L$element;")
-    }
+    private val DependencyTarget.descriptorName: BinaryNameShape?
+        get() {
+            val brackets = "[".repeat(arrayDimensions)
+            val element = elementName(this) ?: return declaration?.let(ClassDeclarationFacts::binaryNameShape)?.surroundedBy("${brackets}L", ";")
+            return BinaryNameShape(listOf(brackets + (PRIMITIVE_DESCRIPTORS[element] ?: "L$element;")))
+        }
 }

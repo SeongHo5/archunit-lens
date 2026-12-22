@@ -265,6 +265,7 @@ class EvaluationTraceEquivalenceTest : BasePlatformTestCase() {
             ConditionExpr.CallMethod("com.example.Holder", "call", emptyList()),
             ConditionExpr.CallConstructor("com.example.Holder", emptyList()),
             ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..infrastructure.."))),
+            ConditionExpr.Dependency(DependencyKind.ACCESS, DependencyMode.ONLY, PredicateExpr.ResideInPackages(listOf("..infrastructure.."))),
             ConditionExpr.And(ConditionExpr.BeInterfaces(required = false), ConditionExpr.BeAssignableTo(MISSING, required = true)),
             ConditionExpr.Or(ConditionExpr.BeInterfaces(required = true), ConditionExpr.HaveSimpleNameEndingWith("Service", required = true)),
         )

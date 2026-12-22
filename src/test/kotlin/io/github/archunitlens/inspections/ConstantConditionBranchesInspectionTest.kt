@@ -29,7 +29,8 @@ class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
 
     /**
      * The removed `if` branches, `?:` operands, and right operands of `&&` and `||` stay silent, with a constant of the
-     * class, of another class, and of a `final` local variable; the selected branches and operands warn.
+     * class, of another class, and of a `final` local variable; the selected branches and operands warn. The detail of an
+     * `assert` that always holds is removed, that of one that always fails warns.
      */
     fun testAccessesThatJavacRemovesForAConstantConditionDoNotWarnUnlikeTheSelectedOnes() {
         assertEquals(
@@ -41,6 +42,7 @@ class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
                 "return DEBUG ? new Infra() : Infra.enabled();" to "no_enabled_and_level",
                 "return Infra.level > 0 && DEBUG;" to "no_enabled_and_level",
                 "return Infra.level > 0 && DEBUG;" to "no_level",
+                "assert DEBUG : new Infra();" to "no_constructor",
             ),
             warningsIn("Branches"),
         )
@@ -75,7 +77,8 @@ class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
     /**
      * Code that javac's code generator does not generate after a constant operand of a condition that is no constant
      * expression stays silent: the branch that an always false or always true condition does not take, the operands
-     * after the constant, and the body and the update of a `while` or `for` loop that is always false. The operands
+     * after the constant, the body and the update of a `while` or `for` loop that is always false, and the detail of an
+     * `assert` that always holds. The operands
      * before the constant, the body of a `do` loop, the other operand of a non-short-circuit operator, and the code
      * of a local or anonymous class declared in the skipped code warn.
      */
@@ -94,6 +97,8 @@ class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
                 "for (Infra.level = 21; flag && DEBUG; ) {",
                 "Infra.level = 22;",
                 "Infra.level = 23;",
+                "assert flag && ON : Infra.level = 29;",
+                "assert (Infra.level = 30) > 0 || ON;",
                 "Infra.level = 25;",
                 "Infra.level = 26;",
             ).map { it to "no_level" },

@@ -80,11 +80,17 @@ class CodeAccessSelectorInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    /** A selector that cannot be decided for a class, such as the binary name of a local class, selects nothing there. */
+    /**
+     * A selector that cannot be decided for a class, such as a pattern on the number in the binary name of a local class,
+     * selects nothing there. One that every number matches selects the class.
+     */
     fun testUnknownSelectorResultProducesNoWarning() {
         configure("Worker.java")
 
-        assertEquals(listOf("workers_must_not_call_sm" to "top-level-worker"), warnings())
+        assertEquals(
+            listOf("workers_must_not_call_sm" to "top-level-worker", "workers_must_not_call_sm" to "local-worker"),
+            warnings(),
+        )
     }
 
     private fun configure(name: String) {

@@ -31,6 +31,10 @@ class RuleDslTextTest {
             ConditionExpr.Dependency(DependencyKind.DEPEND_ON, DependencyMode.ANY, PredicateExpr.ResideInPackages(listOf("..adapter..", "..infrastructure.."))).dslText(),
         )
         assertEquals(
+            "onlyAccessClassesThat(resideInPackages(..domain..))",
+            ConditionExpr.Dependency(DependencyKind.ACCESS, DependencyMode.ONLY, PredicateExpr.ResideInPackages(listOf("..domain.."))).dslText(),
+        )
+        assertEquals(
             "areDeclaredInClassesThat(resideInPackages(..a..))",
             MemberPredicateExpr.DeclaredInClasses(PredicateExpr.ResideInPackages(listOf("..a.."))).dslText(),
         )

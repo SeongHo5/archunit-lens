@@ -36,6 +36,10 @@ class ArchitectureRules {
             .should().dependOnClassesThat().resideInAPackage("..legacy..");
 
     @ArchTest
+    static final ArchRule order_must_only_access_order_and_java = classes().that().resideInAPackage("..order..")
+            .should().onlyAccessClassesThat().resideInAnyPackage("..order..", "java..");
+
+    @ArchTest
     static final ArchRule order_must_not_call_and_open_legacy = noClasses().that().resideInAPackage("..order..")
             .should().callMethod(Legacy.class, "call")
             .andShould().callMethod(Legacy.class, "open");
