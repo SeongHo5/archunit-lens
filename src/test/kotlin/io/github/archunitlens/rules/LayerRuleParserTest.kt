@@ -1,6 +1,8 @@
 package io.github.archunitlens.rules
 
+import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
+import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.LightProjectDescriptor
@@ -631,6 +633,84 @@ class LayerRuleParserTest : BasePlatformTestCase() {
             setOf("unused", "unused_layers", "same_name", "rule", "used_rule"),
             discoveries.filterValues { it.liveRule != null }.keys,
         )
+    }
+
+    /**
+     * An annotation processor such as Lombok writes code that no reference in the file shows: `@Getter` gives a `private static`
+     * field a getter that other classes can call. Only the annotations of ArchUnit and of `java.lang` are known to do nothing.
+     * The same annotations change nothing for a field declared as `ArchRule`.
+     */
+    fun testAnArchitectureFieldWhoseAnnotationMayGenerateCodeIsNotEvaluated() {
+        myFixture.addJavaFileAtPackagePath("Getter.java", "package lombok; public @interface Getter {}")
+        myFixture.addJavaFileAtPackagePath("Data.java", "package lombok; public @interface Data {}")
+        myFixture.addJavaFileAtPackagePath("ArchTag.java", "package com.tngtech.archunit.junit; public @interface ArchTag { String value(); }")
+        myFixture.addJavaFileAtPackagePath("Marked.java", "package com.example; public @interface Marked {}")
+        val layeredType = "com.tngtech.archunit.library.Architectures.LayeredArchitecture"
+        val onionType = "com.tngtech.archunit.library.Architectures.OnionArchitecture"
+        val onion = "$ONION.domainModels(\"..model..\").adapter(\"web\", \"..web..\").withOptionalLayers(true)"
+        val file = rulesFile(
+            """
+                @ArchTest @lombok.Getter private static final $onionType getter = $onion;
+                @lombok.Getter @ArchTest private static final $layeredType layered_getter = $TWO_LAYERS;
+                @ArchTest @missing.Getter private static final $onionType unresolved = $onion;
+                @ArchTest @Missing private static final $onionType unresolved_simple_name = $onion;
+                @ArchTest @Marked private static final $onionType of_the_project = $onion;
+                @ArchTest @Deprecated @lombok.Getter private static final $onionType second_annotation = $onion;
+
+                @ArchTest private static final $onionType control = $onion;
+                @com.tngtech.archunit.junit.ArchTest private static final $layeredType layered_control = $TWO_LAYERS;
+                @ArchTest @com.tngtech.archunit.junit.ArchTag("onion") @Deprecated @SuppressWarnings("unused") private static final $onionType harmless = $onion;
+                @ArchTest @lombok.Getter private static final ArchRule rule = $onion;
+            """.trimIndent(),
+            LAYERED_IMPORT,
+            "@lombok.Data @Missing class Generated { @ArchTest private static final $onionType static_field = $onion; @ArchTest private final $onionType instance_field = $onion; }",
+        )
+        val discoveries = ArchRuleSourceFinder.findInFile(file).associate { it.ruleName to checkNotNull(ArchRuleParser.discover(it)) }
+
+        val shared = UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.SHARED_ARCHITECTURE)
+        assertEquals(
+            mapOf(
+                "getter" to shared,
+                "layered_getter" to shared,
+                "unresolved" to shared,
+                "unresolved_simple_name" to shared,
+                "of_the_project" to shared,
+                "second_annotation" to shared,
+                "control" to null,
+                "layered_control" to null,
+                "harmless" to null,
+                "rule" to null,
+                // Lombok writes an accessor for an annotation of the class only for an instance field, which is never evaluated.
+                "static_field" to null,
+                "instance_field" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.NOT_STATIC),
+            ),
+            discoveries.mapValues { (_, rule) -> rule.unsupportedReason() },
+        )
+        assertEquals(
+            setOf("control", "layered_control", "harmless", "rule", "static_field"),
+            discoveries.filterValues { it.liveRule != null }.keys,
+        )
+    }
+
+    /** An unresolved `@ArchTest` marks a `private` architecture field as it marks an `ArchRule` field: it is known by its import. */
+    fun testAnUnresolvedArchTestKeepsAnArchitectureFieldEvaluated() {
+        val onionType = "com.tngtech.archunit.library.Architectures.OnionArchitecture"
+        val file = rulesFile(
+            """
+                @ArchTest private static final $onionType typed = $ONION.domainModels("..model..");
+                @ArchTest @lombok.Getter private static final $onionType getter = $ONION.domainModels("..model..");
+                @ArchTest static final ArchRule rule = $ONION.domainModels("..model..");
+            """.trimIndent(),
+            LAYERED_IMPORT,
+        )
+        val archTest = checkNotNull(JavaPsiFacade.getInstance(project).findClass(ARCH_TEST_FQN, file.resolveScope))
+        WriteCommandAction.runWriteCommandAction(project) { archTest.containingFile.delete() }
+        assertNull(JavaPsiFacade.getInstance(project).findClass(ARCH_TEST_FQN, file.resolveScope))
+
+        val scan = ArchRuleSourceFinder.scanFile(file)
+        assertEquals(listOf("typed", "rule"), scan.sources.map { it.ruleName })
+        assertTrue(scan.sources.all { it is ArchRuleSource })
+        assertEquals(1, scan.unresolvedAnnotationMembers)
     }
 
     /** The members of a class that `ArchTests.in(...)` includes are read where they are declared, so the same fields are evaluated. */

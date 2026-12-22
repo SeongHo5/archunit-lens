@@ -602,6 +602,46 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         assertTrue(service.discoveries().single().liveRule is LayerConventionRule)
     }
 
+    /**
+     * Whether an annotation of an architecture field may generate code depends on the class it resolves to: `@ArchTag` is
+     * unknown until its class appears, and a class of the package takes the name `@Deprecated` from the one of `java.lang`.
+     */
+    fun testAnnotationOfArchitectureFieldThatResolvesDifferentlyReparsesRuleFile() {
+        myFixture.addArchUnitArchitecturesDeclaration()
+        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        myFixture.addFileToProject("java/lang/Deprecated.java", "package java.lang; public @interface Deprecated {}")
+        myFixture.addFileToProject(
+            "com/example/rules/OnionRules.java",
+            """
+                package com.example.rules;
+
+                import com.tngtech.archunit.junit.ArchTag;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.library.Architectures;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class OnionRules {
+                    @ArchTest @ArchTag("onion") @Deprecated
+                    private static final Architectures.OnionArchitecture onion = Architectures.onionArchitecture().domainModels("..model..");
+                }
+            """.trimIndent(),
+        )
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+        val shared = SupportStatus.Unsupported(UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.SHARED_ARCHITECTURE))
+        assertEquals(shared, service.discoveries().single().descriptor.supportStatus)
+
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTag.java", "package com.tngtech.archunit.junit; public @interface ArchTag { String value(); }")
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertTrue(service.discoveries().single().liveRule is LayerConventionRule)
+
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+
+        myFixture.addFileToProject("com/example/rules/Deprecated.java", "package com.example.rules; public @interface Deprecated {}")
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(shared, service.discoveries().single().descriptor.supportStatus)
+    }
+
     fun testNewSamePackageSuperclassDeclaringEntryPointReparsesRuleFile() {
         myFixture.addFileToProject("com/example/lib/Base.java", "package com.example.lib; public class Base {}")
         myFixture.addFileToProject("com/example/rules/InheritedRootRules.java", testData("InheritedRootRules.java"))

@@ -600,6 +600,33 @@ class LayerRuleInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("own_chain" to "Page", "unused" to "Page"), warningsByRule())
     }
 
+    /**
+     * Lombok gives `exposed` a getter, through which any class can relax the rule. Nothing in the rule file shows that, so a
+     * warning would be a false positive. The same field without the annotation warns.
+     */
+    fun testAnOnionArchitectureWithAGeneratedGetterDoesNotWarn() {
+        myFixture.addFileToProject("lombok/Getter.java", "package lombok; public @interface Getter {}")
+        myFixture.addFileToProject(
+            "src/test/java/com/example/rules/ExposedRules.java",
+            """
+            package com.example.rules;
+            import com.tngtech.archunit.junit.ArchTest;
+            import com.tngtech.archunit.library.Architectures.OnionArchitecture;
+            import lombok.Getter;
+            import static com.tngtech.archunit.library.Architectures.onionArchitecture;
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class ExposedRules {
+                @ArchTest @Getter private static final OnionArchitecture exposed = onionArchitecture()
+                        .domainModels("..model..").adapter("web", "..web..").withOptionalLayers(true);
+                @ArchTest private static final OnionArchitecture hidden = onionArchitecture()
+                        .domainModels("..model..").adapter("web", "..web..").withOptionalLayers(true);
+            }
+            """.trimIndent(),
+        )
+        configure("model", "class Order { com.example.web.Page page; }")
+
+        assertEquals(listOf("hidden" to "Page"), warningsByRule())
+    }
+
     private fun explanation(): String = EvaluationExplanationFormatter.render(EvaluationExplainer.explainClass(project, (myFixture.file as PsiJavaFile).classes.first()))
 
     private fun addSource(packageName: String, name: String, declaration: String) {

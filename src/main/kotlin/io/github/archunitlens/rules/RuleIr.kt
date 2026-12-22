@@ -632,9 +632,10 @@ enum class UnsupportedDeclarationShape {
     ARCH_RULE_SUBTYPE,
 
     /**
-     * Field declared as the rule type of `Architectures` that its initializer has, which is not `private` or which other code
-     * of its file uses. The calls of that type, such as `ignoreDependency(...)` and `layer(...)`, change the rule of the field,
-     * also when another field makes them, so the initializer does not tell the rule that ArchUnit evaluates.
+     * Field declared as the rule type of `Architectures` that its initializer has, which is not `private`, which other code of
+     * its file uses, or which has an annotation that may generate such code, such as Lombok's `@Getter`. The calls of that
+     * type, such as `ignoreDependency(...)` and `layer(...)`, change the rule of the field, also when another field makes them,
+     * so the initializer does not tell the rule that ArchUnit evaluates.
      */
     SHARED_ARCHITECTURE,
 

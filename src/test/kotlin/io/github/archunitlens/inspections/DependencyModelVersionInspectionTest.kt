@@ -158,7 +158,8 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
     /**
      * An onion rule is a layer rule, so it is evaluated for the same releases. Up to ArchUnit 1.2.2, `because(...)` loses
      * `withOptionalLayers(true)`, which changes no warning, but the Rule Overview tells that an empty layer fails the rule, and
-     * so it does when the ArchUnit is unknown.
+     * so it does when the ArchUnit is unknown. For the domain services, which the rule does not define, it names the release
+     * that accepts them instead of saying that ArchUnit fails the rule.
      */
     fun testOnionRulesAreEvaluatedFromArchUnit101On() {
         myFixture.addArchUnitArchitecturesDeclaration()
@@ -166,6 +167,8 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
         val client = addFixture("GatewayClient.java")
         val classRuleWarning = "named_Service on GatewayClient"
         val emptyLayer = ArchUnitLensBundle.message("blindSpot.emptyLayer")
+        val undefinedPart = ArchUnitLensBundle.message("blindSpot.partWithoutPackages")
+        val undefinedPartBefore13 = ArchUnitLensBundle.message("blindSpot.partWithoutPackagesBefore13")
 
         listOf("0.23.1", "1.0.0").forEach { version ->
             withArchUnit(version) {
@@ -180,6 +183,8 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
             assertEquals(message, listOf(classRuleWarning) + listOf("gateways", "isGateway", "run", "type").map { "onion on $it" }, warnings(client))
             val overview = overviewOf("onion", "OnionRules.java")
             assertEquals("$message\n$overview", emptyLayerFails, emptyLayer in overview)
+            assertEquals("$message\n$overview", emptyLayerFails, undefinedPartBefore13 in overview)
+            assertFalse("$message\n$overview", undefinedPart in overview)
         }
         listOf("1.0.1", "1.2.2").forEach { version -> withArchUnit(version) { assertIsEvaluated(version, emptyLayerFails = true) } }
         listOf("1.3.0", "1.5.1").forEach { version -> withArchUnit(version) { assertIsEvaluated(version, emptyLayerFails = false) } }

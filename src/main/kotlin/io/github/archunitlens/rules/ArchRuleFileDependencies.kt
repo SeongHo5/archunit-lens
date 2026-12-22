@@ -280,7 +280,8 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
 
     /**
      * `@ArchIgnore` counts on an `@ArchTest` member and on every enclosing class, directly or as a meta-annotation, so
-     * every annotation type there and the meta-annotations followed from it are inputs.
+     * every annotation type there and the meta-annotations followed from it are inputs. [ArchRuleSourceFinder] also reads the
+     * annotation types of a field to tell whether they may generate code.
      */
     private fun trackArchIgnoreLookups() {
         val consulted = ArrayList<PsiElement>()
@@ -318,7 +319,8 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
     /**
      * [ArchRuleSourceFinder] tells `ArchRule`, its subtypes, `ArchTests`, and other types apart by the resolved class
      * hierarchy of an `@ArchTest` field's declared type. Whether other code uses a `private` field of a rule type of
-     * `Architectures` depends on what the references with its name resolve to.
+     * `Architectures` depends on what the references with its name resolve to, and on its annotations, which
+     * [trackArchIgnoreLookups] tracks.
      */
     private fun trackDeclaredType(field: PsiField) {
         val reference = field.typeElement?.innermostComponentReferenceElement ?: return

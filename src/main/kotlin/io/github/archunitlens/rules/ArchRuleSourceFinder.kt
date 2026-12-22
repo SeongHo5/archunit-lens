@@ -128,14 +128,24 @@ object ArchRuleSourceFinder {
      * counts, because the code that gets the object can do so.
      *
      * A field that is not `private` counts as used: only a search through the other files, in every language and repeated after
-     * every change, could tell. Every use of a `private` field is in its top-level class. A reference with its name that does
-     * not resolve may be one.
+     * every change, could tell. Every use of a `private` field is in its top-level class, or in a method that an annotation
+     * processor adds to it, such as the getter of Lombok's `@Getter`, which no reference in the file shows. A reference with
+     * its name that does not resolve may be one.
      */
     private fun PsiField.mayBeUsedByOtherCode(): Boolean {
         if (!hasModifierProperty(PsiModifier.PRIVATE)) return true
+        if (modifierList?.annotations.orEmpty().any { !it.isKnownToGenerateNoCode() }) return true
         val topLevelClass = PsiTreeUtil.getTopmostParentOfType(this, PsiClass::class.java) ?: return true
         return !PsiTreeUtil.processElements(topLevelClass, PsiReferenceExpression::class.java) { !it.mayReferTo(this) }
     }
+
+    /**
+     * Whether this annotation of a field is one of ArchUnit's JUnit support or of `java.lang`. Any other one may make an
+     * annotation processor write code that uses the field, and so may one that does not resolve. The annotations of the class
+     * do not matter: Lombok writes accessors for them only for fields that are not `static`, which are not evaluated.
+     */
+    private fun PsiAnnotation.isKnownToGenerateNoCode(): Boolean = isArchTestAnnotation() ||
+        (nameReferenceElement?.resolve() as? PsiClass)?.let(PsiUtil::getPackageName) in PACKAGES_OF_INERT_ANNOTATIONS
 
     private fun PsiReferenceExpression.mayReferTo(field: PsiField): Boolean = referenceName == field.name &&
         parent !is PsiMethodCallExpression &&
@@ -217,6 +227,7 @@ object ArchRuleSourceFinder {
     private fun PsiField.containingJavaFile(): PsiJavaFile? = containingFile as? PsiJavaFile
 
     private const val ARCH_RULE_FQN = "com.tngtech.archunit.lang.ArchRule"
+    private val PACKAGES_OF_INERT_ANNOTATIONS = setOf("com.tngtech.archunit.junit", "java.lang")
 
     internal val ARCHITECTURE_ENTRY_POINTS_BY_RULE_TYPE: Map<String, ArchitectureEntryPoint> =
         ARCHUNIT_ENTRY_POINTS.filterIsInstance<ArchitectureEntryPoint>().associateBy { it.ruleType }

@@ -3,6 +3,8 @@ package io.github.archunitlens.rules
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.unresolvedSourcePointer
+import java.util.Locale
+import java.util.ResourceBundle
 
 /** The known blind spots (#182) belong to the rules whose leaves name what javac generates, and to no other rule. */
 class KnownBlindSpotsTest : BasePlatformTestCase() {
@@ -182,6 +184,7 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
      * Issue #168: every constraint of an onion rule is on who may access a part, so it has the blind spots of such a layered
      * rule, while a part has packages. ArchUnit fails it for each part without a class. Before 1.3.0, `as(...)` and
      * `because(...)` lose the optional layers, so an execution path with such an ArchUnit has the blind spot of an empty one.
+     * The text of a part without packages then names the releases that accept it instead of a failure in every project.
      */
     fun testOnionRuleHasTheBlindSpotsOfTheConstraintsOnItsParts() {
         val dependencies = listOf("blindSpot.diamondAnonymousClass", "blindSpot.enclosingInstance", "blindSpot.recordPatternMerge")
@@ -200,22 +203,37 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         assertEquals(listOf(PART_WITHOUT_PACKAGES), keysOf(LayerRule.ofOnion(OnionParts(domainServices = emptyList()), emptyList(), optionalLayers = false), somePackages, listOf(somePackages)))
 
         val described = rule.copy(optionalLayers = true, optionalLayersIfNotCopied = false)
-        fun listsAnEmptyLayer(layerRule: LayerRule, vararg versions: String?): Boolean {
-            val keys = KnownBlindSpots.of(
-                LayerConventionRule(RuleId("com.example.Rules", RuleMemberKind.FIELD, "rule"), layerRule, unresolvedSourcePointer()),
-                archUnits = versions.map(ArchUnitVersion::parse),
-            ).map { it.descriptionKey }
-            assertEquals("The optional layers concern every layer", EMPTY_LAYER in keys, PART_WITHOUT_PACKAGES in keys)
-            return EMPTY_LAYER in keys
+        fun emptyLayers(layerRule: LayerRule, vararg versions: String?): List<String> = KnownBlindSpots.of(
+            LayerConventionRule(RuleId("com.example.Rules", RuleMemberKind.FIELD, "rule"), layerRule, unresolvedSourcePointer()),
+            archUnits = versions.map(ArchUnitVersion::parse),
+        ).map { it.descriptionKey } - dependencies.toSet()
+        val dependsOnTheVersion = listOf(EMPTY_LAYER, PART_WITHOUT_PACKAGES_BEFORE_1_3)
+        assertEquals(emptyList<String>(), emptyLayers(described, "1.3.0", "1.5.1"))
+        assertEquals(dependsOnTheVersion, emptyLayers(described, null))
+        assertEquals(dependsOnTheVersion, emptyLayers(described, "1.5.2"))
+        assertEquals(emptyList<String>(), emptyLayers(described.copy(optionalLayersIfNotCopied = true), null))
+        assertEquals(dependsOnTheVersion, emptyLayers(described, "1.2.2"))
+        assertEquals(dependsOnTheVersion, emptyLayers(described, "1.4.1", "1.2.2"))
+        assertEquals(emptyList<String>(), emptyLayers(described.copy(optionalLayersIfNotCopied = true), "1.2.2"))
+        listOf("1.4.1", "1.2.2", "1.5.2", null).forEach { version ->
+            assertEquals(version, listOf(EMPTY_LAYER, PART_WITHOUT_PACKAGES), emptyLayers(rule, version))
         }
-        assertFalse(listsAnEmptyLayer(described, "1.3.0", "1.5.1"))
-        assertTrue(listsAnEmptyLayer(described, null))
-        assertTrue(listsAnEmptyLayer(described, "1.5.2"))
-        assertFalse(listsAnEmptyLayer(described.copy(optionalLayersIfNotCopied = true), null))
-        assertTrue(listsAnEmptyLayer(described, "1.2.2"))
-        assertTrue(listsAnEmptyLayer(described, "1.4.1", "1.2.2"))
-        assertFalse(listsAnEmptyLayer(described.copy(optionalLayersIfNotCopied = true), "1.2.2"))
-        assertTrue(listsAnEmptyLayer(rule, "1.4.1"))
+    }
+
+    /**
+     * What the Rule Overview says about an onion part without packages: a rule whose layers are not optional fails in every
+     * project, and one whose setting only an ArchUnit before 1.3.0 loses must not be said to fail without naming the release.
+     */
+    fun testTextOfAPartWithoutPackagesNamesTheReleasesOnlyWhenTheyDiffer() {
+        val noFallback = ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_DEFAULT)
+        listOf(Locale.ENGLISH, Locale.KOREAN).forEach { locale ->
+            val bundle = ResourceBundle.getBundle("messages.ArchUnitLensBundle", locale, noFallback)
+            val fails = bundle.getString(PART_WITHOUT_PACKAGES)
+            val dependsOnTheVersion = bundle.getString(PART_WITHOUT_PACKAGES_BEFORE_1_3)
+            assertFalse(fails, "1.3.0" in fails)
+            assertTrue(dependsOnTheVersion, "1.3.0" in dependsOnTheVersion && "as(...)" in dependsOnTheVersion && "because(...)" in dependsOnTheVersion)
+            listOf(fails, dependsOnTheVersion).forEach { text -> assertFalse(text, "always" in text || "항상" in text) }
+        }
     }
 
     /** Each blind spot is listed once, however many leaves of the condition name it. */
@@ -448,5 +466,6 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         const val BRIDGE = "blindSpot.bridgeMethod"
         const val EMPTY_LAYER = "blindSpot.emptyLayer"
         const val PART_WITHOUT_PACKAGES = "blindSpot.partWithoutPackages"
+        const val PART_WITHOUT_PACKAGES_BEFORE_1_3 = "blindSpot.partWithoutPackagesBefore13"
     }
 }

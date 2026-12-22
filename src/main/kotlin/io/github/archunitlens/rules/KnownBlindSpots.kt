@@ -47,6 +47,12 @@ internal enum class BlindSpotLeaf {
     PART_WITHOUT_PACKAGES,
 
     /**
+     * Such a part of a rule that lets every layer be empty, but whose setting an ArchUnit before 1.3.0 loses
+     * ([LayerRule.optionalLayersIfNotCopied]): only such a release reports the part.
+     */
+    PART_WITHOUT_PACKAGES_BEFORE_1_3,
+
+    /**
      * A constraint of a layer rule on who may access a layer, in a rule that a test class runs without importing every class:
      * ArchUnit finds the dependencies on the layer also among the classes that it only resolves.
      */
@@ -180,8 +186,9 @@ internal object KnownBlindSpots {
         generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT, GENERATED_CALL_PACKAGES),
         // Whether a layer has a class is a question about every imported class, which no inspected file answers.
         KnownBlindSpot("blindSpot.emptyLayer", BlindSpotLeaf.LAYER, emptyList(), issue = 168),
-        // The rule alone shows this one, but its violation blames no class, so no inspected file has a place for a warning.
+        // The rule alone shows these two, but their violation blames no class, so no inspected file has a place for a warning.
         KnownBlindSpot("blindSpot.partWithoutPackages", BlindSpotLeaf.PART_WITHOUT_PACKAGES, emptyList(), issue = 168),
+        KnownBlindSpot("blindSpot.partWithoutPackagesBefore13", BlindSpotLeaf.PART_WITHOUT_PACKAGES_BEFORE_1_3, emptyList(), issue = 168),
         // Which classes ArchUnit resolves depends on every imported class, and on the archunit.properties of the project.
         KnownBlindSpot("blindSpot.unimportedOrigin", BlindSpotLeaf.LAYER_ACCESS, emptyList(), issue = 168),
         KnownBlindSpot("blindSpot.generatedClass", BlindSpotLeaf.CLASS_DECLARATION, emptyList(), issue = 159),
@@ -274,10 +281,14 @@ internal object KnownBlindSpots {
         BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> packages.any { LayerRuleEvaluator.mayForbidTargetsIn(rule, it) }
         BlindSpotLeaf.CLASS_DECLARATION -> LayerRuleEvaluator.mayForbidTargetsIn(rule, "java.lang")
         BlindSpotLeaf.LAYER -> rule.layers.any { !it.optional && it.patterns.isNotEmpty() } && !archUnits.all(rule::isOptionalWith)
-        BlindSpotLeaf.PART_WITHOUT_PACKAGES -> rule.layers.any { !it.optional && it.patterns.isEmpty() } && !archUnits.all(rule::isOptionalWith)
+        BlindSpotLeaf.PART_WITHOUT_PACKAGES -> !rule.optionalLayers && rule.hasLayerWithoutPackages()
+        BlindSpotLeaf.PART_WITHOUT_PACKAGES_BEFORE_1_3 ->
+            rule.optionalLayers && rule.hasLayerWithoutPackages() && !archUnits.all(rule::isOptionalWith)
         BlindSpotLeaf.LAYER_ACCESS -> rule.constraints.any { it.restrictedEnd == DependencyEnd.ORIGIN } && !scopes.all { it.importsEveryClass() }
         else -> false
     }
+
+    private fun LayerRule.hasLayerWithoutPackages(): Boolean = layers.any { !it.optional && it.patterns.isEmpty() }
 
     /** Whether a test class with this scope imports every class of its class path. Only a scope of all packages includes the root package. */
     private fun AnalyzeScope.importsEveryClass(): Boolean = includes("") && (this as? AnalyzeScope.Packages)?.importOptions.isNullOrEmpty()
