@@ -19,7 +19,7 @@ flowchart TD
 
 ## Live and metadata-only rules
 
-Lens translates the call chain of a rule into a typed selector (what follows `that()`) and condition (what follows `should()`), or, for a `layeredArchitecture()` rule, into its layers and the constraints between them. An `onionArchitecture()` rule becomes the layer rule that ArchUnit builds from its parts, and everything below about layer rules holds for it. It never executes the rule, a helper method, a lambda, a `DescribedPredicate`, or an `ArchCondition`.
+Lens translates the call chain of a rule into a typed selector (what follows `that()`) and condition (what follows `should()`), or, for a `layeredArchitecture()` rule, into its layers and the constraints between them. An `onionArchitecture()` rule becomes the layer rule that ArchUnit builds from its parts, and everything below about layer rules holds for it. Lens never executes the rule, a helper method, a lambda, a `DescribedPredicate`, or an `ArchCondition`.
 
 - A **live** rule was translated completely, so it can give warnings.
 - A **metadata-only** rule was not. One part that Lens cannot read is enough, because a verdict from the remaining parts would be the verdict of another rule. The Rule Overview lists it with the reason, which names the call that blocks the evaluation when there is one. Typical causes are a method that Lens does not evaluate at that position, an argument whose value is not known without running code, a custom predicate or condition, a declaration that is not a `static final ArchRule` field, and an `@AnalyzeClasses` scope that cannot be resolved. See [Unsupported reasons](rule-support-matrix.md#unsupported-reasons).
