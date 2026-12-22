@@ -89,11 +89,13 @@ Finding rules and resolving types both need the index. While the IDE is indexing
 
 ## Source and bytecode
 
-ArchUnit reads class files, and Lens reads the source they are compiled from. Lens aims at the verdict that ArchUnit reaches on the class file, so what exists only in source, such as an import, Javadoc, or an annotation with `SOURCE` retention, does not count. The other direction is harder, because javac writes code that has no position in the source:
+ArchUnit reads class files, and Lens reads the source they are compiled from. Lens aims at the verdict that ArchUnit reaches on the class file, so what exists only in source, such as an import, Javadoc, an annotation with `SOURCE` retention, or code that javac removes for a constant condition, does not count. The other direction is harder, because javac writes code that has no position in the source:
 
 - **Members that the Java language prescribes**, such as an implicit default constructor, `values()` of an enum, or the accessors of a record, are evaluated like declared members. The warning is placed on the nearest element that exists, such as the class name or the record component.
-- **Members that are an implementation detail of javac**, such as lambda methods, are not evaluated as members.
-- **Accesses and dependencies in generated code** are evaluated only in part. An implicit `super()` call, for example, is evaluated, while a rule that forbids a method does not see the calls of it that boxing adds. Such a case is a **known blind spot**, and the Rule Overview lists the ones that concern a rule in its details. A bridge method can count for one kind of rule and be a blind spot of another.
+- **Members that are an implementation detail of javac**, such as the field in which an inner class keeps its enclosing instance, are mostly not evaluated.
+- **Accesses and dependencies in generated code** are evaluated only in part. An implicit `super()` call, for example, is evaluated, while a rule that forbids a method does not see the calls of it that boxing adds. A bridge method can count for one kind of rule and be missed by another.
+
+What javac generates and Lens does not evaluate is a **known blind spot**. The Rule Overview lists those that concern a rule in its details.
 
 Some verdicts also depend on the javac or ArchUnit release. For the behaviors listed in [Version-dependent verdicts](rule-support-matrix.md#version-dependent-verdicts), Lens follows the SDK of the checked file's module and the ArchUnit JAR of the module whose test class runs the rule. When a version cannot be read, only the verdicts that depend on it are unknown. A javac newer than the ones Lens knows is treated like the newest known one and shown as not verified. The Rule Overview shows the versions as the rule's **Verdict baseline**.
 
