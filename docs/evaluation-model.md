@@ -46,7 +46,8 @@ Every step of an evaluation is true, false, or **unknown**. A step is unknown wh
 
 - The negation of unknown is unknown, so a negated selector never selects a class by accident.
 - An undecided part of a selector leaves the whole selector undecided.
-- A condition is decided when its known parts are enough: `andShould()` is violated when one part is certainly violated, and `orShould()` is satisfied when one part is certainly satisfied.
+- A condition is decided when its known parts are enough: `andShould()` does not hold when one part certainly does not hold, and `orShould()` holds when one part certainly holds. The parts are joined from left to right, as in ArchUnit.
+- A rule such as `classes()` or `methods()` is violated when its condition certainly does not hold, and a negative rule such as `noClasses()` or `noMethods()` when its condition, taken as a whole, certainly holds. An unknown condition therefore gives no warning in either kind of rule.
 
 An unknown selector or condition **withholds** the verdict for that class, member, access, or dependency. The rule stays live and is still evaluated elsewhere in the file. The banner at the top of the editor reports the number of rules with a withheld verdict. It does not count a call or field access whose target does not resolve, which gives no warning either.
 
@@ -89,10 +90,10 @@ Finding rules and resolving types both need the index. While the IDE is indexing
 
 ## Source and bytecode
 
-ArchUnit reads class files, and Lens reads the source they are compiled from. Lens aims at the verdict that ArchUnit reaches on the class file, so what exists only in source, such as an import, Javadoc, an annotation with `SOURCE` retention, or code that javac removes for a constant condition, does not count. The other direction is harder, because javac writes code that has no position in the source:
+ArchUnit reads class files, and Lens reads the source they are compiled from. Lens aims at the verdict that ArchUnit reaches on the class file, so what exists only in source, such as an import, Javadoc, an annotation with `SOURCE` retention, or code that javac removes for a constant condition, with the local and anonymous classes declared in it, does not count. The other direction is harder, because javac writes code that has no position in the source:
 
 - **Members that the Java language prescribes**, such as an implicit default constructor, `values()` of an enum, or the accessors of a record, are evaluated like declared members. The warning is placed on the nearest element that exists, such as the class name or the record component.
-- **Members that are an implementation detail of javac**, such as the field in which an inner class keeps its enclosing instance, are mostly not evaluated.
+- **Classes and members that are an implementation detail of javac**, such as the class that it writes for a `switch` on an enum or the field in which an inner class keeps its enclosing instance, are mostly not evaluated.
 - **Accesses and dependencies in generated code** are evaluated only in part. An implicit `super()` call, for example, is evaluated, while a rule that forbids a method does not see the calls of it that boxing adds. A bridge method can count for one kind of rule and be missed by another.
 
 What javac generates and Lens does not evaluate is a **known blind spot**. The Rule Overview lists those that concern a rule in its details.
