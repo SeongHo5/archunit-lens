@@ -37,9 +37,9 @@ object ArchRuleSourceFinder {
      * as a meta-annotation, in source order. A member of an `@ArchIgnore`d class is returned with
      * [ArchTestSource.declaringClassIgnored], because a test class that inherits or includes it still runs it.
      *
-     * Only a `static final` field declared as `ArchRule` whose initializer is a method call chain or a reference to a
-     * predefined rule of ArchUnit ([PredefinedRuleCatalog]) becomes an [ArchRuleSource]; every other shape becomes an
-     * [UnsupportedArchTestSource]. Those are reported only when the
+     * Only a `static final` field declared as `ArchRule`, or as a rule type of `Architectures` ([ArchitectureEntryPoint]),
+     * whose initializer is a method call chain or a reference to a predefined rule of ArchUnit ([PredefinedRuleCatalog])
+     * becomes an [ArchRuleSource]; every other shape becomes an [UnsupportedArchTestSource]. Those are reported only when the
      * annotation resolves to ArchUnit's `@ArchTest`, so an unresolved or unrelated annotation adds nothing beyond the
      * evaluable fields it was always read from. [scanFile] also counts the members that this leaves out.
      */
@@ -130,14 +130,15 @@ object ArchRuleSourceFinder {
 
     /**
      * Classifies the declared type by its resolved class hierarchy, as ArchUnit assigns the field value to `ArchRule`
-     * or `ArchTests`. A type that does not resolve counts as `ArchRule` only when it is written as ArchUnit's
-     * `ArchRule`, as it always did.
+     * or `ArchTests`. The rule types of `Architectures` count as `ArchRule`, because their chain begins with the entry
+     * point that returns them whichever of the two types the field names. A type that does not resolve counts as `ArchRule`
+     * only when it is written as ArchUnit's `ArchRule`, as it always did.
      */
     private fun PsiField.declaredRuleType(): DeclaredRuleType {
         val declaredClass = (type as? PsiClassType)?.resolve()
             ?: return if (isWrittenAsArchRule()) DeclaredRuleType.ARCH_RULE else DeclaredRuleType.OTHER
         return when {
-            declaredClass.qualifiedName == ARCH_RULE_FQN -> DeclaredRuleType.ARCH_RULE
+            declaredClass.qualifiedName == ARCH_RULE_FQN || declaredClass.qualifiedName in ARCHITECTURE_RULE_TYPES -> DeclaredRuleType.ARCH_RULE
             declaredClass.qualifiedName == ARCH_TESTS_FQN -> DeclaredRuleType.ARCH_TESTS
             InheritanceUtil.isInheritor(declaredClass, ARCH_RULE_FQN) -> DeclaredRuleType.ARCH_RULE_SUBTYPE
             else -> DeclaredRuleType.OTHER
@@ -176,6 +177,8 @@ object ArchRuleSourceFinder {
     private fun PsiField.containingJavaFile(): PsiJavaFile? = containingFile as? PsiJavaFile
 
     private const val ARCH_RULE_FQN = "com.tngtech.archunit.lang.ArchRule"
+
+    private val ARCHITECTURE_RULE_TYPES: Set<String> = ARCHUNIT_ENTRY_POINTS.filterIsInstance<ArchitectureEntryPoint>().mapTo(HashSet()) { it.ruleType }
 }
 
 /**

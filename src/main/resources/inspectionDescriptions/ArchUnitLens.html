@@ -21,6 +21,8 @@ static imports are supported when their owner resolves. A <code>priority(...)</c
 such as <code>priority(Priority.HIGH).classes()</code>, keeps the verdict of the rule without it. Same-name project
 helpers (including a <code>priority(...)</code> helper), unresolved or ambiguous roots, and a <code>Creator</code> held
 in a field remain metadata-only; helper bodies are never interpreted.
+A <code>layeredArchitecture()</code> rule, whose entry point must resolve to <code>com.tngtech.archunit.library.Architectures</code>,
+is listed in the Rule Overview with its layers and constraints, but it is not evaluated yet and never produces a warning.
 </p>
 <p>
 The canonical support contract lives in <code>docs/rule-support-matrix.md</code>. Current live-warning

@@ -17,6 +17,9 @@ package io.github.archunitlens.rules
  * `ArchUnitOracleDifferentialTest` compares this text with it); any other leaf returns `null`, and so does every node above
  * it.
  * [archUnitDescription] puts the wording of a rule together as ArchUnit does.
+ *
+ * A layer rule is not one node tree but a list of calls, so its notation is one line per layer, constraint, and setting
+ * ([dslLines]), each the calls as the DSL writes them, such as `layer(Service).definedBy(..service..)`.
  */
 
 /** The DSL notation of this class predicate. A [PredicateExpr.Leaf] is the text the parser stored for it. */
@@ -130,6 +133,28 @@ internal fun MemberConditionExpr.dslText(): String = when (this) {
     is MemberConditionExpr.Or -> joined(left.dslText(), DSL_OR, right.dslText())
 }
 
+/** The DSL notation of this layer rule: the considered dependencies, the layers, the constraints, then the other settings. */
+internal fun LayerRule.dslLines(): List<String> = buildList {
+    add(dependencies.dslText())
+    layers.mapTo(this) { it.dslText() }
+    constraints.mapTo(this) { it.dslText() }
+    ignoredDependencies.mapTo(this) { dslCall("ignoreDependency", listOf(it.origin, it.target)) }
+    if (optionalLayers) add(dslCall("withOptionalLayers", "true"))
+}
+
+/** The DSL notation of the call that selects the dependencies a layer rule considers. */
+internal fun LayerDependencyScope.dslText(): String = when (this) {
+    LayerDependencyScope.All -> "consideringAllDependencies"
+    LayerDependencyScope.InLayers -> "consideringOnlyDependenciesInLayers"
+    is LayerDependencyScope.InAnyPackage -> dslCall("consideringOnlyDependenciesInAnyPackage", patterns)
+}
+
+/** The DSL notation of the two calls that define this layer. */
+internal fun LayerDefinition.dslText(): String = "${dslCall(if (optional) "optionalLayer" else "layer", name)}.${dslCall("definedBy", patterns)}"
+
+/** The DSL notation of the two calls that constrain a layer. */
+internal fun LayerConstraint.dslText(): String = "${dslCall("whereLayer", layer)}.${dslCall(dslMethodName, allowedLayers)}"
+
 /**
  * The notation of a call of the DSL method [methodName] with [arguments], written as they are shown: `methodName` without
  * arguments, otherwise `methodName(argument, ...)`. Also used for raw calls of a rule that is not evaluated.
@@ -196,6 +221,32 @@ private fun archUnitDescription(
         RulePolarity.NEGATIVE -> "no $subject"
     }
     return if (predicate.isEmpty()) "$subjects should $condition" else "$subjects that $predicate should $condition"
+}
+
+/**
+ * ArchUnit's rule description of this layer rule without the texts of `as(...)` and `because(...)`. Its lines are separated
+ * by `\n`, where ArchUnit writes the line separator of the platform that runs it.
+ */
+internal fun LayerRule.archUnitDescription(): String = buildList {
+    add("Layered architecture ${dependencies.archUnitText()}, consisting of${if (optionalLayers) " (optional)" else ""}")
+    layers.mapTo(this) { it.archUnitText() }
+    constraints.mapTo(this) { it.archUnitText() }
+}.joinToString("\n")
+
+/** ArchUnit's wording of the dependencies that a layer rule considers, as it follows `Layered architecture`. */
+internal fun LayerDependencyScope.archUnitText(): String = when (this) {
+    LayerDependencyScope.All -> "considering all dependencies"
+    LayerDependencyScope.InLayers -> "considering only dependencies in layers"
+    is LayerDependencyScope.InAnyPackage -> "considering only dependencies in any package ${quotedList(patterns)}"
+}
+
+/** ArchUnit's wording of this layer, a line of the rule description. */
+internal fun LayerDefinition.archUnitText(): String = "${if (optional) "optional " else ""}layer ${quoted(name)} (${patterns.joinToString { quoted(it) }})"
+
+/** ArchUnit's wording of this constraint, a line of the rule description. */
+internal fun LayerConstraint.archUnitText(): String = "where layer ${quoted(layer)} " + when (restrictedEnd) {
+    DependencyEnd.ORIGIN -> if (allowedLayers.isEmpty()) "may not be accessed by any layer" else "may only be accessed by layers ${quotedList(allowedLayers)}"
+    DependencyEnd.TARGET -> if (allowedLayers.isEmpty()) "may not access any layer" else "may only access layers ${quotedList(allowedLayers)}"
 }
 
 /** ArchUnit's wording of this class predicate, as it follows `classes that`; `null` when the oracle does not pin it. */

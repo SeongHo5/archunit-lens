@@ -10,7 +10,8 @@ import io.github.archunitlens.testing.ArchUnitReferenceDsl
  * accepts it; otherwise no compiling rule can contain it and the parser code for it is dead. The reference types are
  * read as compiled PSI from the JAR that the `test` task attaches, with inherited methods, as a user's chain sees them.
  *
- * The entry point table is checked row by row against `ArchRuleDefinition` and its `Creator`. Member positions are
+ * The entry point table is checked row by row against the class that owns each row, `ArchRuleDefinition` with its
+ * `Creator` or `Architectures`; `LayerRuleSpecReferenceTest` checks the chain after `layeredArchitecture()`. Member positions are
  * checked against the union of the member subject types, and each member row against the type
  * that `that()` or `should()` returns for every subject of its subject column, so a name that only some subjects declare
  * passes only for those subjects. ArchUnit methods that the parser does not support are not listed here: the DSL
@@ -61,7 +62,7 @@ class DslReferenceNameTest : BasePlatformTestCase() {
     }
 
     /**
-     * The entry point table has one row per public static method of `ArchRuleDefinition`; its subject, argument and
+     * The entry point table has one row per public static method of each [EntryPointOwner]; its subject, argument and
      * `Creator` columns follow from the class each method returns, the parameter types of its overloads, and the methods
      * of `ArchRuleDefinition.Creator`; and its polarity column pairs each negative row with the positive one it negates.
      */
@@ -77,16 +78,23 @@ class DslReferenceNameTest : BasePlatformTestCase() {
                 "noMembers" -> SubjectEntryPoint("noMembers", SubjectKind.Members, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY)
                 "theClass" -> SubjectEntryPoint("theClass", SubjectKind.SingleClass, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY)
                 "fields" -> SubjectEntryPoint("fields", SubjectKind.Fields, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY, onCreator = false)
+                "onionArchitecture" -> null
+                "layeredArchitecture" -> ArchitectureEntryPoint("layeredArchitecture", ruleType = "com.example.Layers", chainType = null)
                 else -> row
             }
-        } + SubjectEntryPoint("noCodeUnit", SubjectKind.CodeUnits, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY)
+        } + SubjectEntryPoint("noCodeUnit", SubjectKind.CodeUnits, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY) +
+            ArchitectureEntryPoint("classes", ruleType = "com.example.Layers", chainType = null)
         assertEquals(
             listOf(
+                "classes: Architectures does not declare it",
                 "fields: on Creator is false, but Creator declares it",
+                "layeredArchitecture: chain type null, but it returns com.tngtech.archunit.library.Architectures.LayeredArchitecture.DependencySettings",
+                "layeredArchitecture: rule type com.example.Layers, but its rules are com.tngtech.archunit.library.Architectures.LayeredArchitecture",
                 "noCodeUnit: ArchRuleDefinition does not declare it",
                 "noCodeUnits: no row",
                 "noConstructors: subject Methods, but it returns GivenConstructors",
                 "noMembers: polarity POSITIVE, but its name negates members",
+                "onionArchitecture: no row",
                 "theClass: argument NONE, but its overloads take [[java.lang.Class], [java.lang.String]]",
             ),
             entryPointRowsDifferingFromReference(rows),
@@ -110,22 +118,37 @@ class DslReferenceNameTest : BasePlatformTestCase() {
         )
     }
 
-    /** How [rows] differ from `ArchRuleDefinition` and its `Creator` in the reference version, one sorted line per difference. */
-    private fun entryPointRowsDifferingFromReference(rows: List<DslEntryPoint>): List<String> {
-        val declared = reference.entryPoints()
-        val creator = reference.creatorEntryPoints()
+    /** How [rows] differ from the classes that own them in the reference version, one sorted line per difference. */
+    private fun entryPointRowsDifferingFromReference(rows: List<DslEntryPoint>): List<String> = EntryPointOwner.entries
+        .flatMap { owner -> entryPointRowsDifferingFromOwner(owner, rows.filter { it.owner == owner }) }
+        .sorted()
+
+    private fun entryPointRowsDifferingFromOwner(
+        owner: EntryPointOwner,
+        rows: List<DslEntryPoint>,
+    ): List<String> {
+        val declared = reference.entryPoints(owner.qualifiedName)
+        val creator = if (owner == EntryPointOwner.ARCH_RULE_DEFINITION) reference.creatorEntryPoints() else emptyMap()
+        val ownerName = owner.qualifiedName.substringAfterLast('.')
         val byName = rows.associateBy { it.name }
         val differences = mutableListOf<String>()
         (declared.keys - byName.keys).mapTo(differences) { "$it: no row" }
-        (byName.keys - declared.keys).mapTo(differences) { "$it: ArchRuleDefinition does not declare it" }
+        (byName.keys - declared.keys).mapTo(differences) { "$it: $ownerName does not declare it" }
         (creator.keys - declared.keys).mapTo(differences) { "$it: Creator declares it, but ArchRuleDefinition does not" }
         rows.filter { it.name in declared }.forEach { row ->
             val signature = declared.getValue(row.name)
-            val matchesReturnType = when (row) {
-                is PrefixEntryPoint -> signature.returnType == PREFIX_RETURN_TYPE
-                is SubjectEntryPoint -> row.subject == subjectOf(row.name, signature.returnType)
+            when (row) {
+                is PrefixEntryPoint -> if (signature.returnType != PREFIX_RETURN_TYPE) differences += "${row.name}: prefix, but it returns ${signature.returnType}"
+                is SubjectEntryPoint -> if (row.subject != subjectOf(row.name, signature.returnType)) {
+                    differences += "${row.name}: subject ${row.subject.javaClass.simpleName}, but it returns ${signature.returnType}"
+                }
+                is ArchitectureEntryPoint -> {
+                    val ruleType = reference.ruleType(owner.qualifiedName, row.name)
+                    if (row.ruleType != ruleType) differences += "${row.name}: rule type ${row.ruleType}, but its rules are $ruleType"
+                    val chainType = signature.qualifiedReturnType.takeUnless { it == ruleType }
+                    if (row.chainType?.qualifiedName != chainType) differences += "${row.name}: chain type ${row.chainType}, but it returns $chainType"
+                }
             }
-            if (!matchesReturnType) differences += "${row.name}: ${row.describedSubject()}, but it returns ${signature.returnType}"
             if (ARGUMENT_PARAMETER_TYPES.getValue(row.argument) != signature.parameterTypes) {
                 differences += "${row.name}: argument ${row.argument}, but its overloads take ${signature.parameterTypes.sortedBy { it.toString() }}"
             }
@@ -143,12 +166,7 @@ class DslReferenceNameTest : BasePlatformTestCase() {
                 if (negated != null && declared[negated] != signature) differences += "${row.name}: $negated has another signature"
             }
         }
-        return differences.sorted()
-    }
-
-    private fun DslEntryPoint.describedSubject(): String = when (this) {
-        is PrefixEntryPoint -> "prefix"
-        is SubjectEntryPoint -> "subject ${subject.javaClass.simpleName}"
+        return differences
     }
 
     private fun namesMissingFromReference(positions: Map<String, Pair<Set<String>, Set<String>>>): Map<String, Set<String>> = positions

@@ -27,8 +27,15 @@ import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.oracleArchUnitJar
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchUnitWordingSamples
+import io.github.archunitlens.rules.LAYER_CHAIN_METHODS
+import io.github.archunitlens.rules.LayerRule
+import io.github.archunitlens.rules.RuleModifier
+import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedReason
+import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.archUnitDescription
+import io.github.archunitlens.rules.dslLines
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.withSdk
@@ -55,6 +62,7 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addArchUnitArchitecturesDeclaration()
         javaSources(corpus.resolve("support")).forEach(::addToFixture)
         myFixture.enableInspections(ArchUnitLensInspection())
     }
@@ -63,11 +71,12 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         val verdicts = oracleVerdicts()
         val newerJavacScenarios = newerJavacScenarios(verdicts)
         val known = knownDifferences()
-        assertFalse("The ArchUnit oracle produced no verdicts", verdicts.scenarios.isEmpty())
+        val evaluated = verdicts.scenarios.filterNot { it.id in LAYER_RULE_SCENARIOS }
+        assertFalse("The ArchUnit oracle produced no verdicts", evaluated.isEmpty())
         fun failuresOf(scenarios: List<OracleScenario>): List<Pair<String, List<String>>> = scenarios.mapNotNull { scenario ->
             scenarioFailures(scenario, known).takeIf { it.isNotEmpty() }?.let { scenario.id to it }
         }
-        val failures = failuresOf(verdicts.scenarios) + module.withSdk(testJdk(NEWEST_JAVAC)) { failuresOf(newerJavacScenarios) }
+        val failures = failuresOf(evaluated) + module.withSdk(testJdk(NEWEST_JAVAC)) { failuresOf(newerJavacScenarios) }
         val orphans = ArchUnitOracleComparison.orphans(known, (verdicts.scenarios + newerJavacScenarios).mapTo(mutableSetOf()) { it.id })
 
         if (failures.isEmpty() && orphans.isEmpty()) return
@@ -125,6 +134,50 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
             "No oracle rule pins the ArchUnit wording of these forms; add a corpus rule or return null for them: ${unpinned.sorted()}",
             unpinned.isEmpty(),
         )
+    }
+
+    /**
+     * The scenarios of [LAYER_RULE_SCENARIOS] hold rules that ArchUnit Lens reads but does not evaluate yet, so there are
+     * no warnings to compare. Each of their rules is read into a layer rule, is not live, and has the reason that says so;
+     * the rule description that ArchUnit Lens derives from the layer rule is the one ArchUnit reports; and ArchUnit finds
+     * both a violating and a passing class, so that the scenario compares verdicts as soon as the rules are evaluated. A
+     * rule that becomes live fails here until its scenario is taken off the list.
+     */
+    fun testLayerRulesAreReadAsArchUnitDescribesThemAndNotEvaluated() {
+        val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
+        val failures = mutableListOf<String>()
+        val described = mutableSetOf<String>()
+        LAYER_RULE_SCENARIOS.forEach { id ->
+            val scenario = checkNotNull(scenarios[id]) { "$id is not an oracle scenario" }
+            withScenarioSources(scenario) {
+                val discoveries = project.service<ArchRuleProjectService>().discoveries().associateBy { it.ruleName }
+                assertEquals(id, scenario.rules, discoveries.keys.toSortedSet())
+                discoveries.forEach { (rule, discovery) ->
+                    val descriptor = discovery.descriptor
+                    val layerRule = descriptor.layerRule
+                    if (discovery.liveRule != null || layerRule == null || descriptor.supportStatus != SupportStatus.Unsupported(UnsupportedReason.LayerRuleNotEvaluated)) {
+                        failures += "$id $rule: not a layer rule that is read and not evaluated: $discovery"
+                        return@forEach
+                    }
+                    val describedAs = descriptor.ruleModifiers.filterIsInstance<RuleModifier.As>().lastOrNull()
+                    val lens = (describedAs?.description ?: layerRule.archUnitDescription()) + descriptor.reason?.let { ", because $it" }.orEmpty()
+                    val archUnit = scenario.descriptions[rule]
+                    if (lens != archUnit) failures += "$id $rule:\n    ArchUnit Lens: $lens\n    ArchUnit:      $archUnit"
+                    if (describedAs == null) described += describedMethods(layerRule)
+                    val verdicts = scenario.verdicts.filterKeys { it.rule == rule }.values.toSet()
+                    if (verdicts != setOf(true, false)) failures += "$id $rule: ArchUnit gives every class the verdict $verdicts"
+                }
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        assertEquals("The DSL methods that a rule description of the oracle confirms", LAYER_CHAIN_METHODS.map { it.name }.toSet() - "ignoreDependency", described)
+    }
+
+    /** The DSL methods that the rule description of [rule] has words for; ArchUnit leaves the ignored dependencies out. */
+    private fun describedMethods(rule: LayerRule): Set<String> = buildSet {
+        rule.dslLines().filterNot { it.startsWith("ignoreDependency") }.forEach { line ->
+            LAYER_CHAIN_METHODS.map { it.name }.filterTo(this) { name -> line.split('.', '(').any { it == name } }
+        }
     }
 
     /** Positive control: without its entry on the list, a known difference must fail its scenario. */
@@ -394,6 +447,9 @@ private const val RULES_FILE_NAME = "ArchitectureRules.java"
 private const val TYPE_PARAMETER_MARKER = "<"
 private const val JAVAC_MATRIX_TABLE = JavacMatrix.VERSION_TABLE_FILE
 private val NEWEST_JAVAC = JavacMatrix.VERSIONS.max()
+
+/** The scenarios whose rules ArchUnit Lens reads but does not evaluate yet (#168); every other scenario is compared. */
+private val LAYER_RULE_SCENARIOS = setOf("layerRule/scopes", "layerRule/settings")
 
 private val corpus: File = Path.of("src/test/testData/archunitOracle").toFile()
 private val scenariosRoot: File = corpus.resolve("scenarios")
