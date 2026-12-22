@@ -14,8 +14,6 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
-import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSource
@@ -30,8 +28,10 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.evaluator.DeclarationAnnotationFacts
 import io.github.archunitlens.rules.evaluator.MetaAnnotationFacts
+import io.github.archunitlens.testing.RealJdkAndArchUnitProjectDescriptor
+import io.github.archunitlens.testing.addJavaFileAtPackagePath
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Runs ArchUnit Lens against compiled classes: the JDK of the test run and the real ArchUnit JAR as library roots.
@@ -280,13 +280,13 @@ class RealLibraryInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    private fun predefinedRuleFixture(name: String): String = Path.of("src/test/testData/predefinedRules", name).toFile().readText()
+    private fun predefinedRuleFixture(name: String): String = testData("predefinedRules/$name")
 
     private fun addPredefinedRuleFixture(name: String) = myFixture.addJavaFileAtPackagePath(name, predefinedRuleFixture(name))
 
     private fun addFixture(path: String) = myFixture.addJavaFileAtPackagePath(
         path.substringAfterLast('/'),
-        Path.of("src/test/testData/realLibrary", path).toFile().readText(),
+        testData("realLibrary/$path"),
     )
 
     private fun findClass(qualifiedName: String): PsiClass = checkNotNull(

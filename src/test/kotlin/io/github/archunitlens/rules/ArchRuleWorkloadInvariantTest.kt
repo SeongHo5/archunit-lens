@@ -32,6 +32,9 @@ import io.github.archunitlens.rules.evaluator.ConstantConditionBranches
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.rules.evaluator.IntersectionCastWalks
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.addArchUnitArchitecturesDeclaration
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 
 /**
@@ -532,21 +535,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         INHERITANCE_TARGETS.forEach { name ->
             myFixture.addFileToProject("com/example/targets/$name.java", "package com.example.targets; public interface $name {}")
         }
-        myFixture.addFileToProject(
-            "com/example/rules/InheritanceRules.java",
-            """
-                package com.example.rules;
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class InheritanceRules {
-                    @ArchTest static final ArchRule a = classes().that().areAssignableTo("com.example.targets.T1").should().haveSimpleNameEndingWith("X");
-                    @ArchTest static final ArchRule b = classes().that().resideInAPackage("..work..").should().notBeAssignableTo("com.example.targets.T2");
-                    @ArchTest static final ArchRule c = classes().that().resideInAPackage("..work..").should().beAssignableFrom("com.example.targets.T3");
-                    @ArchTest static final ArchRule d = classes().that().resideInAPackage("..work..").should().implement("com.example.targets.T4");
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/rules/InheritanceRules.java", testData("javaSources/workload/InheritanceRules.java"))
         val work = myFixture.addFileToProject(
             "com/example/work/Work.java",
             "package com.example.work;\n" + (1..WORK_CLASSES).joinToString("\n") { "class Work$it {}" },
@@ -676,19 +665,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
             "com/example/targets/FooAdapter.java",
             "package com.example.targets; public class FooAdapter { public static int value; public static void run() {} }",
         )
-        myFixture.addFileToProject(
-            "com/example/rules/DependencyRules.java",
-            """
-                package com.example.rules;
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class DependencyRules {
-                    @ArchTest static final ArchRule no_adapters = noClasses().that().resideInAPackage("..work..").should()
-                            .dependOnClassesThat().haveSimpleNameEndingWith("Adapter");
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/rules/DependencyRules.java", testData("javaSources/workload/dependencyTarget/DependencyRules.java"))
         // The call of helper() is an access of the class to itself, which a dependency rule does not count, so its
         // target is not looked up (#167).
         fun adapterUsers(packageName: String) = myFixture.addFileToProject(
@@ -734,16 +711,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         )
         myFixture.addFileToProject(
             "com/example/rules/DependencyRules.java",
-            """
-                package com.example.rules;
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class DependencyRules {
-                    @ArchTest static final ArchRule services = noClasses().that().haveSimpleNameEndingWith("Service").should()
-                            .dependOnClassesThat().resideInAPackage("..infra..");
-                }
-            """.trimIndent(),
+            testData("javaSources/workload/selectorWithoutPackage/DependencyRules.java"),
         )
         val uses = "{ void run() { Dependency.run(); new Dependency(); int value = Dependency.value; } }"
         fun users(packageName: String) = myFixture.addFileToProject(
@@ -783,21 +751,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
             "package com.example.infra; public class Dependency { public static int value; public static void run() {} }",
         )
         myFixture.addFileToProject("com/example/app/Allowed.java", "package com.example.app; public class Allowed { public static void run() {} }")
-        myFixture.addFileToProject(
-            "com/example/rules/OnlyRules.java",
-            """
-                package com.example.rules;
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class OnlyRules {
-                    @ArchTest static final ArchRule packages = classes().that().resideInAPackage("..app..").should()
-                            .onlyDependOnClassesThat().resideInAnyPackage("..app..", "java..");
-                    @ArchTest static final ArchRule names = classes().that().resideInAPackage("..app..").should()
-                            .onlyDependOnClassesThat().haveSimpleNameNotStartingWith("Dep");
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/rules/OnlyRules.java", testData("javaSources/workload/OnlyRules.java"))
         val uses = "{ void run() { Allowed.run(); Dependency.run(); new Dependency(); int value = Dependency.value; helper(); } void helper() {} }"
         fun users(packageName: String) = myFixture.addFileToProject(
             "${packageName.replace('.', '/')}/Users.java",
@@ -927,18 +881,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
 
         // An onion rule restricts who accesses a part and considers every dependency, so it concerns the files of no part.
         // The only adapter may access every other part, so no constraint concerns its files.
-        myFixture.addFileToProject(
-            "com/example/rules/Onion.java",
-            """
-                package com.example.rules;
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.library.Architectures.onionArchitecture;
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class Onion {
-                    @ArchTest static final ArchRule onion = onionArchitecture().domainModels("..infra..").adapter("app", "..app..");
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/rules/Onion.java", testData("javaSources/workload/Onion.java"))
         assertEquals(listOf(4, 2, 0), listOf(inLayer, inNoLayer, outOfScope).map(::rulesOf))
         assertEachElementIsResolvedOnce(inNoLayer, problems = 2 * 3 * WORK_CLASSES)
         assertEquals("the class of the restricted part is looked up once for both rules", 1, targetLookups(inNoLayer))
@@ -958,22 +901,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
             "com/example/infra/Dependency.java",
             "package com.example.infra; public class Dependency { public static int value; public static void run() {} }",
         )
-        myFixture.addFileToProject(
-            "com/example/rules/SelectorRules.java",
-            """
-                package com.example.rules;
-                import com.example.infra.Marker;
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class SelectorRules {
-                    @ArchTest static final ArchRule names = classes().that().haveSimpleNameEndingWith("Service").should()
-                            .onlyDependOnClassesThat().haveSimpleNameNotStartingWith("Dep");
-                    @ArchTest static final ArchRule annotations = noClasses().that().areAnnotatedWith(Marker.class).should()
-                            .dependOnClassesThat().haveSimpleNameStartingWith("Dep");
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/rules/SelectorRules.java", testData("javaSources/workload/SelectorRules.java"))
         val uses = "{ Dependency field; void run(Dependency parameter) { Dependency.run(); new Dependency(); int value = Dependency.value; helper(); } void helper() {} }"
         fun file(name: String, vararg classes: String) = myFixture.addFileToProject(
             "com/example/app/$name.java",
@@ -1024,21 +952,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
             "package $targetPackage; public class Dependency { public static int value; public static void run() {} }",
         )
         addDeclarationDependencies(targetPackage)
-        myFixture.addFileToProject(
-            "com/example/rules/AccessRules.java",
-            """
-                package com.example.rules;
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class AccessRules {
-                    @ArchTest static final ArchRule accesses = noClasses().that().resideInAPackage("..access..").should()
-                            .accessClassesThat().resideInAPackage("..infra1x1..");
-                    @ArchTest static final ArchRule dependencies = noClasses().that().resideInAPackage("..depend..").should()
-                            .dependOnClassesThat().resideInAPackage("..infra1x1..");
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/rules/AccessRules.java", testData("javaSources/workload/AccessRules.java"))
         val service = project.service<ArchRuleProjectService>()
         assertEquals(1, service.rulesForPackage("com.example.access").count { it.asDependencyRule != null })
         assertEquals(1, service.rulesForPackage("com.example.depend").count { it.asDependencyRule != null })
@@ -1077,18 +991,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
         myFixture.addFileToProject("com/example/targets/T1.java", "package com.example.targets; public interface T1 {}")
-        myFixture.addFileToProject(
-            "com/example/rules/ConstructorRules.java",
-            """
-                package com.example.rules;
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors;
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ConstructorRules {
-                    @ArchTest static final ArchRule a = constructors().that().areDeclaredInClassesThat().areAssignableTo("com.example.targets.T1").should().bePrivate();
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/rules/ConstructorRules.java", testData("javaSources/workload/ConstructorRules.java"))
         val work = myFixture.addFileToProject(
             "com/example/work/Work.java",
             "package com.example.work;\nimport com.example.targets.T1;\n" + (1..WORK_CLASSES).joinToString("\n") {

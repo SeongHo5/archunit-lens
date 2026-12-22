@@ -37,6 +37,7 @@ import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
 import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.unresolvedSourcePointer
 
 /**
@@ -62,17 +63,7 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
         myFixture.addFileToProject("com/example/Iface.java", "package com.example; public interface Iface {}")
         myFixture.addFileToProject("com/example/Dto.java", "package com.example; public class Dto {}")
         myFixture.addFileToProject("com/example/Plain.java", "package com.example; public class Plain {}")
-        myFixture.addFileToProject(
-            "com/example/Subjects.java",
-            """
-            package com.example;
-            public class Subjects {
-                public void m() {}
-                @Marker private static final Dto x() { return null; }
-                @Annot void p() {}
-            }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/Subjects.java", testData("displayStrings/Subjects.java"))
     }
 
     fun testTheOverviewAndItsSearchShowTheGeneratorText() {

@@ -6,7 +6,7 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 

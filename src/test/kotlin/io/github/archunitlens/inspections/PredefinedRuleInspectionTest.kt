@@ -10,27 +10,28 @@ import com.intellij.psi.PsiMember
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkProjectDescriptor
-import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
-import io.github.archunitlens.rules.addArchUnitPredefinedRuleDeclarations
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitJUnitDeclarations
+import io.github.archunitlens.testing.addArchUnitPredefinedRuleDeclarations
 import io.github.archunitlens.testing.addJarLibrary
+import io.github.archunitlens.testing.addJavaFileAtPackagePath
 import io.github.archunitlens.testing.archUnitLookalikeJar
 import io.github.archunitlens.testing.archUnitManifest
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.removeCompiledLibrary
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.withJarLibrary
 import org.jetbrains.org.objectweb.asm.ClassWriter
 import org.jetbrains.org.objectweb.asm.Opcodes
 import java.io.File
 import java.nio.file.Files
-import java.nio.file.Path
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
@@ -47,9 +48,7 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
-        listOf("ArchTest.java", "AnalyzeClasses.java").forEach { name ->
-            myFixture.addFileToProject("com/tngtech/archunit/junit/$name", Path.of(SUPPORT, name).toFile().readText())
-        }
+        myFixture.addArchUnitJUnitDeclarations()
         listOf("Autowired.java", "Inject.java", "Resource.java").forEach(::addFixture)
         myFixture.enableInspections(ArchUnitLensInspection())
     }
@@ -344,7 +343,7 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
 
     private fun addFixture(name: String): VirtualFile = myFixture.addJavaFileAtPackagePath(name, fixtureText(name)).virtualFile
 
-    private fun fixtureText(name: String): String = Path.of("src/test/testData/predefinedRules", name).toFile().readText()
+    private fun fixtureText(name: String): String = testData("predefinedRules/$name")
 
     /** Each warning as `rule on field, method, or class`, sorted. */
     private fun warnings(file: VirtualFile): List<String> {
@@ -358,6 +357,5 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
     private companion object {
         const val FIELD_INJECTION = "com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION"
         const val JODATIME = "com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_JODATIME"
-        const val SUPPORT = "src/test/testData/archunitOracle/support/com/tngtech/archunit/junit"
     }
 }

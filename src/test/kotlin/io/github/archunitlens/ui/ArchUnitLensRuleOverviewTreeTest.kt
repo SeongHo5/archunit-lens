@@ -37,10 +37,10 @@ import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.awt.datatransfer.DataFlavor
-import java.nio.file.Path
 import javax.swing.JPanel
 import javax.swing.tree.TreePath
 
@@ -517,8 +517,6 @@ class ArchUnitLensRuleOverviewTreeTest : BasePlatformTestCase() {
         NonBlockingReadActionImpl.waitForAsyncTaskCompletion()
         UIUtil.dispatchAllInvocationEvents()
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }
 
 /** A side tool window opens about 300 pixels wide; the toolbar must fit well inside that. */

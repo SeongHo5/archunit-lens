@@ -7,8 +7,9 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
-import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -50,10 +51,7 @@ class ArchRuleScanMetricsLogTest : BasePlatformTestCase() {
         super.setUp()
         useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
-        myFixture.addFileToProject(
-            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
-            Path.of("src/test/testData/ruleFileDependencies/ArchTest.java").toFile().readText(),
-        )
+        myFixture.addFileToProject("src/test/java/com/tngtech/archunit/junit/ArchTest.java", testData("ruleFileDependencies/ArchTest.java"))
         myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", RULE_FILE)
         handler.level = Level.ALL
         categoryLogger.addHandler(handler)
@@ -167,10 +165,6 @@ class ArchRuleScanMetricsLogTest : BasePlatformTestCase() {
             """.trimIndent()
 
         val ORDER_SERVICE =
-            """
-            package com.example.service;
-
-            interface OrderService {}
-            """.trimIndent()
+            "package com.example.service; interface OrderService {}"
     }
 }

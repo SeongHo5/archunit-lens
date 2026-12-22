@@ -9,16 +9,16 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
-import io.github.archunitlens.rules.addArchUnitPredefinedRuleDeclarations
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.rules.evaluator.codeOrigin
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitPredefinedRuleDeclarations
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.ui.EvaluationExplanationFormatter
-import java.nio.file.Path
 
 /**
  * "Explain ArchUnit rule evaluation" (#181): each step of a rule on a class, with its verdict and reason, and what the
@@ -411,7 +411,7 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
         assertTrue("The explanation evaluates with a trace", EvaluationTrace.createdCount() > before)
     }
 
-    private fun add(path: String, fixture: String): VirtualFile = myFixture.addFileToProject(path, testData(fixture)).virtualFile
+    private fun add(path: String, fixture: String): VirtualFile = myFixture.addFileToProject(path, fixture(fixture)).virtualFile
 
     private fun psiClass(name: String): PsiClass = checkNotNull(
         JavaPsiFacade.getInstance(project).findClass("com.example.order.$name", GlobalSearchScope.projectScope(project)),
@@ -461,7 +461,7 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
         return file.findElementAt(offset)?.codeOrigin()
     }
 
-    private fun testData(name: String): String = Path.of("src/test/testData/explainEvaluation", name).toFile().readText()
+    private fun fixture(name: String): String = testData("explainEvaluation/$name")
 }
 
 private val EXPECTED_ERRORS = mapOf(

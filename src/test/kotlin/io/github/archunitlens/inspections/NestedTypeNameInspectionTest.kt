@@ -12,9 +12,9 @@ import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason.UnresolvedSymbol
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /** Issue #134: rule type names are JVM binary names, so `Outer$Nested` matches a nested type and `Outer.Nested` does not. */
 class NestedTypeNameInspectionTest : BasePlatformTestCase() {
@@ -24,7 +24,7 @@ class NestedTypeNameInspectionTest : BasePlatformTestCase() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
-        nestedTypeNameSources.forEach { (path, name) -> myFixture.addFileToProject(path, testData(name)) }
+        nestedTypeNameSources.forEach { (path, name) -> myFixture.addFileToProject(path, fixture(name)) }
     }
 
     fun testAnnotatedWithStringsAreBinaryNamesAndClassLiteralsUseBinaryNames() {
@@ -129,10 +129,7 @@ class NestedTypeNameInspectionTest : BasePlatformTestCase() {
             }
     }
 
-    private fun testData(name: String): String = Path
-        .of("src/test/testData/nestedTypeNames", name)
-        .toFile()
-        .readText()
+    private fun fixture(name: String): String = testData("nestedTypeNames/$name")
 }
 
 private val nestedTypeNameSources = listOf(

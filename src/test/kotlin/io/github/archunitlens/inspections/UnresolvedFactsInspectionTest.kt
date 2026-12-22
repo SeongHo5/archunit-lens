@@ -5,10 +5,10 @@ import com.intellij.psi.PsiClass
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ArchRuleProjectService
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 class UnresolvedFactsInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -70,8 +70,6 @@ class UnresolvedFactsInspectionTest : BasePlatformTestCase() {
                 "$rule: ${owner?.name}"
             }
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }
 
 /** Every file is about a name that does not resolve or a hierarchy that is a cycle. */

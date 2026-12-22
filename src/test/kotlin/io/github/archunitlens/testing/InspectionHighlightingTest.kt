@@ -3,7 +3,6 @@ package io.github.archunitlens.testing
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.archUnitLensWarnings
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 
 /** The check that a fixture compiles, which every inspection test makes through [checkedHighlighting]. */
 class InspectionHighlightingTest : BasePlatformTestCase() {

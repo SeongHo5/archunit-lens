@@ -1,8 +1,9 @@
 package io.github.archunitlens.inspections
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 
 /**
  * The suffix, annotation exclusivity, interface naming, and class meta-annotation rules also evaluate anonymous classes
@@ -23,55 +24,11 @@ class ClassConventionImplicitClassInspectionTest : BasePlatformTestCase() {
             "package com.example.annotations; @Internal public @interface Composed {}",
         )
         myFixture.addFileToProject("com/example/converted/BaseMapper.java", "package com.example.converted; public interface BaseMapper {}")
-        myFixture.addFileToProject(
-            "com/example/ArchitectureRules.java",
-            """
-                package com.example;
-
-                import com.example.annotations.Internal;
-                import com.example.annotations.Primary;
-                import com.example.annotations.Secondary;
-                import com.example.converted.BaseMapper;
-                import com.tngtech.archunit.junit.AnalyzeClasses;
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-                @AnalyzeClasses(packages = "")
-                class ArchitectureRules {
-                    @ArchTest static final ArchRule converted_end_with_Mapper = classes()
-                            .that().resideInAPackage("..converted..")
-                            .should().haveSimpleNameEndingWith("Mapper");
-                    @ArchTest static final ArchRule primary_is_not_secondary = classes()
-                            .that().areAnnotatedWith(Primary.class)
-                            .should().notBeAnnotatedWith(Secondary.class);
-                    @ArchTest static final ArchRule mappers_are_base_mapper_interfaces = classes()
-                            .that().haveSimpleNameEndingWith("Mapper")
-                            .should().beInterfaces().andShould().beAssignableTo(BaseMapper.class);
-                    @ArchTest static final ArchRule interfaces_are_not_internal = classes()
-                            .that().areInterfaces()
-                            .should().notBeMetaAnnotatedWith(Internal.class);
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/ArchitectureRules.java", testData("javaSources/implicitClasses/ArchitectureRules.java"))
     }
 
     fun testAnAnonymousClassIsNotSelectedByTheSimpleNameOfItsBaseType() {
-        myFixture.addFileToProject(
-            "com/example/converted/Factory.java",
-            """
-                package com.example.converted;
-
-                public class Factory {
-                    final BaseMapper anonymous = new BaseMapper() {
-                    };
-
-                    static class LegacyMapper {
-                    }
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/converted/Factory.java", testData("javaSources/implicitClasses/Factory.java"))
 
         assertEquals(
             listOf(
@@ -85,14 +42,7 @@ class ClassConventionImplicitClassInspectionTest : BasePlatformTestCase() {
     }
 
     fun testPackageInfoWarnsOnlyThroughItsSimpleName() {
-        myFixture.addFileToProject(
-            "com/example/converted/package-info.java",
-            """
-                @com.example.annotations.Primary
-                @com.example.annotations.Plain
-                package com.example.converted;
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/converted/package-info.java", testData("javaSources/implicitClasses/package-info.java"))
         myFixture.addFileToProject(
             "com/example/converted/AuditMapper.java",
             "package com.example.converted; @com.example.annotations.Composed public interface AuditMapper extends BaseMapper {}",

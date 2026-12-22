@@ -10,7 +10,6 @@ import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.inspections.archUnitLensWarnings
 import io.github.archunitlens.inspections.goToRuleTargets
@@ -26,11 +25,12 @@ import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RuleModifier
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.unresolvedSourcePointer
-import java.nio.file.Path
 
 /**
  * "Find violations of this rule" lists, for each rule, exactly the warnings that the editor inspection shows for it on
@@ -47,46 +47,7 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
         myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("realLibrary/junit/ArchTest.java"))
         myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", testData("executionScope/stubs/AnalyzeClasses.java"))
         myFixture.enableInspections(ArchUnitLensInspection())
-        myFixture.addFileToProject(
-            "com/example/rules/ArchitectureRules.java",
-            """
-            package com.example.rules;
-
-            import com.tngtech.archunit.junit.AnalyzeClasses;
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-
-            @AnalyzeClasses(packages = "com.example.app")
-            public class ArchitectureRules {
-                @ArchTest
-                static final ArchRule services_end_with_service =
-                        classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
-
-                @ArchTest
-                static final ArchRule services_are_named_service =
-                        classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
-
-                @ArchTest
-                static final ArchRule domain_does_not_use_infra =
-                        noClasses().that().resideInAPackage("..domain..").should().dependOnClassesThat().resideInAPackage("..infra..");
-
-                @ArchTest
-                static final ArchRule api_types_are_interfaces =
-                        classes().that().resideInAPackage("..api..").should().beInterfaces();
-
-                @ArchTest
-                static final ArchRule api_methods_are_static =
-                        methods().that().areDeclaredInClassesThat().resideInAPackage("..api..").should().beStatic();
-
-                @ArchTest
-                static final ArchRule helper_is_not_evaluated =
-                        classes().should().notBeMetaAnnotatedWith(proxyAnnotations());
-            }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/rules/ArchitectureRules.java", testData("javaSources/ruleViolationLookup/ArchitectureRules.java"))
         TARGETS.forEach { (path, text) -> myFixture.addFileToProject(path, text.trimIndent()) }
     }
 
@@ -300,8 +261,6 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
 
     private fun path(url: String): String = VirtualFileManager.extractPath(url)
 
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
-
     /** A warning by the path of its file, the offset of its element, and the violation it states. */
     private data class Warning(
         val path: String,
@@ -313,95 +272,18 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
         const val SEARCH_TIMEOUT_MILLIS = 60_000L
 
         val TARGETS = linkedMapOf(
-            "com/example/app/service/OrderManager.java" to """
-                package com.example.app.service;
+            "com/example/app/service/OrderManager.java" to "package com.example.app.service; public class OrderManager {}",
+            "com/example/app/service/PaymentService.java" to "package com.example.app.service; public class PaymentService {}",
+            "com/example/app/service/Helpers.java" to testData("javaSources/ruleViolationLookup/Helpers.java"),
+            "com/example/app/service/LegacyManager.java" to testData("javaSources/ruleViolationLookup/LegacyManager.java"),
 
-                public class OrderManager {}
-            """,
-            "com/example/app/service/PaymentService.java" to """
-                package com.example.app.service;
-
-                public class PaymentService {}
-            """,
-            "com/example/app/service/Helpers.java" to """
-                package com.example.app.service;
-
-                public class Helpers {}
-
-                class Util {}
-            """,
-            "com/example/app/service/LegacyManager.java" to """
-                package com.example.app.service;
-
-                /** @noinspection ArchUnitLens */
-                public class LegacyManager {}
-            """,
-
-            "com/example/app/service/AnnotatedManager.java" to """
-                package com.example.app.service;
-
-                @SuppressWarnings("ArchUnitLens")
-                public class AnnotatedManager {}
-            """,
-            "com/example/app/infra/Db.java" to """
-                package com.example.app.infra;
-
-                public class Db {}
-            """,
-            "com/example/app/domain/Order.java" to """
-                package com.example.app.domain;
-
-                import com.example.app.infra.Db;
-
-                public class Order {
-                    private Db db;
-
-                    Db replace(Db next) {
-                        return next;
-                    }
-                }
-            """,
-            "com/example/app/web/OrderController.java" to """
-                package com.example.app.web;
-
-                import com.example.app.infra.Db;
-
-                public class OrderController {
-                    private Db db;
-                }
-            """,
-            "com/example/app/domain/Invoice.java" to """
-                package com.example.app.domain;
-
-                import com.example.app.infra.Db;
-
-                public class Invoice {
-                    void print() {
-                        //noinspection ArchUnitLens
-                        System.out.println(Db.class);
-                    }
-
-                    void log() {
-                        System.out.println(Db.class);
-                    }
-                }
-            """,
-            "com/example/app/api/Endpoint.java" to """
-                package com.example.app.api;
-
-                public class Endpoint {
-                    void handle() {}
-
-                    static void create() {}
-                }
-
-                interface Port {}
-            """,
-            "com/example/other/service/StrayManager.java" to """
-                package com.example.other.service;
-
-                public class StrayManager {}
-            """,
+            "com/example/app/service/AnnotatedManager.java" to testData("javaSources/ruleViolationLookup/AnnotatedManager.java"),
+            "com/example/app/infra/Db.java" to "package com.example.app.infra; public class Db {}",
+            "com/example/app/domain/Order.java" to testData("javaSources/ruleViolationLookup/Order.java"),
+            "com/example/app/web/OrderController.java" to testData("javaSources/ruleViolationLookup/OrderController.java"),
+            "com/example/app/domain/Invoice.java" to testData("javaSources/ruleViolationLookup/Invoice.java"),
+            "com/example/app/api/Endpoint.java" to testData("javaSources/ruleViolationLookup/Endpoint.java"),
+            "com/example/other/service/StrayManager.java" to "package com.example.other.service; public class StrayManager {}",
         )
     }
 }

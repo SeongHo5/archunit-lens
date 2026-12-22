@@ -2,7 +2,8 @@ package io.github.archunitlens.rules
 
 import com.intellij.psi.PsiMethod
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import java.nio.file.Path
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.testData
 
 class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {
     fun testSameClassAndExternalHelpersRemainMetadataOnlyWithoutReadingTheirBodies() {
@@ -132,8 +133,6 @@ class ArchRuleEntryPointOwnershipTest : BasePlatformTestCase() {
             discovery.descriptor.supportStatus,
         )
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData/$path").toFile().readText()
 
     private val qualifiedAndImportedForms = listOf("Qualified", "FullyQualified", "ExplicitImport", "WildcardImport")
 }

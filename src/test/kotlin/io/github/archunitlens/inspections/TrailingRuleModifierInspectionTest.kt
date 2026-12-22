@@ -9,9 +9,10 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedCallKind
 import io.github.archunitlens.rules.UnsupportedReason
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 class TrailingRuleModifierInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -19,7 +20,7 @@ class TrailingRuleModifierInspectionTest : BasePlatformTestCase() {
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
         // Expression references resolve package members by directory, so constant fields need String at the root.
-        myFixture.addFileToProject("java/lang/String.java", "package java.lang; public final class String {}")
+        myFixture.addJdkStubs("java.lang.String")
         listOf(
             "java/io/PrintStream.java" to "package java.io; public class PrintStream { public void println() {} }",
             "java/lang/System.java" to "package java.lang; public final class System { public static java.io.PrintStream out; }",
@@ -99,6 +100,4 @@ class TrailingRuleModifierInspectionTest : BasePlatformTestCase() {
     }
 
     private fun reasonLine(reason: String): String = ArchUnitLensBundle.message("inspection.problem.reason", reason)
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

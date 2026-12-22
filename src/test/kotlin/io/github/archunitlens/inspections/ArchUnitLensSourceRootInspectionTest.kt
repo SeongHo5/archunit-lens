@@ -9,10 +9,11 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.markContentRoot
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.withContentRoot
 
 /**
@@ -26,23 +27,7 @@ class ArchUnitLensSourceRootInspectionTest : BasePlatformTestCase() {
         super.setUp()
         module.assertRootsRestoredWhenDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
-        myFixture.addFileToProject(
-            "src/test/java/com/example/ArchitectureRules.java",
-            """
-            package com.example;
-
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
-                @ArchTest
-                static final ArchRule controller_classes_should_end_with_controller =
-                        classes().that().resideInAPackage("..controller..")
-                                .should().haveSimpleNameEndingWith("Controller");
-            }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("javaSources/sourceRoots/ArchitectureRules.java"))
     }
 
     fun testWarnsInProductionSourceRootAndNotInContentRootThatIsNotSourceRoot() {

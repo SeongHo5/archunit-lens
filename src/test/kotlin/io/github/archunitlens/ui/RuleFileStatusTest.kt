@@ -35,15 +35,16 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedCallKind
 import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.markContentRoot
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
-import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.JCheckBox
 import javax.swing.JPanel
@@ -282,7 +283,7 @@ class RuleFileStatusTest : BasePlatformTestCase() {
     }
 
     fun testChangingAConstantInAnotherFileChangesTheRuleStatus() {
-        myFixture.addFileToProject("java/lang/String.java", testData("archrules/analyzeScopeString.java"))
+        myFixture.addJdkStubs("java.lang.String")
         val constants = myFixture.addFileToProject("com/rules/ScopeConstants.java", testData("archrules/analyzeScopeConstants.java"))
         val rules = myFixture.addFileToProject("com/rules/ArchitectureRules.java", testData("archrules/analyzeScopeExternalConstant.java"))
         myFixture.configureFromExistingVirtualFile(rules.virtualFile)
@@ -700,8 +701,6 @@ class RuleFileStatusTest : BasePlatformTestCase() {
         val text = myFixture.editor.document.text
         return callHighlights().map { text.substring(it.startOffset, it.endOffset) }
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }
 
 private const val RULE_FIELDS = 9

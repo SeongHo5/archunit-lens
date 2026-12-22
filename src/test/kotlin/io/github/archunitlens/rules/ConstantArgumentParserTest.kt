@@ -2,8 +2,9 @@ package io.github.archunitlens.rules
 
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkProjectDescriptor
-import java.nio.file.Path
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.testData
 
 /**
  * Issue #156: a DSL argument whose value is a compile-time constant expression (JLS 15.29) is read like the same
@@ -17,8 +18,8 @@ class ConstantArgumentParserTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
-        myFixture.addFileToProject("com/example/shared/Layers.java", testData("Layers.java"))
-        myFixture.addFileToProject("com/example/shared/Entity.java", testData("Entity.java"))
+        myFixture.addFileToProject("com/example/shared/Layers.java", fixture("Layers.java"))
+        myFixture.addFileToProject("com/example/shared/Entity.java", fixture("Entity.java"))
     }
 
     fun testConstantArgumentsParseToTheSameRulesAsTheirLiterals() {
@@ -88,7 +89,7 @@ class ConstantArgumentParserTest : BasePlatformTestCase() {
     }
 
     private fun discover(fileName: String): Map<String, DiscoveredArchRule> {
-        val file = myFixture.addFileToProject("com/example/rules/$fileName", testData(fileName))
+        val file = myFixture.addFileToProject("com/example/rules/$fileName", fixture(fileName))
         return ArchRuleSourceFinder.findInFile(file)
             .mapNotNull(ArchRuleParser::discover)
             .associateBy { it.ruleName }
@@ -100,5 +101,5 @@ class ConstantArgumentParserTest : BasePlatformTestCase() {
         is LayerConventionRule -> copy(id = other.id, sourcePointer = other.sourcePointer)
     }
 
-    private fun testData(fileName: String): String = Path.of("src/test/testData/constantArguments", fileName).toFile().readText()
+    private fun fixture(fileName: String): String = testData("constantArguments/$fileName")
 }

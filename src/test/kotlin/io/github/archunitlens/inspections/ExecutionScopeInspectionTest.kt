@@ -12,20 +12,20 @@ import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.CompiledClass
 import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addCompiledLibrary
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
 import io.github.archunitlens.ui.ShowRuleInOverviewNavigationHandler
 import io.github.archunitlens.ui.label
-import java.nio.file.Path
 
 /**
  * Warnings follow the test classes that run a rule, as ArchUnit 1.4.1's JUnit 5 engine does. Each fixture mirrors
@@ -38,7 +38,7 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         super.setUp()
         useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
-        STUBS.forEach { (path, file) -> myFixture.addFileToProject(path, testData("stubs/$file")) }
+        STUBS.forEach { (path, file) -> myFixture.addFileToProject(path, fixture("stubs/$file")) }
         myFixture.addFileToProject("ev/support/Dep.java", "package ev.support; public class Dep {}")
         myFixture.addFileToProject("ev/other/Other.java", "package ev.other; public class Other {}")
         TARGET_PACKAGES.forEach { packageName ->
@@ -543,7 +543,7 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         name: String,
         directory: String = "ev/tests",
     ) {
-        myFixture.addFileToProject("$directory/$name.java", testData("cases/$name.java"))
+        myFixture.addFileToProject("$directory/$name.java", fixture("cases/$name.java"))
     }
 
     private fun assertWarnedPackages(
@@ -565,47 +565,11 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         }
     }.toSet()
 
-    private fun testData(path: String): String = Path.of("src/test/testData/executionScope/$path").toFile().readText()
+    private fun fixture(path: String): String = testData("executionScope/$path")
 
     private companion object {
-        val SHARED_BASE_RULES = """
-            package ev.base;
-
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-            public class SharedBaseRules {
-                @ArchTest
-                static final ArchRule shared_base_rule = classes().should().beInterfaces();
-            }
-        """.trimIndent()
-        val HIDING_RULES = """
-            package ev.tests;
-
-            import com.tngtech.archunit.junit.AnalyzeClasses;
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-            public interface HidingRules {
-                @ArchTest
-                ArchRule hidden_rule = classes().should().beInterfaces();
-
-                @ArchTest
-                ArchRule visible_rule = classes().should().beEnums();
-
-                @AnalyzeClasses(packages = "ev.target.a")
-                class HidingTest extends ev.lib.CompiledMid implements HidingRules {
-                }
-
-                @AnalyzeClasses(packages = "ev.target.b")
-                class InterfaceOnlyTest implements HidingRules {
-                }
-            }
-        """.trimIndent()
+        val SHARED_BASE_RULES = testData("executionScope/cases/SharedBaseRules.java")
+        val HIDING_RULES = testData("executionScope/cases/HidingRules.java")
         val TARGET_PACKAGES = listOf("ev.target.a", "ev.target.b", "ev.target.c")
         val NO_PATH_RULES = listOf(
             "c10_unreferenced_rule",

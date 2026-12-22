@@ -17,13 +17,13 @@ import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.VerdictBaseline
-import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
-import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.addArchUnitArchitecturesDeclaration
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitJavaModifierDeclaration
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.unresolvedSourcePointer
-import java.nio.file.Path
 
 class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -127,10 +127,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
     }
 
     fun testFormatsUnknownAnalyzeClassesScopeAsUnsupportedMetadata() {
-        myFixture.addFileToProject(
-            "src/test/java/com/rules/ArchitectureRules.java",
-            Path.of("src/test/testData/archrules/analyzeScopeUnknownPackages.java").toFile().readText(),
-        )
+        myFixture.addFileToProject("src/test/java/com/rules/ArchitectureRules.java", testData("archrules/analyzeScopeUnknownPackages.java"))
         val service = project.service<ArchRuleProjectService>()
         val output = ArchUnitLensRuleOverviewFormatter.render(
             discoveries = service.discoveries().toOverviewItems("ArchitectureRules.java"),
@@ -369,26 +366,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
      * the unsupported rules, and it keeps its `Class.member` row name.
      */
     fun testUnconfirmedRulesHaveTheirOwnGroupCountAndFilter() {
-        myFixture.addFileToProject(
-            "src/test/java/com/example/ArchitectureRules.java",
-            """
-                package com.example;
-
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class RunRules {
-                    @ArchTest
-                    static final ArchRule run_rule = classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
-                }
-
-                class UnrunRules {
-                    @ArchTest
-                    static final ArchRule unrun_rule = classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("executionScope/cases/RunAndUnrunRules.java"))
         val service = project.service<ArchRuleProjectService>()
         val items = service.discoveries().toOverviewItems("ArchitectureRules.java").withShownNames()
         val unconfirmedStatus = ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.unconfirmed"))
@@ -447,7 +425,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         listOf("AnalyzeClasses", "ArchTest", "ArchTests").forEach { name ->
             myFixture.addFileToProject(
                 "com/tngtech/archunit/junit/$name.java",
-                Path.of("src/test/testData/executionScope/stubs/$name.java").toFile().readText()
+                testData("executionScope/stubs/$name.java")
                     .replace("import java.lang.annotation.Retention;\nimport java.lang.annotation.RetentionPolicy;\n", "")
                     .replace("@Retention(RetentionPolicy.RUNTIME)\n", ""),
             )
@@ -1136,6 +1114,4 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
     private fun scanLabelPrefix(): String = ArchUnitLensBundle
         .message("overview.scan", "", "", "", "", "", "", "", "", "", "", "")
         .substringBefore(" ")
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

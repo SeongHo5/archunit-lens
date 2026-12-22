@@ -15,8 +15,8 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.replaceService
 import io.github.archunitlens.inspections.ArchUnitLensInspection
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
-import java.nio.file.Path
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.testData
 import java.util.concurrent.TimeUnit
 
 class AppendClassSuffixQuickFixTest : BasePlatformTestCase() {
@@ -110,11 +110,6 @@ class AppendClassSuffixQuickFixTest : BasePlatformTestCase() {
             override fun getReadonlyFilesMessage(): String = "read-only for test"
         }
     }
-
-    private fun testData(path: String): String = Path
-        .of("src/test/testData", path)
-        .toFile()
-        .readText()
 
     private fun findClass(name: String): PsiClass? = JavaPsiFacade.getInstance(project)
         .findClass(name, GlobalSearchScope.allScope(project))

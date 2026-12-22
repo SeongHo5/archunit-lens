@@ -16,10 +16,10 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.settings.ArchUnitLensConfigurable
 import io.github.archunitlens.settings.ArchUnitLensProjectSettings
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.awt.event.HierarchyEvent
-import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.JCheckBox
@@ -169,10 +169,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             "src/test/java/com/tngtech/archunit/lang/syntax/ArchRuleDefinition.java",
             testData("stubs/settingsRefresh/ArchRuleDefinition.java"),
         )
-        myFixture.addFileToProject(
-            "src/test/java/generated/ArchitectureRules.java",
-            testData("archrules/classSuffixQuickFix.java"),
-        )
+        myFixture.addFileToProject("src/test/java/generated/ArchitectureRules.java", testData("archrules/classSuffixQuickFix.java"))
         val panel = ArchUnitLensRuleOverviewPanel(project)
         try {
             awaitRefresh()
@@ -224,10 +221,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
 
     fun testCurrentFileOverviewUsesAllRulesWithoutJavaEditorAndClearsPreviousPackage() {
         withEditorSelectionOverview { panel, first, _ ->
-            val notes = myFixture.addFileToProject(
-                "notes.txt",
-                testData("javaSources/editorSelectionOverview/notes.txt"),
-            ).virtualFile
+            val notes = myFixture.addFileToProject("notes.txt", testData("javaSources/editorSelectionOverview/notes.txt")).virtualFile
             clickOverviewFilter(panel, "currentFile")
             awaitRefresh()
             assertEquals(listOf("package_a_rule"), ruleNames(panel))
@@ -458,10 +452,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             "src/test/java/com/tngtech/archunit/lang/syntax/ArchRuleDefinition.java",
             testData("stubs/settingsRefresh/ArchRuleDefinition.java"),
         )
-        myFixture.addFileToProject(
-            "src/test/java/ArchitectureRules.java",
-            testData("archrules/editorSelectionOverview.java"),
-        )
+        myFixture.addFileToProject("src/test/java/ArchitectureRules.java", testData("archrules/editorSelectionOverview.java"))
         val first = myFixture.addFileToProject(
             "src/main/java/com/example/a/TargetA.java",
             testData("javaSources/editorSelectionOverview/TargetA.java"),
@@ -541,13 +532,8 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
             "src/test/java/com/tngtech/archunit/lang/syntax/ArchRuleDefinition.java",
             testData("stubs/settingsRefresh/ArchRuleDefinition.java"),
         )
-        myFixture.addFileToProject(
-            "src/test/java/ArchitectureRules.java",
-            testData("archrules/classSuffixQuickFix.java"),
-        )
+        myFixture.addFileToProject("src/test/java/ArchitectureRules.java", testData("archrules/classSuffixQuickFix.java"))
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 
     private fun awaitRefresh() {
         NonBlockingReadActionImpl.waitForAsyncTaskCompletion()
@@ -576,12 +562,7 @@ class ArchUnitLensToolWindowFactoryTest : BasePlatformTestCase() {
     fun testCurrentJavaPackageReadsPsiInsideReadAction() {
         val file = myFixture.addFileToProject(
             "src/test/java/com/example/ArchitectureRules.java",
-            """
-                package com.example;
-
-                class ArchitectureRules {
-                }
-            """.trimIndent(),
+            "package com.example; class ArchitectureRules {}",
         )
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
         val panelParent = Disposer.newDisposable()

@@ -6,6 +6,7 @@ import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.testing.testData
 
 /**
  * Issue #284: which calls javac removes for a constant condition, by their method name. Every case that is removed
@@ -17,45 +18,7 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
             "com/example/Other.java",
             "package com.example; public class Other { public static final boolean ON = true; public static final int LEVEL = 2; }",
         )
-        myFixture.configureByText(
-            "Sample.java",
-            """
-            package com.example;
-
-            class Sample {
-                static final boolean DEBUG = false;
-                static boolean verbose;
-                static final Object PICKED = DEBUG ? removedInInitializer() : keptInInitializer();
-
-                void run(boolean flag) {
-                    if (DEBUG) removedThen(); else keptElse();
-                    if (Other.ON) keptThen(); else removedElse();
-                    if (((DEBUG))) removedParenthesized();
-                    if (!Other.ON || Other.LEVEL > 3) removedComposed();
-                    if (DEBUG && removedInCondition()) removedAfterReducedCondition();
-                    if (!(DEBUG && removedInNegatedCondition())) keptAfterNegation(); else removedAfterNegation();
-                    if (verbose) keptUnderField();
-                    if (flag) keptUnderParameter();
-                    final boolean local = false;
-                    if (local) removedUnderLocal();
-                    boolean effectivelyFinal = false;
-                    if (effectivelyFinal) keptUnderEffectivelyFinalLocal();
-                    final boolean fromParameter = flag;
-                    if (fromParameter) keptUnderFinalLocalWithoutConstant();
-                    boolean a = Other.ON && DEBUG && removedThird() || keptAfterOr();
-                    boolean b = flag && keptAfterUnknown();
-                    boolean c = keptFirst() || Other.ON;
-                    Object d = Other.ON ? keptSelected() : removedUnselected();
-                    if (DEBUG) {
-                        Runnable task = () -> removedInLambda();
-                        class Local { void go() { removedInLocalClass(); } class Step { void go() { removedInMemberOfLocalClass(); } } }
-                        new Object() { void go() { removedInAnonymousClass(); } };
-                    }
-                    Runnable later = () -> { if (DEBUG) removedInsideLambda(); else keptInsideLambda(); };
-                }
-            }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("Sample.java", testData("javaSources/constantConditionBranches/operands/Sample.java"))
         val evaluated = mutableListOf<PsiExpression>()
         val branches = ConstantConditionBranches { expression ->
             evaluated += expression
@@ -78,28 +41,7 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
      * one. It writes the one in code that only the code generator skips, and a class in the selected branch.
      */
     fun testClassesInARemovedTreeAreRemovedWithTheClassesInThem() {
-        myFixture.configureByText(
-            "Sample.java",
-            """
-            package com.example;
-
-            class Sample {
-                static final boolean DEBUG = false;
-                class Member {}
-
-                void run(boolean open) {
-                    if (DEBUG) {
-                        class Removed { class RemovedStep { void go() { class RemovedInStep {} } } }
-                    } else {
-                        class Kept { class KeptStep {} }
-                    }
-                    if (open && DEBUG) {
-                        class Skipped { class SkippedStep {} void go() { if (DEBUG) { class RemovedInSkipped {} } } }
-                    }
-                }
-            }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("Sample.java", testData("javaSources/constantConditionBranches/removedClasses/Sample.java"))
         val branches = ConstantConditionBranches()
         val classes = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiClass::class.java)
 
@@ -118,31 +60,7 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
      * statement at all, which `Lower` removes; the code generator leaves the class file.
      */
     fun testCatchClausesOfATryBlockWithoutCodeAreRemoved() {
-        myFixture.configureByText(
-            "Sample.java",
-            """
-            package com.example;
-
-            class Sample {
-                static final boolean DEBUG = false;
-
-                void run(AutoCloseable resource) throws Exception {
-                    try { } catch (RuntimeException e) { removedEmpty(); class Removed {} } finally { keptFinally(); }
-                    try { ; } catch (RuntimeException e) { removedStatement(); class Kept { void go() { keptInClass(); } } }
-                    try { { } int unused; class Local {} } catch (RuntimeException e) { removedDeclarations(); }
-                    try { label: ; } catch (RuntimeException e) { removedLabel(); }
-                    try { label: { keptBody(); } } catch (RuntimeException e) { keptLabel(); }
-                    try { if (DEBUG) removedThen(); } catch (RuntimeException e) { removedBranch(); }
-                    try { if (DEBUG) removedThen(); else keptElse(); } catch (RuntimeException e) { keptBranch(); }
-                    try { try { ; } catch (RuntimeException e) { } } catch (RuntimeException e) { removedNested(); }
-                    try { try { ; } finally { keptFinally(); } } catch (RuntimeException e) { keptNested(); }
-                    try (resource) { } catch (Exception e) { keptResource(); }
-                    try { int used = 1; } catch (RuntimeException e) { keptInitializer(); }
-                    try { return; } catch (RuntimeException e) { keptReturn(); }
-                }
-            }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("Sample.java", testData("javaSources/constantConditionBranches/catchClauses/Sample.java"))
 
         val branches = ConstantConditionBranches()
         val calls = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiMethodCallExpression::class.java)
@@ -162,48 +80,7 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
      * is still written, so its code stays, unlike a class in a branch that `Lower` removes.
      */
     fun testCodeAfterAConstantOperandOfAChainIsRemovedLikeTheCodeGeneratorSkipsIt() {
-        myFixture.configureByText(
-            "Sample.java",
-            """
-            package com.example;
-
-            class Sample {
-                static final boolean DEBUG = false;
-                static final boolean ON = true;
-
-                void run(boolean param) {
-                    if (keptLeft() && DEBUG) removedThen(); else keptElse();
-                    if (param && DEBUG) removedUnderParameter();
-                    if (keptLeft() || !DEBUG) keptThenOfTrue(); else removedElseOfTrue();
-                    if (!(keptLeft() && DEBUG)) keptThenOfNegation(); else removedElseOfNegation();
-                    if (!(keptLeft() || ON)) removedThenOfNegation(); else keptElseOfFalse();
-                    if (keptLeft() && ON) keptThenOfOpen(); else keptElseOfOpen();
-                    if (keptLeft() && DEBUG || ON && keptLeft()) keptThenOfMixedChain(); else keptElseOfMixedChain();
-                    Object picked = keptLeft() && DEBUG ? removedTernaryThen() : keptTernaryElse();
-                    boolean a = keptFirst() && DEBUG && removedAfterAnd();
-                    boolean b = keptFirst() || !DEBUG || removedAfterOr();
-                    boolean c = (keptFirst() && DEBUG) && removedAfterNestedFalse();
-                    boolean d = (keptFirst() || ON) || removedAfterNestedTrue();
-                    boolean e = keptFirst() && DEBUG || keptAfterFalseInOr();
-                    boolean f = keptFirst() || ON && keptAfterTrueInAnd();
-                    boolean g = keptFirst() & DEBUG & keptAfterBitwiseAnd();
-                    while (keptLeft() && DEBUG) removedWhileBody();
-                    while (keptLeft() && ON) keptWhileBodyOfOpen();
-                    for (keptInit(); keptLeft() && DEBUG; removedForUpdate()) removedForBody();
-                    for (int i = 0; keptLeft() && ON; keptForUpdateOfOpen()) keptForBodyOfOpen();
-                    do keptDoBody(); while (keptLeft() && DEBUG);
-                    if (keptLeft() && DEBUG) {
-                        Runnable task = () -> removedInLambda();
-                        class Local { void go() { keptInLocalClass(); if (DEBUG) removedInLocalClassBranch(); } }
-                        new Object() { void go() { keptInAnonymousClass(); if (keptLeft() && DEBUG) removedInAnonymousClassBranch(); } };
-                    }
-                    if (DEBUG) {
-                        class Removed { void go() { removedInClassOfRemovedBranch(); } }
-                    }
-                }
-            }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("Sample.java", testData("javaSources/constantConditionBranches/operandChains/Sample.java"))
         val branches = ConstantConditionBranches()
         val calls = PsiTreeUtil.findChildrenOfType(myFixture.file, PsiMethodCallExpression::class.java)
 

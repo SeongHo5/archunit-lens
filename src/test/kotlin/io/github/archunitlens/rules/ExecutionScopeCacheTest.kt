@@ -8,12 +8,13 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.CompiledClass
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addCompiledLibrary
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.removeCompiledLibrary
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
-import java.nio.file.Path
 
 /**
  * The effective scope of a rule follows every edit that changes which test classes run it, and nothing else is parsed
@@ -32,7 +33,7 @@ class ExecutionScopeCacheTest : BasePlatformTestCase() {
         useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         STUBS.forEach { (path, file) ->
-            myFixture.addFileToProject(path, Path.of("src/test/testData/executionScope/stubs/$file").toFile().readText())
+            myFixture.addFileToProject(path, testData("executionScope/stubs/$file"))
         }
         addJava(
             "BaseRules",
@@ -349,19 +350,7 @@ class ExecutionScopeCacheTest : BasePlatformTestCase() {
     fun testScanExclusionChangedForTheTestClass() {
         val state = service<ArchUnitLensSettings>().state
         state.excludedPathFragments = ""
-        myFixture.addFileToProject(
-            "ev/legacy/SubTest.java",
-            """
-            package ev.legacy;
-
-            import com.tngtech.archunit.junit.AnalyzeClasses;
-            import ev.tests.BaseRules;
-
-            @AnalyzeClasses(packages = "ev.target.a")
-            public class SubTest extends BaseRules {
-            }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("ev/legacy/SubTest.java", testData("executionScope/cache/SubTest.java"))
         assertScope(AnalyzeScope.Packages(listOf("ev.target.a")))
 
         state.excludedPathFragments = "legacy"

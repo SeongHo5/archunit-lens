@@ -15,14 +15,14 @@ import com.intellij.xml.util.XmlStringUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.suffixConventionRule
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.unresolvedSourcePointer
-import java.nio.file.Path
 
 /**
  * Pins that user-written text in a warning (rule name, reason, patterns, type names) is displayed verbatim even when
@@ -120,20 +120,8 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
     }
 
     fun testEditorWarningsShowReasonAndPatternVerbatim() {
-        myFixture.addFileToProject(
-            "src/test/java/com/example/ArchitectureRules.java",
-            testData("archrules/templateMarkersInUserText.java"),
-        )
-        myFixture.configureByText(
-            "Unresolved.java",
-            """
-                package com.example.service;
-
-                class Unresolved {
-                    private String value;
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("archrules/templateMarkersInUserText.java"))
+        myFixture.configureByText("Unresolved.java", testData("javaSources/problemMessages/Unresolved.java"))
         val expectedByHighlightedText = mapOf(
             "Unresolved" to ruleFileMessage(
                 "services_end_with_service",
@@ -197,6 +185,4 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
         ArchUnitLensBundle.message("inspection.problem.rule", ruleName, requirement),
         *lines,
     ).joinToString(separator = "\n")
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

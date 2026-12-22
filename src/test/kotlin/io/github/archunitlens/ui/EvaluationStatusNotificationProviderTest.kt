@@ -24,19 +24,19 @@ import io.github.archunitlens.inspections.EvaluationStatusKind
 import io.github.archunitlens.inspections.EvaluationStatusResolver
 import io.github.archunitlens.inspections.EvaluationStatusStore
 import io.github.archunitlens.inspections.archUnitLensWarningsByRule
-import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addArchUnitArchitecturesDeclaration
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.waitForDaemonFileStatusUpdate
 import io.github.archunitlens.testing.withContentRoot
-import java.nio.file.Path
 import java.util.function.Function
 import javax.swing.JComponent
 
@@ -55,7 +55,7 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
             "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
             "package com.tngtech.archunit.junit; public @interface ArchTest {}",
         )
-        myFixture.addFileToProject("src/test/java/com/rules/StatusRules.java", testData("StatusRules.java"))
+        myFixture.addFileToProject("src/test/java/com/rules/StatusRules.java", fixture("StatusRules.java"))
         myFixture.addFileToProject(
             "src/main/java/com/withheld/annotations/Marker.java",
             "package com.withheld.annotations; public @interface Marker {}",
@@ -162,17 +162,7 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
     fun testWithheldVerdictFollowsPartialAndWholeFilePasses() {
         val widget = javaFile(
             "com/partial/Widget.java",
-            """
-                package com.partial;
-                import com.helper.Helper;
-                @Marker public class Widget {
-                    @Marker void other() {}
-                    @com.withheld.annotations.Marker void shown() {}
-                    void run() {
-                        Helper.touch();
-                    }
-                }
-            """.trimIndent(),
+            fixture("editedClass/Widget.java"),
         )
         val bothRules = setOf("partial_marked_classes_end_with_Service", "marked_methods_are_static")
         assertEquals(listOf("marked_methods_are_static"), highlight(UNRESOLVED_MARKER))
@@ -385,7 +375,7 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
         PsiDocumentManager.getInstance(project).commitAllDocuments()
     }
 
-    private fun testData(name: String): String = Path.of("src/test/testData/evaluationStatus", name).toFile().readText()
+    private fun fixture(name: String): String = testData("evaluationStatus/$name")
 }
 
 private val UNRESOLVED_MARKER = ExpectedErrors("an annotation that does not resolve withholds the verdict", "@Marker")

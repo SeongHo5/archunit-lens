@@ -19,11 +19,11 @@ import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ImplicitMembers
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Issues #138 and #263: ArchUnit evaluates mandated members that have no source declaration, anonymous classes and
@@ -37,7 +37,7 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
-        implicitMemberSources.forEach { (path, name) -> myFixture.addFileToProject(path, testData(name)) }
+        implicitMemberSources.forEach { (path, name) -> myFixture.addFileToProject(path, fixture(name)) }
     }
 
     fun testEnumValuesAndValueOfAreEvaluatedWithoutSyntheticMembers() {
@@ -342,10 +342,7 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
 
     private fun sorted(triples: List<Triple<String, String, String?>>): List<Triple<String, String, String?>> = triples.sortedWith(compareBy({ it.first }, { it.second }, { it.third }))
 
-    private fun testData(name: String): String = Path
-        .of("src/test/testData/implicitMembers", name)
-        .toFile()
-        .readText()
+    private fun fixture(name: String): String = testData("implicitMembers/$name")
 }
 
 private val implicitMemberSources = listOf(

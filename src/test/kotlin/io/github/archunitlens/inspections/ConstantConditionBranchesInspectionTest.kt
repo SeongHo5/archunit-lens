@@ -3,10 +3,10 @@ package io.github.archunitlens.inspections
 import com.intellij.openapi.util.TextRange
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkProjectDescriptor
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Issues #284 and #344: code-access rules do not warn on an access that javac removes because a constant condition
@@ -22,9 +22,9 @@ class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
-        myFixture.addFileToProject("com/example/infrastructure/Infra.java", testData("Infra.java"))
+        myFixture.addFileToProject("com/example/infrastructure/Infra.java", fixture("Infra.java"))
         listOf("ArchitectureRules", "Branches", "UnknownConditions", "RemovedConjunct", "GeneratorSkipped").forEach { name ->
-            myFixture.addFileToProject("com/example/$name.java", testData("$name.java"))
+            myFixture.addFileToProject("com/example/$name.java", fixture("$name.java"))
         }
     }
 
@@ -121,5 +121,5 @@ class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
             .map { (_, lineText, rule) -> lineText to rule }
     }
 
-    private fun testData(name: String): String = Path.of("src/test/testData/codeAccess/constantConditions", name).toFile().readText()
+    private fun fixture(name: String): String = testData("codeAccess/constantConditions/$name")
 }

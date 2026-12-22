@@ -6,14 +6,12 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addTestDataSources
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
-import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.io.path.invariantSeparatorsPathString
-import kotlin.io.path.readText
 
 /**
  * Live warnings for ArchUnit package identifiers with `*`, inner `..`, capture groups, and alternations, and the
@@ -28,7 +26,7 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
 
     fun testPackageDependencyBanMatchesWildcardCaptureAndAlternationPatterns() {
         addRules("packagePatternDependencyBan")
-        addJavaSources()
+        myFixture.addTestDataSources("javaSources/packagePatterns")
 
         assertWarnings(
             "shop/service/order/OrderHandler.java",
@@ -44,7 +42,7 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
 
     fun testClassNameSuffixRuleMatchesWildcardCaptureAndAlternationPatterns() {
         addRules("packagePatternClassSuffix")
-        addJavaSources()
+        myFixture.addTestDataSources("javaSources/packagePatterns")
 
         assertWarnings("shop/service/order/OrderHandler.java", warning("order_types_should_end_with_service"))
         assertWarnings("shop/service/OrderRegistry.java")
@@ -56,7 +54,7 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
 
     fun testClassConventionMatchesWildcardCaptureAndAlternationPatterns() {
         addRules("packagePatternClassConvention")
-        addJavaSources()
+        myFixture.addTestDataSources("javaSources/packagePatterns")
 
         assertWarnings(
             "shop/service/order/OrderHandler.java",
@@ -78,7 +76,7 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
 
     fun testResolvedPackageArrayMatchesWildcardPattern() {
         addRules("packagePatternResolvedArray")
-        addJavaSources()
+        myFixture.addTestDataSources("javaSources/packagePatterns")
 
         assertWarnings(
             "shop/service/order/OrderHandler.java",
@@ -89,7 +87,7 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
 
     fun testInvalidPackageIdentifiersStayMetadataOnlyAndShowTheReason() {
         addRules("packagePatternInvalidIdentifiers")
-        addJavaSources()
+        myFixture.addTestDataSources("javaSources/packagePatterns")
 
         val controlRule = "service_types_should_not_use_infrastructure"
         val control = warning(controlRule, dependency("shop.infrastructure.Database", "..infrastructure.."))
@@ -143,17 +141,39 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
         }
     }
 
-    private fun addRules(name: String) {
-        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("archrules/$name.java").readText())
+    fun testMixedUnsupportedTargetPackageListStaysMetadataOnlyInLookupAndInspection() {
+        addRules("packagePatternMixedTargetList")
+        myFixture.addFileToProject(
+            "src/test/java/com/example/infrastructure/OrderRepository.java",
+            "package com.example.infrastructure; public class OrderRepository {}",
+        )
+        myFixture.configureByText("OrderService.java", testData("javaSources/mixedPackageList/OrderService.java"))
+
+        val service = project.service<ArchRuleProjectService>()
+        val discoveries = service.discoveriesForPackage("com.example.domain").associateBy { it.ruleName }
+        assertEquals(
+            setOf("domain_should_not_depend_on_unsupported_package_list", "domain_should_not_depend_on_infrastructure"),
+            discoveries.keys,
+        )
+        val mixedList = discoveries.getValue("domain_should_not_depend_on_unsupported_package_list")
+        assertTrue(mixedList.liveRule == null)
+        assertTrue(mixedList.descriptor.supportStatus is SupportStatus.Unsupported)
+        assertEquals(
+            listOf("domain_should_not_depend_on_infrastructure"),
+            service.rulesForPackage("com.example.domain").map { it.ruleName },
+        )
+
+        val highlights = myFixture.checkedHighlighting()
+        assertTrue(highlights.any { it.description?.contains("domain_should_not_depend_on_infrastructure") == true })
+        assertTrue(
+            highlights.none {
+                it.description?.contains("domain_should_not_depend_on_unsupported_package_list") == true
+            },
+        )
     }
 
-    private fun addJavaSources() {
-        val root = testData("javaSources/packagePatterns")
-        Files.walk(root).use { paths ->
-            paths.filter { it.toString().endsWith(".java") }.forEach { source ->
-                myFixture.addFileToProject("src/test/java/${root.relativize(source).invariantSeparatorsPathString}", source.readText())
-            }
-        }
+    private fun addRules(name: String) {
+        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("archrules/$name.java"))
     }
 
     private fun assertWarnings(
@@ -195,6 +215,4 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
         position,
         "invalid package identifier '$identifier': $archUnitReason",
     )
-
-    private fun testData(path: String): Path = Path.of("src/test/testData", path)
 }

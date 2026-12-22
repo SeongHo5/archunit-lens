@@ -5,11 +5,11 @@ import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkProjectDescriptor
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /** Issue #137: enum constants are never inlined, so exact `accessField` rules must still see their reads. */
 class EnumConstantFieldAccessInspectionTest : BasePlatformTestCase() {
@@ -19,9 +19,9 @@ class EnumConstantFieldAccessInspectionTest : BasePlatformTestCase() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
-        myFixture.addFileToProject("src/main/java/com/example/enums/Level.java", testData("Level.java"))
-        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("ArchitectureRules.java"))
-        myFixture.configureByText("EnumReads.java", testData("EnumReads.java"))
+        myFixture.addFileToProject("src/main/java/com/example/enums/Level.java", fixture("Level.java"))
+        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", fixture("ArchitectureRules.java"))
+        myFixture.configureByText("EnumReads.java", fixture("EnumReads.java"))
     }
 
     fun testEnumConstantReadsResolveAsFieldAccessesExceptCaseLabelsAndAnnotationValues() {
@@ -68,8 +68,5 @@ class EnumConstantFieldAccessInspectionTest : BasePlatformTestCase() {
 
     private fun lineOf(snippet: String): Int = myFixture.editor.document.getLineNumber(myFixture.file.text.indexOf(snippet))
 
-    private fun testData(name: String): String = Path
-        .of("src/test/testData/codeAccess/enumConstants", name)
-        .toFile()
-        .readText()
+    private fun fixture(name: String): String = testData("codeAccess/enumConstants/$name")
 }

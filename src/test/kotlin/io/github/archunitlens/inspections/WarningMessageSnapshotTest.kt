@@ -3,8 +3,9 @@ package io.github.archunitlens.inspections
 import com.intellij.codeInsight.daemon.impl.HighlightInfo
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.xml.util.XmlStringUtil
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.util.Locale
 
@@ -70,7 +71,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
     fun testMemberConventionsNameTheRequirementAndTheViolation() {
         assertWarnings(
             "com/example/factory/Widgets.java",
-            "package com.example.factory;\n\npublic class Widgets {\n    int legacyCount;\n\n    public Widgets() {}\n}\n",
+            testData("javaSources/warningMessages/Widgets.java"),
             Warning(
                 "legacyCount",
                 "ArchUnit rule 'MessageRules.no_legacy_fields': no fields should have name matching 'legacy.*'",
@@ -120,7 +121,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
     fun testRuleLineStatesTheAsDescriptionOrTheLensRequirementWithoutArchUnitWording() {
         assertWarnings(
             "com/example/client/Finder.java",
-            "package com.example.client;\n\nclass Finder {\n    void run() {\n        com.example.util.Util.find(null);\n    }\n}\n",
+            testData("javaSources/warningMessages/Finder.java"),
             Warning(
                 "find",
                 "ArchUnit rule 'MessageRules.no_Util_find': no classes should 'callMethod(com.example.util.Util.find(int[]))'",
@@ -158,7 +159,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
     fun testDependencyBansNameTheRequirementAndTheDependency() {
         assertWarnings(
             "com/example/domain/Account.java",
-            "package com.example.domain;\n\npublic class Account {\n    private com.example.infrastructure.Infra infra;\n}\n",
+            testData("javaSources/warningMessages/Account.java"),
             Warning(
                 "com.example.infrastructure.Infra",
                 "ArchUnit rule 'MessageRules.domain_must_not_depend_on_infrastructure': " +
@@ -172,7 +173,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
     fun testMetaAnnotationRulesNameTheRequirementAndTheMetaAnnotation() {
         assertWarnings(
             "com/example/api/OldApi.java",
-            "package com.example.api;\n\nimport com.example.annotations.Legacy;\n\n@Legacy\npublic class OldApi {}\n",
+            testData("javaSources/warningMessages/OldApi.java"),
             Warning(
                 "@Legacy",
                 "ArchUnit rule 'MessageRules.api_is_not_Internal': " +
@@ -257,97 +258,8 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
     }
 }
 
-private val RULES = """
-    package com.example.rules;
+private val RULES = testData("javaSources/warningMessages/MessageRules.java")
 
-    import com.example.annotations.Internal;
-    import com.example.util.Util;
-    import com.tngtech.archunit.junit.AnalyzeClasses;
-    import com.tngtech.archunit.junit.ArchTest;
-    import com.tngtech.archunit.lang.ArchRule;
-    import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-    import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors;
-    import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-    import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
+private val UTIL = testData("javaSources/warningMessages/Util.java")
 
-    @AnalyzeClasses(packages = "")
-    public class MessageRules {
-        @ArchTest
-        static final ArchRule services_end_with_Service = classes().that().resideInAPackage("..service..")
-                .should().haveSimpleNameEndingWith("Service").because("keep names uniform");
-
-        @ArchTest
-        static final ArchRule ports_are_interfaces = classes().that().resideInAPackage("..port..").should().beInterfaces();
-
-        @ArchTest
-        static final ArchRule factory_constructors_are_private = constructors().that()
-                .areDeclaredInClassesThat().resideInAPackage("..factory..").should().bePrivate();
-
-        @ArchTest
-        static final ArchRule no_legacy_fields = noFields().should().haveNameMatching("legacy.*");
-
-        @ArchTest
-        static final ArchRule no_Util_counter = noClasses().should().accessField(Util.class, "counter");
-
-        @ArchTest
-        static final ArchRule no_Util_reset = noClasses().should().callMethod(Util.class, "reset");
-
-        @ArchTest
-        static final ArchRule no_new_Util = noClasses().should().callConstructor(Util.class);
-
-        @ArchTest
-        static final ArchRule domain_must_not_depend_on_infrastructure = noClasses().that().resideInAPackage("..domain..")
-                .should().dependOnClassesThat().resideInAPackage("..infrastructure..");
-
-        @ArchTest
-        static final ArchRule api_is_not_Internal = classes().that().resideInAPackage("..api..")
-                .should().notBeMetaAnnotatedWith(Internal.class);
-
-        @ArchTest
-        static final ArchRule markup_is_interfaces = classes().that().resideInAPackage("..markup..").should().beInterfaces()
-                .because("use <b>ports</b> & adapters");
-
-        @ArchTest
-        static final ArchRule billing_classes_end_with_Service = classes().that().resideInAPackage("..billing..")
-                .should().haveSimpleNameEndingWith("Service");
-
-        @ArchTest
-        static final ArchRule all_billing_types_end_with_Service = classes().that().resideInAPackage("com.example.billing..")
-                .should().haveSimpleNameEndingWith("Service").because("ADR 7");
-
-        @ArchTest
-        static final ArchRule no_Util_find = noClasses().should().callMethod(Util.class, "find", int[].class);
-
-        @ArchTest
-        static final ArchRule gateways_are_interfaces = classes().that().resideInAPackage("..gateway..").should().beInterfaces()
-                .as("gateways are ports").because("ADR 9");
-    }
-""".trimIndent()
-
-private val UTIL = """
-    package com.example.util;
-
-    public class Util {
-        public static int counter;
-
-        public static void reset() {}
-
-        public static void find(int[] ids) {}
-
-        public Util() {}
-    }
-""".trimIndent()
-
-private val CLIENT = """
-    package com.example.client;
-
-    import com.example.util.Util;
-
-    class Client {
-        void run() {
-            int count = Util.counter;
-            Util.reset();
-            new Util();
-        }
-    }
-""".trimIndent()
+private val CLIENT = testData("javaSources/warningMessages/Client.java")

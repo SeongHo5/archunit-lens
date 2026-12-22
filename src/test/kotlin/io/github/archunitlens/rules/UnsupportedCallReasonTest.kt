@@ -5,8 +5,6 @@ import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
-import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.rules.UnsupportedCallKind.INCOMPLETE_CHAIN
 import io.github.archunitlens.rules.UnsupportedCallKind.MISPLACED_RULE_MODIFIER
 import io.github.archunitlens.rules.UnsupportedCallKind.UNKNOWN_METHOD
@@ -15,9 +13,10 @@ import io.github.archunitlens.rules.UnsupportedCallKind.UNSUPPORTED_COMBINATION
 import io.github.archunitlens.rules.UnsupportedCallKind.UNSUPPORTED_FOR_SUBJECT
 import io.github.archunitlens.rules.UnsupportedCallKind.UNSUPPORTED_METHOD
 import io.github.archunitlens.rules.UnsupportedCallKind.UNSUPPORTED_POLARITY
+import io.github.archunitlens.testing.RealJdkAndArchUnitProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitJUnitDeclarations
 import io.github.archunitlens.ui.RuleFileStatus
 import io.github.archunitlens.ui.label
-import java.nio.file.Path
 
 /**
  * Pins, by value, the reason of each rule shape that used to end in the catch-all reason (#161): the call that blocks
@@ -29,9 +28,7 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
 
     override fun setUp() {
         super.setUp()
-        listOf("ArchTest.java", "AnalyzeClasses.java").forEach { name ->
-            myFixture.addJavaFileAtPackagePath(name, Path.of("src/test/testData/realLibrary/junit", name).toFile().readText())
-        }
+        myFixture.addArchUnitJUnitDeclarations()
         myFixture.addFileToProject("com/example/Marker.java", "package com.example; public @interface Marker {}")
         myFixture.addFileToProject("com/example/Base.java", "package com.example; public class Base { int x; }")
     }

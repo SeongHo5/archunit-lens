@@ -1,0 +1,6 @@
+package com.example.api;
+
+@com.example.RestController
+class UnresolvedController {
+    @com.example.missing.RequestMapping String unresolved() { return ""; }
+}

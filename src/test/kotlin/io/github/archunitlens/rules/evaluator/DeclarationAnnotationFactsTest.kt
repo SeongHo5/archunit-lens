@@ -19,6 +19,7 @@ import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.testing.testData
 import java.nio.file.Path
 
 private const val PACKAGE = "com.example.decl"
@@ -233,7 +234,7 @@ class DeclarationAnnotationFactsTest : BasePlatformTestCase() {
     }
 
     private fun configureTarget(annotations: String): PsiClass {
-        val text = Path.of(testDataPath, "javaSources/declarationAnnotations/AnnotatedTarget.java").toFile().readText()
+        val text = testData("javaSources/declarationAnnotations/AnnotatedTarget.java")
             .replace("__ANNOTATIONS__", annotations)
         myFixture.configureByText("AnnotatedTarget.java", text)
         return (myFixture.file as PsiJavaFile).classes.single()

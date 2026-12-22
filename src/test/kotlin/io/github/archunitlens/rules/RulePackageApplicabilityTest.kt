@@ -6,8 +6,10 @@ import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkProjectDescriptor
-import java.nio.file.Path
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitArchitecturesDeclaration
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.testData
 
 /**
  * Pins which rules `rulesForPackage` and `discoveriesForPackage` return for a package: the suffix, forbidden
@@ -145,6 +147,4 @@ class RulePackageApplicabilityTest : BasePlatformTestCase() {
         assertEquals(setOf("accessed", "accessed_from_anywhere", "accesses_nothing"), rulesIn("com.layers.util"))
         assertEquals(setOf("accessed_from_anywhere"), rulesIn("com.layers.data"))
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

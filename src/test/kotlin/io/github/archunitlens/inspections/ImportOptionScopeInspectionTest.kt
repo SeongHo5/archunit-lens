@@ -9,24 +9,24 @@ import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.testFramework.VfsTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.ARCHUNIT_JAR_PROPERTY
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.COMPARED_ARCHUNIT_JAR_PROPERTY
-import io.github.archunitlens.oracleArchUnitJar
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.BuiltInImportOption
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
-import io.github.archunitlens.rules.addArchUnitImportOptionDeclaration
+import io.github.archunitlens.testing.ARCHUNIT_JAR_PROPERTY
+import io.github.archunitlens.testing.COMPARED_ARCHUNIT_JAR_PROPERTY
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitImportOptionDeclaration
 import io.github.archunitlens.testing.archUnitLookalikeJar
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.markSourceFolder
+import io.github.archunitlens.testing.oracleArchUnitJar
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.withSourceFolders
 import io.github.archunitlens.ui.label
-import java.nio.file.Path
 
 /**
  * `@AnalyzeClasses(importOptions = ...)` with ArchUnit's built-in options, in a build project laid out as Maven and
@@ -40,7 +40,7 @@ class ImportOptionScopeInspectionTest : BasePlatformTestCase() {
         useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addArchUnitImportOptionDeclaration()
-        STUBS.forEach { (path, file) -> myFixture.addFileToProject(path, Path.of("src/test/testData/executionScope/stubs/$file").toFile().readText()) }
+        STUBS.forEach { (path, file) -> myFixture.addFileToProject(path, testData("executionScope/stubs/$file")) }
         myFixture.enableInspections(ArchUnitLensInspection())
     }
 
@@ -241,19 +241,7 @@ class ImportOptionScopeInspectionTest : BasePlatformTestCase() {
             project.file(
                 TEST,
                 "com/example/arch/SharedRules.java",
-                """
-                    package com.example.arch;
-
-                    import com.tngtech.archunit.junit.ArchTest;
-                    import com.tngtech.archunit.lang.ArchRule;
-
-                    import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-                    public abstract class SharedRules {
-                        @ArchTest
-                        static final ArchRule shared_rule = classes().should().beInterfaces();
-                    }
-                """.trimIndent(),
+                testData("executionScope/cases/SharedRules.java"),
             )
             project.testClass("NoTestsATest", rule = null, importOptions = "ImportOption.DoNotIncludeTests.class", packageName = "com.example.target.a", superclass = "SharedRules")
             project.testClass("PlainBTest", rule = null, packageName = "com.example.target.b", superclass = "SharedRules")

@@ -29,7 +29,9 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.indexing.UnindexedFilesScanner
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import org.jetbrains.org.objectweb.asm.ClassWriter
 import org.jetbrains.org.objectweb.asm.Opcodes
@@ -54,12 +56,12 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
 
     override fun setUp() {
         super.setUp()
-        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("ArchTest.java"))
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", fixture("ArchTest.java"))
     }
 
     fun testClassLiteralTargetIndexedAfterRootChangeRevivesRule() {
         myFixture.addArchUnitEntryPointDeclarations()
-        myFixture.addFileToProject("com/example/rules/LibraryTargetRules.java", testData("LibraryTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/LibraryTargetRules.java", fixture("LibraryTargetRules.java"))
         val service = project.service<ArchRuleProjectService>().settled()
 
         addLibraryIndexedAfter(mapOf(LIBRARY_TARGET to classFile(LIBRARY_TARGET))) {
@@ -74,9 +76,9 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
 
     fun testEntryPointOwnerIndexedAfterRootChangeRevivesRule() {
         listOf("lang/ArchRule.java", "lang/syntax/elements/GivenClasses.java").forEach { relativePath ->
-            myFixture.addFileToProject("com/tngtech/archunit/$relativePath", entryPointData(relativePath))
+            myFixture.addFileToProject("com/tngtech/archunit/$relativePath", testData("archunitEntryPoints/$relativePath"))
         }
-        myFixture.addFileToProject("com/example/rules/LibraryEntryPointRules.java", testData("LibraryEntryPointRules.java"))
+        myFixture.addFileToProject("com/example/rules/LibraryEntryPointRules.java", fixture("LibraryEntryPointRules.java"))
         val service = project.service<ArchRuleProjectService>().settled()
 
         addLibraryIndexedAfter(mapOf(ARCH_RULE_DEFINITION to classFile(ARCH_RULE_DEFINITION, ::addClassesEntryPoint))) {
@@ -89,8 +91,8 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
 
     fun testPackagesOfAnchorIndexedAfterRootChangeResolvesAnalyzeScope() {
         myFixture.addArchUnitEntryPointDeclarations()
-        myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", testData("AnalyzeClasses.java"))
-        myFixture.addFileToProject("com/example/rules/LibraryPackagesOfRules.java", testData("LibraryPackagesOfRules.java"))
+        myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", fixture("AnalyzeClasses.java"))
+        myFixture.addFileToProject("com/example/rules/LibraryPackagesOfRules.java", fixture("LibraryPackagesOfRules.java"))
         val service = project.service<ArchRuleProjectService>().settled()
 
         addLibraryIndexedAfter(mapOf(LIBRARY_ANCHOR to classFile(LIBRARY_ANCHOR))) {
@@ -105,7 +107,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     fun testForeignLanguageDeclarationRenameReparsesJavaRuleFile() {
         myFixture.addArchUnitEntryPointDeclarations()
         val declarations = addForeignDeclarations(FOREIGN_MARKER)
-        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", fixture("ForeignTargetRules.java"))
         val service = project.service<ArchRuleProjectService>().settled()
         val rule = service.discoveries().single().liveRule as ClassConventionRule
         assertEquals(FOREIGN_MARKER, (rule.condition as ConditionExpr.BeAssignableTo).qualifiedName)
@@ -119,7 +121,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     fun testForeignLanguageDeclarationInNewFileRevivesUnresolvedRule() {
         myFixture.addArchUnitEntryPointDeclarations()
         addForeignDeclarations("com.example.foreign.OtherMarker")
-        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", fixture("ForeignTargetRules.java"))
         val service = project.service<ArchRuleProjectService>().settled()
         assertNull(service.discoveries().single().liveRule)
 
@@ -133,7 +135,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     fun testForeignLanguageDeclarationAddedToExistingFileRevivesUnresolvedRule() {
         myFixture.addArchUnitEntryPointDeclarations()
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
-        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", fixture("ForeignTargetRules.java"))
         val service = project.service<ArchRuleProjectService>().settled()
         assertNull(service.discoveries().single().liveRule)
 
@@ -146,7 +148,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     fun testForeignLanguageDeclarationRenamedInPlaceRevivesUnresolvedRule() {
         myFixture.addArchUnitEntryPointDeclarations()
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
-        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", fixture("ForeignTargetRules.java"))
         val service = project.service<ArchRuleProjectService>().settled()
         assertNull(service.discoveries().single().liveRule)
 
@@ -160,7 +162,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     fun testForeignLanguageDeclarationAddedByExternalChangeRevivesUnresolvedRule() {
         myFixture.addArchUnitEntryPointDeclarations()
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
-        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", fixture("ForeignTargetRules.java"))
         val service = project.service<ArchRuleProjectService>().settled()
         assertNull(service.discoveries().single().liveRule)
 
@@ -178,7 +180,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     fun testForeignLanguageDeclarationThatAppearsAndDisappearsAgainIsFollowed() {
         myFixture.addArchUnitEntryPointDeclarations()
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
-        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", fixture("ForeignTargetRules.java"))
         val service = project.service<ArchRuleProjectService>().settled()
         assertNull(service.discoveries().single().liveRule)
 
@@ -193,9 +195,9 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
 
     fun testForeignLanguageDeclarationAddedToExistingFileReparsesUnresolvedPackagesOf() {
         myFixture.addArchUnitEntryPointDeclarations()
-        myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", testData("AnalyzeClasses.java"))
+        myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", fixture("AnalyzeClasses.java"))
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
-        myFixture.addFileToProject("com/example/rules/ForeignPackagesOfRules.java", testData("ForeignPackagesOfRules.java"))
+        myFixture.addFileToProject("com/example/rules/ForeignPackagesOfRules.java", fixture("ForeignPackagesOfRules.java"))
         val service = project.service<ArchRuleProjectService>().settled()
         assertEquals(AnalyzeScope.Unknown, service.discoveries().single().descriptor.scope)
 
@@ -209,8 +211,8 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     fun testForeignLanguageDeclarationRevivesEveryRuleFileWaitingForIt() {
         myFixture.addArchUnitEntryPointDeclarations()
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
-        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
-        myFixture.addFileToProject("com/example/rules/SecondForeignTargetRules.java", testData("SecondForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", fixture("ForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/SecondForeignTargetRules.java", fixture("SecondForeignTargetRules.java"))
         val service = project.service<ArchRuleProjectService>().settled()
         assertTrue(service.discoveries().all { it.liveRule == null })
 
@@ -231,8 +233,8 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
-        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
-        myFixture.addFileToProject("com/example/rules/SecondForeignTargetRules.java", testData("SecondForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", fixture("ForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/SecondForeignTargetRules.java", fixture("SecondForeignTargetRules.java"))
         addShadowRules()
         val service = project.service<ArchRuleProjectService>().settled()
         assertEquals(1, service.discoveries().count { it.liveRule != null })
@@ -265,7 +267,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         PsiTestUtil.addSourceRoot(module, testRoot, true)
         try {
             val declarations = addForeignDeclarations("com.example.foreign.OtherMarker", directory = "foreign-tests")
-            myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+            myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", fixture("ForeignTargetRules.java"))
             val service = project.service<ArchRuleProjectService>().settled()
             assertNull(service.discoveries().single().liveRule)
 
@@ -338,7 +340,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
         myFixture.addFileToProject(
             "com/example/rules/ForeignTargetRules.java",
-            testData("ForeignTargetRules.java")
+            fixture("ForeignTargetRules.java")
                 .replace("import com.example.foreign.ForeignMarker;", "import static com.example.foreign.ForeignOwner.*;")
                 .replace("beAssignableTo(ForeignMarker.class)", "beAssignableTo(Object.class)"),
         )
@@ -354,7 +356,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
         myFixture.addFileToProject(
             "com/example/rules/ForeignTargetRules.java",
-            testData("ForeignTargetRules.java")
+            fixture("ForeignTargetRules.java")
                 .replace("import com.example.foreign.ForeignMarker;", "import com.example.foreign.ForeignOuter;")
                 .replace("beAssignableTo(ForeignMarker.class)", "beAssignableTo(ForeignOuter.Nested.class)"),
         )
@@ -367,7 +369,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
         myFixture.addFileToProject(
             "com/example/rules/ForeignTargetRules.java",
-            testData("ForeignTargetRules.java")
+            fixture("ForeignTargetRules.java")
                 .replace("import com.example.foreign.ForeignMarker;\n", "")
                 .replace("beAssignableTo(ForeignMarker.class)", "beAssignableTo(\"$FOREIGN_MARKER\")"),
         )
@@ -425,7 +427,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
             val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
             myFixture.addFileToProject(
                 "com/example/rules/ForeignTargetRules.java",
-                testData("ForeignTargetRules.java").replace("import com.example.foreign.ForeignMarker;", "import module java.base;\nimport com.example.foreign.ForeignMarker;"),
+                fixture("ForeignTargetRules.java").replace("import com.example.foreign.ForeignMarker;", "import module java.base;\nimport com.example.foreign.ForeignMarker;"),
             )
             val service = project.service<ArchRuleProjectService>().settled()
             assertNull(service.discoveries().single().liveRule)
@@ -490,7 +492,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
             "package com.tngtech.archunit.junit;\npublic @interface AnalyzeClasses { String[] packages() default {}; }",
         )
         myFixture.addFileToProject("com/example/model/Entity.java", "package com.example.model;\npublic class Entity {}")
-        val source = testData("ForeignShadowRules.java")
+        val source = fixture("ForeignShadowRules.java")
         myFixture.addFileToProject(
             "com/example/rules/ForeignShadowRules.java",
             if (moduleImport) source.replace("import com.example.model.*;", "import module java.base;\nimport com.example.model.*;") else source,
@@ -507,7 +509,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
         val subclass = myFixture.addFileToProject(
             "com/example/rules/ForeignSubclass.java",
-            "package com.example.rules;\nimport com.example.foreign.ForeignBase;\nclass ForeignSubclass extends ForeignBase {}",
+            fixture("ForeignSubclass.java"),
         )
         val ref = ClassRef(FOREIGN_SUBCLASS, subclass.virtualFile.url)
         val scope = GlobalSearchScope.allScope(project)
@@ -550,7 +552,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
     fun testInspectionReportsRuleRevivedByForeignDeclaration() {
         myFixture.addArchUnitEntryPointDeclarations()
         val declarations = addForeignDeclarations("com.example.foreign.OtherMarker")
-        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", testData("ForeignTargetRules.java"))
+        myFixture.addFileToProject("com/example/rules/ForeignTargetRules.java", fixture("ForeignTargetRules.java"))
         project.service<ArchRuleProjectService>().settled()
         myFixture.enableInspections(ArchUnitLensInspection())
         myFixture.configureByText("Plain.java", "package com.example.work;\nclass Plain {}\n")
@@ -654,9 +656,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         return discoverySnapshot().scanMetrics.also { assertNotSame("Expected a new discovery collection", previous, it) }
     }
 
-    private fun testData(fileName: String): String = Path.of("src/test/testData/indexingStaleness", fileName).toFile().readText()
-
-    private fun entryPointData(relativePath: String): String = Path.of("src/test/testData/archunitEntryPoints", relativePath).toFile().readText()
+    private fun fixture(fileName: String): String = testData("indexingStaleness/$fileName")
 
     /**
      * Serves a light class for every qualified name listed in a `.txt` file of [declarations]. Like a Kotlin

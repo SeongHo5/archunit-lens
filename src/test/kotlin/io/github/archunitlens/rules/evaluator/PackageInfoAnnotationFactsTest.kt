@@ -10,6 +10,7 @@ import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.testing.testData
 import java.nio.file.Path
 
 private const val PACKAGE = "com.example.decl"
@@ -30,18 +31,7 @@ class PackageInfoAnnotationFactsTest : BasePlatformTestCase() {
             myFixture.copyFileToProject("javaSources/declarationAnnotations/$it.java", "src/java/lang/annotation/$it.java")
         }
         myFixture.copyFileToProject("javaSources/declarationAnnotations/Annotations.java", "src/com/example/decl/Annotations.java")
-        myFixture.addFileToProject(
-            "src/com/example/decl/PackageOnly.java",
-            """
-            package com.example.decl;
-
-            import java.lang.annotation.ElementType;
-            import java.lang.annotation.Target;
-
-            @Target(ElementType.PACKAGE) @interface PackageOnly {}
-            @Target(ElementType.PACKAGE) @com.example.decl.Marker @interface MetaPackageOnly {}
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("src/com/example/decl/PackageOnly.java", testData("javaSources/packageInfoAnnotations/PackageOnly.java"))
     }
 
     fun testRetentionAndTargetDecideTheAnnotationsOfPackageInfo() {

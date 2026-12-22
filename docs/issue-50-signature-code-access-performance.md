@@ -17,7 +17,7 @@ The issue #50 verification run recorded a ten-pass median of 549,708 ns (about 0
 Run the measurement with:
 
 ```sh
-./gradlew test --tests '*ArchUnitLensInspectionTest.testCodeAccessPrefilterRepresentativeJavaBodyTiming' --info
+./gradlew test --tests '*CodeAccessResolveCountTest.testCodeAccessPrefilterRepresentativeJavaBodyTiming' --info
 ```
 
 ## Dynamic unload review

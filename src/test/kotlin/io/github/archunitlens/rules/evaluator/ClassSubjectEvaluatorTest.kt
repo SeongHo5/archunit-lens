@@ -2,33 +2,22 @@ package io.github.archunitlens.rules.evaluator
 
 import com.intellij.openapi.components.service
 import com.intellij.psi.PsiClass
-import com.intellij.psi.PsiFile
-import com.intellij.psi.PsiJavaFile
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.rules.ArchRuleParser
 import io.github.archunitlens.rules.ArchRuleProjectService
-import io.github.archunitlens.rules.ArchRuleSource
-import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionEvidence
 import io.github.archunitlens.rules.ConditionExpr
-import io.github.archunitlens.rules.MemberConditionExpr
-import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
-import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.rules.conditionEvidence
+import io.github.archunitlens.testing.addArchUnitJavaModifierDeclaration
+import io.github.archunitlens.testing.addTestDataSources
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.unresolvedSourcePointer
 
-class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
-    override fun setUp() {
-        super.setUp()
-        myFixture.addArchUnitEntryPointDeclarations()
-    }
-
+/** The verdicts of class rules on source classes. */
+class ClassSubjectEvaluatorTest : RuleEvaluatorTestCase() {
     fun testEvaluatesPackageAndDependencyPatterns() {
         val rule = parseRule<ClassConventionRule>(
             """
@@ -73,15 +62,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
     }
 
     fun testEvaluatesClassNameAndAssignableConditionsWithoutExecutingRules() {
-        myFixture.addFileToProject(
-            "src/test/java/com/example/QueryMapper.java",
-            """
-                package com.example;
-
-                public interface QueryMapper {
-                }
-            """.trimIndent(),
-        )
+        myFixture.addTestDataSources("stubs/queryMapper")
         val suffixRule = parseRule<ClassConventionRule>(
             """
                 import com.tngtech.archunit.junit.ArchTest;
@@ -137,7 +118,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
     }
 
     fun testEvaluatesClassMetaAnnotationConditionRecursively() {
-        addMetaAnnotationGraph()
+        myFixture.addTestDataSources("stubs/proxyAnnotations")
         val rule = parseRule<ClassConventionRule>(
             """
                 import com.tngtech.archunit.junit.ArchTest;
@@ -153,20 +134,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         )
         val gateway = addJavaClass(
             "src/test/java/com/example/RemoteGateway.java",
-            """
-                package com.example;
-
-                @com.example.Proxy
-                @com.example.Transactional
-                @com.example.ComposedTransactional
-                @com.example.DeepComposedTransactional
-                @com.example.CyclicProxyA
-                @com.example.CyclicUnrelatedA
-                @com.example.Unrelated
-                @com.example.missing.Unresolved
-                interface RemoteGateway {
-                }
-            """.trimIndent(),
+            testData("javaSources/subjectEvaluators/annotatedInterface/RemoteGateway.java"),
         )
 
         assertEquals(ConditionExpr.BeMetaAnnotatedWith("com.example.Proxy", required = false), rule.condition)
@@ -176,52 +144,6 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         )
         // The convention reporter anchors the warning on each annotation that this fact proves.
         assertMetaAnnotationResults(gateway.modifierList!!.annotations) { annotation ->
-            MetaAnnotationFacts.matches(annotation, "com.example.Proxy") == true
-        }
-    }
-
-    fun testEvaluatesMethodMetaAnnotationConditionRecursively() {
-        addMetaAnnotationGraph()
-        val rule = parseRule<MemberConventionRule>(
-            """
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
-
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
-                    @ArchTest
-                    static final ArchRule interface_method_proxy_annotations_are_forbidden =
-                            methods().that().areDeclaredInClassesThat().areInterfaces()
-                                    .should().notBeMetaAnnotatedWith("com.example.Proxy");
-                }
-            """.trimIndent(),
-        )
-        val gateway = addJavaClass(
-            "src/test/java/com/example/RemoteGateway.java",
-            """
-                package com.example;
-
-                interface RemoteGateway {
-                    @com.example.Proxy
-                    @com.example.Transactional
-                    @com.example.ComposedTransactional
-                    @com.example.DeepComposedTransactional
-                    @com.example.CyclicProxyA
-                    @com.example.CyclicUnrelatedA
-                    @com.example.Unrelated
-                    @com.example.missing.Unresolved
-                    void execute();
-                }
-            """.trimIndent(),
-        )
-
-        assertEquals(MemberConditionExpr.BeAnnotatedWith("com.example.Proxy", metaAnnotated = true, required = false), rule.condition)
-        assertEquals(
-            listOf(MemberConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")),
-            MemberSubjectEvaluator.violations(rule, gateway.methods.single()),
-        )
-        // The convention reporter anchors the warning on each annotation that this fact proves.
-        assertMetaAnnotationResults(gateway.methods.single().modifierList.annotations) { annotation ->
             MetaAnnotationFacts.matches(annotation, "com.example.Proxy") == true
         }
     }
@@ -299,47 +221,6 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
 
         assertFalse(ClassSubjectEvaluator.matches(negativePredicateRule, unresolvedAnnotationClass, "com.example"))
         assertTrue(ClassSubjectEvaluator.violations(positiveConditionRule, unresolvedAnnotationClass, "com.example").isEmpty())
-    }
-
-    fun testMemberCountDoesNotMultiplyDeclaringClassHierarchyEvaluation() {
-        myFixture.addFileToProject(
-            "src/test/java/com/example/QueryModel.java",
-            "package com.example; public interface QueryModel {}",
-        )
-        val rule = parseRule<MemberConventionRule>(
-            """
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
-                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
-                    @ArchTest static final ArchRule no_query_methods = noMethods().that()
-                            .areDeclaredInClassesThat().implement(com.example.QueryModel.class)
-                            .should().bePublic();
-                }
-            """.trimIndent(),
-        )
-        val candidate = addJavaClass(
-            "src/test/java/com/example/Query.java",
-            """
-                package com.example;
-                class Query implements com.example.QueryModel {
-                    void first() {}
-                    void second() {}
-                    void third() {}
-                }
-            """.trimIndent(),
-        )
-        var hierarchyEvaluationCount = 0
-        val cache = ClassPredicateEvaluationCache { aClass, packageName, predicate ->
-            hierarchyEvaluationCount += 1
-            ClassSubjectEvaluator.matchesPredicate(aClass, packageName, predicate)
-        }
-
-        val matches = candidate.methods.map {
-            it.name to MemberSubjectEvaluator.matches(rule, it, "com.example", cache::evaluate)
-        }
-        assertTrue("rule=$rule matches=$matches", matches.all { it.second })
-        assertEquals(1, hierarchyEvaluationCount)
     }
 
     fun testEvaluatesAndShouldViolationsIndependentlyInSourceOrder() {
@@ -635,8 +516,8 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
 
     private fun assertCondition(
         condition: String,
-        compliant: com.intellij.psi.PsiClass,
-        violating: com.intellij.psi.PsiClass,
+        compliant: PsiClass,
+        violating: PsiClass,
         expectedViolation: ClassConditionViolation,
         compliantPackage: String = "com.example",
         violatingPackage: String = "com.example",
@@ -652,7 +533,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
 
     private fun assertPredicate(
         predicate: String,
-        aClass: com.intellij.psi.PsiClass,
+        aClass: PsiClass,
         packageName: String,
         expected: Boolean,
     ) {
@@ -672,37 +553,6 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         }
     """.trimIndent()
 
-    private inline fun <reified T> parseRule(code: String): T {
-        val source = findSingleSource(code)
-        return ArchRuleParser.discover(source)?.liveRule as? T ?: error("Expected ${T::class.simpleName}")
-    }
-
-    private fun findSingleSource(code: String): ArchRuleSource {
-        val file = configureJava(code)
-        val sources = ArchRuleSourceFinder.findInFile(file)
-        assertEquals(1, sources.size)
-        return sources.single() as ArchRuleSource
-    }
-
-    private fun configureJava(code: String): PsiFile = myFixture.configureByText("ArchitectureRules.java", code)
-
-    private fun addJavaClass(
-        path: String,
-        code: String,
-    ) = (myFixture.addFileToProject(path, code) as PsiJavaFile).classes.single()
-
-    private fun addMetaAnnotationGraph() {
-        addAnnotation("Proxy")
-        addAnnotation("Transactional", "@com.example.Proxy")
-        addAnnotation("ComposedTransactional", "@com.example.Transactional")
-        addAnnotation("DeepComposedTransactional", "@com.example.ComposedTransactional")
-        addAnnotation("CyclicProxyA", "@com.example.CyclicProxyB")
-        addAnnotation("CyclicProxyB", "@com.example.CyclicProxyA\n@com.example.Proxy")
-        addAnnotation("CyclicUnrelatedA", "@com.example.CyclicUnrelatedB")
-        addAnnotation("CyclicUnrelatedB", "@com.example.CyclicUnrelatedA")
-        addAnnotation("Unrelated")
-    }
-
     private fun addAnnotation(
         simpleName: String,
         annotations: String = "",
@@ -717,27 +567,6 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-    }
-
-    private fun assertMetaAnnotationResults(
-        annotations: Array<com.intellij.psi.PsiAnnotation>,
-        matches: (com.intellij.psi.PsiAnnotation) -> Boolean,
-    ) {
-        val expected = mapOf(
-            "Proxy" to true,
-            "Transactional" to true,
-            "ComposedTransactional" to true,
-            "DeepComposedTransactional" to true,
-            "CyclicProxyA" to true,
-            "CyclicUnrelatedA" to false,
-            "Unrelated" to false,
-            "Unresolved" to false,
-        )
-
-        annotations.forEach { annotation ->
-            val simpleName = annotation.nameReferenceElement?.referenceName ?: error("Expected annotation name")
-            assertEquals(simpleName, expected.getValue(simpleName), matches(annotation))
-        }
     }
 
     private data class PredicateCase(

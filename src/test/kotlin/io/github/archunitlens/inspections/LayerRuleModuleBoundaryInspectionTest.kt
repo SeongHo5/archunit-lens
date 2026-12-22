@@ -15,12 +15,12 @@ import io.github.archunitlens.testing.addArchUnitStubs
 import io.github.archunitlens.testing.addModuleFile
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.cleanMultiModuleFiles
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withExternalSystem
 import io.github.archunitlens.testing.withModuleDependency
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
-import java.nio.file.Path
 
 /**
  * A constraint of a layer rule on who may access a layer is checked on the classes of the layer that the test imports
@@ -35,7 +35,7 @@ class LayerRuleModuleBoundaryInspectionTest : BasePlatformTestCase() {
         useDefaultSettingsUntilDisposed(testRootDisposable)
         project.addArchUnitStubs()
         listOf("library/Architectures.java", "core/importer/ImportOption.java").forEach { path ->
-            project.addModuleFile(FixtureModule.ARCHUNIT, "com/tngtech/archunit/$path", Path.of("src/test/testData/archunitEntryPoints/$path").toFile().readText())
+            project.addModuleFile(FixtureModule.ARCHUNIT, "com/tngtech/archunit/$path", testData("archunitEntryPoints/$path"))
         }
         myFixture.enableInspections(ArchUnitLensInspection())
         listOf(FixtureModule.A to "InA", FixtureModule.B to "InB", FixtureModule.C to "InC").forEach { (module, name) ->

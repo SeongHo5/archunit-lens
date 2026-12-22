@@ -12,7 +12,6 @@ import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.CLASS_PREDICATE_LEAVES
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
@@ -23,6 +22,8 @@ import io.github.archunitlens.rules.DslArguments
 import io.github.archunitlens.rules.DslRead
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.TypeLookup
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.testData
 import org.jetbrains.org.objectweb.asm.AnnotationVisitor
 import org.jetbrains.org.objectweb.asm.ClassReader
 import org.jetbrains.org.objectweb.asm.ClassVisitor
@@ -96,18 +97,7 @@ class TargetClassFactsTest : BasePlatformTestCase() {
      */
     fun testAFactThatDoesNotResolveIsUndecidedInBothPolarities() {
         addLibrary(libraryClasses())
-        myFixture.addFileToProject(
-            "com/example/Broken.java",
-            """
-            package com.example;
-            class NoSuperclass extends Generated {}
-            class Subclass extends NoSuperclass {}
-            class NoInterface implements GeneratedPort {}
-            interface NoParent extends GeneratedPort {}
-            @GeneratedMark class NoAnnotation {}
-            class Complete implements Runnable { public void run() {} }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/Broken.java", testData("javaSources/targetClassFacts/Broken.java"))
         val inheritance: (PredicateExpr) -> Boolean = { it is PredicateExpr.AreAssignableTo || it is PredicateExpr.Implement }
         mapOf<String, (PredicateExpr) -> Boolean>(
             "NoSuperclass" to inheritance,

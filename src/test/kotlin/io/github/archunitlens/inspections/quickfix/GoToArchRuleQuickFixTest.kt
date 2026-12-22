@@ -10,8 +10,8 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.replaceService
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.inspections.ArchUnitLensInspection
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
-import java.nio.file.Path
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.testData
 
 class GoToArchRuleQuickFixTest : BasePlatformTestCase() {
     override fun getTestDataPath(): String = "src/test/testData"
@@ -78,9 +78,4 @@ class GoToArchRuleQuickFixTest : BasePlatformTestCase() {
 
     private fun goToRuleWrapper(): IntentionAction = myFixture.getAllQuickFixes()
         .single { it.text.contains("Go to ArchUnit rule") }
-
-    private fun testData(path: String): String = Path
-        .of("src/test/testData", path)
-        .toFile()
-        .readText()
 }

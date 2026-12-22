@@ -1,14 +1,16 @@
 package io.github.archunitlens.rules
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import java.nio.file.Path
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addJdkStubs
+import io.github.archunitlens.testing.testData
 
 class TrailingRuleModifierParserTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
         // Expression references resolve package members by directory, so constant owners live at the source root.
-        myFixture.addFileToProject("java/lang/String.java", "package java.lang; public final class String {}")
+        myFixture.addJdkStubs("java.lang.String")
         myFixture.addFileToProject(
             "com/example/Reasons.java",
             "package com.example; public class Reasons { public static final String SHARED = \"shared reason\"; }",
@@ -343,7 +345,7 @@ class TrailingRuleModifierParserTest : BasePlatformTestCase() {
         return ArchRuleParser.discover(source) ?: error("Expected discovered ArchUnit Lens rule for $initializer")
     }
 
-    private val ruleTemplate = Path.of("src/test/testData/archrules/trailingModifierRuleTemplate.java").toFile().readText()
+    private val ruleTemplate = testData("archrules/trailingModifierRuleTemplate.java")
 
     private fun <T> List<T>.permutations(): List<List<T>> = if (size <= 1) {
         listOf(this)

@@ -6,8 +6,12 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.RealJdkProjectDescriptor
-import io.github.archunitlens.addJavaFileAtPackagePath
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitJUnitDeclarations
+import io.github.archunitlens.testing.addArchUnitPredefinedRuleDeclarations
+import io.github.archunitlens.testing.addJavaFileAtPackagePath
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewFilter
 import io.github.archunitlens.ui.RuleOverviewItem
@@ -26,11 +30,9 @@ class PredefinedRuleDiscoveryTest : BasePlatformTestCase() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addArchUnitPredefinedRuleDeclarations()
-        listOf("ArchTest.java", "AnalyzeClasses.java").forEach { name ->
-            myFixture.addFileToProject("com/tngtech/archunit/junit/$name", Path.of(SUPPORT, name).toFile().readText())
-        }
-        myFixture.addJavaFileAtPackagePath("GeneralCodingRules.java", testData("ProjectGeneralCodingRules.java"))
-        myFixture.addJavaFileAtPackagePath("PredefinedRules.java", testData("PredefinedRules.java"))
+        myFixture.addArchUnitJUnitDeclarations()
+        myFixture.addJavaFileAtPackagePath("GeneralCodingRules.java", fixture("ProjectGeneralCodingRules.java"))
+        myFixture.addJavaFileAtPackagePath("PredefinedRules.java", fixture("PredefinedRules.java"))
     }
 
     fun testMappedPredefinedRuleIsSupportedAndOthersAreListedWithTheirOwnReason() {
@@ -324,12 +326,11 @@ class PredefinedRuleDiscoveryTest : BasePlatformTestCase() {
         .sortedBy { it.id.label.startsWith("PredefinedRules") }
         .associateBy { it.ruleName }
 
-    private fun addRules(name: String) = myFixture.addJavaFileAtPackagePath(name, testData(name))
+    private fun addRules(name: String) = myFixture.addJavaFileAtPackagePath(name, fixture(name))
 
-    private fun testData(name: String): String = Path.of("src/test/testData/predefinedRules", name).toFile().readText()
+    private fun fixture(name: String): String = testData("predefinedRules/$name")
 
     private companion object {
         const val LIBRARY = "com.tngtech.archunit.library"
-        const val SUPPORT = "src/test/testData/archunitOracle/support/com/tngtech/archunit/junit"
     }
 }

@@ -8,14 +8,15 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
-import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.PredicateExpr
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
-import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.rules.dslText
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 
 /**
  * Issue #167: a `dependOnClassesThat()` rule evaluates its selector on the class whose class file holds each
@@ -44,18 +45,7 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
     /** A nested class is a class of its own: the selector of its outer class does not select it. */
     fun testSelectorIsEvaluatedOnTheClassThatHoldsTheDependency() {
         addRules("""noClasses().that().haveSimpleNameEndingWith("Service").should().dependOnClassesThat().resideInAPackage("..infra..")""")
-        myFixture.configureByText(
-            "OrderService.java",
-            """
-            package com.example.app;
-            import com.example.infra.Infra;
-            class OrderService {
-                Infra direct;
-                static class Helper { Infra nested; }
-            }
-            class OrderRepository { Infra other; }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("OrderService.java", testData("javaSources/dependencyRules/OrderService.java"))
 
         assertEquals(
             listOf("Infra direct" to packageDependency("com.example.infra.Infra", "..infra..")),
@@ -102,21 +92,7 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
             PredicateExpr.HaveFullyQualifiedName("com.example.infra.Exact", expected = true) to """haveFullyQualifiedName("com.example.infra.Exact")""",
         )
         addRules(*targets.map { (_, call) -> "noClasses().should().dependOnClassesThat().$call" }.toTypedArray())
-        myFixture.configureByText(
-            "Uses.java",
-            """
-            package com.example.app;
-            import com.example.infra.*;
-            class Uses {
-                FooAdapter adapter;
-                LegacyApi legacy;
-                PortImpl implementation;
-                Port port;
-                Exact exact;
-                Plain plain;
-            }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("Uses.java", testData("javaSources/dependencyRules/Uses.java"))
 
         fun dependency(target: String, rule: Int) = ArchUnitLensBundle.message(
             "inspection.problem.dependencyOnClasses",
@@ -294,23 +270,7 @@ class DependencyRuleInspectionTest : BasePlatformTestCase() {
      */
     fun testUnnamedTargetIsWithheldUnlessTheLeafExcludesIt() {
         addRules("""noClasses().should().dependOnClassesThat().haveSimpleNameEndingWith("Impl")""")
-        val file = myFixture.configureByText(
-            "Factory.java",
-            """
-            package com.example.app;
-            enum Mode { PLAIN { } }
-            class Factory {
-                Runnable make() {
-                    class LocalImpl implements Runnable { public void run() { } }
-                    class Helper { }
-                    new Helper();
-                    LocalImpl task = new LocalImpl();
-                    task.run();
-                    return new Runnable() { public void run() { } };
-                }
-            }
-            """.trimIndent(),
-        )
+        val file = myFixture.configureByText("Factory.java", testData("javaSources/dependencyRules/Factory.java"))
 
         assertEquals(emptyList<Pair<String, String>>(), warnings())
         assertEquals(setOf("LocalImpl", "run"), withheldTexts(file))

@@ -7,10 +7,11 @@ import com.intellij.psi.augment.PsiAugmentProvider
 import com.intellij.psi.impl.light.LightMethodBuilder
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import io.github.archunitlens.RealJdkProjectDescriptor
-import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.RealJdkProjectDescriptor
+import io.github.archunitlens.testing.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 
 /**
  * Issue #167: a compiler plugin such as Lombok adds constructors that have no source, which the IDE shows as light
@@ -33,19 +34,7 @@ class LightConstructorInspectionTest : BasePlatformTestCase() {
         ).forEach { (name, body) -> myFixture.addFileToProject("com/example/lib/$name.java", "package com.example.lib; $body") }
         myFixture.addFileToProject(
             "src/test/java/com/example/rules/ArchitectureRules.java",
-            """
-            package com.example.rules;
-            import com.example.lib.*;
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
-                @ArchTest static final ArchRule access = noClasses().should().accessClassesThat().resideInAPackage("..lib..");
-                @ArchTest static final ArchRule base = noClasses().should().callConstructor(Base.class);
-                @ArchTest static final ArchRule overloaded = noClasses().should().callConstructor(Overloaded.class);
-                @ArchTest static final ArchRule accessEnum = noClasses().should().accessClassesThat().haveSimpleName("Enum");
-            }
-            """.trimIndent(),
+            testData("javaSources/lightConstructors/ArchitectureRules.java"),
         )
     }
 
