@@ -510,9 +510,6 @@ sealed interface UnsupportedReason {
 
     data object UnsupportedOrAmbiguousRuleChain : UnsupportedReason
 
-    /** Every call of the `layeredArchitecture()` rule is read into [RuleDescriptor.layerRule], but no layer rule is evaluated yet. */
-    data object LayerRuleNotEvaluated : UnsupportedReason
-
     /** The `@ArchTest` member itself has a [shape] that ArchUnit runs but ArchUnit Lens does not evaluate. */
     data class UnsupportedDeclaration(val shape: UnsupportedDeclarationShape) : UnsupportedReason
 
@@ -593,7 +590,7 @@ enum class UnsupportedDeclarationShape {
 
     /**
      * Field declared as a subtype of `ArchRule`, such as `ClassesShouldConjunction` or `SliceRule`, or as a rule type of
-     * `Architectures` ([ArchitectureEntryPoint.ruleType]) that does not belong to the entry point its initializer begins with.
+     * `Architectures` ([ArchitectureEntryPoint.ruleType]) that is not the type of its initializer.
      */
     ARCH_RULE_SUBTYPE,
 

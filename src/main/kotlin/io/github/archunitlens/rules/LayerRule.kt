@@ -32,20 +32,25 @@ sealed interface LayerDependencyScope {
 
     /**
      * `consideringOnlyDependenciesInAnyPackage(patterns)`: only a dependency whose origin and target are each in a package
-     * that one of [patterns] matches, which [PackagePattern.of] accepts.
+     * that one of [patterns] matches, which [PackagePattern.of] accepts; they are compiled once here.
      */
-    data class InAnyPackage(val patterns: List<String>) : LayerDependencyScope
+    data class InAnyPackage(val patterns: List<String>) : LayerDependencyScope {
+        internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
+    }
 }
 
 /**
  * `layer(name).definedBy(patterns)`, or `optionalLayer(name).definedBy(patterns)` when [optional] is set: the classes in a
- * package that one of [patterns] matches, which [PackagePattern.of] accepts. A class can be in several layers.
+ * package that one of [patterns] matches, which [PackagePattern.of] accepts; they are compiled once here. A class can be in
+ * several layers.
  */
 data class LayerDefinition(
     val name: String,
     val patterns: List<String>,
     val optional: Boolean = false,
-)
+) {
+    internal val compiledPatterns = patterns.map { PackagePattern.of(it) }
+}
 
 /**
  * `whereLayer(layer)` and the constraint after it: the class at [restrictedEnd] of a dependency of [layer] must be in

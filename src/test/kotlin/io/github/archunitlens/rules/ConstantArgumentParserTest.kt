@@ -97,6 +97,7 @@ class ConstantArgumentParserTest : BasePlatformTestCase() {
     private fun LiveArchRule.withIdentityOf(other: LiveArchRule): LiveArchRule = when (this) {
         is ClassConventionRule -> copy(id = other.id, sourcePointer = other.sourcePointer)
         is MemberConventionRule -> copy(id = other.id, sourcePointer = other.sourcePointer)
+        is LayerConventionRule -> copy(id = other.id, sourcePointer = other.sourcePointer)
     }
 
     private fun testData(fileName: String): String = Path.of("src/test/testData/constantArguments", fileName).toFile().readText()

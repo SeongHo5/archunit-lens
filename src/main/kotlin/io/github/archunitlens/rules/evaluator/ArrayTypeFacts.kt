@@ -45,6 +45,14 @@ internal object ArrayTypeFacts {
     /** The name of the element of [array]: a JVM binary name or a primitive keyword, or `null` when it is not known. */
     fun elementName(array: DependencyTarget): String? = array.name?.substringBefore("[]")
 
+    /** The name of the class of [array], as `Class.getName()` gives it with `.` separators: `[Lpkg.Outer$Inner;`, `[[I`. */
+    fun descriptorName(array: DependencyTarget): BinaryNameShape? {
+        val brackets = "[".repeat(array.arrayDimensions)
+        val element = elementName(array)
+            ?: return array.declaration?.let(ClassDeclarationFacts::binaryNameShape)?.surroundedBy("${brackets}L", ";")
+        return BinaryNameShape(listOf(brackets + (PRIMITIVE_DESCRIPTORS[element] ?: "L$element;")))
+    }
+
     /** The visibility of [aClass] as ArchUnit reads it, or `null` when the class does not decide it. */
     fun visibilityOf(aClass: PsiClass): ClassVisibility? {
         if (ClassFactSource.of(aClass) == ClassFactSource.FOREIGN) return null
@@ -83,8 +91,8 @@ internal object ArrayTypeFacts {
         is PredicateExpr.HaveSimpleName -> (array.simpleName == predicate.name) == predicate.expected
         is PredicateExpr.HaveSimpleNameStartingWith -> array.simpleName.startsWith(predicate.prefix) == predicate.expected
         is PredicateExpr.HaveSimpleNameContaining -> array.simpleName.contains(predicate.infix) == predicate.expected
-        is PredicateExpr.HaveFullyQualifiedName -> array.descriptorName?.isNamed(predicate.name)?.let { it == predicate.expected }
-        is PredicateExpr.HaveNameMatching -> array.descriptorName?.matches(predicate.compiledPattern)?.let { it == predicate.expected }
+        is PredicateExpr.HaveFullyQualifiedName -> descriptorName(array)?.isNamed(predicate.name)?.let { it == predicate.expected }
+        is PredicateExpr.HaveNameMatching -> descriptorName(array)?.matches(predicate.compiledPattern)?.let { it == predicate.expected }
         is PredicateExpr.HavePosition -> (predicate.position == ClassPosition.TOP_LEVEL) == predicate.expected
         is PredicateExpr.HaveVisibility -> visibility()?.let { (it == predicate.visibility) == predicate.expected }
         is PredicateExpr.HaveModifier -> modifier(predicate.modifier, visibility)?.let { it == predicate.expected }
@@ -122,13 +130,5 @@ internal object ArrayTypeFacts {
             val candidate = typeName.substringAfterLast('.').substringAfterLast('$')
             val start = candidate.indexOfFirst(Character::isJavaIdentifierStart)
             return if (start < 0) "" else candidate.substring(start)
-        }
-
-    /** The name of the array class, as `Class.getName()` gives it with `.` separators: `[Lpkg.Outer$Inner;`, `[[I`. */
-    private val DependencyTarget.descriptorName: BinaryNameShape?
-        get() {
-            val brackets = "[".repeat(arrayDimensions)
-            val element = elementName(this) ?: return declaration?.let(ClassDeclarationFacts::binaryNameShape)?.surroundedBy("${brackets}L", ";")
-            return BinaryNameShape(listOf(brackets + (PRIMITIVE_DESCRIPTORS[element] ?: "L$element;")))
         }
 }

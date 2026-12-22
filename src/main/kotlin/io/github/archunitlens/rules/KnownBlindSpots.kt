@@ -1,6 +1,7 @@
 package io.github.archunitlens.rules
 
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.LayerRuleEvaluator
 
 /** The DSL leaf whose live evaluation a [KnownBlindSpot] concerns. */
 internal enum class BlindSpotLeaf {
@@ -8,7 +9,10 @@ internal enum class BlindSpotLeaf {
     CALL_METHOD,
     CALL_CONSTRUCTOR,
 
-    /** `dependOnClassesThat()`, whatever the target packages: the blind spot depends on the code, not on the target. */
+    /**
+     * `dependOnClassesThat()`, whatever the target packages: the blind spot depends on the code, not on the target. A
+     * constraint of a layer rule judges the same dependencies.
+     */
     DEPEND_ON_CLASSES_THAT,
 
     /** `accessClassesThat()`, whatever the target packages, as for [DEPEND_ON_CLASSES_THAT]. */
@@ -16,7 +20,8 @@ internal enum class BlindSpotLeaf {
 
     /**
      * `onlyDependOnClassesThat()` with a target whose packages do not allow every class of the [KnownBlindSpot.packages]:
-     * what javac writes there violates the rule in ArchUnit. [DEPEND_ON_CLASSES_THAT] concerns such a rule as well.
+     * what javac writes there violates the rule in ArchUnit. [DEPEND_ON_CLASSES_THAT] concerns such a rule as well. So does
+     * a layer rule that restricts what a layer accesses and allows it not every one of these packages.
      */
     ONLY_DEPEND_ON_CLASSES_THAT,
 
@@ -25,6 +30,9 @@ internal enum class BlindSpotLeaf {
 
     /** The selector and the condition of a member rule, which read the declaration of a member that javac generates. */
     MEMBER_DECLARATION,
+
+    /** `layer(...)` of a layer rule that lets no layer be empty, neither all of them nor each by `optionalLayer(...)`. */
+    LAYER,
 }
 
 /**
@@ -43,9 +51,10 @@ internal data class BlindSpotTarget(
 
 /**
  * A documented case in which a live rule gives no warning where ArchUnit reports a violation, because ArchUnit Lens does
- * not synthesize what javac generates there. [descriptionKey] names the text that the Rule Overview shows, [targets] the
- * members of [leaf] that the case accesses (none for a dependency leaf), and [issue] the issue that tracks the row of the
- * "Known differences from ArchUnit" table of `docs/rule-support-matrix.md` that documents it. A
+ * not synthesize what javac generates there, or because no single file shows the violation. [descriptionKey] names the text
+ * that the Rule Overview shows, [targets] the members of [leaf] that the case accesses (none for a dependency leaf), and
+ * [issue] the issue that tracks the row of the "Known differences from ArchUnit" table of `docs/rule-support-matrix.md` that
+ * documents it. A
  * [BlindSpotLeaf.MEMBER_DECLARATION] blind spot has no target but the generated [members] that ArchUnit checks, and one
  * of a rule that allows only some classes has the JDK [packages] of the classes that only javac names.
  */
@@ -151,6 +160,8 @@ internal object KnownBlindSpots {
         generatedCode("blindSpot.implicitJdkTypes", BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT, IMPLICIT_TYPE_PACKAGES),
         generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT, GENERATED_CALL_PACKAGES),
         generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT, GENERATED_CALL_PACKAGES),
+        // Whether a layer has a class is a question about every imported class, which no inspected file answers.
+        KnownBlindSpot("blindSpot.emptyLayer", BlindSpotLeaf.LAYER, emptyList(), issue = 168),
         generatedMember("blindSpot.enumValuesField", GeneratedMember.ENUM_VALUES_FIELD),
         generatedMember("blindSpot.enumValuesMethod", GeneratedMember.ENUM_VALUES_METHOD),
         generatedMember("blindSpot.enumConstantBodyConstructor", GeneratedMember.ENUM_CONSTANT_BODY_CONSTRUCTOR, issue = 325),
@@ -166,7 +177,8 @@ internal object KnownBlindSpots {
     /**
      * The blind spots of [rule], each once, in table order: those of the condition leaves of a class rule, and for a
      * member rule those of the generated members that its subject, selector, and condition do not rule out, so a
-     * `fields()` rule lists no method and a rule that a private member satisfies lists no private one.
+     * `fields()` rule lists no method and a rule that a private member satisfies lists no private one. A layer rule has those
+     * of the dependencies that its constraints judge, and the empty layer.
      */
     fun of(rule: LiveArchRule): List<KnownBlindSpot> = when (rule) {
         is ClassConventionRule -> {
@@ -174,6 +186,7 @@ internal object KnownBlindSpots {
             TABLE.filter { spot -> leaves.any { spot.matches(it) } }
         }
         is MemberConventionRule -> TABLE.filter { spot -> spot.members.any { it.mayViolate(rule) } }
+        is LayerConventionRule -> TABLE.filter { it.concerns(rule.layerRule) }
     }.distinctBy { it.descriptionKey }
 
     private fun generatedMember(
@@ -205,6 +218,13 @@ internal object KnownBlindSpots {
             BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT -> leaf.kind == DependencyKind.ACCESS && leaf.mayForbidAnyOf(packages)
             else -> false
         }
+        else -> false
+    }
+
+    private fun KnownBlindSpot.concerns(rule: LayerRule): Boolean = when (leaf) {
+        BlindSpotLeaf.DEPEND_ON_CLASSES_THAT -> rule.constraints.isNotEmpty()
+        BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> packages.any { LayerRuleEvaluator.mayForbidTargetsIn(rule, it) }
+        BlindSpotLeaf.LAYER -> !rule.optionalLayers && rule.layers.any { !it.optional }
         else -> false
     }
 

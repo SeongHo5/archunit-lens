@@ -175,13 +175,7 @@ object ArchRuleParser {
                     )
                 }
             }
-            if (ARCHUNIT_ENTRY_POINTS_BY_NAME[calls.first().name] is ArchitectureEntryPoint) {
-                return DiscoveredArchRule(
-                    id = source.id,
-                    descriptor = unsupportedDescriptor(source, chain, chain.architectureReason()),
-                    liveRule = null,
-                )
-            }
+            if (ARCHUNIT_ENTRY_POINTS_BY_NAME[calls.first().name] is ArchitectureEntryPoint) return normalizeArchitecture(source, chain)
             chain.ruleCalls.helperBackedCustomCondition()?.let { helper ->
                 return DiscoveredArchRule(
                     id = source.id,
@@ -196,14 +190,7 @@ object ArchRuleParser {
             }
 
             return when (val decision = parseConvention(source, ChainCalls(chain.callsWithSource.drop(chain.prefixSize), chain.prefixSize))) {
-                is RuleParseDecision.Matched -> {
-                    val rule = decision.rule.withModifiers(chain.reason, chain.describedAs)
-                    DiscoveredArchRule(
-                        id = source.id,
-                        descriptor = rule.toDescriptor().copy(ruleModifiers = chain.modifiers, priority = chain.priority),
-                        liveRule = rule,
-                    )
-                }
+                is RuleParseDecision.Matched -> liveRule(source, chain, decision.rule)
                 is RuleParseDecision.Unsupported -> DiscoveredArchRule(
                     id = source.id,
                     descriptor = unsupportedDescriptor(source, chain, decision.reason),
@@ -212,11 +199,31 @@ object ArchRuleParser {
             }
         }
 
-        /** Why a rule of an [ArchitectureEntryPoint] is not evaluated; no such rule is yet. */
-        private fun RuleChain.architectureReason(): UnsupportedReason = when (val read = layerRule) {
-            null -> UnsupportedReason.UnsupportedEntryPoint(calls.first().name)
-            is DslRead.Rejected -> read.reason
-            is DslRead.Value -> UnsupportedReason.LayerRuleNotEvaluated
+        /** A rule of an [ArchitectureEntryPoint] is live when every call of its chain is read. */
+        private fun normalizeArchitecture(
+            source: ArchRuleSource,
+            chain: RuleChain,
+        ): DiscoveredArchRule {
+            val reason = when (val read = chain.layerRule) {
+                is DslRead.Value -> return liveRule(source, chain, LayerConventionRule(source.id, read.value, source.memberPointer, source.analyzeScope))
+                is DslRead.Rejected -> read.reason
+                null -> UnsupportedReason.UnsupportedEntryPoint(chain.calls.first().name)
+            }
+            return DiscoveredArchRule(id = source.id, descriptor = unsupportedDescriptor(source, chain, reason), liveRule = null)
+        }
+
+        /** The live [rule] that [chain] writes, with its modifiers and its priority. */
+        private fun liveRule(
+            source: ArchRuleSource,
+            chain: RuleChain,
+            rule: LiveArchRule,
+        ): DiscoveredArchRule {
+            val modified = rule.withModifiers(chain.reason, chain.describedAs)
+            return DiscoveredArchRule(
+                id = source.id,
+                descriptor = modified.toDescriptor().copy(ruleModifiers = chain.modifiers, priority = chain.priority),
+                liveRule = modified,
+            )
         }
     }
 
@@ -346,6 +353,7 @@ object ArchRuleParser {
     ): LiveArchRule = when (this) {
         is ClassConventionRule -> copy(reason = reason, describedAs = describedAs)
         is MemberConventionRule -> copy(reason = reason, describedAs = describedAs)
+        is LayerConventionRule -> copy(reason = reason, describedAs = describedAs)
     }
 
     /** The helper call that is the only argument of the single `should(...)` of a rule; [this] begins at the entry point. */
@@ -1371,7 +1379,10 @@ object ArchRuleParser {
         layerRule = (chain.layerRule as? DslRead.Value)?.value,
     )
 
-    /** The descriptor of a live rule; a member rule keeps its predicate and condition as their [dslText]. */
+    /**
+     * The descriptor of a live rule; a member rule keeps its predicate and condition as their [dslText]. A layer rule has
+     * neither, and its content is [RuleDescriptor.layerRule].
+     */
     internal fun LiveArchRule.toDescriptor(): RuleDescriptor = when (this) {
         is ClassConventionRule -> RuleDescriptor(
             subject = SubjectKind.Classes,
@@ -1398,6 +1409,17 @@ object ArchRuleParser {
             reason = reason,
             supportStatus = SupportStatus.Supported,
             polarity = polarity,
+        )
+        is LayerConventionRule -> RuleDescriptor(
+            subject = SubjectKind.Layers,
+            sourcePointer = sourcePointer,
+            scope = analyzeScope,
+            predicate = PredicateExpr.All,
+            condition = ConditionExpr.Leaf("unknown"),
+            reason = reason,
+            supportStatus = SupportStatus.Supported,
+            polarity = RulePolarity.POSITIVE,
+            layerRule = layerRule,
         )
     }
 

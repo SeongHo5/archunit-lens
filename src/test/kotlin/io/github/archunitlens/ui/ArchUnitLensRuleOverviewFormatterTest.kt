@@ -9,6 +9,7 @@ import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.LayerConventionRule
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleDescriptor
 import io.github.archunitlens.rules.RuleId
@@ -758,8 +759,8 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
             layers.dropWhile { it != ArchUnitLensBundle.message("overview.layerRule") }.drop(1).take(7),
         )
         assertTrue(layers.toString(), ArchUnitLensBundle.message("overview.subject", ArchUnitLensBundle.message("overview.subject.layers")) in layers)
-        val notEvaluated = ArchUnitLensBundle.message("overview.unsupported.layerRuleNotEvaluated")
-        assertTrue(layers.toString(), layers.any { notEvaluated in it })
+        assertTrue(items.single { it.discovery.ruleName == "layers" }.discovery.liveRule is LayerConventionRule)
+        assertTrue(layers.toString(), ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.supported")) in layers)
         assertTrue(layers.toString(), layers.none { line -> selectorAndCondition.any { line.startsWith(it) } })
 
         val blocked = details("blocked")
@@ -773,7 +774,6 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
 
         assertEquals(listOf("layers"), search("whereLayer(Data)"))
         assertEquals(listOf("layers"), search("..rest.."))
-        assertEquals(listOf("layers"), search(notEvaluated))
         assertEquals(listOf("blocked", "layers"), search(ArchUnitLensBundle.message("overview.subject.layers")).sorted())
         assertEmpty(search("layerRule("))
         assertEmpty(search("unknown"))

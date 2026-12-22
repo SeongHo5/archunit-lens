@@ -1709,10 +1709,10 @@ class ArchRuleParserTest : BasePlatformTestCase() {
         assertNull(dependency.copy(condition = ConditionExpr.Or(dependency.condition, dependency.condition)).conditionEvidence)
     }
 
-    /** Every rule is a class or member convention; no rule type is left that only one rule shape produces. */
-    fun testLiveRulesAreClassOrMemberConventions() {
+    /** Every rule is a class, member, or layer convention; no rule type is left that only one rule shape produces. */
+    fun testLiveRulesAreClassMemberOrLayerConventions() {
         assertEquals(
-            setOf(ClassConventionRule::class.java, MemberConventionRule::class.java),
+            setOf(ClassConventionRule::class.java, MemberConventionRule::class.java, LayerConventionRule::class.java),
             io.github.archunitlens.sealedLeaves(LiveArchRule::class.java),
         )
     }

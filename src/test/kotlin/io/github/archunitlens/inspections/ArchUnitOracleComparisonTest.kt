@@ -44,6 +44,17 @@ class ArchUnitOracleComparisonTest {
     }
 
     @Test
+    fun parsesTheLayersThatAreEmpty() {
+        val verdict = "a/b\trule\tcom.example.A\tfalse"
+        val scenario = ArchUnitOracleComparison.parseVerdicts(
+            listOf(verdict, "a/b\tother\tcom.example.A\tfalse", "empty-layer\ta/b\trule\t\"Web\"", "empty-layer\ta/b\trule\t\"Data access\""),
+        ).scenarios.single()
+
+        assertEquals(mapOf("rule" to setOf("Web", "Data access")), scenario.emptyLayers)
+        assertThrows(IllegalArgumentException::class.java) { ArchUnitOracleComparison.parseVerdicts(listOf(verdict, "empty-layer\ta/b\trule\tWeb")) }
+    }
+
+    @Test
     fun parsesRuleDescriptionsAndViolationMessagesWithTheirEscapes() {
         val parsed = ArchUnitOracleComparison.parseVerdicts(
             listOf(

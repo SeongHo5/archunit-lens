@@ -24,6 +24,7 @@ import io.github.archunitlens.inspections.EvaluationStatusKind
 import io.github.archunitlens.inspections.EvaluationStatusResolver
 import io.github.archunitlens.inspections.EvaluationStatusStore
 import io.github.archunitlens.inspections.archUnitLensWarningsByRule
+import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.settings.ArchUnitLensSettings
@@ -95,6 +96,41 @@ class EvaluationStatusNotificationProviderTest : BasePlatformTestCase() {
 
         assertEquals(EvaluationStatus(EvaluationStatusKind.PARTLY_METADATA_ONLY, applicableRules = 2, notEvaluatedRules = 1), statusOf(file))
         assertEquals(ArchUnitLensBundle.message("status.banner.partlyMetadataOnly", 1, 2), bannerText(file))
+    }
+
+    /**
+     * Issue #168: the anonymous class of `Pages` may be the one that the layer rule ignores, because javac numbers it, so the
+     * verdict on its call is withheld. `Menu` makes the same call in a named class, and the same rule warns about it.
+     */
+    fun testWithheldVerdictOfALayerRule() {
+        myFixture.addArchUnitArchitecturesDeclaration()
+        myFixture.addFileToProject(
+            "src/test/java/com/rules/LayerStatusRules.java",
+            """
+                package com.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.layers") class LayerStatusRules {
+                    @ArchTest static final ArchRule web_accesses_no_layer = layeredArchitecture().consideringOnlyDependenciesInLayers()
+                            .layer("Web").definedBy("..web..").layer("Service").definedBy("..service..")
+                            .whereLayer("Web").mayNotAccessAnyLayer()
+                            .ignoreDependency("com.layers.web.Pages$1", "com.layers.service.Shop");
+                }
+            """.trimIndent(),
+        )
+        javaFile("com/layers/service/Shop.java", "package com.layers.service; public class Shop { public static void sell() {} }")
+        val pages = javaFile(
+            "com/layers/web/Pages.java",
+            "package com.layers.web; interface Pages { Runnable RUN = new Runnable() { public void run() { com.layers.service.Shop.sell(); } }; }",
+        )
+        val menu = javaFile("com/layers/web/Menu.java", "package com.layers.web; interface Menu { static void run() { com.layers.service.Shop.sell(); } }")
+
+        assertEmpty(warnedRules(pages))
+        assertEquals(EvaluationStatus(EvaluationStatusKind.WITHHELD_UNKNOWN, applicableRules = 1, withheldRules = 1), statusOf(pages))
+        assertEquals(ArchUnitLensBundle.message("status.banner.withheldUnknown", 1), bannerText(pages))
+        assertEquals(listOf("web_accesses_no_layer"), warnedRules(menu))
+        assertNull(bannerText(menu))
     }
 
     /**

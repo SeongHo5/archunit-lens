@@ -58,7 +58,6 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             UnsupportedReason.UnsupportedArgument("method", 0, "kind"),
             UnsupportedReason.UnresolvedSymbol("method", "symbol"),
             UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
-            UnsupportedReason.LayerRuleNotEvaluated,
             UnsupportedReason.PredefinedRule("com.example.Rules.RULE"),
             UnsupportedReason.PredefinedRule("com.example.Rules.RULE", ArchUnitVersion(1, 2, 0)),
         ) + UnsupportedDeclarationShape.entries.map(UnsupportedReason::UnsupportedDeclaration) +

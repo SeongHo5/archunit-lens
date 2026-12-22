@@ -24,6 +24,7 @@ import com.intellij.psi.search.PsiSearchHelper
 import com.intellij.psi.search.UsageSearchContext
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.util.concurrency.annotations.RequiresReadLock
+import io.github.archunitlens.rules.evaluator.LayerRuleEvaluator
 import io.github.archunitlens.settings.archUnitLensSettingsFor
 import org.jetbrains.annotations.TestOnly
 import java.util.concurrent.CompletableFuture
@@ -823,12 +824,16 @@ private const val NANOS_PER_MILLISECOND = 1_000_000
 private fun DiscoveredArchRule.appliesToPackage(packageName: String): Boolean = !executionPathUnconfirmed &&
     (liveRule?.appliesToPackage(packageName) ?: descriptor.scope.includes(packageName))
 
-private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyzeScope.includes(packageName) &&
+/** Whether [this] rule may say something about a class of [packageName], judged by packages only. */
+internal fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyzeScope.includes(packageName) &&
     when (this) {
         // A prefilter only: the inspection evaluates the selector on each class, so a dependency rule collects nothing
         // in a package that its package leaves exclude.
         is ClassConventionRule -> predicate.mayMatchPackage(packageName)
         is MemberConventionRule -> true
+        // The packages of a dependency decide which constraints it violates, so where none concerns the origin, no
+        // dependency is collected.
+        is LayerConventionRule -> LayerRuleEvaluator.constraintsOn(layerRule, LayerRuleEvaluator.placeOf(layerRule, packageName)).isNotEmpty()
     }
 
 /**

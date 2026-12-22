@@ -126,7 +126,6 @@ internal fun UnsupportedReason.label(): String = when (this) {
     )
     is UnsupportedReason.UnsupportedCall -> ArchUnitLensBundle.message(kind.labelKey(), methodName)
     UnsupportedReason.UnsupportedOrAmbiguousRuleChain -> ArchUnitLensBundle.message("overview.unsupported.ambiguous")
-    UnsupportedReason.LayerRuleNotEvaluated -> ArchUnitLensBundle.message("overview.unsupported.layerRuleNotEvaluated")
     is UnsupportedReason.UnsupportedDeclaration -> ArchUnitLensBundle.message(shape.labelKey())
     is UnsupportedReason.PredefinedRule -> when (val version = unknownDefinitionIn) {
         null -> ArchUnitLensBundle.message("overview.unsupported.predefinedRule")

@@ -184,8 +184,9 @@ internal const val DSL_OR = "OR"
 /**
  * ArchUnit's rule description of this rule without the `, because <reason>` that `because(...)` appends, as ArchUnit
  * prints it: the text of the last `as(...)`, or `<subject> [that <predicate>] should <condition>`, such as `no classes that
- * reside in a package '..domain..' should be annotated with @Entity`. `null` when a node of the rule has no
- * [archUnitText], or when the text of `as(...)` is not a literal.
+ * reside in a package '..domain..' should be annotated with @Entity`. A layer rule has the lines of
+ * [LayerRule.archUnitDescription]. `null` when a node of the rule has no [archUnitText], or when the text of `as(...)` is
+ * not a literal.
  */
 internal fun LiveArchRule.archUnitDescription(): String? {
     describedAs?.let { return it.description }
@@ -208,6 +209,7 @@ internal fun LiveArchRule.archUnitDescription(): String? {
             predicate = if (predicate == MemberPredicateExpr.All) "" else predicate.archUnitText() ?: return null,
             condition = condition.archUnitText() ?: return null,
         )
+        is LayerConventionRule -> layerRule.archUnitDescription()
     }
 }
 
@@ -230,10 +232,13 @@ private fun archUnitDescription(
  * by `\n`, where ArchUnit writes the line separator of the platform that runs it.
  */
 internal fun LayerRule.archUnitDescription(): String = buildList {
-    add("Layered architecture ${dependencies.archUnitText()}, consisting of${if (describedAsOptional) " (optional)" else ""}")
+    add("${archUnitHeadline()}, consisting of${if (describedAsOptional) " (optional)" else ""}")
     layers.mapTo(this) { it.archUnitText() }
     constraints.mapTo(this) { it.archUnitText() }
 }.joinToString("\n")
+
+/** The start of [LayerRule.archUnitDescription], which names the rule without its layers and constraints. */
+internal fun LayerRule.archUnitHeadline(): String = "Layered architecture ${dependencies.archUnitText()}"
 
 /** ArchUnit's wording of the dependencies that a layer rule considers, as it follows `Layered architecture`. */
 internal fun LayerDependencyScope.archUnitText(): String = when (this) {

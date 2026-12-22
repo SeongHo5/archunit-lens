@@ -92,5 +92,49 @@ class RulePackageApplicabilityTest : BasePlatformTestCase() {
         assertFalse(service.rulesForPackage("com.example.svc").any { it.ruleName == "convention_package_selector" })
     }
 
+    /**
+     * Issue #168: a layer rule applies to the packages whose classes can violate one of its constraints, which the layers and
+     * the considered dependencies tell, and its class may be in no layer. An edit of a layer changes them.
+     */
+    fun testALayerRuleAppliesToThePackagesThatAConstraintConcerns() {
+        myFixture.addArchUnitArchitecturesDeclaration()
+        val layers = ".layer(\"Web\").definedBy(\"..web..\").layer(\"Data\").definedBy(\"..data..\")"
+        val layerRules = myFixture.addFileToProject(
+            "src/test/java/com/layers/LayerRules.java",
+            """
+                package com.layers;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.layers") class LayerRules {
+                    @ArchTest static final ArchRule accessed = layeredArchitecture().consideringOnlyDependenciesInLayers()$layers
+                            .whereLayer("Web").mayNotBeAccessedByAnyLayer();
+                    @ArchTest static final ArchRule accessed_from_anywhere = layeredArchitecture().consideringAllDependencies()$layers
+                            .whereLayer("Web").mayNotBeAccessedByAnyLayer();
+                    @ArchTest static final ArchRule accesses_nothing = layeredArchitecture().consideringAllDependencies()$layers
+                            .whereLayer("Data").mayNotAccessAnyLayer();
+                    @ArchTest static final ArchRule no_constraint = layeredArchitecture().consideringAllDependencies()$layers;
+                }
+            """.trimIndent(),
+        )
+        val service = project.service<ArchRuleProjectService>()
+        fun rulesIn(packageName: String) = service.rulesForPackage(packageName).filterIsInstance<LayerConventionRule>().mapTo(mutableSetOf()) { it.ruleName }
+        val expected = mapOf(
+            "com.layers.web" to emptySet(),
+            "com.layers.data" to setOf("accessed", "accessed_from_anywhere", "accesses_nothing"),
+            "com.layers.util" to setOf("accessed_from_anywhere"),
+            "com.elsewhere.data" to emptySet(),
+        )
+        assertEquals(expected, expected.mapValues { (packageName, _) -> rulesIn(packageName) })
+
+        val document = PsiDocumentManager.getInstance(project).getDocument(layerRules) ?: error("Expected a document for the layer rules")
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.setText(document.text.replace("\"..data..\"", "\"..util..\""))
+            PsiDocumentManager.getInstance(project).commitDocument(document)
+        }
+        assertEquals(setOf("accessed", "accessed_from_anywhere", "accesses_nothing"), rulesIn("com.layers.util"))
+        assertEquals(setOf("accessed_from_anywhere"), rulesIn("com.layers.data"))
+    }
+
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

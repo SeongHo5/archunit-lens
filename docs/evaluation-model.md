@@ -8,7 +8,7 @@ flowchart TD
     runs -- no --> unconfirmed["Execution path unconfirmed: listed, never evaluated"]
     runs -- yes --> parse{"Can every part of the rule and its scope be read from source?"}
     parse -- no --> metadata["Metadata-only: listed with a reason, never evaluated"]
-    parse -- yes --> live["Live rule: typed selector and condition"]
+    parse -- yes --> live["Live rule: typed selector and condition, or typed layers"]
     live --> scope{"Does the rule apply to the open file?"}
     scope -- no --> silent["No warning"]
     scope -- yes --> verdict{"Verdict on each class, member, access, or dependency"}
@@ -19,10 +19,10 @@ flowchart TD
 
 ## Live and metadata-only rules
 
-Lens translates the call chain of a rule into a typed selector (what follows `that()`) and condition (what follows `should()`). It never executes the rule, a helper method, a lambda, a `DescribedPredicate`, or an `ArchCondition`.
+Lens translates the call chain of a rule into a typed selector (what follows `that()`) and condition (what follows `should()`), or, for a `layeredArchitecture()` rule, into its layers and the constraints between them. It never executes the rule, a helper method, a lambda, a `DescribedPredicate`, or an `ArchCondition`.
 
 - A **live** rule was translated completely, so it can give warnings.
-- A **metadata-only** rule was not. One part that Lens cannot read is enough, because a verdict from the remaining parts would be the verdict of another rule. The Rule Overview lists it with the reason, which names the call that blocks the evaluation when there is one. Typical causes are a method that Lens does not evaluate at that position, an argument whose value is not known without running code, a custom predicate or condition, a declaration that is not a `static final ArchRule` field, and an `@AnalyzeClasses` scope that cannot be resolved. A `layeredArchitecture()` rule is metadata-only even when Lens can read all of it, because layer rules are not evaluated yet. See [Unsupported reasons](rule-support-matrix.md#unsupported-reasons).
+- A **metadata-only** rule was not. One part that Lens cannot read is enough, because a verdict from the remaining parts would be the verdict of another rule. The Rule Overview lists it with the reason, which names the call that blocks the evaluation when there is one. Typical causes are a method that Lens does not evaluate at that position, an argument whose value is not known without running code, a custom predicate or condition, a declaration that is not a `static final ArchRule` field, and an `@AnalyzeClasses` scope that cannot be resolved. See [Unsupported reasons](rule-support-matrix.md#unsupported-reasons).
 - A rule with an **unconfirmed execution path** is not evaluated either: Lens found no test class with `@AnalyzeClasses` that runs it, and ArchUnit runs an `@ArchTest` member only from such a class.
 
 The gutter icon of the rule field and the Rule Overview show which of these a rule is.
@@ -48,6 +48,8 @@ Every step of an evaluation is true, false, or **unknown**. A step is unknown wh
 - A selector or a condition is decided when its known parts are enough. `and()` selects nothing when one part is certainly false, and `or()` selects when one part is certainly true; `andShould()` is violated when one part is certainly violated, and `orShould()` is satisfied when one part is certainly satisfied. Otherwise an undecided part leaves the whole undecided.
 - A dependency or an access is judged by its target. A rule that forbids some classes, such as `noClasses().should().dependOnClassesThat()`, warns only on a target that it certainly selects, and a rule that allows only some classes, such as `classes().should().onlyDependOnClassesThat()`, only on one that it certainly does not. An unknown target is therefore never reported as "not allowed". A forbidden local or anonymous class counts as undecided too, because the warning could not name it.
 
+- A `layeredArchitecture()` rule judges each dependency by the packages of its two classes, which are almost always known. ArchUnit reports a dependency that a layer may not receive while it checks the classes of that layer; Lens warns where the dependency is written, in the file of the class that has it, and only when a test class that runs the rule imports the class of the layer.
+
 An unknown selector, condition, or target **withholds** the verdict for that class, member, access, or dependency. The rule stays live and is still evaluated elsewhere in the file. The banner at the top of the editor reports the number of rules with a withheld verdict. It does not count a call or field access whose target does not resolve, which gives no warning either.
 
 ## What "no warning" can mean
@@ -66,13 +68,14 @@ An unknown selector, condition, or target **withholds** the verdict for that cla
 | The warning is suppressed | No banner; the **Suppressed ArchUnit Lens warning** inspection marks the place |
 | A call or field access does not resolve | No banner; the code does not compile as the IDE sees it |
 | javac generates the violating code, and Lens does not evaluate it | No banner; the details of the rule in the Rule Overview list its known blind spots, and [Known differences from ArchUnit](rule-support-matrix.md#known-differences-from-archunit) lists the other documented cases |
+| A layer of a `layeredArchitecture()` rule has no class, which ArchUnit reports for a layer that is not optional | No banner; the violation is in no file, and the details of the rule in the Rule Overview list it as a known blind spot |
 | Lens did not discover the rule, for example because it is in a Kotlin file or an excluded directory, or `@ArchIgnore` leaves it out | No banner; the Rule Overview does not list the rule |
 | The file is not a Java file, such as a Kotlin class | No banner; only your ArchUnit test checks it |
 
 Three places answer the question, from the least to the most detail:
 
 - The **banner** says that something that applies to the file was not evaluated. It can be turned off in **Settings | Tools | ArchUnit Lens**, and then its absence says nothing.
-- **Code | Explain ArchUnit Rule Evaluation** shows each rule's steps on the class at the caret and the reason every other rule is skipped. Rules that are judged access by access or dependency by dependency show the number of warnings instead of condition steps.
+- **Code | Explain ArchUnit Rule Evaluation** shows each rule's steps on the class at the caret and the reason every other rule is skipped. Rules that are judged access by access or dependency by dependency show the number of warnings instead of condition steps, and a layer rule shows the layers of the class and the constraints that concern it.
 - The **Rule Overview** shows the state of every discovered rule, and **Find violations of this rule** lists the warnings of one live rule in all files.
 
 The README describes the [banner](../README.md#when-no-warning-does-not-mean-compliance), the [explanation](../README.md#explaining-why-a-warning-appears-or-not), and the [Rule Overview](../README.md#rule-overview).
@@ -95,7 +98,7 @@ ArchUnit reads class files, and Lens reads the source they are compiled from. Le
 - **Members that are an implementation detail of javac**, such as the field in which an inner class keeps its enclosing instance, are mostly not evaluated.
 - **Accesses and dependencies in generated code** are evaluated only in part. An implicit `super()` call, for example, is evaluated, while a rule that forbids a method does not see the calls of it that boxing adds, and a rule that allows only some packages does not see the superclass `java.lang.Object` that a class does not name. A bridge method can count for one kind of rule and be missed by another.
 
-What javac generates and Lens does not evaluate is a **known blind spot**. The Rule Overview lists those that concern a rule in its details.
+What javac generates and Lens does not evaluate is a **known blind spot**, and so is an empty layer. The Rule Overview lists those that concern a rule in its details.
 
 Some verdicts also depend on the javac or ArchUnit release. For the behaviors listed in [Version-dependent verdicts](rule-support-matrix.md#version-dependent-verdicts), Lens follows the SDK of the checked file's module and the ArchUnit JAR of the module whose test class runs the rule. When a version cannot be read, only the verdicts that depend on it are unknown. A javac newer than the ones Lens knows is treated like the newest known one and shown as not verified. The Rule Overview shows the versions as the rule's **Verdict baseline**.
 

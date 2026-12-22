@@ -120,6 +120,35 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         assertEquals(dependencies + "blindSpot.generatedJdkCalls", only(DependencyKind.DEPEND_ON, withoutUtilities))
     }
 
+    /**
+     * Issue #168: a layer rule judges dependencies, so it has the blind spots of a dependency rule while it has a constraint,
+     * and those of the JDK classes that only javac names when a constraint on what a layer accesses considers and does not
+     * allow them. ArchUnit also fails a rule for an empty layer that is not optional.
+     */
+    fun testLayerRuleHasTheBlindSpotsOfItsDependenciesAndOfAnEmptyLayer() {
+        val dependencies = listOf("blindSpot.diamondAnonymousClass", "blindSpot.enclosingInstance", "blindSpot.recordPatternMerge")
+        val jdkClasses = listOf("blindSpot.implicitJdkTypes", "blindSpot.generatedJdkCalls")
+        val web = LayerDefinition("Web", listOf("..web.."))
+        val jdk = LayerDefinition("Jdk", listOf("java.."), optional = true)
+        val isNotAccessed = LayerConstraint("Web", DependencyEnd.ORIGIN)
+        val accessesNothing = LayerConstraint("Web", DependencyEnd.TARGET)
+        val rule = LayerRule(LayerDependencyScope.All, listOf(web), listOf(isNotAccessed))
+
+        assertEquals(dependencies + EMPTY_LAYER, keysOf(rule))
+        assertEquals(dependencies, keysOf(rule.copy(optionalLayers = true)))
+        assertEquals(dependencies, keysOf(rule.copy(layers = listOf(web.copy(optional = true)))))
+        assertEquals(dependencies + EMPTY_LAYER, keysOf(rule.copy(layers = listOf(web, jdk))))
+        assertEquals(listOf(EMPTY_LAYER), keysOf(rule.copy(constraints = emptyList())))
+        assertEmpty(keysOf(LayerRule(LayerDependencyScope.All, emptyList(), emptyList())))
+
+        assertEquals(dependencies + jdkClasses + EMPTY_LAYER, keysOf(rule.copy(constraints = listOf(accessesNothing))))
+        assertEquals(dependencies + EMPTY_LAYER, keysOf(rule.copy(dependencies = LayerDependencyScope.InLayers, constraints = listOf(accessesNothing))))
+        assertEquals(
+            dependencies + EMPTY_LAYER,
+            keysOf(rule.copy(layers = listOf(web, jdk), constraints = listOf(LayerConstraint("Web", DependencyEnd.TARGET, listOf("Jdk"))))),
+        )
+    }
+
     /** Each blind spot is listed once, however many leaves of the condition name it. */
     fun testCompoundConditionListsEachBlindSpotOnce() {
         val condition = ConditionExpr.And(
@@ -257,6 +286,10 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         ),
     ).map { it.descriptionKey }
 
+    private fun keysOf(layerRule: LayerRule): List<String> = KnownBlindSpots.of(
+        LayerConventionRule(RuleId("com.example.Rules", RuleMemberKind.FIELD, "rule"), layerRule, unresolvedSourcePointer()),
+    ).map { it.descriptionKey }
+
     private fun keysOf(
         subject: MemberSubjectKind,
         condition: MemberConditionExpr,
@@ -284,5 +317,6 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         const val ENUM_SWITCH_CLASS = "blindSpot.enumSwitchClass"
         const val DESERIALIZE_LAMBDA = "blindSpot.deserializeLambda"
         const val BRIDGE = "blindSpot.bridgeMethod"
+        const val EMPTY_LAYER = "blindSpot.emptyLayer"
     }
 }

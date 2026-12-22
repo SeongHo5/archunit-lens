@@ -741,6 +741,95 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
     }
 
     /**
+     * Issue #168: the packages of the layers tell which files a layer rule concerns. A file outside of the test scope, and
+     * one whose classes are in no layer under a rule that considers dependencies in the layers only, or that restricts only
+     * what a layer accesses, resolve nothing. In a file that a rule concerns, also one of no layer when the rule considers
+     * every dependency and restricts who accesses a layer, each element is resolved once, for however many rules, and no
+     * class is looked up for a dependency that every constraint allows.
+     */
+    fun testLayerRuleReadsEachDependencyOfTheFilesItConcernsOnce() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addArchUnitArchitecturesDeclaration()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        myFixture.addFileToProject(
+            "com/example/infra/Dependency.java",
+            "package com.example.infra; public class Dependency { public static int value; public static void run() {} }",
+        )
+        myFixture.addFileToProject("com/example/other/Allowed.java", "package com.example.other; public class Allowed { public static void run() {} }")
+        fun rules(name: String, vararg rules: Pair<String, String>) = myFixture.addFileToProject(
+            "com/example/rules/$name.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class $name {
+            """.trimIndent() + rules.withIndex().joinToString("") { (index, rule) ->
+                "\n    @ArchTest static final ArchRule rule$index = layeredArchitecture().${rule.first}" +
+                    ".layer(\"App\").definedBy(\"..app..\").layer(\"Infra\").definedBy(\"..infra..\")${rule.second};"
+            } + "\n}",
+        )
+        val notAccessed = ".whereLayer(\"Infra\").mayNotBeAccessedByAnyLayer()"
+        val accessesNothing = ".whereLayer(\"App\").mayNotAccessAnyLayer()"
+        val accessesInfra = ".whereLayer(\"App\").mayOnlyAccessLayers(\"Infra\")"
+        rules(
+            "InLayers",
+            "consideringOnlyDependenciesInLayers()" to notAccessed + accessesNothing,
+            "consideringAllDependencies()" to accessesInfra,
+            "consideringOnlyDependenciesInAnyPackage(\"com.example.app..\", \"com.example.infra..\")" to notAccessed,
+        )
+        val uses = "{ void run() { Allowed.run(); Dependency.run(); new Dependency(); int value = Dependency.value; helper(); } void helper() {} }"
+        fun users(packageName: String) = myFixture.addFileToProject(
+            "${packageName.replace('.', '/')}/Users.java",
+            "package $packageName;\nimport com.example.other.Allowed;\nimport com.example.infra.Dependency;\n" +
+                (1..WORK_CLASSES).joinToString("\n") { "class Work$it $uses" },
+        ) as PsiJavaFile
+        val inLayer = users("com.example.app.work")
+        val inNoLayer = users("com.example.other.work")
+        val outOfScope = users("org.elsewhere.app")
+        val service = project.service<ArchRuleProjectService>()
+        fun rulesOf(file: PsiJavaFile) = service.rulesForPackage(file.packageName).count { it is LayerConventionRule }
+        assertEquals(listOf(3, 0, 0), listOf(inLayer, inNoLayer, outOfScope).map(::rulesOf))
+        listOf(inNoLayer, outOfScope).forEach { assertEquals(it.packageName, ResolutionCounts(0, 0, 0, 0, 0, 0), countInspectionResolutions(it)) }
+
+        fun assertEachElementIsResolvedOnce(file: PsiJavaFile, problems: Int) {
+            val withheld = WithheldVerdictCollector()
+            val counts = countInspectionResolutions(file, withheld)
+            val references = PsiTreeUtil.findChildrenOfType(file, PsiReferenceExpression::class.java).filter { it.parent !is PsiMethodCallExpression }
+            assertEquals(PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java).size, counts.methodResolves)
+            assertEquals(PsiTreeUtil.findChildrenOfType(file, PsiNewExpression::class.java).size, counts.constructorResolves)
+            assertEquals(references.size, counts.fieldResolves)
+            assertEquals(file.packageName, problems, counts.problems)
+            assertSame("every dependency is decided", emptyList<Any>(), withheld.found)
+        }
+
+        fun targetLookups(file: PsiJavaFile): Int {
+            var lookups = 0
+            val session = ClassHierarchySession { project, binaryName, scope ->
+                lookups++
+                findClassByBinaryName(project, binaryName, scope)
+            }
+            val visitor = ArchUnitLensInspection().buildVisitor(ProblemsHolder(InspectionManager.getInstance(project), file, false), session)
+            PsiTreeUtil.processElements(file) { element ->
+                element.accept(visitor)
+                true
+            }
+            return lookups
+        }
+
+        // The call, the construction, and the field read of Dependency violate the first and the third rule, and the call of
+        // Allowed the second.
+        assertEachElementIsResolvedOnce(inLayer, problems = (2 * 3 + 1) * WORK_CLASSES)
+        assertEquals("only the class of the restricted layer is looked up, once for both rules", 1, targetLookups(inLayer))
+
+        rules("AllDependencies", "consideringAllDependencies()" to notAccessed)
+        assertEquals(listOf(4, 1, 0), listOf(inLayer, inNoLayer, outOfScope).map(::rulesOf))
+        assertEachElementIsResolvedOnce(inNoLayer, problems = 3 * WORK_CLASSES)
+        assertEquals("only the class of the restricted layer is looked up", 1, targetLookups(inNoLayer))
+        assertEquals(ResolutionCounts(0, 0, 0, 0, 0, 0), countInspectionResolutions(outOfScope))
+    }
+
+    /**
      * Issue #167: a selector on the name or an annotation says nothing about a package, so its rule applies to every file
      * in scope. The class is selected before anything that its code names is resolved, so the dependencies of a class that
      * no rule selects resolve nothing and look up no target, while those of a selected class in the same file do.
