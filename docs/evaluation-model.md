@@ -19,7 +19,7 @@ flowchart TD
 
 ## Live and metadata-only rules
 
-Lens translates the call chain of a rule into a typed selector (what follows `that()`) and condition (what follows `should()`), or, for a `layeredArchitecture()` rule, into its layers and the constraints between them. It never executes the rule, a helper method, a lambda, a `DescribedPredicate`, or an `ArchCondition`.
+Lens translates the call chain of a rule into a typed selector (what follows `that()`) and condition (what follows `should()`), or, for a `layeredArchitecture()` rule, into its layers and the constraints between them. An `onionArchitecture()` rule becomes the layer rule that ArchUnit builds from its parts, and everything below about layer rules holds for it. It never executes the rule, a helper method, a lambda, a `DescribedPredicate`, or an `ArchCondition`.
 
 - A **live** rule was translated completely, so it can give warnings.
 - A **metadata-only** rule was not. One part that Lens cannot read is enough, because a verdict from the remaining parts would be the verdict of another rule. The Rule Overview lists it with the reason, which names the call that blocks the evaluation when there is one. Typical causes are a method that Lens does not evaluate at that position, an argument whose value is not known without running code, a custom predicate or condition, a declaration that is not a `static final ArchRule` field, and an `@AnalyzeClasses` scope that cannot be resolved. See [Unsupported reasons](rule-support-matrix.md#unsupported-reasons).
@@ -69,8 +69,8 @@ An unknown selector, condition, or target **withholds** the verdict for that cla
 | The warning is suppressed | No banner; the **Suppressed ArchUnit Lens warning** inspection marks the place |
 | A call or field access does not resolve | No banner; the code does not compile as the IDE sees it |
 | javac generates the violating code, and Lens does not evaluate it | No banner; the details of the rule in the Rule Overview list its known blind spots, and [Known differences from ArchUnit](rule-support-matrix.md#known-differences-from-archunit) lists the other documented cases |
-| A layer of a `layeredArchitecture()` rule has no class, which ArchUnit reports for a layer that is not optional | No banner; the violation is in no file, and the details of the rule in the Rule Overview list it as a known blind spot |
-| A class that the test does not import, because of its packages or its import options, violates a `layeredArchitecture()` constraint on who may access a layer, which ArchUnit reports when an imported class refers to that class | No banner; the rule does not apply to the file, and the details of the rule in the Rule Overview list it as a known blind spot |
+| A layer of a `layeredArchitecture()` rule, or a part of an `onionArchitecture()` rule, has no class, which ArchUnit reports for a layer that is not optional | No banner; the violation is in no file, and the details of the rule in the Rule Overview list it as a known blind spot |
+| A class that the test does not import, because of its packages or its import options, violates a constraint of a layer rule on who may access a layer, as every constraint of an `onionArchitecture()` rule is, which ArchUnit reports when an imported class refers to that class | No banner; the rule does not apply to the file, and the details of the rule in the Rule Overview list it as a known blind spot |
 | Lens did not discover the rule, for example because it is in a Kotlin file or an excluded directory, or `@ArchIgnore` leaves it out | No banner; the Rule Overview does not list the rule |
 | The file is not a Java file, such as a Kotlin class | No banner; only your ArchUnit test checks it |
 

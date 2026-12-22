@@ -3,6 +3,7 @@ package io.github.archunitlens.rules
 import io.github.archunitlens.rules.VersionBehaviorTable.ArchUnitBehavior.ARRAY_HAS_ELEMENT_VISIBILITY
 import io.github.archunitlens.rules.VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY
 import io.github.archunitlens.rules.VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED
+import io.github.archunitlens.rules.VersionBehaviorTable.ArchUnitBehavior.ONION_COPY_KEEPS_OPTIONAL_LAYERS
 import io.github.archunitlens.rules.VersionBehaviorTable.ArchUnitBehavior.TEST_LOCATION_PATTERNS_BY_SOURCE_SET
 import io.github.archunitlens.rules.VersionBehaviorTable.JavacBehavior.INTERFACE_OWNS_OBJECT_METHOD
 import org.junit.Assert.assertEquals
@@ -52,7 +53,7 @@ class VersionBehaviorTableTest {
     }
 
     @Test
-    fun dependenciesAsEvaluatedFromArchUnit101OnAndArraysWithTheVisibilityOfTheirElementFrom130On() {
+    fun dependenciesAsEvaluatedFromArchUnit101OnAndTheOthersFrom130On() {
         fun firstPresent(behavior: VersionBehaviorTable.ArchUnitBehavior) = listOf("0.8.0", "0.21.0", "0.23.1", "1.0.0", "1.0.1", "1.2.2", "1.3.0", "1.4.1", "1.5.1")
             .dropWhile { behavior.isPresentIn(ArchUnitVersion.parse(it)) == false }
             .onEach { assertEquals(it, true, behavior.isPresentIn(ArchUnitVersion.parse(it))) }
@@ -60,7 +61,8 @@ class VersionBehaviorTableTest {
 
         assertEquals("1.0.1", firstPresent(DEPENDENCIES_AS_EVALUATED))
         assertEquals("1.3.0", firstPresent(ARRAY_HAS_ELEMENT_VISIBILITY))
-        listOf(DEPENDENCIES_AS_EVALUATED, ARRAY_HAS_ELEMENT_VISIBILITY).forEach { behavior ->
+        assertEquals("1.3.0", firstPresent(ONION_COPY_KEEPS_OPTIONAL_LAYERS))
+        listOf(DEPENDENCIES_AS_EVALUATED, ARRAY_HAS_ELEMENT_VISIBILITY, ONION_COPY_KEEPS_OPTIONAL_LAYERS).forEach { behavior ->
             assertNull(behavior.isPresentIn(null))
             assertNull(behavior.isPresentIn(ArchUnitVersion(1, 5, 2)))
         }

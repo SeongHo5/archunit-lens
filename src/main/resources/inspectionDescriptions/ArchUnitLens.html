@@ -23,8 +23,8 @@ static imports are supported when their owner resolves. A <code>priority(...)</c
 such as <code>priority(Priority.HIGH).classes()</code>, keeps the verdict of the rule without it. Same-name project
 helpers (including a <code>priority(...)</code> helper), unresolved or ambiguous roots, and a <code>Creator</code> held
 in a field remain metadata-only; helper bodies are never interpreted.
-The entry point of a <code>layeredArchitecture()</code> rule must resolve to <code>com.tngtech.archunit.library.Architectures</code>
-in the same way.
+The entry point of a <code>layeredArchitecture()</code> or <code>onionArchitecture()</code> rule must resolve to
+<code>com.tngtech.archunit.library.Architectures</code> in the same way.
 </p>
 <p>
 The canonical support contract lives in <code>docs/rule-support-matrix.md</code>. Current live-warning
@@ -95,8 +95,15 @@ dependencies as a dependency rule, as far as the rule considers them, and warn o
 dependency, also when the constraint is on who may access the layer of the other class, which must then be a class that the test
 class imports; when that is not known, as for a Groovy or Scala class, there is no warning. The JDK types that a class
 has without naming them, the JDK calls that javac adds, a layer without any class, and a class that the test does not import but
-that an imported class refers to are not reported. A layer defined by a predicate, <code>ensureAllClassesAreContainedInArchitecture()</code>, and
-<code>onionArchitecture()</code> are not evaluated.
+that an imported class refers to are not reported. A layer defined by a predicate and
+<code>ensureAllClassesAreContainedInArchitecture()</code> are not evaluated.
+</p>
+<p>
+Onion rules are <code>onionArchitecture()</code> rules whose parts are defined by package identifiers. They are evaluated as the
+layer rule that ArchUnit builds from them: <code>domainModels(...)</code>, <code>domainServices(...)</code>, and
+<code>applicationServices(...)</code> may each be accessed only by the parts around them, an <code>adapter(...)</code> by no other
+adapter, and none of them by a class in no part. A warning names the layers and constraints as ArchUnit does, such as
+<code>domain model</code> and <code>rest adapter</code>.
 </p>
 <p>
 Dependency rules warn where ArchUnit 1.4.1 reads a dependency from the class file: supertypes; field, return,

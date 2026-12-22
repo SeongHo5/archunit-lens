@@ -178,6 +178,32 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         assertFalse(isListed(DependencyEnd.TARGET, noJars, noTests))
     }
 
+    /**
+     * Issue #168: every constraint of an onion rule is on who may access a part, so it has the blind spots of such a layered
+     * rule, while a part has packages. ArchUnit fails it for each part without a class. Before 1.3.0, `as(...)` and
+     * `because(...)` lose the optional layers, so an execution path with such an ArchUnit has the blind spot of an empty one.
+     */
+    fun testOnionRuleHasTheBlindSpotsOfTheConstraintsOnItsParts() {
+        val dependencies = listOf("blindSpot.diamondAnonymousClass", "blindSpot.enclosingInstance", "blindSpot.recordPatternMerge")
+        val somePackages = AnalyzeScope.Packages(listOf("com.example"))
+        val rule = LayerRule.ofOnion(OnionParts(domainModels = listOf("..model..")), emptyList(), optionalLayers = false)
+
+        assertEquals(dependencies + EMPTY_LAYER, keysOf(rule))
+        assertEquals(dependencies + EMPTY_LAYER + "blindSpot.unimportedOrigin", keysOf(rule, somePackages, listOf(somePackages)))
+        assertEquals(listOf(EMPTY_LAYER), keysOf(LayerRule.ofOnion(OnionParts(domainServices = emptyList()), emptyList(), optionalLayers = false), somePackages, listOf(somePackages)))
+
+        val described = rule.copy(optionalLayers = true, optionalLayersIfNotCopied = false)
+        fun listsAnEmptyLayer(layerRule: LayerRule, vararg versions: String?): Boolean = EMPTY_LAYER in KnownBlindSpots.of(
+            LayerConventionRule(RuleId("com.example.Rules", RuleMemberKind.FIELD, "rule"), layerRule, unresolvedSourcePointer()),
+            archUnits = versions.map(ArchUnitVersion::parse),
+        ).map { it.descriptionKey }
+        assertFalse(listsAnEmptyLayer(described, "1.3.0", "1.5.1", null))
+        assertTrue(listsAnEmptyLayer(described, "1.2.2"))
+        assertTrue(listsAnEmptyLayer(described, "1.4.1", "1.2.2"))
+        assertFalse(listsAnEmptyLayer(described.copy(optionalLayersIfNotCopied = true), "1.2.2"))
+        assertTrue(listsAnEmptyLayer(rule, "1.4.1"))
+    }
+
     /** Each blind spot is listed once, however many leaves of the condition name it. */
     fun testCompoundConditionListsEachBlindSpotOnce() {
         val condition = ConditionExpr.And(

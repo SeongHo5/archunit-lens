@@ -477,8 +477,8 @@ sealed interface UnsupportedReason {
     data object HelperBackedCustomCondition : UnsupportedReason
 
     /**
-     * The first call [entryPoint] is not an ArchUnit entry point, or one whose rules ArchUnit Lens does not evaluate, such
-     * as `onionArchitecture()`; after a `priority(...)` prefix, [entryPoint] is the call that follows it.
+     * The first call [entryPoint] is not an ArchUnit entry point, such as a project method that has the name of one; after
+     * a `priority(...)` prefix, [entryPoint] is the call that follows it.
      */
     data class UnsupportedEntryPoint(val entryPoint: String) : UnsupportedReason
     data class InvalidArity(
@@ -669,11 +669,11 @@ sealed interface RuleModifier {
  * [ruleModifiers] keeps the trailing modifier run in source order; it never affects [supportStatus]
  * beyond requiring a well-formed run. [priority] is the priority of the rule: [RulePriority.MEDIUM] unless a
  * `priority(...)` call before the entry point names another constant, and `null` when the argument of that call is no
- * `Priority` constant; it never affects [supportStatus]. [layerRule] is the content of a `layeredArchitecture()` rule whose
- * every call is read, whatever keeps it from being evaluated; [predicate], [condition], and [polarity] say nothing about a
- * rule of [SubjectKind.Layers]. [predefinedRule] is the predefined rule of ArchUnit (`pkg.Class.FIELD`) that the
- * initializer refers to, whether [PredefinedRuleCatalog] evaluates it or not: for an evaluated one, [predicate] and
- * [condition] are those of the rule it stands for.
+ * `Priority` constant; it never affects [supportStatus]. [layerRule] is the content of a `layeredArchitecture()` or
+ * `onionArchitecture()` rule whose every call is read, whatever keeps it from being evaluated; [predicate], [condition], and
+ * [polarity] say nothing about a rule of [SubjectKind.Layers]. [predefinedRule] is the predefined rule of ArchUnit
+ * (`pkg.Class.FIELD`) that the initializer refers to, whether [PredefinedRuleCatalog] evaluates it or not: for an evaluated
+ * one, [predicate] and [condition] are those of the rule it stands for.
  */
 data class RuleDescriptor(
     val subject: SubjectKind,

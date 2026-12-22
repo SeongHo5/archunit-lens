@@ -154,6 +154,36 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
         assertIsEvaluated("no ArchUnit JAR")
     }
 
+    /**
+     * An onion rule is a layer rule, so it is evaluated for the same releases. Up to ArchUnit 1.2.2, `because(...)` loses
+     * `withOptionalLayers(true)`, which changes no warning, but the Rule Overview tells that an empty layer fails the rule.
+     */
+    fun testOnionRulesAreEvaluatedFromArchUnit101On() {
+        myFixture.addArchUnitArchitecturesDeclaration()
+        listOf("OnionRules.java", "InfraGateway.java").forEach(::addFixture)
+        val client = addFixture("GatewayClient.java")
+        val classRuleWarning = "named_Service on GatewayClient"
+        val emptyLayer = ArchUnitLensBundle.message("blindSpot.emptyLayer")
+
+        listOf("0.23.1", "1.0.0").forEach { version ->
+            withArchUnit(version) {
+                val older = olderThanTheModel(version)
+                assertEquals(version, mapOf("onion" to older, "named_Service" to SupportStatus.Supported), statuses())
+                assertEquals(version, listOf(classRuleWarning), warnings(client))
+                assertEquals(version, RuleApplicability.NotEvaluated(older), applicability(client).getValue("onion"))
+            }
+        }
+        fun assertIsEvaluated(message: String, emptyLayerFails: Boolean) {
+            assertEquals(message, mapOf("onion" to SupportStatus.Supported, "named_Service" to SupportStatus.Supported), statuses())
+            assertEquals(message, listOf(classRuleWarning) + listOf("gateways", "isGateway", "run", "type").map { "onion on $it" }, warnings(client))
+            val overview = overviewOf("onion", "OnionRules.java")
+            assertEquals("$message\n$overview", emptyLayerFails, emptyLayer in overview)
+        }
+        listOf("1.0.1", "1.2.2").forEach { version -> withArchUnit(version) { assertIsEvaluated(version, emptyLayerFails = true) } }
+        listOf("1.3.0", "1.5.1").forEach { version -> withArchUnit(version) { assertIsEvaluated(version, emptyLayerFails = false) } }
+        assertIsEvaluated("no ArchUnit JAR", emptyLayerFails = false)
+    }
+
     /** The editor banner counts a rule that the ArchUnit does not let ArchUnit Lens evaluate as not evaluated, and the search finds nothing for it. */
     fun testEditorStatusAndViolationSearchFollowTheArchUnitRelease() {
         val client = addClientFixture()

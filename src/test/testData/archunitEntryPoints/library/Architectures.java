@@ -46,6 +46,14 @@ public final class Architectures {
 
     public static final class OnionArchitecture implements ArchRule {
         public OnionArchitecture domainModels(String... packageIdentifiers) { return null; }
+        public OnionArchitecture domainServices(String... packageIdentifiers) { return null; }
+        public OnionArchitecture applicationServices(String... packageIdentifiers) { return null; }
         public OnionArchitecture adapter(String name, String... packageIdentifiers) { return null; }
+        public OnionArchitecture withOptionalLayers(boolean optionalLayers) { return null; }
+        public OnionArchitecture ignoreDependency(Class<?> origin, Class<?> target) { return null; }
+        public OnionArchitecture ignoreDependency(String origin, String target) { return null; }
+        public OnionArchitecture as(String newDescription) { return null; }
+        public OnionArchitecture because(String reason) { return null; }
+        public ArchRule allowEmptyShould(boolean allowEmptyShould) { return null; }
     }
 }

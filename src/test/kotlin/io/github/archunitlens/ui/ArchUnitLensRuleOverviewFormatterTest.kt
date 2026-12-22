@@ -718,6 +718,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+                import static com.tngtech.archunit.library.Architectures.onionArchitecture;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
                 @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class LayerRules {
@@ -733,6 +734,10 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                     @ArchTest
                     static final ArchRule blocked = layeredArchitecture().consideringAllDependencies()
                             .layer("Web").definedBy("..web..").ensureAllClassesAreContainedInArchitecture();
+
+                    @ArchTest
+                    static final ArchRule onion = onionArchitecture().adapter("rest", "..api..").domainModels("..model..", "..shared..")
+                            .withOptionalLayers(true);
 
                     @ArchTest
                     static final ArchRule names = classes().should().haveSimpleNameEndingWith("Service");
@@ -769,6 +774,18 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertTrue(layers.toString(), ArchUnitLensBundle.message("overview.status", ArchUnitLensBundle.message("overview.status.supported")) in layers)
         assertTrue(layers.toString(), layers.none { line -> selectorAndCondition.any { line.startsWith(it) } })
 
+        // The parts as the rule defines them, and the constraints that ArchUnit derives and a warning names.
+        assertEquals(
+            listOf(
+                "domainModels(..model.., ..shared..)",
+                "adapter(rest, ..api..)",
+                "whereLayer(domain model).mayOnlyBeAccessedByLayers(domain service, application service, adapter)",
+                "whereLayer(rest adapter).mayNotBeAccessedByAnyLayer",
+                "withOptionalLayers(true)",
+            ),
+            details("onion").dropWhile { it != ArchUnitLensBundle.message("overview.layerRule") }.drop(1).take(5),
+        )
+
         val blocked = details("blocked")
         assertFalse(blocked.toString(), ArchUnitLensBundle.message("overview.layerRule") in blocked)
         assertTrue(blocked.toString(), blocked.any { "ensureAllClassesAreContainedInArchitecture()" in it })
@@ -780,7 +797,8 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
 
         assertEquals(listOf("layers"), search("whereLayer(Data)"))
         assertEquals(listOf("layers"), search("..rest.."))
-        assertEquals(listOf("blocked", "layers"), search(ArchUnitLensBundle.message("overview.subject.layers")).sorted())
+        assertEquals(listOf("onion"), search("domainModels(..model.."))
+        assertEquals(listOf("blocked", "layers", "onion"), search(ArchUnitLensBundle.message("overview.subject.layers")).sorted())
         assertEmpty(search("layerRule("))
         assertEmpty(search("unknown"))
     }

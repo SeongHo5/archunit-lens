@@ -196,12 +196,14 @@ internal object KnownBlindSpots {
      * the generated members that its subject, selector, and condition do not rule out, so a `fields()` rule lists no
      * method and a rule that a private member satisfies lists no private one. A layer rule has those of the dependencies
      * that its constraints judge, the generated class when it may not access `java.lang.Object`, and what no single file
-     * shows: an empty layer, and a class that accesses a layer and that one of the test classes, whose scopes are [scopes],
-     * does not import.
+     * shows: an empty layer, unless every ArchUnit of [archUnits], those that run the rule, lets the layers be empty
+     * ([LayerRule.isOptionalWith]); and a class that accesses a layer and that one of the test classes, whose scopes are
+     * [scopes], does not import.
      */
     fun of(
         rule: LiveArchRule,
         scopes: Collection<AnalyzeScope> = listOf(rule.analyzeScope),
+        archUnits: Collection<ArchUnitVersion?> = listOf(null),
     ): List<KnownBlindSpot> = when (rule) {
         is ClassConventionRule -> {
             val leaves = rule.condition.leaves()
@@ -209,7 +211,7 @@ internal object KnownBlindSpots {
             TABLE.filter { spot -> if (spot.leaf == BlindSpotLeaf.CLASS_DECLARATION) generatedClass else leaves.any { spot.matches(it) } }
         }
         is MemberConventionRule -> TABLE.filter { spot -> spot.members.any { it.mayViolate(rule) } }
-        is LayerConventionRule -> TABLE.filter { it.concerns(rule.layerRule, scopes) }
+        is LayerConventionRule -> TABLE.filter { it.concerns(rule.layerRule, scopes, archUnits) }
     }.distinctBy { it.descriptionKey }
 
     /**
@@ -219,7 +221,8 @@ internal object KnownBlindSpots {
      */
     fun of(discovery: DiscoveredArchRule): List<KnownBlindSpot> {
         val rule = discovery.liveRule ?: return emptyList()
-        return of(rule, discovery.executionPaths.filter { it.evaluates(rule) }.map(ExecutionPath::scope).ifEmpty { listOf(rule.analyzeScope) })
+        val paths = discovery.executionPaths.filter { it.evaluates(rule) }.ifEmpty { return of(rule) }
+        return of(rule, paths.map(ExecutionPath::scope), paths.map { it.baseline.archUnit })
     }
 
     private fun generatedMember(
@@ -257,11 +260,12 @@ internal object KnownBlindSpots {
     private fun KnownBlindSpot.concerns(
         rule: LayerRule,
         scopes: Collection<AnalyzeScope>,
+        archUnits: Collection<ArchUnitVersion?>,
     ): Boolean = when (leaf) {
         BlindSpotLeaf.DEPEND_ON_CLASSES_THAT -> rule.constraints.isNotEmpty()
         BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> packages.any { LayerRuleEvaluator.mayForbidTargetsIn(rule, it) }
         BlindSpotLeaf.CLASS_DECLARATION -> LayerRuleEvaluator.mayForbidTargetsIn(rule, "java.lang")
-        BlindSpotLeaf.LAYER -> !rule.optionalLayers && rule.layers.any { !it.optional }
+        BlindSpotLeaf.LAYER -> rule.layers.any { !it.optional } && !archUnits.all(rule::isOptionalWith)
         BlindSpotLeaf.LAYER_ACCESS -> rule.constraints.any { it.restrictedEnd == DependencyEnd.ORIGIN } && !scopes.all { it.importsEveryClass() }
         else -> false
     }

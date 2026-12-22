@@ -72,7 +72,9 @@ class DslSupportAppendixTest {
             rows.single { it.startsWith("| `theClass`") },
         )
         assertEquals("| `priority` | `Priority` | n/a | n/a | as the entry point after it | no |", rows.single { it.startsWith("| `priority`") })
-        assertEquals("| `layeredArchitecture` | none | layers | n/a | yes | no |", rows.single { it.startsWith("| `layeredArchitecture`") })
+        listOf("layeredArchitecture", "onionArchitecture").forEach { name ->
+            assertEquals("| `$name` | none | layers | n/a | yes | no |", rows.single { it.startsWith("| `$name`") })
+        }
     }
 
     @Test
@@ -285,8 +287,7 @@ class DslSupportAppendixTest {
                     val onCreator = if (row.onCreator) "yes" else "no"
                     when (row) {
                         is PrefixEntryPoint -> "| `${row.name}` | ${entryPointArgument(row.argument)} | n/a | n/a | as the entry point after it | $onCreator |"
-                        is ArchitectureEntryPoint -> "| `${row.name}` | ${entryPointArgument(row.argument)} | layers | n/a | " +
-                            "${if (row.chainType == null) "no (metadata only)" else "yes"} | $onCreator |"
+                        is ArchitectureEntryPoint -> "| `${row.name}` | ${entryPointArgument(row.argument)} | layers | n/a | yes | $onCreator |"
                         is SubjectEntryPoint -> "| `${row.name}` | ${entryPointArgument(row.argument)} | ${subject(row.subject)} | " +
                             "${polarities(setOf(row.polarity))} | ${evaluated(row.path)} | $onCreator |"
                     }

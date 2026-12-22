@@ -116,9 +116,9 @@ data class MemberConventionRule(
 ) : LiveArchRule
 
 /**
- * A rule about the dependencies between the layers of an architecture, as `layeredArchitecture()` writes it. [layerRule]
- * says which dependencies violate it. The packages of the two classes of a dependency decide that, and for a rule with
- * ignored dependencies also their names.
+ * A rule about the dependencies between the layers of an architecture, as `layeredArchitecture()` or `onionArchitecture()`
+ * writes it. [layerRule] says which dependencies violate it. The packages of the two classes of a dependency decide that,
+ * and for a rule with ignored dependencies also their names.
  */
 data class LayerConventionRule(
     override val id: RuleId,

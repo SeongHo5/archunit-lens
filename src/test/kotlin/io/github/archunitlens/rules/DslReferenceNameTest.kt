@@ -11,8 +11,8 @@ import io.github.archunitlens.testing.ArchUnitReferenceDsl
  * read as compiled PSI from the JAR that the `test` task attaches, with inherited methods, as a user's chain sees them.
  *
  * The entry point table is checked row by row against the class that owns each row, `ArchRuleDefinition` with its
- * `Creator` or `Architectures`; `LayerRuleSpecReferenceTest` checks the chain after `layeredArchitecture()`. Member positions are
- * checked against the union of the member subject types, and each member row against the type
+ * `Creator` or `Architectures`; `LayerRuleSpecReferenceTest` checks the chain after an entry point of `Architectures`.
+ * Member positions are checked against the union of the member subject types, and each member row against the type
  * that `that()` or `should()` returns for every subject of its subject column, so a name that only some subjects declare
  * passes only for those subjects. ArchUnit methods that the parser does not support are not listed here: the DSL
  * comparison of the ArchUnit reference version reports upstream additions.
@@ -98,16 +98,16 @@ class DslReferenceNameTest : BasePlatformTestCase() {
                 "theClass" -> SubjectEntryPoint("theClass", SubjectKind.SingleClass, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY)
                 "fields" -> SubjectEntryPoint("fields", SubjectKind.Fields, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY, onCreator = false)
                 "onionArchitecture" -> null
-                "layeredArchitecture" -> ArchitectureEntryPoint("layeredArchitecture", ruleType = "com.example.Layers", chainType = null)
+                "layeredArchitecture" -> ArchitectureEntryPoint("layeredArchitecture", ruleType = "com.example.Layers", LayerChainType.LAYER_DEFINITION)
                 else -> row
             }
         } + SubjectEntryPoint("noCodeUnit", SubjectKind.CodeUnits, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY) +
-            ArchitectureEntryPoint("classes", ruleType = "com.example.Layers", chainType = null)
+            ArchitectureEntryPoint("classes", ruleType = "com.example.Layers", LayerChainType.LAYERED_ARCHITECTURE)
         assertEquals(
             listOf(
                 "classes: Architectures does not declare it",
                 "fields: on Creator is false, but Creator declares it",
-                "layeredArchitecture: chain type null, but it returns com.tngtech.archunit.library.Architectures.LayeredArchitecture.DependencySettings",
+                "layeredArchitecture: chain type LAYER_DEFINITION, but it returns com.tngtech.archunit.library.Architectures.LayeredArchitecture.DependencySettings",
                 "layeredArchitecture: rule type com.example.Layers, but its rules are com.tngtech.archunit.library.Architectures.LayeredArchitecture",
                 "noCodeUnit: ArchRuleDefinition does not declare it",
                 "noCodeUnits: no row",
@@ -164,8 +164,8 @@ class DslReferenceNameTest : BasePlatformTestCase() {
                 is ArchitectureEntryPoint -> {
                     val ruleType = reference.ruleType(owner.qualifiedName, row.name)
                     if (row.ruleType != ruleType) differences += "${row.name}: rule type ${row.ruleType}, but its rules are $ruleType"
-                    val chainType = signature.qualifiedReturnType.takeUnless { it == ruleType }
-                    if (row.chainType?.qualifiedName != chainType) differences += "${row.name}: chain type ${row.chainType}, but it returns $chainType"
+                    val chainType = signature.qualifiedReturnType
+                    if (row.chainType.qualifiedName != chainType) differences += "${row.name}: chain type ${row.chainType}, but it returns $chainType"
                 }
             }
             if (ARGUMENT_PARAMETER_TYPES.getValue(row.argument) != signature.parameterTypes) {

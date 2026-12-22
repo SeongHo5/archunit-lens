@@ -218,7 +218,9 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         assertEquals("The oracle needs an empty layer that ArchUnit reports and one that it accepts", setOf(true, false), reported)
     }
 
-    private fun layerScenarios(): List<OracleScenario> = oracleVerdicts().scenarios.filter { it.id.startsWith("layerRule/") }.also { assertFalse(it.isEmpty()) }
+    private fun layerScenarios(): List<OracleScenario> = LAYER_RULE_FAMILIES.flatMap { family ->
+        oracleVerdicts().scenarios.filter { it.id.startsWith(family) }.also { assertFalse(family, it.isEmpty()) }
+    }
 
     /** The rules of [scenario], each of which must be a live layer rule. */
     private fun layerRulesOf(scenario: OracleScenario): Map<String, LayerConventionRule> = withScenarioSources(scenario) {
@@ -227,9 +229,13 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         rules.mapValues { (name, rule) -> checkNotNull(rule) { "${scenario.id} $name is not a live layer rule" } }
     }
 
-    /** The DSL methods that the rule description of [rule] has words for; ArchUnit leaves the ignored dependencies out. */
+    /**
+     * The DSL methods that the rule description of [rule] has words for; ArchUnit leaves the ignored dependencies out, and the
+     * constraints that it derives from the parts of an onion rule.
+     */
     private fun describedMethods(rule: LayerRule): Set<String> = buildSet {
-        rule.copy(optionalLayers = rule.describedAsOptional).dslLines().filterNot { it.startsWith("ignoreDependency") }.forEach { line ->
+        val described = rule.copy(optionalLayers = rule.describedAsOptional, constraints = rule.constraints.takeIf { rule.onionParts == null }.orEmpty())
+        described.dslLines().filterNot { it.startsWith("ignoreDependency") }.forEach { line ->
             LAYER_CHAIN_METHODS.map { it.name }.filterTo(this) { name -> line.split('.', '(').any { it == name } }
         }
     }
@@ -272,7 +278,8 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
         val described = mutableSetOf<String>()
         val failures = mutableListOf<String>()
-        knownDifferences().filter { it.difference.scenario.startsWith("layerRule/") && !it.reason.startsWith("#165: ") }.groupBy { it.difference.scenario }.forEach { (id, entries) ->
+        val misses = knownDifferences().filter { entry -> LAYER_RULE_FAMILIES.any { entry.difference.scenario.startsWith(it) } && !entry.reason.startsWith("#165: ") }
+        misses.groupBy { it.difference.scenario }.forEach { (id, entries) ->
             val rules = layerRulesOf(scenarios.getValue(id))
             entries.forEach { entry ->
                 val expected = checkNotNull(LAYER_BLIND_SPOTS_BY_REASON.firstOrNull { (text, _) -> text in entry.reason }) {
@@ -564,8 +571,19 @@ private val NEWEST_JAVAC = JavacMatrix.VERSIONS.max()
 /** The start of the line that a warning has when only the class that javac writes for an enum `switch` violates the rule. */
 private const val SWITCH_MAP_CLASS_LINE = "The class that javac generates for this switch, "
 
+/** The scenarios of `layeredArchitecture()` and of `onionArchitecture()` rules. */
+private val LAYER_RULE_FAMILIES = listOf("layerRule/", "onionRule/")
+
 /** The scenarios in which every layer rule must have a violating and a passing class. */
-private val LAYER_RULE_CONTROLS = setOf("layerRule/scopes", "layerRule/settings")
+private val LAYER_RULE_CONTROLS = setOf(
+    "layerRule/scopes",
+    "layerRule/settings",
+    "onionRule/parts",
+    "onionRule/overlappingParts",
+    "onionRule/settings",
+    "onionRule/restrictedScope",
+    "onionRule/targets",
+)
 
 /** The text that the reason of a known difference of a layer rule has for each blind spot; the first match counts. */
 private val LAYER_BLIND_SPOTS_BY_REASON = listOf(

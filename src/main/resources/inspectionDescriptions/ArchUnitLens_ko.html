@@ -57,8 +57,14 @@ exact field·method·constructor access rule은 ArchUnit 1.0.1 이상이거나 �
 layer rule은 package identifier로 layer를 정의한 <code>layeredArchitecture()</code> rule입니다. rule이 고려하는 범위에서 dependency rule과 같은 dependency를 읽고,
 <code>whereLayer("Web").mayNotBeAccessedByAnyLayer()</code> 같은 제약을 어기는 dependency마다 rule별로 한 번 경고합니다. 상대 class의 layer에 누가 access할 수 있는지를
 정한 제약이라도 warning은 dependency를 가진 class의 파일에 표시하며, 이때 상대 class는 test class가 import하는 class여야 합니다. Groovy나 Scala class처럼 import 여부를 알 수 없으면 경고하지 않습니다. 소스에 적지 않아도 class가 갖는 JDK 타입,
-javac가 추가하는 JDK 호출, class가 하나도 없는 layer, 그리고 test가 import하지 않지만 import된 class가 참조하는 class는 보고하지 않습니다. predicate로 정의한 layer, <code>ensureAllClassesAreContainedInArchitecture()</code>,
-<code>onionArchitecture()</code>는 평가하지 않습니다.
+javac가 추가하는 JDK 호출, class가 하나도 없는 layer, 그리고 test가 import하지 않지만 import된 class가 참조하는 class는 보고하지 않습니다. predicate로 정의한 layer와
+<code>ensureAllClassesAreContainedInArchitecture()</code>는 평가하지 않습니다.
+</p>
+<p>
+onion rule은 package identifier로 각 부분을 정의한 <code>onionArchitecture()</code> rule입니다. ArchUnit이 이 선언으로 만드는 layer rule 그대로 평가합니다.
+<code>domainModels(...)</code>, <code>domainServices(...)</code>, <code>applicationServices(...)</code>에는 각각 그 바깥쪽 부분만 access할 수 있고,
+<code>adapter(...)</code>에는 다른 adapter가 access할 수 없으며, 어느 부분에도 속하지 않는 class는 어떤 부분에도 access할 수 없습니다.
+warning은 <code>domain model</code>, <code>rest adapter</code>처럼 ArchUnit이 쓰는 이름으로 layer와 제약을 알려 줍니다.
 </p>
 <p>
 dependency rule은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽는 위치에서 경고합니다. supertype, field·return·parameter·<code>throws</code>
@@ -182,7 +188,7 @@ reason은 rule 이름과 함께 표시하며, rule마다 이동 action을 제공
 </p>
 <p>
 지원하는 subject entry point는 실제 <code>ArchRuleDefinition</code>의 유일하고 유효한 static 메서드 선언으로 resolve되어야 합니다. <code>priority(Priority.HIGH).classes()</code>처럼 진입점 앞에 <code>priority(...)</code>를 붙인 rule은 붙이지 않은 rule과 같은 판정을 받습니다. 같은 이름의 project helper(<code>priority(...)</code> helper 포함), 소유권이 미해결이거나 모호한 root, field에 담아 둔 <code>Creator</code>는 metadata-only로 유지합니다.
-<code>layeredArchitecture()</code> rule의 진입점은 같은 방식으로 <code>com.tngtech.archunit.library.Architectures</code>로 resolve되어야 합니다.
+<code>layeredArchitecture()</code>와 <code>onionArchitecture()</code> rule의 진입점은 같은 방식으로 <code>com.tngtech.archunit.library.Architectures</code>로 resolve되어야 합니다.
 컴파일 시 인라인되는 primitive/String 상수 읽기는 제외하며 enum 상수를 포함한 비상수 읽기와 명시적인 쓰기는 계속 검출합니다. 선언 initializer의 암시적 쓰기는 PSI에서 별도로 생성하지 않습니다.
 javac가 삽입하는 호출 중 생성자나 생성자가 없는 class의 암시적 <code>super()</code>, anonymous class의 상위 class 생성자 호출, try-with-resources resource의 <code>close()</code>는 평가하고, enum <code>switch</code>, enhanced <code>for</code>, boxing, <code>assert</code> 등의 그 밖의 컴파일러 생성 access는 평가하지 않습니다.
 지원하지 않거나 custom/helper 기반이거나 의미가 불확실한 rule은 가능한 경우 Rule Overview metadata로

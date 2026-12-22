@@ -2,6 +2,7 @@ import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static com.tngtech.archunit.library.Architectures.onionArchitecture;
 
 // Each construct once with a dependency on a class of the other layer, and once without one, checked from both ends (#168).
 @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
@@ -18,4 +19,10 @@ import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
             .layer("App").definedBy("..app..")
             .layer("Infra").definedBy("..infra..")
             .whereLayer("Infra").mayNotBeAccessedByAnyLayer();
+
+    @ArchTest
+    static final ArchRule app_must_not_access_an_adapter = onionArchitecture()
+            .applicationServices("..app..")
+            .adapter("infra", "..infra..")
+            .withOptionalLayers(true);
 }

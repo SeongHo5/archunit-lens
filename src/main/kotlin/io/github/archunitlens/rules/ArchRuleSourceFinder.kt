@@ -148,8 +148,9 @@ object ArchRuleSourceFinder {
 
     /**
      * Whether [ruleType] is a rule type of `Architectures` and the initializer begins with its entry point, by name, and has
-     * that type. A chain that ends with `because(...)` or `allowEmptyShould(...)` has the type `ArchRule`, so a field of
-     * [ruleType] with such an initializer does not compile.
+     * that type. A chain that ends with `allowEmptyShould(...)` has the type `ArchRule`, and so has one that ends with
+     * `because(...)`, except for an onion rule since ArchUnit 1.3.0; a field of [ruleType] with such an initializer does not
+     * compile.
      */
     private fun PsiField.isInitializedWithEntryPointOf(ruleType: PsiClass): Boolean {
         val entryPoint = ARCHITECTURE_ENTRY_POINTS_BY_RULE_TYPE[ruleType.qualifiedName] ?: return false

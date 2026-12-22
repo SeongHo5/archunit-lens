@@ -19,7 +19,7 @@ class LayerRuleSpecReferenceTest : BasePlatformTestCase() {
 
     fun testReportsARowThatDiffersFromTheReferenceAndAMethodThatNoRowReads() {
         val architecture = LayerChainType.LAYERED_ARCHITECTURE
-        val rows = LAYER_CHAIN_METHODS.filterNot { it.name in setOf("optionalLayer", "whereLayer", "withOptionalLayers") } +
+        val rows = LAYER_CHAIN_METHODS.filterNot { it.on == architecture && it.name in setOf("optionalLayer", "whereLayer", "withOptionalLayers") } +
             LayerChainMethod(architecture, "whereLayer", LayerArguments.DefinedLayer, architecture) {} +
             LayerChainMethod(architecture, "withOptionalLayers", LayerArguments.None, architecture) {} +
             LayerChainMethod(architecture, "definedBy", LayerArguments.PackageIdentifiers, architecture) {}
@@ -66,6 +66,8 @@ class LayerRuleSpecReferenceTest : BasePlatformTestCase() {
         LayerArguments.DefinedLayers -> listOf(listOf("$STRING..."))
         // The scope method takes its first package identifier apart, so that a call without one does not compile.
         LayerArguments.PackageIdentifiers -> listOf(if (row.on == LayerChainType.DEPENDENCY_SETTINGS) listOf(STRING, "$STRING...") else listOf("$STRING..."))
+        LayerArguments.PartIdentifiers -> listOf(listOf("$STRING..."))
+        LayerArguments.NamedPart -> listOf(listOf(STRING, "$STRING..."))
         LayerArguments.Flag -> listOf(listOf("boolean"))
         LayerArguments.OriginAndTarget -> listOf(listOf("java.lang.Class", "java.lang.Class"), listOf(STRING, STRING))
     }
@@ -90,6 +92,21 @@ class LayerRuleSpecReferenceTest : BasePlatformTestCase() {
             "LAYERED_ARCHITECTURE.evaluate[com.tngtech.archunit.core.domain.JavaClasses]",
             "LAYERED_ARCHITECTURE.getDescription[]",
             "LAYERED_ARCHITECTURE.toString[]",
+            "ONION_ARCHITECTURE.domainModels[$PREDICATE]",
+            "ONION_ARCHITECTURE.domainServices[$PREDICATE]",
+            "ONION_ARCHITECTURE.applicationServices[$PREDICATE]",
+            "ONION_ARCHITECTURE.adapter[$STRING, $PREDICATE]",
+            "ONION_ARCHITECTURE.ignoreDependency[$PREDICATE, $PREDICATE]",
+            "ONION_ARCHITECTURE.ensureAllClassesAreContainedInArchitecture[]",
+            "ONION_ARCHITECTURE.ensureAllClassesAreContainedInArchitectureIgnoring[$STRING...]",
+            "ONION_ARCHITECTURE.ensureAllClassesAreContainedInArchitectureIgnoring[$PREDICATE]",
+            "ONION_ARCHITECTURE.as[$STRING]",
+            "ONION_ARCHITECTURE.because[$STRING]",
+            "ONION_ARCHITECTURE.allowEmptyShould[boolean]",
+            "ONION_ARCHITECTURE.check[com.tngtech.archunit.core.domain.JavaClasses]",
+            "ONION_ARCHITECTURE.evaluate[com.tngtech.archunit.core.domain.JavaClasses]",
+            "ONION_ARCHITECTURE.getDescription[]",
+            "ONION_ARCHITECTURE.toString[]",
         )
     }
 }

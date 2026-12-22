@@ -334,6 +334,8 @@ public final class ArchUnitOracle {
             JavaClasses imported = packages.contains("") ? compiled : importPackages(id, packages, targetClasses);
             for (Map.Entry<String, ArchRule> rule : archRules(id, loader, ruleClasses).entrySet()) {
                 Map<String, Set<String>> messagesByClass = new TreeMap<>();
+                // The verdicts need allowEmptyShould(true), which changes an onionArchitecture() rule itself.
+                AsDeclared declared = AsDeclared.of(rule.getValue(), imported);
                 Optional<String> error = missingClassError(rule.getValue(), imported);
                 error.ifPresent(message ->
                         wording.add(String.join("\t", RULE_ERROR_MARKER, id, rule.getKey(), escapedQuoted(message))));
@@ -341,14 +343,14 @@ public final class ArchUnitOracle {
                         ? Set.of()
                         : violatingClasses(id, rule.getKey(), rule.getValue(), imported, classNames, messagesByClass);
                 wording.add(String.join("\t", RULE_DESCRIPTION_MARKER, id, rule.getKey(),
-                        escapedQuoted(rule.getValue().getDescription().replace(System.lineSeparator(), "\n"))));
+                        escapedQuoted(declared.description())));
                 messagesByClass.forEach((className, messages) -> messages.forEach(message ->
                         wording.add(String.join("\t", VIOLATION_MESSAGE_MARKER, id, rule.getKey(), className,
                                 escapedQuoted(message)))));
-                if (error.isEmpty() && selectsNoClass(rule.getValue(), imported)) {
+                if (error.isEmpty() && declared.selectsNoClass()) {
                     emptyShouldRules.add(rule.getKey());
                 } else if (error.isEmpty()) {
-                    emptyLayers(rule.getValue(), imported).forEach(layer ->
+                    declared.emptyLayers().forEach(layer ->
                             wording.add(String.join("\t", EMPTY_LAYER_MARKER, id, rule.getKey(), escapedQuoted(layer))));
                 }
                 Map<String, Boolean> byClass = new TreeMap<>();
@@ -408,31 +410,29 @@ public final class ArchUnitOracle {
     }
 
     /**
-     * Tells whether ArchUnit fails {@code rule} as a whole because nothing reaches its should clause. The
-     * verdicts were already computed with the empty should allowed, so this failure is the only one left.
+     * What ArchUnit tells about a rule as its field declares it, while the verdicts are computed with the empty should
+     * allowed: its description, whether ArchUnit fails it as a whole because nothing reaches its should clause, and the
+     * layers that ArchUnit reports as empty, which the empty should makes optional.
      */
-    private static boolean selectsNoClass(ArchRule rule, JavaClasses imported) {
-        try {
-            rule.evaluate(imported);
-            return false;
-        } catch (AssertionError emptyShould) {
-            return true;
-        }
-    }
-
-    /**
-     * The layers that ArchUnit reports as empty when {@code rule} is evaluated as the field declares it. The verdicts were
-     * computed with the empty should allowed, which makes every layer optional.
-     */
-    private static Set<String> emptyLayers(ArchRule rule, JavaClasses imported) {
-        Set<String> layers = new TreeSet<>();
-        for (String detail : rule.evaluate(imported).getFailureReport().getDetails()) {
-            Matcher matcher = EMPTY_LAYER.matcher(detail);
-            if (matcher.matches()) {
-                layers.add(matcher.group(1));
+    private record AsDeclared(String description, boolean selectsNoClass, Set<String> emptyLayers) {
+        static AsDeclared of(ArchRule rule, JavaClasses imported) {
+            String description = rule.getDescription().replace(System.lineSeparator(), "\n");
+            Set<String> layers = new TreeSet<>();
+            try {
+                for (String detail : rule.evaluate(imported).getFailureReport().getDetails()) {
+                    Matcher matcher = EMPTY_LAYER.matcher(detail);
+                    if (matcher.matches()) {
+                        layers.add(matcher.group(1));
+                    }
+                }
+            } catch (AssertionError emptyShould) {
+                return new AsDeclared(description, true, Set.of());
+            } catch (IllegalArgumentException missingClass) {
+                // missingClassError reads the exception from the rule that the verdicts are computed with.
+                return new AsDeclared(description, false, Set.of());
             }
+            return new AsDeclared(description, false, layers);
         }
-        return layers;
     }
 
     /** Maps the object an ArchUnit violation is reported for to the class it originates from. */
