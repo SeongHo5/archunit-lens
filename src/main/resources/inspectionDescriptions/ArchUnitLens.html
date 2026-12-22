@@ -91,7 +91,7 @@ Layer rules are <code>layeredArchitecture()</code> rules whose layers are define
 dependencies as a dependency rule, as far as the rule considers them, and warn on each one that violates a constraint such as
 <code>whereLayer("Web").mayNotBeAccessedByAnyLayer()</code>, once per rule. The warning is in the file of the class that has the
 dependency, also when the constraint is on who may access the layer of the other class, which must then be a class that the test
-class imports; when that is not known, as for a class of another JVM language, there is no warning. The JDK types that a class
+class imports; when that is not known, as for a Groovy or Scala class, there is no warning. The JDK types that a class
 has without naming them, the JDK calls that javac adds, a layer without any class, and a class that the test does not import but
 that an imported class refers to are not reported. A layer defined by a predicate, <code>ensureAllClassesAreContainedInArchitecture()</code>, and
 <code>onionArchitecture()</code> are not evaluated.

@@ -1,8 +1,14 @@
 package io.github.archunitlens.inspections
 
+import com.intellij.openapi.components.service
 import com.intellij.openapi.roots.DependencyScope
+import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.ArchUnitLensBundle
+import io.github.archunitlens.rules.AnalyzeScope
+import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ArchRuleScanMetrics
 import io.github.archunitlens.testing.FixtureModule
 import io.github.archunitlens.testing.MultiModuleProjectDescriptor
 import io.github.archunitlens.testing.addArchUnitStubs
@@ -11,6 +17,8 @@ import io.github.archunitlens.testing.cleanMultiModuleFiles
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withExternalSystem
 import io.github.archunitlens.testing.withModuleDependency
+import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
+import io.github.archunitlens.ui.RuleOverviewItem
 import java.nio.file.Path
 
 /**
@@ -88,15 +96,39 @@ class LayerRuleModuleBoundaryInspectionTest : BasePlatformTestCase() {
         assertEquals(emptySet<Pair<String, String>>(), withheld(myFixture.file))
     }
 
+    /**
+     * Two test classes that import all packages with different import options: the scope of the rule keeps neither option, and
+     * the Rule Overview still lists the class that a test does not import. A test class without an option leaves none out.
+     */
+    fun testTheOverviewListsTheClassesThatImportOptionsLeaveOut() {
+        val option = "importOptions = com.tngtech.archunit.core.importer.ImportOption"
+        addRule("abstract class SplitRules", "split_rule")
+        addRule("abstract class PlainRules", "plain_rule")
+        addSubclass("NoJarsTest", "SplitRules", "", ", $option.DoNotIncludeJars.class")
+        addSubclass("NoTestsTest", "SplitRules", "", ", $option.DoNotIncludeTests.class")
+        addSubclass("PlainTest", "PlainRules", "")
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val discoveries = project.service<ArchRuleProjectService>().discoveries().associateBy { it.id.name }
+        val unimported = ArchUnitLensBundle.message("blindSpot.unimportedOrigin")
+        fun isListed(rule: String): Boolean = unimported in
+            ArchUnitLensRuleOverviewFormatter.render(listOf(RuleOverviewItem(discoveries.getValue(rule), "Rules.java")), ArchRuleScanMetrics())
+
+        assertEquals(AnalyzeScope.Packages(listOf("")), discoveries.getValue("split_rule").liveRule?.analyzeScope)
+        assertEquals(AnalyzeScope.Packages(listOf("")), discoveries.getValue("plain_rule").liveRule?.analyzeScope)
+        assertTrue(isListed("split_rule"))
+        assertFalse(isListed("plain_rule"))
+    }
+
     private fun addSubclass(
         name: String,
         superclass: String,
         packageName: String,
+        importOptions: String = "",
     ) {
         project.addModuleFile(
             FixtureModule.A,
             "com/example/arch/$name.java",
-            "package com.example.arch; @com.tngtech.archunit.junit.AnalyzeClasses(packages = \"$packageName\") public class $name extends $superclass {}",
+            "package com.example.arch; @com.tngtech.archunit.junit.AnalyzeClasses(packages = \"$packageName\"$importOptions) public class $name extends $superclass {}",
             test = true,
         )
     }

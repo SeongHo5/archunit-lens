@@ -153,19 +153,29 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
 
     /**
      * Issue #168: ArchUnit finds who accesses a layer also among the classes that it does not import but resolves, so only a
-     * rule with a constraint on that, whose test does not import every package, has the blind spot.
+     * rule with a constraint on that, which a test runs without importing every class, has the blind spot. Packages and import
+     * options both leave classes out.
      */
-    fun testLayerRuleOfATestWithSomePackagesHasTheBlindSpotOfTheOtherOnes() {
-        fun isListed(end: DependencyEnd, scope: AnalyzeScope): Boolean {
+    fun testLayerRuleOfATestThatLeavesClassesOutHasTheirBlindSpot() {
+        fun isListed(end: DependencyEnd, vararg scopes: AnalyzeScope): Boolean {
             val rule = LayerRule(LayerDependencyScope.InLayers, listOf(LayerDefinition("Web", listOf("..web.."))), listOf(LayerConstraint("Web", end)))
-            return "blindSpot.unimportedOrigin" in keysOf(rule, scope)
+            return "blindSpot.unimportedOrigin" in keysOf(rule, AnalyzeScope.union(scopes.asList()), scopes.asList())
         }
         val somePackages = AnalyzeScope.Packages(listOf("com.example"))
+        val noJars = AnalyzeScope.Packages(listOf(""), setOf(BuiltInImportOption.DO_NOT_INCLUDE_JARS))
+        val noTests = AnalyzeScope.Packages(listOf(""), setOf(BuiltInImportOption.DO_NOT_INCLUDE_TESTS))
 
         assertTrue(isListed(DependencyEnd.ORIGIN, somePackages))
         assertFalse(isListed(DependencyEnd.TARGET, somePackages))
         assertFalse(isListed(DependencyEnd.ORIGIN, AnalyzeScope.All))
         assertFalse(isListed(DependencyEnd.ORIGIN, AnalyzeScope.Packages(listOf("com.example", ""))))
+
+        assertTrue(isListed(DependencyEnd.ORIGIN, noJars))
+        assertFalse(isListed(DependencyEnd.TARGET, noJars))
+        assertEquals("the union keeps no option", AnalyzeScope.Packages(listOf("")), AnalyzeScope.union(listOf(noJars, noTests)))
+        assertTrue(isListed(DependencyEnd.ORIGIN, noJars, noTests))
+        assertTrue(isListed(DependencyEnd.ORIGIN, noJars, AnalyzeScope.Packages(listOf(""))))
+        assertFalse(isListed(DependencyEnd.TARGET, noJars, noTests))
     }
 
     /** Each blind spot is listed once, however many leaves of the condition name it. */
@@ -361,8 +371,10 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
     private fun keysOf(
         layerRule: LayerRule,
         scope: AnalyzeScope = AnalyzeScope.All,
+        testScopes: List<AnalyzeScope> = listOf(scope),
     ): List<String> = KnownBlindSpots.of(
         LayerConventionRule(RuleId("com.example.Rules", RuleMemberKind.FIELD, "rule"), layerRule, unresolvedSourcePointer(), scope),
+        testScopes,
     ).map { it.descriptionKey }
 
     private fun keysOf(

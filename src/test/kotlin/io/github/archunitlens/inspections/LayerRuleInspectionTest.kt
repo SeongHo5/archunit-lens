@@ -3,12 +3,14 @@ package io.github.archunitlens.inspections
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElementFinder
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiPackage
+import com.intellij.psi.impl.compiled.ClsFileImpl
 import com.intellij.psi.impl.light.LightPsiClassBuilder
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiTreeUtil
@@ -234,15 +236,51 @@ class LayerRuleInspectionTest : BasePlatformTestCase() {
     }
 
     /**
-     * A class of another JVM language has a file that tells nothing about the class file that ArchUnit imports, so whether a
-     * rule checks who accesses it is withheld. Its package decides a constraint on what this class accesses.
+     * The file of a Groovy or Scala class is not a Java file to the IDE, and nothing tells whether ArchUnit imports the class,
+     * so whether a rule checks who accesses it is withheld. Its package decides a constraint on what this class accesses.
      */
-    fun testAConstraintOnWhoAccessesALayerIsWithheldForATargetOfAnotherJvmLanguage() {
-        val declaringFile = myFixture.addFileToProject("com/example/service/kt/Foreign.kt", "package com.example.service.kt")
-        val foreign = object : LightPsiClassBuilder(declaringFile, "Foreign") {
-            override fun getQualifiedName(): String = "com.example.service.kt.Foreign"
+    fun testAConstraintOnWhoAccessesALayerIsWithheldForATargetWhoseFileIsNoJavaFile() {
+        val source = myFixture.addFileToProject("com/example/service/other/Foreign.groovy", "package com.example.service.other")
+        registerForeignClass("com.example.service.other", source)
+        addRules(
+            layered(".whereLayer(\"Service\").mayNotBeAccessedByAnyLayer()"),
+            layered(".whereLayer(\"Web\").mayNotAccessAnyLayer()"),
+        )
+        configure("web", "interface Controller { com.example.service.other.Foreign foreign(); com.example.service.Shop shop(); }")
 
-            override fun getContainingFile(): PsiFile = declaringFile
+        assertEquals(listOf("rule1" to "Foreign", "rule0" to "Shop", "rule1" to "Shop"), warningsByRule())
+        assertEquals(setOf("rule0" to "Foreign"), withheld(myFixture.file))
+    }
+
+    /**
+     * A Kotlin light class is in a Java file whose virtual file is the Kotlin source and whose package is the one of the class,
+     * so its import is decided as for a Java class. This class stands in for one: the test setup has no Kotlin plugin.
+     */
+    fun testATargetInTheFileOfALightClassIsImportedLikeAJavaClass() {
+        val source = myFixture.addFileToProject("com/example/service/kt/Foreign.kt", "package com.example.service.kt")
+        val lightClassFile = object : ClsFileImpl(source.viewProvider) {
+            override fun getVirtualFile(): VirtualFile = source.virtualFile
+
+            override fun getPackageName(): String = "com.example.service.kt"
+        }
+        registerForeignClass("com.example.service.kt", lightClassFile)
+        addRules(layered(".whereLayer(\"Service\").mayNotBeAccessedByAnyLayer()"))
+        addRules(layered(".whereLayer(\"Service\").mayNotBeAccessedByAnyLayer()"), className = "WebRules", packages = "com.example.web", prefix = "web")
+        configure("web", "interface Controller { com.example.service.kt.Foreign foreign(); }")
+
+        assertEquals(listOf("rule0" to "Foreign"), warningsByRule())
+        assertEquals(emptySet<Pair<String, String>>(), withheld(myFixture.file))
+    }
+
+    /** Lets Java code refer to a public class `Foreign` of [packageName], declared in [file] and not in Java. */
+    private fun registerForeignClass(
+        packageName: String,
+        file: PsiFile,
+    ) {
+        val foreign = object : LightPsiClassBuilder(file, "Foreign") {
+            override fun getQualifiedName(): String = "$packageName.Foreign"
+
+            override fun getContainingFile(): PsiFile = file
         }
         foreign.modifierList.addModifier(PsiModifier.PUBLIC)
         PsiElementFinder.EP.getPoint(project).registerExtension(
@@ -254,18 +292,57 @@ class LayerRuleInspectionTest : BasePlatformTestCase() {
                 override fun getClasses(
                     psiPackage: PsiPackage,
                     scope: GlobalSearchScope,
-                ): Array<PsiClass> = if (psiPackage.qualifiedName == "com.example.service.kt") arrayOf(foreign) else PsiClass.EMPTY_ARRAY
+                ): Array<PsiClass> = if (psiPackage.qualifiedName == packageName) arrayOf(foreign) else PsiClass.EMPTY_ARRAY
             },
             testRootDisposable,
         )
-        addRules(
-            layered(".whereLayer(\"Service\").mayNotBeAccessedByAnyLayer()"),
-            layered(".whereLayer(\"Web\").mayNotAccessAnyLayer()"),
-        )
-        configure("web", "interface Controller { com.example.service.kt.Foreign foreign(); com.example.service.Shop shop(); }")
+    }
 
-        assertEquals(listOf("rule1" to "Foreign", "rule0" to "Shop", "rule1" to "Shop"), warningsByRule())
-        assertEquals(setOf("rule0" to "Foreign"), withheld(myFixture.file))
+    /**
+     * The name of a local class has a number of javac, so an ignored `Dispatcher$1Local` may be the class that holds the
+     * `switch`, but it is not the class that javac writes for it: one verdict is withheld and the other one warns.
+     */
+    fun testUndecidedClassWithAnEnumSwitchIsWithheldNextToItsGeneratedClass() {
+        addSource("data", "State", "public enum State { OPEN, DONE }")
+        addRules(layered(".whereLayer(\"Web\").mayNotAccessAnyLayer().ignoreDependency(\"com.example.web.Dispatcher\$1Local\", \"com.example.data.State\")"))
+        configure(
+            "web",
+            """
+            interface Dispatcher {
+                static void run() {
+                    class Local { int read(com.example.data.State state) { switch (state) { case OPEN: return 1; default: return 0; } } }
+                }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("rule0" to "state"), warningsByRule())
+        assertEquals(ArchUnitLensBundle.message("inspection.problem.layerDependency.switchMapClass", "Dispatcher"), warningLines("rule0").last())
+        assertEquals(setOf("rule0" to "State", "rule0" to "state"), withheld(myFixture.file))
+    }
+
+    /**
+     * A dependency rule has no part for the class that javac writes for an enum `switch`: the one of an enum on itself does not
+     * warn, although the generated class `Mode$1` depends on `Mode`. The one of another class does.
+     */
+    fun testDependencyRuleDoesNotCountTheGeneratedClassOfAnEnumSwitch() {
+        addSource("data", "Mode", "public enum Mode { ON, OFF; int code() { switch (this) { case ON: return 1; default: return 0; } } }")
+        myFixture.addFileToProject(
+            "src/test/java/com/example/rules/DependencyRules.java",
+            """
+            package com.example.rules;
+            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class DependencyRules {
+                @com.tngtech.archunit.junit.ArchTest static final com.tngtech.archunit.lang.ArchRule no_mode =
+                    noClasses().should().dependOnClassesThat().haveSimpleName("Mode");
+            }
+            """.trimIndent(),
+        )
+        configure("web", "interface Reader { static int read(com.example.data.Mode mode) { switch (mode) { case ON: return 1; default: return 0; } } }")
+        assertEquals(listOf("no_mode" to "Mode", "no_mode" to "mode"), warningsByRule())
+
+        myFixture.configureFromTempProjectFile("com/example/data/Mode.java")
+        assertEquals(emptyList<Pair<String, String>>(), warningsByRule())
     }
 
     /** A dependency whose class is not found, or whose owner is not proven, is withheld, also next to a certain one. */

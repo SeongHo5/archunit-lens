@@ -123,7 +123,8 @@ internal class LayerDependencyReporter(
         /**
          * Whether ArchUnit checks the rule on the class of [target], one of those that it imports together with this file, or
          * `null` when that is not known: the class is not found, or it is one in the scope of the rule of which neither is
-         * proven, such as a class of a library, one that the build may put in a JAR, and one of another JVM language.
+         * proven, such as a class of a library, one that the build may put in a JAR, and one whose file is not a
+         * [com.intellij.psi.PsiJavaFile], as in Groovy and Scala. The file of a Kotlin light class is one.
          */
         private fun isImported(
             target: DependencyTarget,

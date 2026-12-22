@@ -409,7 +409,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
      * checks and ArchUnit Lens does not evaluate. A metadata-only rule is not evaluated at all, so it lists none.
      */
     private fun StringBuilder.appendBlindSpots(discovery: DiscoveredArchRule) {
-        val blindSpots = discovery.liveRule?.let(KnownBlindSpots::of).orEmpty()
+        val blindSpots = KnownBlindSpots.of(discovery)
         if (blindSpots.isEmpty()) return
         appendLine(indented("overview.blindSpots"))
         blindSpots.forEach { spot ->

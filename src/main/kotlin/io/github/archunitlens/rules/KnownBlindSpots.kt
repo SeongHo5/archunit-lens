@@ -41,8 +41,8 @@ internal enum class BlindSpotLeaf {
     LAYER,
 
     /**
-     * A constraint of a layer rule on who may access a layer, in a rule that does not import every package: ArchUnit finds
-     * the dependencies on the layer also among the classes that it only resolves.
+     * A constraint of a layer rule on who may access a layer, in a rule that a test class runs without importing every class:
+     * ArchUnit finds the dependencies on the layer also among the classes that it only resolves.
      */
     LAYER_ACCESS,
 }
@@ -196,17 +196,31 @@ internal object KnownBlindSpots {
      * the generated members that its subject, selector, and condition do not rule out, so a `fields()` rule lists no
      * method and a rule that a private member satisfies lists no private one. A layer rule has those of the dependencies
      * that its constraints judge, the generated class when it may not access `java.lang.Object`, and what no single file
-     * shows: an empty layer, and who accesses a layer from a package that the rule does not import.
+     * shows: an empty layer, and a class that accesses a layer and that one of the test classes, whose scopes are [scopes],
+     * does not import.
      */
-    fun of(rule: LiveArchRule): List<KnownBlindSpot> = when (rule) {
+    fun of(
+        rule: LiveArchRule,
+        scopes: Collection<AnalyzeScope> = listOf(rule.analyzeScope),
+    ): List<KnownBlindSpot> = when (rule) {
         is ClassConventionRule -> {
             val leaves = rule.condition.leaves()
             val generatedClass = rule.conditionEvidence == ConditionEvidence.DECLARATION && GeneratedClass.mayViolate(rule)
             TABLE.filter { spot -> if (spot.leaf == BlindSpotLeaf.CLASS_DECLARATION) generatedClass else leaves.any { spot.matches(it) } }
         }
         is MemberConventionRule -> TABLE.filter { spot -> spot.members.any { it.mayViolate(rule) } }
-        is LayerConventionRule -> TABLE.filter { it.concerns(rule) }
+        is LayerConventionRule -> TABLE.filter { it.concerns(rule.layerRule, scopes) }
     }.distinctBy { it.descriptionKey }
+
+    /**
+     * The blind spots of the live rule of [discovery]; a metadata-only rule is not evaluated and has none. Each test class
+     * that runs the rule counts with its own scope: the scope of the rule itself is their [AnalyzeScope.union], which does not
+     * keep import options that differ between them.
+     */
+    fun of(discovery: DiscoveredArchRule): List<KnownBlindSpot> {
+        val rule = discovery.liveRule ?: return emptyList()
+        return of(rule, discovery.executionPaths.map(ExecutionPath::scope).ifEmpty { listOf(rule.analyzeScope) })
+    }
 
     private fun generatedMember(
         descriptionKey: String,
@@ -240,18 +254,20 @@ internal object KnownBlindSpots {
         else -> false
     }
 
-    private fun KnownBlindSpot.concerns(rule: LayerConventionRule): Boolean {
-        val layerRule = rule.layerRule
-        return when (leaf) {
-            BlindSpotLeaf.DEPEND_ON_CLASSES_THAT -> layerRule.constraints.isNotEmpty()
-            BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> packages.any { LayerRuleEvaluator.mayForbidTargetsIn(layerRule, it) }
-            BlindSpotLeaf.CLASS_DECLARATION -> LayerRuleEvaluator.mayForbidTargetsIn(layerRule, "java.lang")
-            BlindSpotLeaf.LAYER -> !layerRule.optionalLayers && layerRule.layers.any { !it.optional }
-            // Only a scope of all packages includes the root package.
-            BlindSpotLeaf.LAYER_ACCESS -> layerRule.constraints.any { it.restrictedEnd == DependencyEnd.ORIGIN } && !rule.analyzeScope.includes("")
-            else -> false
-        }
+    private fun KnownBlindSpot.concerns(
+        rule: LayerRule,
+        scopes: Collection<AnalyzeScope>,
+    ): Boolean = when (leaf) {
+        BlindSpotLeaf.DEPEND_ON_CLASSES_THAT -> rule.constraints.isNotEmpty()
+        BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> packages.any { LayerRuleEvaluator.mayForbidTargetsIn(rule, it) }
+        BlindSpotLeaf.CLASS_DECLARATION -> LayerRuleEvaluator.mayForbidTargetsIn(rule, "java.lang")
+        BlindSpotLeaf.LAYER -> !rule.optionalLayers && rule.layers.any { !it.optional }
+        BlindSpotLeaf.LAYER_ACCESS -> rule.constraints.any { it.restrictedEnd == DependencyEnd.ORIGIN } && !scopes.all { it.importsEveryClass() }
+        else -> false
     }
+
+    /** Whether a test class with this scope imports every class of its class path. Only a scope of all packages includes the root package. */
+    private fun AnalyzeScope.importsEveryClass(): Boolean = includes("") && (this as? AnalyzeScope.Packages)?.importOptions.isNullOrEmpty()
 
     /** Whether this condition allows only some classes, and its packages do not allow every class of [packages]. */
     private fun ConditionExpr.Dependency.mayForbidAnyOf(packages: List<String>): Boolean = mode == DependencyMode.ONLY &&
