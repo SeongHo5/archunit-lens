@@ -46,7 +46,7 @@ static final ArchRule mapperAnnotationMustBeExclusive =
 
 ArchUnit Lens는 정적으로 증명 가능한 Java rule field 패턴만 live warning으로 표시합니다. 지원하지 않거나 의미가 불확실한 DSL chain은 가능한 경우 Rule Overview metadata로만 보존하며 live warning을 만들지 않습니다. canonical 지원 범위는 [`docs/rule-support-matrix.md`](docs/rule-support-matrix.md)입니다. ArchUnit과 판정이 다른 것으로 알려진 경우는 [Known differences from ArchUnit](docs/rule-support-matrix.md#known-differences-from-archunit)에 정리되어 있습니다. rule을 평가하는 방식과 warning이 있거나 없는 것의 의미는 [How ArchUnit Lens evaluates rules](docs/evaluation-model.md)(영문)에서 설명합니다.
 
-Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archunit.lang.syntax.ArchRuleDefinition`으로 유일하게 resolve될 때만 활성화됩니다. qualified call과 명시적·wildcard static import는 소유권이 확인되는 경우 지원합니다. `priority(Priority.HIGH).classes()`처럼 진입점 앞에 `priority(...)`를 붙인 rule은 붙이지 않은 rule과 같은 판정을 받습니다. 이름이 같은 프로젝트 helper(`priority(...)` helper 포함), 미해결 또는 모호한 root, field에 담아 둔 `Creator`는 metadata-only로 유지하며 helper body를 해석하지 않습니다.
+Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archunit.lang.syntax.ArchRuleDefinition`으로 유일하게 resolve될 때만 활성화됩니다. qualified call과 명시적·wildcard static import는 소유권이 확인되는 경우 지원합니다. `priority(Priority.HIGH).classes()`처럼 진입점 앞에 `priority(...)`를 붙인 rule은 붙이지 않은 rule과 같은 판정을 받습니다. 이름이 같은 프로젝트 helper(`priority(...)` helper 포함), 미해결 또는 모호한 root, field에 담아 둔 `Creator`는 metadata-only로 유지하며 helper body를 해석하지 않습니다. 진입점이 `com.tngtech.archunit.library.Architectures`로 resolve되는 `layeredArchitecture()` rule은 Rule Overview에 layer와 제약을 함께 표시하지만, 아직 평가하지 않으며 warning을 만들지 않습니다.
 
 최초 live warning subset은 다음입니다.
 

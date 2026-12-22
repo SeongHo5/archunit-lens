@@ -4,7 +4,7 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.SmartPsiElementPointer
 
 /**
- * Top-level ArchUnit DSL subject inferred from `ArchRuleDefinition` entry points.
+ * Top-level ArchUnit DSL subject inferred from the entry points of [ARCHUNIT_ENTRY_POINTS].
  */
 sealed interface SubjectKind {
     data object Classes : SubjectKind
@@ -15,6 +15,9 @@ sealed interface SubjectKind {
     data object Constructors : SubjectKind
     data object Methods : SubjectKind
     data class CustomTransformer(val description: String?) : SubjectKind
+
+    /** The layers of a `layeredArchitecture()` or `onionArchitecture()` rule, which has no selector, condition, or polarity. */
+    data object Layers : SubjectKind
 
     /** The declaration has no rule call chain to read the subject from, such as an `@ArchTest` method. */
     data object NotDetermined : SubjectKind
@@ -448,6 +451,11 @@ sealed interface SupportStatus {
  * The parser records the call that blocks evaluation where it fails: an argument that it cannot read as
  * [InvalidArity], [UnsupportedArgument], or [UnresolvedSymbol], the entry point as [UnsupportedEntryPoint], and any
  * other call as [UnsupportedCall]. [UnsupportedOrAmbiguousRuleChain] is left for a chain in which no call can be named.
+ *
+ * The `callIndex` of an argument reason is the index of its call as [UnsupportedCall.callIndex] counts it, or `null` when
+ * the parser names the call by its method only. The reasons of `LayerRuleParser` always have it, because the chain of a
+ * layer rule repeats the same methods; the reasons that every rule shares, such as the arity of a rule modifier or an
+ * unknown import scope, have none in a layer rule either.
  */
 sealed interface UnsupportedReason {
     data object HelperBackedCustomCondition : UnsupportedReason
@@ -461,17 +469,20 @@ sealed interface UnsupportedReason {
         val methodName: String,
         val expected: String,
         val actual: Int,
+        val callIndex: Int? = null,
     ) : UnsupportedReason
 
     data class UnsupportedArgument(
         val methodName: String,
         val position: Int,
         val kind: String,
+        val callIndex: Int? = null,
     ) : UnsupportedReason
 
     data class UnresolvedSymbol(
         val methodName: String,
         val symbol: String,
+        val callIndex: Int? = null,
     ) : UnsupportedReason
 
     /**
@@ -485,6 +496,9 @@ sealed interface UnsupportedReason {
     ) : UnsupportedReason
 
     data object UnsupportedOrAmbiguousRuleChain : UnsupportedReason
+
+    /** Every call of the `layeredArchitecture()` rule is read into [RuleDescriptor.layerRule], but no layer rule is evaluated yet. */
+    data object LayerRuleNotEvaluated : UnsupportedReason
 
     /** The `@ArchTest` member itself has a [shape] that ArchUnit runs but ArchUnit Lens does not evaluate. */
     data class UnsupportedDeclaration(val shape: UnsupportedDeclarationShape) : UnsupportedReason
@@ -535,7 +549,8 @@ enum class UnsupportedCallKind {
 
 /**
  * Shapes of `@ArchTest` declarations that ArchUnit runs but ArchUnit Lens only lists. ArchUnit Lens evaluates only
- * `static final` fields declared as `ArchRule` whose initializer is a rule call chain or a predefined rule of ArchUnit.
+ * `static final` fields declared as `ArchRule` whose initializer is a rule call chain or a predefined rule of ArchUnit. A
+ * `LayeredArchitecture` or `OnionArchitecture` field counts as one when its chain begins with the entry point of that type.
  *
  * The declaration order is the reporting priority: a declaration with several of these shapes is reported with the
  * first one, so the shape that decides what the member is (a method, a rule library, a field of another type) comes
@@ -563,7 +578,10 @@ enum class UnsupportedDeclarationShape {
     /** Field that is `static` but not `final`. */
     NOT_FINAL,
 
-    /** Field declared as a subtype of `ArchRule`, such as `ClassesShouldConjunction`, `SliceRule`, or `LayeredArchitecture`. */
+    /**
+     * Field declared as a subtype of `ArchRule`, such as `ClassesShouldConjunction` or `SliceRule`, or as a rule type of
+     * `Architectures` ([ArchitectureEntryPoint.ruleType]) that does not belong to the entry point its initializer begins with.
+     */
     ARCH_RULE_SUBTYPE,
 
     /** Field without an initializer. */
@@ -605,7 +623,9 @@ sealed interface RuleModifier {
  * [ruleModifiers] keeps the trailing modifier run in source order; it never affects [supportStatus]
  * beyond requiring a well-formed run. [priority] is the priority of the rule: [RulePriority.MEDIUM] unless a
  * `priority(...)` call before the entry point names another constant, and `null` when the argument of that call is no
- * `Priority` constant; it never affects [supportStatus].
+ * `Priority` constant; it never affects [supportStatus]. [layerRule] is the content of a `layeredArchitecture()` rule whose
+ * every call is read, whatever keeps it from being evaluated; [predicate], [condition], and [polarity] say nothing about a
+ * rule of [SubjectKind.Layers].
  */
 data class RuleDescriptor(
     val subject: SubjectKind,
@@ -618,6 +638,7 @@ data class RuleDescriptor(
     val polarity: RulePolarity = RulePolarity.POSITIVE,
     val ruleModifiers: List<RuleModifier> = emptyList(),
     val priority: RulePriority? = RulePriority.MEDIUM,
+    val layerRule: LayerRule? = null,
 )
 
 /**

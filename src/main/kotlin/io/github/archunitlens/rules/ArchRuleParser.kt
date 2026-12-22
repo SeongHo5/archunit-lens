@@ -6,7 +6,6 @@ import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiImportStatement
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiLiteralExpression
-import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.util.PsiUtil
@@ -15,10 +14,10 @@ import java.util.regex.PatternSyntaxException
 /** The rows of [ARCHUNIT_ENTRY_POINTS] by name. */
 internal val ARCHUNIT_ENTRY_POINTS_BY_NAME: Map<String, DslEntryPoint> = ARCHUNIT_ENTRY_POINTS.associateBy { it.name }
 
-/** Every entry point of `ArchRuleDefinition`: a call of one of these names that begins a chain must be ArchUnit's own. */
+/** Every entry point of [ARCHUNIT_ENTRY_POINTS]: a call of one of these names that begins a chain must be ArchUnit's own. */
 internal val ARCHUNIT_ENTRY_POINT_NAMES: Set<String> = ARCHUNIT_ENTRY_POINTS_BY_NAME.keys
 
-/** The entry points that begin a rule of a subject: every one but the prefix `priority(...)`. */
+/** The entry points that begin a rule of a subject: every one of `ArchRuleDefinition` but the prefix `priority(...)`. */
 internal val ARCHUNIT_SUBJECT_ENTRY_POINTS: Set<String> = ARCHUNIT_ENTRY_POINTS.filterIsInstance<SubjectEntryPoint>().mapTo(LinkedHashSet()) { it.name }
 
 /**
@@ -46,13 +45,10 @@ private val RULE_MODIFIER_NAMES = setOf(
     "allowEmptyShould",
 )
 
-/** The package of every ArchUnit class, which tells an unsupported ArchUnit method from an unknown one. */
-private const val ARCHUNIT_PACKAGE_PREFIX = "com.tngtech.archunit."
-
 /** ArchUnit's enum of the priorities that `priority(...)` takes. */
 private const val ARCHUNIT_PRIORITY = "com.tngtech.archunit.lang.Priority"
 
-private val PRIMITIVE_TYPE_NAMES = setOf(
+internal val PRIMITIVE_TYPE_NAMES = setOf(
     "boolean",
     "byte",
     "char",
@@ -72,6 +68,10 @@ private sealed interface RuleParseDecision {
     data class Matched(val rule: LiveArchRule) : RuleParseDecision
     data class Unsupported(val reason: UnsupportedReason) : RuleParseDecision
 }
+
+/** Why ArchUnit rejects the package [identifier], as the kind of an [UnsupportedReason.UnsupportedArgument], or `null`. */
+internal fun invalidPackageIdentifierDetail(identifier: String): String? = PackagePattern.invalidReason(identifier)
+    ?.let { "invalid package identifier '$identifier': $it" }
 
 /** The value of a read, or the result of [rejected] for its reason, such as a non-local return of it. */
 private inline fun <V> DslRead<V>.valueOr(rejected: (DslRead.Rejected) -> Nothing): V = when (this) {
@@ -175,6 +175,13 @@ object ArchRuleParser {
                     )
                 }
             }
+            if (ARCHUNIT_ENTRY_POINTS_BY_NAME[calls.first().name] is ArchitectureEntryPoint) {
+                return DiscoveredArchRule(
+                    id = source.id,
+                    descriptor = unsupportedDescriptor(source, chain, chain.architectureReason()),
+                    liveRule = null,
+                )
+            }
             chain.ruleCalls.helperBackedCustomCondition()?.let { helper ->
                 return DiscoveredArchRule(
                     id = source.id,
@@ -204,6 +211,13 @@ object ArchRuleParser {
                 )
             }
         }
+
+        /** Why a rule of an [ArchitectureEntryPoint] is not evaluated; no such rule is yet. */
+        private fun RuleChain.architectureReason(): UnsupportedReason = when (val read = layerRule) {
+            null -> UnsupportedReason.UnsupportedEntryPoint(calls.first().name)
+            is DslRead.Rejected -> read.reason
+            is DslRead.Value -> UnsupportedReason.LayerRuleNotEvaluated
+        }
     }
 
     /**
@@ -232,7 +246,7 @@ object ArchRuleParser {
 
         /**
          * The index of the call that keeps the entry point of the chain from being ArchUnit's own, or `null` when it is.
-         * The first call must resolve to the static method of its name of `ArchRuleDefinition`; after the prefix
+         * The first call must resolve to the static method of its name of its [DslEntryPoint.owner]; after the prefix
          * `priority(...)`, the next call must resolve to the method of its name of the `ArchRuleDefinition.Creator` that
          * the prefix returns, and is the call named when it does not, as it is without the prefix. The prefix alone
          * begins no rule.
@@ -258,6 +272,16 @@ object ArchRuleParser {
 
         /** The last `as(...)`, whose text replaces ArchUnit's rule description, or `null` when there is none. */
         val describedAs: RuleModifier.As? = modifiers.filterIsInstance<RuleModifier.As>().lastOrNull()
+
+        /**
+         * The layers and constraints of a chain that begins with ArchUnit's own `layeredArchitecture()`, or the call that
+         * cannot be read; `null` for a chain that begins with another call.
+         */
+        val layerRule: DslRead<LayerRule>? by lazy(LazyThreadSafetyMode.NONE) {
+            (ARCHUNIT_ENTRY_POINTS_BY_NAME[calls.first().name] as? ArchitectureEntryPoint)?.chainType
+                ?.takeIf { foreignEntryPointCall() == null }
+                ?.let { LayerRuleParser.parse(it, callsWithSource, modifiers) }
+        }
     }
 
     /**
@@ -339,9 +363,7 @@ object ArchRuleParser {
         methodName: String,
         position: Int,
         identifier: String,
-    ): UnsupportedReason? = PackagePattern.invalidReason(identifier)?.let { detail ->
-        UnsupportedReason.UnsupportedArgument(methodName, position, "invalid package identifier '$identifier': $detail")
-    }
+    ): UnsupportedReason? = invalidPackageIdentifierDetail(identifier)?.let { UnsupportedReason.UnsupportedArgument(methodName, position, it) }
 
     /**
      * [chain] must already exclude the `priority(...)` prefix and the trailing rule modifier run; a matched rule carries
@@ -579,7 +601,7 @@ object ArchRuleParser {
             index,
             when {
                 calls[index].name in EVALUATED_METHOD_NAMES -> UnsupportedCallKind.UNSUPPORTED_AT_POSITION
-                callsWithSource[index].second.resolvesToArchUnitMethod() -> UnsupportedCallKind.UNSUPPORTED_METHOD
+                RawCallExtractor.resolvesToArchUnitMethod(callsWithSource[index].second) -> UnsupportedCallKind.UNSUPPORTED_METHOD
                 else -> UnsupportedCallKind.UNKNOWN_METHOD
             },
         )
@@ -592,10 +614,6 @@ object ArchRuleParser {
             index: Int,
             leafNames: Set<String>,
         ): DslRead.Rejected = if (calls[index].name in leafNames) blocked(index, UnsupportedCallKind.UNSUPPORTED_COMBINATION) else unplaced(index)
-    }
-
-    private fun PsiMethodCallExpression.resolvesToArchUnitMethod(): Boolean = methodExpression.multiResolve(false).any { result ->
-        (result.element as? PsiMethod)?.containingClass?.qualifiedName?.startsWith(ARCHUNIT_PACKAGE_PREFIX) == true
     }
 
     /**
@@ -871,12 +889,13 @@ object ArchRuleParser {
     internal val MEMBER_CONDITION_LEAF_NAMES: Set<String> = MEMBER_CONDITIONS_BY_NAME.keys
 
     /**
-     * The argument check of every name the parser validates: the entry points without an argument, the grammar calls,
-     * then the check of every row. Checks run by name over the whole chain, so rows of one name at different positions,
-     * such as `beAnnotatedWith`, share theirs.
+     * The argument check of every name the parser validates: the entry points of a subject without an argument, the grammar
+     * calls, then the check of every row. Checks run by name over the whole chain, so rows of one name at different
+     * positions, such as `beAnnotatedWith`, share theirs. The entry points of `Architectures` have none: a call of that name
+     * with an argument is a project method, whose own arguments are no reason.
      */
     private val ARGUMENT_EXPECTATIONS: Map<String, ArgumentExpectation> = buildMap {
-        ARCHUNIT_ENTRY_POINTS.filter { it.argument == EntryPointArgument.NONE }.forEach { put(it.name, ArgumentExpectation.None) }
+        ARCHUNIT_ENTRY_POINTS.filter { it is SubjectEntryPoint && it.argument == EntryPointArgument.NONE }.forEach { put(it.name, ArgumentExpectation.None) }
         listOf("that", "should", "andShould", "orShould", "and", "or", "areDeclaredInClassesThat").forEach { put(it, ArgumentExpectation.None) }
         DSL_LEAF_TABLES.flatten().forEach { row -> row.arguments.check.expectation()?.let { put(row.name, it) } }
     }
@@ -1068,15 +1087,6 @@ object ArchRuleParser {
             if (reason != null) return reason
         }
         return null
-    }
-
-    private fun RawArgument.kindName(): String = when (this) {
-        is RawArgument.StringLiteral -> if (fromConstant) "string constant" else "string literal"
-        is RawArgument.ClassLiteral -> "class literal"
-        is RawArgument.Reference -> "dynamic reference"
-        is RawArgument.NestedCall -> "helper call"
-        is RawArgument.Lambda -> "lambda"
-        is RawArgument.CustomExpression -> "custom expression"
     }
 
     private data class IndexedRawCall(
@@ -1347,7 +1357,7 @@ object ArchRuleParser {
             chain.ruleCalls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
         ),
     ): RuleDescriptor = RuleDescriptor(
-        subject = chain.ruleCalls.subjectKind(),
+        subject = chain.subjectKind(),
         sourcePointer = source.memberPointer,
         scope = source.analyzeScope,
         predicate = chain.ruleCalls.predicateExpr(initializer)
@@ -1358,6 +1368,7 @@ object ArchRuleParser {
         polarity = chain.ruleCalls.rootPolarity(),
         ruleModifiers = chain.modifiers,
         priority = chain.priority,
+        layerRule = (chain.layerRule as? DslRead.Value)?.value,
     )
 
     /** The descriptor of a live rule; a member rule keeps its predicate and condition as their [dslText]. */
@@ -1396,7 +1407,16 @@ object ArchRuleParser {
     /** The polarity of the row of the entry point; positive for a chain that begins with another call. */
     private fun List<RawCall>.rootPolarity(): RulePolarity = subjectEntryPoint()?.polarity ?: RulePolarity.POSITIVE
 
-    private fun List<RawCall>.subjectKind(): SubjectKind = subjectEntryPoint()?.subject ?: SubjectKind.CustomTransformer(firstOrNull()?.name)
+    /** The subject of the row of the entry point; a project method named as an entry point of `Architectures` has no layers. */
+    private fun RuleChain.subjectKind(): SubjectKind {
+        val name = ruleCalls.firstOrNull()?.name
+        val entryPoint = ARCHUNIT_ENTRY_POINTS_BY_NAME[name]
+        return when {
+            entryPoint is SubjectEntryPoint -> entryPoint.subject
+            entryPoint is ArchitectureEntryPoint && foreignEntryPointCall() == null -> SubjectKind.Layers
+            else -> SubjectKind.CustomTransformer(name)
+        }
+    }
 
     private fun List<RawCall>.takeUntilShould(): List<RawCall> {
         val shouldIndex = indexOfFirst { it.name == "should" }

@@ -38,10 +38,11 @@ object ArchRuleSourceFinder {
      * [ArchTestSource.declaringClassIgnored], because a test class that inherits or includes it still runs it.
      *
      * Only a `static final` field declared as `ArchRule` whose initializer is a method call chain or a reference to a
-     * predefined rule of ArchUnit ([PredefinedRuleCatalog]) becomes an [ArchRuleSource]; every other shape becomes an
-     * [UnsupportedArchTestSource]. Those are reported only when the
-     * annotation resolves to ArchUnit's `@ArchTest`, so an unresolved or unrelated annotation adds nothing beyond the
-     * evaluable fields it was always read from. [scanFile] also counts the members that this leaves out.
+     * predefined rule of ArchUnit ([PredefinedRuleCatalog]) becomes an [ArchRuleSource], and so does one declared as the
+     * rule type of the entry point of `Architectures` that its chain begins with ([ArchitectureEntryPoint.ruleType]); every
+     * other shape becomes an [UnsupportedArchTestSource]. Those are reported only when the annotation resolves to
+     * ArchUnit's `@ArchTest`, so an unresolved or unrelated annotation adds nothing beyond the evaluable fields it was
+     * always read from. [scanFile] also counts the members that this leaves out.
      */
     fun findInFile(file: PsiFile): List<ArchTestSource> = scanFile(file).sources
 
@@ -130,18 +131,25 @@ object ArchRuleSourceFinder {
 
     /**
      * Classifies the declared type by its resolved class hierarchy, as ArchUnit assigns the field value to `ArchRule`
-     * or `ArchTests`. A type that does not resolve counts as `ArchRule` only when it is written as ArchUnit's
-     * `ArchRule`, as it always did.
+     * or `ArchTests`. A rule type of `Architectures` counts as `ArchRule` when the initializer begins with the entry point
+     * that builds such a rule, because the chain then says the same whichever of the two types the field names. A type that
+     * does not resolve counts as `ArchRule` only when it is written as ArchUnit's `ArchRule`, as it always did.
      */
     private fun PsiField.declaredRuleType(): DeclaredRuleType {
         val declaredClass = (type as? PsiClassType)?.resolve()
             ?: return if (isWrittenAsArchRule()) DeclaredRuleType.ARCH_RULE else DeclaredRuleType.OTHER
         return when {
-            declaredClass.qualifiedName == ARCH_RULE_FQN -> DeclaredRuleType.ARCH_RULE
+            declaredClass.qualifiedName == ARCH_RULE_FQN || beginsWithEntryPointOf(declaredClass) -> DeclaredRuleType.ARCH_RULE
             declaredClass.qualifiedName == ARCH_TESTS_FQN -> DeclaredRuleType.ARCH_TESTS
             InheritanceUtil.isInheritor(declaredClass, ARCH_RULE_FQN) -> DeclaredRuleType.ARCH_RULE_SUBTYPE
             else -> DeclaredRuleType.OTHER
         }
+    }
+
+    /** Whether [ruleType] is a rule type of `Architectures` and the initializer begins with its entry point, by name. */
+    private fun PsiField.beginsWithEntryPointOf(ruleType: PsiClass): Boolean {
+        val entryPoint = ARCHITECTURE_ENTRY_POINTS_BY_RULE_TYPE[ruleType.qualifiedName] ?: return false
+        return initializer?.let(RawCallExtractor::callsWithSource)?.firstOrNull()?.first?.name == entryPoint.name
     }
 
     private enum class DeclaredRuleType {
@@ -176,6 +184,9 @@ object ArchRuleSourceFinder {
     private fun PsiField.containingJavaFile(): PsiJavaFile? = containingFile as? PsiJavaFile
 
     private const val ARCH_RULE_FQN = "com.tngtech.archunit.lang.ArchRule"
+
+    private val ARCHITECTURE_ENTRY_POINTS_BY_RULE_TYPE: Map<String, ArchitectureEntryPoint> =
+        ARCHUNIT_ENTRY_POINTS.filterIsInstance<ArchitectureEntryPoint>().associateBy { it.ruleType }
 }
 
 /**

@@ -32,6 +32,11 @@ fun CodeInsightTestFixture.addArchUnitPredefinedRuleDeclarations() {
     addArchUnitStub("library/DependencyRules.java")
 }
 
+/** Installs the `Architectures` stub with the methods of a layer rule of ArchUnit 1.4.1. */
+fun CodeInsightTestFixture.addArchUnitArchitecturesDeclaration() {
+    addArchUnitStub("library/Architectures.java")
+}
+
 private fun CodeInsightTestFixture.addArchUnitStub(relativePath: String) {
     addFileToProject(
         "com/tngtech/archunit/$relativePath",

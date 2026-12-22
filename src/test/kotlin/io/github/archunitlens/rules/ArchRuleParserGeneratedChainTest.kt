@@ -91,7 +91,9 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
     fun testEntryPointListsCoverTheParserEntryPoints() {
         assertEquals(emptySet<String>(), CLASS_ENTRY_POINTS intersect MEMBER_ENTRY_POINTS)
         assertEquals(ARCHUNIT_SUBJECT_ENTRY_POINTS, CLASS_ENTRY_POINTS + MEMBER_ENTRY_POINTS)
-        assertEquals(ARCHUNIT_ENTRY_POINT_NAMES, ARCHUNIT_SUBJECT_ENTRY_POINTS + PREFIXES)
+        // A layer rule has its own grammar, which the generated chains do not write; LayerRuleParserTest covers it.
+        val architectures = ARCHUNIT_ENTRY_POINTS.filterIsInstance<ArchitectureEntryPoint>().map { it.name }
+        assertEquals(ARCHUNIT_ENTRY_POINT_NAMES, ARCHUNIT_SUBJECT_ENTRY_POINTS + PREFIXES + architectures)
     }
 
     private data class Outcome(
