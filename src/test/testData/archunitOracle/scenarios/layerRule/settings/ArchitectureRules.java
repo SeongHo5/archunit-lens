@@ -90,6 +90,16 @@ import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
             .allowEmptyShould(false);
 
     @ArchTest
+    static final ArchRule an_empty_should_is_allowed_after_the_reason = layeredArchitecture()
+            .consideringOnlyDependenciesInLayers()
+            .layer("Jobs").definedBy("..jobs..")
+            .layer("Internal").definedBy("..internal..")
+            .whereLayer("Jobs").mayNotAccessAnyLayer()
+            .because("jobs are independent")
+            .allowEmptyShould(true)
+            .because("they run alone");
+
+    @ArchTest
     static final ArchRule described = layeredArchitecture()
             .consideringOnlyDependenciesInLayers()
             .layer("Jobs").definedBy("..jobs..")

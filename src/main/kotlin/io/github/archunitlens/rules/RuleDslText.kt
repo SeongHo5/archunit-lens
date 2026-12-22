@@ -230,7 +230,7 @@ private fun archUnitDescription(
  * by `\n`, where ArchUnit writes the line separator of the platform that runs it.
  */
 internal fun LayerRule.archUnitDescription(): String = buildList {
-    add("Layered architecture ${dependencies.archUnitText()}, consisting of${if (optionalLayers) " (optional)" else ""}")
+    add("Layered architecture ${dependencies.archUnitText()}, consisting of${if (describedAsOptional) " (optional)" else ""}")
     layers.mapTo(this) { it.archUnitText() }
     constraints.mapTo(this) { it.archUnitText() }
 }.joinToString("\n")

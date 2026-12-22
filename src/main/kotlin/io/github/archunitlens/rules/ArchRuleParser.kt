@@ -889,12 +889,13 @@ object ArchRuleParser {
     internal val MEMBER_CONDITION_LEAF_NAMES: Set<String> = MEMBER_CONDITIONS_BY_NAME.keys
 
     /**
-     * The argument check of every name the parser validates: the entry points without an argument, the grammar calls,
-     * then the check of every row. Checks run by name over the whole chain, so rows of one name at different positions,
-     * such as `beAnnotatedWith`, share theirs.
+     * The argument check of every name the parser validates: the entry points of a subject without an argument, the grammar
+     * calls, then the check of every row. Checks run by name over the whole chain, so rows of one name at different
+     * positions, such as `beAnnotatedWith`, share theirs. The entry points of `Architectures` have none: a call of that name
+     * with an argument is a project method, whose own arguments are no reason.
      */
     private val ARGUMENT_EXPECTATIONS: Map<String, ArgumentExpectation> = buildMap {
-        ARCHUNIT_ENTRY_POINTS.filter { it.argument == EntryPointArgument.NONE }.forEach { put(it.name, ArgumentExpectation.None) }
+        ARCHUNIT_ENTRY_POINTS.filter { it is SubjectEntryPoint && it.argument == EntryPointArgument.NONE }.forEach { put(it.name, ArgumentExpectation.None) }
         listOf("that", "should", "andShould", "orShould", "and", "or", "areDeclaredInClassesThat").forEach { put(it, ArgumentExpectation.None) }
         DSL_LEAF_TABLES.flatten().forEach { row -> row.arguments.check.expectation()?.let { put(row.name, it) } }
     }
@@ -1356,7 +1357,7 @@ object ArchRuleParser {
             chain.ruleCalls.dropAfterShould().joinToString(".") { it.name }.ifBlank { "unknown" },
         ),
     ): RuleDescriptor = RuleDescriptor(
-        subject = chain.ruleCalls.subjectKind(),
+        subject = chain.subjectKind(),
         sourcePointer = source.memberPointer,
         scope = source.analyzeScope,
         predicate = chain.ruleCalls.predicateExpr(initializer)
@@ -1406,10 +1407,15 @@ object ArchRuleParser {
     /** The polarity of the row of the entry point; positive for a chain that begins with another call. */
     private fun List<RawCall>.rootPolarity(): RulePolarity = subjectEntryPoint()?.polarity ?: RulePolarity.POSITIVE
 
-    private fun List<RawCall>.subjectKind(): SubjectKind = when (val entryPoint = ARCHUNIT_ENTRY_POINTS_BY_NAME[firstOrNull()?.name]) {
-        is SubjectEntryPoint -> entryPoint.subject
-        is ArchitectureEntryPoint -> SubjectKind.Layers
-        is PrefixEntryPoint, null -> SubjectKind.CustomTransformer(firstOrNull()?.name)
+    /** The subject of the row of the entry point; a project method named as an entry point of `Architectures` has no layers. */
+    private fun RuleChain.subjectKind(): SubjectKind {
+        val name = ruleCalls.firstOrNull()?.name
+        val entryPoint = ARCHUNIT_ENTRY_POINTS_BY_NAME[name]
+        return when {
+            entryPoint is SubjectEntryPoint -> entryPoint.subject
+            entryPoint is ArchitectureEntryPoint && foreignEntryPointCall() == null -> SubjectKind.Layers
+            else -> SubjectKind.CustomTransformer(name)
+        }
     }
 
     private fun List<RawCall>.takeUntilShould(): List<RawCall> {

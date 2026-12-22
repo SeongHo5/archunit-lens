@@ -104,6 +104,10 @@ class RuleDslTextTest {
             """.trimIndent(),
             rule.archUnitDescription(),
         )
+        // The notation has the setting that counts, and the wording has the one that ArchUnit's description states.
+        val reasonBeforeTheSetting = LayerRule(LayerDependencyScope.All, emptyList(), emptyList(), optionalLayers = true, describedAsOptional = false)
+        assertEquals(listOf("consideringAllDependencies", "withOptionalLayers(true)"), reasonBeforeTheSetting.dslLines())
+        assertEquals("Layered architecture considering all dependencies, consisting of", reasonBeforeTheSetting.archUnitDescription())
         assertEquals(listOf("consideringAllDependencies"), LayerRule(LayerDependencyScope.All, emptyList(), emptyList()).dslLines())
         assertEquals("consideringOnlyDependenciesInLayers", LayerDependencyScope.InLayers.dslText())
     }

@@ -176,7 +176,7 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
 
     /** The DSL methods that the rule description of [rule] has words for; ArchUnit leaves the ignored dependencies out. */
     private fun describedMethods(rule: LayerRule): Set<String> = buildSet {
-        rule.dslLines().filterNot { it.startsWith("ignoreDependency") }.forEach { line ->
+        rule.copy(optionalLayers = rule.describedAsOptional).dslLines().filterNot { it.startsWith("ignoreDependency") }.forEach { line ->
             LAYER_CHAIN_METHODS.map { it.name }.filterTo(this) { name -> line.split('.', '(').any { it == name } }
         }
     }

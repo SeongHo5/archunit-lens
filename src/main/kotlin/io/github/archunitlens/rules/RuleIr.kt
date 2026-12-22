@@ -453,7 +453,9 @@ sealed interface SupportStatus {
  * other call as [UnsupportedCall]. [UnsupportedOrAmbiguousRuleChain] is left for a chain in which no call can be named.
  *
  * The `callIndex` of an argument reason is the index of its call as [UnsupportedCall.callIndex] counts it, or `null` when
- * the parser names the call by its method only. A layer rule always has it, because its chain repeats the same methods.
+ * the parser names the call by its method only. The reasons of `LayerRuleParser` always have it, because the chain of a
+ * layer rule repeats the same methods; the reasons that every rule shares, such as the arity of a rule modifier or an
+ * unknown import scope, have none in a layer rule either.
  */
 sealed interface UnsupportedReason {
     data object HelperBackedCustomCondition : UnsupportedReason
@@ -547,8 +549,8 @@ enum class UnsupportedCallKind {
 
 /**
  * Shapes of `@ArchTest` declarations that ArchUnit runs but ArchUnit Lens only lists. ArchUnit Lens evaluates only
- * `static final` fields declared as `ArchRule`, `LayeredArchitecture`, or `OnionArchitecture` whose initializer is a rule
- * call chain or a predefined rule of ArchUnit.
+ * `static final` fields declared as `ArchRule` whose initializer is a rule call chain or a predefined rule of ArchUnit. A
+ * `LayeredArchitecture` or `OnionArchitecture` field counts as one when its chain begins with the entry point of that type.
  *
  * The declaration order is the reporting priority: a declaration with several of these shapes is reported with the
  * first one, so the shape that decides what the member is (a method, a rule library, a field of another type) comes
@@ -577,8 +579,8 @@ enum class UnsupportedDeclarationShape {
     NOT_FINAL,
 
     /**
-     * Field declared as a subtype of `ArchRule`, such as `ClassesShouldConjunction` or `SliceRule`, other than the rule types
-     * of `Architectures` ([ArchitectureEntryPoint.ruleType]).
+     * Field declared as a subtype of `ArchRule`, such as `ClassesShouldConjunction` or `SliceRule`, or as a rule type of
+     * `Architectures` ([ArchitectureEntryPoint.ruleType]) that does not belong to the entry point its initializer begins with.
      */
     ARCH_RULE_SUBTYPE,
 

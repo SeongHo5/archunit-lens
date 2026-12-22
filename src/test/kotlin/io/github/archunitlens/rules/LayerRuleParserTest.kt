@@ -100,27 +100,25 @@ class LayerRuleParserTest : BasePlatformTestCase() {
         )
     }
 
-    /** `allowEmptyShould(b)` is `withOptionalLayers(b)`; after `because(...)`, the description that states the flag is fixed. */
-    fun testTheOptionalLayersFlagIsTheOneThatTheDescriptionStates() {
+    /**
+     * `allowEmptyShould(b)` is `withOptionalLayers(b)`, and the last of them counts. `because(...)` fixes the description, so
+     * a later call changes the setting but not the value that the description states.
+     */
+    fun testTheLastOptionalLayersFlagCountsAndTheReasonFixesTheDescribedOne() {
+        val effectiveAndDescribed = mapOf(
+            "" to (false to false),
+            ".withOptionalLayers(true)" to (true to true),
+            ".withOptionalLayers(true).withOptionalLayers(false)" to (false to false),
+            ".allowEmptyShould(true)" to (true to true),
+            ".withOptionalLayers(true).allowEmptyShould(false)" to (false to false),
+            ".because(\"r\").allowEmptyShould(true)" to (true to false),
+            ".withOptionalLayers(true).because(\"r\").allowEmptyShould(false)" to (false to true),
+            ".allowEmptyShould(true).because(\"r\").allowEmptyShould(false)" to (false to true),
+            ".because(\"a\").allowEmptyShould(true).because(\"b\")" to (true to false),
+        )
         assertEquals(
-            mapOf(
-                "" to false,
-                ".withOptionalLayers(true)" to true,
-                ".withOptionalLayers(true).withOptionalLayers(false)" to false,
-                ".allowEmptyShould(true)" to true,
-                ".withOptionalLayers(true).allowEmptyShould(false)" to false,
-                ".because(\"r\").allowEmptyShould(true)" to false,
-                ".allowEmptyShould(true).because(\"r\").allowEmptyShould(false)" to true,
-            ),
-            listOf(
-                "",
-                ".withOptionalLayers(true)",
-                ".withOptionalLayers(true).withOptionalLayers(false)",
-                ".allowEmptyShould(true)",
-                ".withOptionalLayers(true).allowEmptyShould(false)",
-                ".because(\"r\").allowEmptyShould(true)",
-                ".allowEmptyShould(true).because(\"r\").allowEmptyShould(false)",
-            ).associateWith { layerRule("$TWO_LAYERS$it").optionalLayers },
+            effectiveAndDescribed,
+            effectiveAndDescribed.mapValues { (calls, _) -> layerRule("$TWO_LAYERS$calls").let { it.optionalLayers to it.describedAsOptional } },
         )
     }
 
@@ -265,12 +263,30 @@ class LayerRuleParserTest : BasePlatformTestCase() {
         )
         assertEquals(foreign.mapValues { UnsupportedReason.UnsupportedEntryPoint("layeredArchitecture") }, foreign)
 
+        // The helper is not measured by the parameters of ArchUnit's method, and its rule is not shown as one about layers.
+        val helpers = discover(
+            listOf("layered" to "layeredArchitecture(\"com.acme\")", "onion" to "onionArchitecture(\"com.acme\").because(\"r\")", "own_shape" to chain),
+            "",
+            "static ArchRule layeredArchitecture(String root) { return null; } static ArchRule onionArchitecture(String root) { return null; }",
+        ).second.mapValues { (_, rule) -> rule.descriptor.subject to rule.unsupportedReason() }
+        assertEquals(
+            mapOf(
+                "layered" to (SubjectKind.CustomTransformer("layeredArchitecture") to UnsupportedReason.UnsupportedEntryPoint("layeredArchitecture")),
+                "onion" to (SubjectKind.CustomTransformer("onionArchitecture") to UnsupportedReason.UnsupportedEntryPoint("onionArchitecture")),
+                "own_shape" to (SubjectKind.CustomTransformer("layeredArchitecture") to UnsupportedReason.UnsupportedEntryPoint("layeredArchitecture")),
+            ),
+            helpers,
+        )
+
         // Not Java: the Creator that priority(...) returns declares no layeredArchitecture().
         val prioritized = "com.tngtech.archunit.lang.syntax.ArchRuleDefinition.priority(com.tngtech.archunit.lang.Priority.HIGH).$chain"
         assertEquals(UnsupportedReason.UnsupportedEntryPoint("priority"), reasonWith("", prioritized))
     }
 
-    /** `Architectures` declares its own rule types, which a field may name instead of `ArchRule`. */
+    /**
+     * `Architectures` declares its own rule types, which a field may name instead of `ArchRule` when its chain begins with
+     * the entry point of that type; any other chain does not compile and stays a field of an `ArchRule` subtype.
+     */
     fun testAFieldMayDeclareTheRuleTypesOfArchitectures() {
         val file = rulesFile(
             """
@@ -281,11 +297,17 @@ class LayerRuleParserTest : BasePlatformTestCase() {
                 @ArchTest static final LayeredArchitecture project_type = null;
                 @ArchTest static com.tngtech.archunit.library.Architectures.LayeredArchitecture not_final = $TWO_LAYERS;
                 @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture reference = layered;
+                @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture parenthesized = ($TWO_LAYERS);
+                @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture other_architecture = com.tngtech.archunit.library.Architectures.onionArchitecture();
+                @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture class_rule = $NO_CLASSES_RULE;
+                @ArchTest static final com.tngtech.archunit.library.Architectures.OnionArchitecture onion_class_rule = $NO_CLASSES_RULE;
+                @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture not_initialized;
+                @ArchTest static final ArchRule live_control = $NO_CLASSES_RULE;
             """.trimIndent(),
             LAYERED_IMPORT,
             "interface LayeredArchitecture extends ArchRule {}",
         )
-        val reasons = ArchRuleSourceFinder.findInFile(file).associate { it.ruleName to ArchRuleParser.discover(it)?.unsupportedReason() }
+        val discoveries = ArchRuleSourceFinder.findInFile(file).associate { it.ruleName to checkNotNull(ArchRuleParser.discover(it)) }
         assertEquals(
             mapOf(
                 "typed" to LAYER_RULE,
@@ -293,10 +315,17 @@ class LayerRuleParserTest : BasePlatformTestCase() {
                 "subtype" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
                 "project_type" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
                 "not_final" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.NOT_FINAL),
-                "reference" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.REFERENCE_INITIALIZER),
+                "reference" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
+                "parenthesized" to LAYER_RULE,
+                "other_architecture" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
+                "class_rule" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
+                "onion_class_rule" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
+                "not_initialized" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
+                "live_control" to null,
             ),
-            reasons,
+            discoveries.mapValues { (_, rule) -> rule.unsupportedReason() },
         )
+        assertEquals(setOf("live_control"), discoveries.filterValues { it.liveRule != null }.keys)
     }
 
     private fun layerRule(initializer: String): LayerRule {
@@ -374,6 +403,7 @@ class LayerRuleParserTest : BasePlatformTestCase() {
         const val LAYERED_IMPORT = "import static com.tngtech.archunit.library.Architectures.layeredArchitecture;"
         const val ALL = "layeredArchitecture().consideringAllDependencies()"
         const val TWO_LAYERS = "$ALL.layer(\"Web\").definedBy(\"..web..\").layer(\"Service\").definedBy(\"..service..\")"
+        const val NO_CLASSES_RULE = "com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses().should().dependOnClassesThat().resideInAPackage(\"..web..\")"
         const val HELPER_CLASS = "public class Architectures { public static com.tngtech.archunit.library.Architectures.LayeredArchitecture.DependencySettings layeredArchitecture() " +
             "{ return com.tngtech.archunit.library.Architectures.layeredArchitecture(); } }"
         val WEB = LayerDefinition("Web", listOf("..web.."))

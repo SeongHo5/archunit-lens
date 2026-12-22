@@ -1,16 +1,17 @@
 package io.github.archunitlens.rules
 
 /**
- * A `layeredArchitecture()` rule as ArchUnit 1.4.1 holds it after the last call of its chain, without its rule text.
+ * A `layeredArchitecture()` rule as ArchUnit 1.4.1 holds it after the last call of its chain. The texts of `as(...)` and
+ * `because(...)` are the [RuleModifier]s of the rule.
  *
  * [layers] are in ArchUnit's order: the order of their first definition, where a later definition of the same name
  * replaces the earlier one. [constraints] are in source order; ArchUnit checks each of them on its own, so two for one
  * layer both apply. A dependency that one of [ignoredDependencies] names violates no constraint.
  *
- * [optionalLayers] is `withOptionalLayers(true)`, or `allowEmptyShould(true)`, which ArchUnit defines as the same call: no
- * layer has to contain a class. It is the value that ArchUnit's description states, so an `allowEmptyShould(...)` after
- * `because(...)`, which no longer changes the description, does not count. It never changes which dependencies violate the
- * rule.
+ * [optionalLayers] is the value of the last `withOptionalLayers(...)` or `allowEmptyShould(...)`, which ArchUnit defines as
+ * the same call: when it is set, no layer has to contain a class. It never changes which dependencies violate the rule.
+ * [describedAsOptional] is the value that ArchUnit's description states. The two differ only when an
+ * `allowEmptyShould(...)` follows `because(...)`, which fixes the description but not the setting.
  */
 data class LayerRule(
     val dependencies: LayerDependencyScope,
@@ -18,6 +19,7 @@ data class LayerRule(
     val constraints: List<LayerConstraint>,
     val ignoredDependencies: List<IgnoredLayerDependency> = emptyList(),
     val optionalLayers: Boolean = false,
+    val describedAsOptional: Boolean = optionalLayers,
 )
 
 /** Which dependencies a [LayerRule] considers, the call that follows `layeredArchitecture()`. */

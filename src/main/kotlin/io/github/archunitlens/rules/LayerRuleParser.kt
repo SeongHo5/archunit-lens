@@ -40,12 +40,16 @@ internal object LayerRuleParser {
                 UnsupportedReason.UnsupportedArgument("allowEmptyShould", 0, "value not statically known", callsWithSource.size + unknownFlag),
             )
         }
-        modifiers.takeWhile { it !is RuleModifier.Because }
-            .filterIsInstance<RuleModifier.AllowEmptyShould>()
-            .lastOrNull()
-            ?.let { draft.optionalLayers = it.allowed == true }
-        return DslRead.Value(draft.toRule())
+        val rule = draft.toRule()
+        return DslRead.Value(
+            rule.copy(
+                optionalLayers = modifiers.lastEmptyShould() ?: rule.optionalLayers,
+                describedAsOptional = modifiers.takeWhile { it !is RuleModifier.Because }.lastEmptyShould() ?: rule.optionalLayers,
+            ),
+        )
     }
+
+    private fun List<RuleModifier>.lastEmptyShould(): Boolean? = filterIsInstance<RuleModifier.AllowEmptyShould>().lastOrNull()?.allowed
 
     private fun blocked(
         call: RawCall,
