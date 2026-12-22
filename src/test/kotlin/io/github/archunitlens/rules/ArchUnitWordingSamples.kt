@@ -124,14 +124,9 @@ internal object ArchUnitWordingSamples {
                 add(ClassConventionRule(id, predicate, ConditionExpr.BeEnums(true), pointer, polarity = polarity))
             }
         }
-        listOf(
-            MemberSubjectKind.Fields to RulePolarity.NEGATIVE,
-            MemberSubjectKind.Methods to RulePolarity.POSITIVE,
-            MemberSubjectKind.Methods to RulePolarity.NEGATIVE,
-            MemberSubjectKind.Constructors to RulePolarity.POSITIVE,
-        ).forEach { (subject, polarity) ->
+        MEMBER_ENTRY_POINTS.forEach { entryPoint ->
             listOf(MemberPredicateExpr.All, MemberPredicateExpr.IsAnnotatedWith(TYPE, false)).forEach { predicate ->
-                add(MemberConventionRule(id, subject, predicate, MemberConditionExpr.BePrivate, polarity, pointer))
+                add(MemberConventionRule(id, entryPoint.subject, predicate, MemberConditionExpr.BePrivate, entryPoint.polarity, pointer))
             }
         }
     }

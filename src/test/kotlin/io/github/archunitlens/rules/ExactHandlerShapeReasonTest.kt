@@ -76,12 +76,12 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
                 "missing_meta_class_condition_combined" to blockedBy("orShould", 5, UnsupportedCallKind.UNSUPPORTED_COMBINATION),
                 "missing_meta_class_predicate" to missingMetaTarget("areMetaAnnotatedWith"),
                 "missing_meta_class_predicate_negated" to missingMetaTarget("areNotMetaAnnotatedWith"),
-                "missing_meta_method_condition_required" to blockedBy("beMetaAnnotatedWith", 5, UnsupportedCallKind.UNSUPPORTED_POLARITY),
+                "missing_meta_method_condition_required" to missingMetaTarget("beMetaAnnotatedWith"),
                 "missing_meta_method_condition_forbidden" to missingMetaTarget("beMetaAnnotatedWith"),
                 "missing_meta_method_predicate" to missingMetaTarget("areMetaAnnotatedWith"),
                 "missing_meta_declaring_class_predicate" to missingMetaTarget("areMetaAnnotatedWith"),
                 "missing_meta_field_condition" to missingMetaTarget("beMetaAnnotatedWith"),
-                "missing_meta_constructor_condition" to blockedBy("notBeMetaAnnotatedWith", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
+                "missing_meta_constructor_condition" to missingMetaTarget("notBeMetaAnnotatedWith"),
             ),
         )
     }

@@ -364,7 +364,7 @@ object ArchRuleParser {
                 else -> parseClassConvention(source, chain, entryPoint.polarity)
             }
             EntryPointPath.MEMBER_RULE -> parseMemberConvention(source, chain, entryPoint)
-            // An entry point whose rules are not evaluated, such as fields() or theClass(...), or a first call that is no
+            // An entry point whose rules are not evaluated, such as theClass(...) or all(...), or a first call that is no
             // ArchUnit entry point.
             EntryPointPath.METADATA_ONLY, null -> RuleParseDecision.Unsupported(UnsupportedReason.UnsupportedEntryPoint(calls.first().name))
         }
@@ -536,7 +536,7 @@ object ArchRuleParser {
         if (shouldIndex < 0) return chain.blocked(calls.lastIndex, UnsupportedCallKind.INCOMPLETE_CHAIN).decision()
         val condition = calls.drop(shouldIndex + 1)
             .withIndexes(shouldIndex + 1)
-            .memberCondition(chain, shouldIndex, source.initializer, subject, polarity)
+            .memberCondition(chain, shouldIndex, source.initializer, subject)
             .valueOr { return it.decision() }
         return RuleParseDecision.Matched(
             MemberConventionRule(
@@ -655,19 +655,17 @@ object ArchRuleParser {
 
     /**
      * The IR node of the call at [index] by the row of its name in this table of a member position, or why the call
-     * blocks a rule of [subject] and [polarity]: no row of its name here, a row that does not list [subject], a row that
-     * such a rule of [polarity] does not take, or an argument that [reader] rejects.
+     * blocks a rule of [subject], of either polarity: no row of its name here, a row that does not list [subject], or an
+     * argument that [reader] rejects.
      */
     private fun <T> Map<String, DslLeaf<*, T>>.convertAt(
         chain: ChainCalls,
         index: Int,
         subject: MemberSubjectKind,
-        polarity: RulePolarity,
         reader: DslArgumentReader,
     ): DslRead<T> {
         val row = get(chain.calls[index].name) ?: return chain.unplaced(index)
         if (subject !in row.subjects) return chain.blocked(index, UnsupportedCallKind.UNSUPPORTED_FOR_SUBJECT)
-        if (polarity !in row.polaritiesOf(subject)) return chain.blocked(index, UnsupportedCallKind.UNSUPPORTED_POLARITY)
         return row.convert(subject, reader)
     }
 
@@ -1170,9 +1168,9 @@ object ArchRuleParser {
 
     /**
      * The selector of a member rule of [subject]: the entry point alone, or `that()` and [MEMBER_PREDICATE_LEAVES] rows
-     * that such a rule of [polarity] takes, and `areDeclaredInClassesThat()` with one
-     * [MEMBER_DECLARING_CLASS_PREDICATE_LEAVES] row, in any order and number, joined left to right by `and()` and `or()`
-     * as ArchUnit joins them; otherwise the call that blocks it.
+     * that such a rule takes, and `areDeclaredInClassesThat()` with one [MEMBER_DECLARING_CLASS_PREDICATE_LEAVES] row that
+     * a rule of [polarity] takes, in any order and number, joined left to right by `and()` and `or()` as ArchUnit joins
+     * them; otherwise the call that blocks it.
      */
     private fun List<IndexedRawCall>.memberPredicate(
         chain: ChainCalls,
@@ -1180,7 +1178,6 @@ object ArchRuleParser {
         subject: MemberSubjectKind,
         polarity: RulePolarity,
     ): DslRead<MemberPredicateExpr> {
-        // parseConvention takes only a noFields(), methods(), noMethods(), or constructors() chain here.
         if (size == 1) return DslRead.Value(MemberPredicateExpr.All)
         val that = this[1]
         if (that.call.name != "that") return chain.unplaced(that.index)
@@ -1209,7 +1206,7 @@ object ArchRuleParser {
                 leaf = MemberPredicateExpr.DeclaredInClasses(classFact)
                 position += 1
             } else {
-                leaf = MEMBER_PREDICATES_BY_NAME.convertAt(chain, call.index, subject, polarity, argumentReader(call.call, context, classFacts = null))
+                leaf = MEMBER_PREDICATES_BY_NAME.convertAt(chain, call.index, subject, argumentReader(call.call, context, classFacts = null))
                     .valueOr { return it }
             }
             expression = expression.appendMemberPredicate(leaf, pendingOperator?.call?.name)
@@ -1230,30 +1227,26 @@ object ArchRuleParser {
     }
 
     /**
-     * The condition of a member rule of [subject] after the `should()` at [shouldIndex]: [MEMBER_CONDITION_LEAVES] rows
-     * that such a rule of [polarity] takes, joined by `andShould()`, and in a negative rule also by `orShould()`; or
-     * the call that blocks it.
+     * The condition of a member rule of [subject], of either polarity, after the `should()` at [shouldIndex]:
+     * [MEMBER_CONDITION_LEAVES] rows that such a rule takes, joined left to right by `andShould()` and `orShould()` as
+     * ArchUnit joins them; or the call that blocks it. A negative rule forbids the whole joined condition.
      */
     private fun List<IndexedRawCall>.memberCondition(
         chain: ChainCalls,
         shouldIndex: Int,
         context: PsiExpression,
         subject: MemberSubjectKind,
-        polarity: RulePolarity,
     ): DslRead<MemberConditionExpr> {
         if (isEmpty()) return chain.blocked(shouldIndex, UnsupportedCallKind.INCOMPLETE_CHAIN)
         var expression: MemberConditionExpr? = null
         var pendingOperator: IndexedRawCall? = null
         forEach { call ->
             if (call.call.name == "andShould" || call.call.name == "orShould") {
-                val unsupportedOr = call.call.name == "orShould" && polarity != RulePolarity.NEGATIVE
-                if (unsupportedOr || expression == null || pendingOperator != null) {
-                    return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
-                }
+                if (expression == null || pendingOperator != null) return chain.blocked(call.index, UnsupportedCallKind.UNSUPPORTED_COMBINATION)
                 pendingOperator = call
             } else {
                 if (expression != null && pendingOperator == null) return chain.adjacent(call.index, MEMBER_CONDITION_LEAF_NAMES)
-                val leaf = MEMBER_CONDITIONS_BY_NAME.convertAt(chain, call.index, subject, polarity, argumentReader(call.call, context, classFacts = null))
+                val leaf = MEMBER_CONDITIONS_BY_NAME.convertAt(chain, call.index, subject, argumentReader(call.call, context, classFacts = null))
                     .valueOr { return it }
                 expression = expression?.let {
                     if (pendingOperator?.call?.name == "orShould") MemberConditionExpr.Or(it, leaf) else MemberConditionExpr.And(it, leaf)
@@ -1381,7 +1374,9 @@ object ArchRuleParser {
         )
         is MemberConventionRule -> RuleDescriptor(
             subject = when (subject) {
+                MemberSubjectKind.Members -> SubjectKind.Members
                 MemberSubjectKind.Fields -> SubjectKind.Fields
+                MemberSubjectKind.CodeUnits -> SubjectKind.CodeUnits
                 MemberSubjectKind.Methods -> SubjectKind.Methods
                 MemberSubjectKind.Constructors -> SubjectKind.Constructors
             },

@@ -344,21 +344,15 @@ class ClassLeafParserTest : BasePlatformTestCase() {
         )
     }
 
-    /**
-     * A member rule whose row takes the call reads its argument and names the invalid pattern; a member rule of a
-     * polarity that the row does not take names the call instead, because the pattern is never read there.
-     */
+    /** A member rule of either polarity reads the argument of the condition and names the invalid pattern. */
     fun testMemberRuleWithAnInvalidNamePatternKeepsItsReason() {
         val invalidPattern = UnsupportedReason.UnsupportedArgument("haveNameMatching", 0, "invalid regular expression: Unclosed character class")
-        mapOf(
-            "methods" to UnsupportedReason.UnsupportedCall("haveNameMatching", 2, UnsupportedCallKind.UNSUPPORTED_POLARITY),
-            "noMethods" to invalidPattern,
-        ).forEach { (entryPoint, reason) ->
+        listOf("methods", "noMethods").forEach { entryPoint ->
             val discovered = discover("should().haveNameMatching(\"[\")", entryPoint)
             assertNull(entryPoint, discovered.liveRule)
             assertEquals(
                 entryPoint,
-                reason,
+                invalidPattern,
                 (discovered.descriptor.supportStatus as SupportStatus.Unsupported).reason,
             )
             val call = RawCallExtractor.callsWithSource((discovered.descriptor.sourcePointer.element as PsiField).initializer!!)
