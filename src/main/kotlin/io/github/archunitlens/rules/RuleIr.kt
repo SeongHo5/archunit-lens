@@ -516,12 +516,19 @@ sealed interface UnsupportedReason {
     /** Every call of the `layeredArchitecture()` rule is read into [RuleDescriptor.layerRule], but no layer rule is evaluated yet. */
     data object LayerRuleNotEvaluated : UnsupportedReason
 
+    /**
+     * The dependency or access rule is readable, but the test classes that run it, or for one checked file those that
+     * import it, all use an ArchUnit older than [VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED];
+     * [archUnit] is the newest of these releases.
+     */
+    data class DependenciesOfOlderArchUnit(val archUnit: ArchUnitVersion) : UnsupportedReason
+
     /** The `@ArchTest` member itself has a [shape] that ArchUnit runs but ArchUnit Lens does not evaluate. */
     data class UnsupportedDeclaration(val shape: UnsupportedDeclarationShape) : UnsupportedReason
 
     /**
      * The initializer refers to [constant] (`pkg.Class.FIELD`), a predefined rule of ArchUnit that [PredefinedRuleCatalog]
-     * does not evaluate: [unknownDefinitionIn] is the ArchUnit release it resolves into, whose definition of it the table
+     * does not evaluate: [unknownDefinitionIn] is the ArchUnit release it resolves into, whose verdicts of it the table
      * does not know, or [gap] is what the rule model lacks for its definition. Both are `null` for a constant that is not in
      * the table.
      */

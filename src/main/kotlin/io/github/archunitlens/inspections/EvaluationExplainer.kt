@@ -255,7 +255,8 @@ internal object EvaluationExplainer {
         // The rules that apply to the file, the instances that FileRules.importedClasses identifies, come from one
         // snapshot; the other rules of the project are read after it only to list them with the reason they are skipped.
         val fileRules = service.fileRules(virtualFile, packageName)
-        val imported = fileRules.discoveries.toHashSet()
+        // The same declaration can differ between them: a file that only an older ArchUnit checks does not evaluate the rule.
+        val imported = fileRules.discoveries.mapTo(HashSet()) { it.descriptor.sourcePointer }
         val settings = archUnitLensSettingsFor(project)
 
         fun applicabilityOf(discovery: DiscoveredArchRule): RuleApplicability {
@@ -267,13 +268,13 @@ internal object EvaluationExplainer {
                 rule == null -> RuleApplicability.NotEvaluated(discovery.descriptor.supportStatus)
                 rule is ClassConventionRule && !rule.predicate.mayMatchPackage(packageName) ->
                     RuleApplicability.SelectorExcludesPackage(rule.predicate)
-                discovery !in imported -> RuleApplicability.NotImported
+                discovery.descriptor.sourcePointer !in imported -> RuleApplicability.NotImported
                 !rule.isEnabledBy(settings) -> RuleApplicability.FamilyDisabled
                 else -> RuleApplicability.Evaluated(rule)
             }
         }
-        val entries = (fileRules.discoveries + service.discoveries().filterNot { it in imported })
-            .map { RuleApplicabilityEntry(it, applicabilityOf(it), importedWithFile = it in imported) }
+        val entries = (fileRules.discoveries + service.discoveries().filterNot { it.descriptor.sourcePointer in imported })
+            .map { RuleApplicabilityEntry(it, applicabilityOf(it), importedWithFile = it.descriptor.sourcePointer in imported) }
         val (evaluated, skipped) = entries.partition { it.applicability is RuleApplicability.Evaluated }
         return FileRuleApplicability(packageName, FileEvaluationStatus.EVALUATED, evaluated + skipped) to fileRules
     }

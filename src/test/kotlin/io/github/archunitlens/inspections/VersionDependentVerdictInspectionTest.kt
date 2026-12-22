@@ -148,6 +148,21 @@ class VersionDependentVerdictInspectionTest : BasePlatformTestCase() {
         }
     }
 
+    /** A version with a qualifier counts as the release that it precedes, on either side of the first release with the behavior. */
+    fun testCatchClauseFollowsTheReleaseThatAQualifiedArchUnitVersionPrecedes() {
+        val service = addCatchFixture()
+
+        module.withJarLibrary(testRootDisposable, "ArchUnit", archUnitLookalikeJar("1.5.1-SNAPSHOT")) {
+            assertEquals(listOf("InfraException: catch clause", "report: method call"), dependencyWarnings(service))
+            assertEquals(ArchUnitVersion(1, 5, 1), dependencyRuleBaseline().archUnit)
+        }
+        listOf("1.4.2-SNAPSHOT", "1.6.0-SNAPSHOT").forEach { version ->
+            module.withJarLibrary(testRootDisposable, "ArchUnit", archUnitLookalikeJar(version)) {
+                assertEquals(version, listOf("report: method call"), dependencyWarnings(service))
+            }
+        }
+    }
+
     fun testUnknownArchUnitCountsNoCatchClause() {
         val service = addCatchFixture()
 

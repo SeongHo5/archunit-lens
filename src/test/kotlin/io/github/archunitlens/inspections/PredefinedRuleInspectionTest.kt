@@ -124,7 +124,7 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
             }
         }
         // ArchUnit 1.2.2 lists no jakarta annotation, and 1.6.0 is newer than every release ArchUnit Lens knows.
-        listOf("1.2.2", "1.6.0").forEach { version ->
+        listOf("1.2.2", "1.6.0", "1.6.0-SNAPSHOT").forEach { version ->
             module.withJarLibrary(testRootDisposable, "ArchUnit $version", archUnitJarWithPredefinedRules(version)) {
                 assertEquals(
                     version,
@@ -132,6 +132,31 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
                     service.statusOf("no_field_injection"),
                 )
                 assertEquals(version, emptyList<String>(), warnings(targets))
+            }
+        }
+    }
+
+    /**
+     * ArchUnit 0.14.1 reads neither the type argument of a field nor an `instanceof` check, and only from 1.0.1 on does it
+     * read every dependency that ArchUnit Lens evaluates the rule with, although the definition is that of 0.10.0.
+     */
+    fun testJodaTimeIsEvaluatedFromTheArchUnitReleaseThatReadsTheSameDependencies() {
+        addFixture("PredefinedRules.java")
+        myFixture.addJavaFileAtPackagePath("GeneralCodingRules.java", fixtureText("ProjectGeneralCodingRules.java"))
+        addFixture("DateTime.java")
+        val references = addFixture("JodaTimeTypeReferences.java")
+        val service = project.service<ArchRuleProjectService>()
+
+        listOf("0.14.1", "1.0.0-rc1", "1.0.0").forEach { version ->
+            module.withJarLibrary(testRootDisposable, "ArchUnit $version", archUnitJarWithPredefinedRules(version)) {
+                assertEquals(version, SupportStatus.Unsupported(UnsupportedReason.PredefinedRule(JODATIME, ArchUnitVersion.parse(version))), service.statusOf("no_jodatime"))
+                assertEquals(version, emptyList<String>(), warnings(references))
+            }
+        }
+        listOf("1.0.1", "1.4.1", "1.5.1").forEach { version ->
+            module.withJarLibrary(testRootDisposable, "ArchUnit $version", archUnitJarWithPredefinedRules(version)) {
+                assertEquals(version, SupportStatus.Supported, service.statusOf("no_jodatime"))
+                assertEquals(version, listOf("no_jodatime on isTime", "no_jodatime on times"), warnings(references))
             }
         }
     }
@@ -280,6 +305,7 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
 
     private companion object {
         const val FIELD_INJECTION = "com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION"
+        const val JODATIME = "com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_JODATIME"
         const val SUPPORT = "src/test/testData/archunitOracle/support/com/tngtech/archunit/junit"
     }
 }

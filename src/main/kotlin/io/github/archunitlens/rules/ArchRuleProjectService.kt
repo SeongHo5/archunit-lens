@@ -98,7 +98,8 @@ class ArchRuleProjectService(private val project: Project) {
      * when one of its execution paths imports the file, because the file's package is in the path's scope and the file
      * is on the test runtime classpath of the module the path's test class runs in. The package step is cached per package; the
      * file step reads the file's source root once and answers each module's classpath from a cache that lives until the
-     * next collection.
+     * next collection. A dependency or access rule that only an older ArchUnit checks on the file is not evaluated on it
+     * ([evaluatedOn]).
      */
     @RequiresReadLock
     internal fun fileRules(
@@ -111,7 +112,9 @@ class ArchRuleProjectService(private val project: Project) {
         return FileRules(
             project = project,
             file = context,
-            discoveries = snapshot.discoveriesFor(packageName, observer).filter { discovery -> discovery.executionPaths.any { it.importsFile(context, classpaths) } },
+            discoveries = snapshot.discoveriesFor(packageName, observer).mapNotNull { discovery ->
+                discovery.evaluatedOn(discovery.executionPaths.asSequence().filter { it.importsFile(context, classpaths) })
+            },
             classpaths = classpaths,
             readScanMetrics = snapshot::scanMetrics,
         )
@@ -377,7 +380,7 @@ class ArchRuleProjectService(private val project: Project) {
             dependencies = ArchRuleFileDependencies.collect(pending.file, sources, environment),
             members = members,
             memberStatuses = statuses,
-            discoveries = discoveries,
+            parsedDiscoveries = discoveries,
             discoveryMembers = discoveryMembers,
             archIgnoredSourceMembers = scan.archIgnoredMembers,
             unresolvedAnnotationMembers = scan.unresolvedAnnotationMembers,
@@ -630,9 +633,16 @@ internal class FileRules(
         rule: LiveArchRule,
     ): Boolean = pathsImportingFile(rule).any { behavior.isPresentIn(it.baseline.archUnit) == true }
 
+    /** Whether every ArchUnit that checks [file] against [rule] is known not to have [behavior]. */
+    @RequiresReadLock
+    fun archUnitLacks(
+        behavior: VersionBehaviorTable.ArchUnitBehavior,
+        rule: LiveArchRule,
+    ): Boolean = pathsImportingFile(rule).let { paths -> paths.isNotEmpty() && paths.all { behavior.isPresentIn(it.baseline.archUnit) == false } }
+
     private fun pathsImportingFile(rule: LiveArchRule): List<ExecutionPath> = discoveries.firstOrNull { it.liveRule === rule }
         ?.executionPaths.orEmpty()
-        .filter { it.importsFile(file, classpaths) }
+        .filter { it.evaluates(rule) && it.importsFile(file, classpaths) }
 }
 
 internal data class ArchRuleScanMetrics(
@@ -678,20 +688,25 @@ internal data class ArchRuleScanMetrics(
  * [dependencies] because only their content was read.
  *
  * [memberStatuses] holds, per member, whether and with which scope its rule was parsed; [discoveryMembers] holds the
- * member index of each discovery. The members that [ArchRuleSourceFinder] left out are not in [members], so their counts
- * are kept here: [archIgnoredSourceMembers] for those that carry `@ArchIgnore` themselves, [unresolvedAnnotationMembers]
- * for those in a form that is not evaluated under an annotation that does not resolve to ArchUnit's `@ArchTest`.
+ * member index of each discovery. [parsedDiscoveries] keeps the rules as they were parsed, so that a rule which
+ * [discoveries] does not evaluate for the ArchUnit of its paths is evaluated again when only that ArchUnit changes. The
+ * members that [ArchRuleSourceFinder] left out are not in [members], so their counts are kept here:
+ * [archIgnoredSourceMembers] for those that carry `@ArchIgnore` themselves, [unresolvedAnnotationMembers] for those in a
+ * form that is not evaluated under an annotation that does not resolve to ArchUnit's `@ArchTest`.
  */
 private class CachedRuleFile(
     val contentStamp: Long,
     val dependencies: ArchRuleFileDependencies?,
     val members: List<RuleMemberIdentity> = emptyList(),
     val memberStatuses: List<MemberStatus> = emptyList(),
-    val discoveries: List<DiscoveredArchRule> = emptyList(),
+    private val parsedDiscoveries: List<DiscoveredArchRule> = emptyList(),
     private val discoveryMembers: List<Int> = emptyList(),
     private val archIgnoredSourceMembers: Int = 0,
     val unresolvedAnnotationMembers: Int = 0,
 ) {
+    /** The rules of this file as the ArchUnit releases of their execution paths let them be evaluated ([evaluatedOn]). */
+    val discoveries: List<DiscoveredArchRule> = parsedDiscoveries.map { it.evaluatedOn(it.executionPaths.asSequence()) ?: it }
+
     val isCandidate: Boolean
         get() = dependencies != null
 
@@ -721,22 +736,22 @@ private class CachedRuleFile(
 
     /** This entry with the execution paths [graph] gives its discoveries, which do not change how a rule is parsed. */
     fun withExecutionPaths(graph: ExecutionPathsWithModules): CachedRuleFile {
-        val updated = discoveries.mapIndexed { index, discovery ->
+        val updated = parsedDiscoveries.mapIndexed { index, discovery ->
             val paths = graph.pathsOf(members[discoveryMembers[index]])
             if (paths == discovery.executionPaths) discovery else discovery.copy(executionPaths = paths)
         }
-        return if (updated == discoveries) this else copy(discoveries = updated)
+        return if (updated == parsedDiscoveries) this else copy(parsedDiscoveries = updated)
     }
 
     private fun copy(
         dependencies: ArchRuleFileDependencies? = this.dependencies,
-        discoveries: List<DiscoveredArchRule> = this.discoveries,
+        parsedDiscoveries: List<DiscoveredArchRule> = this.parsedDiscoveries,
     ) = CachedRuleFile(
         contentStamp = contentStamp,
         dependencies = dependencies,
         members = members,
         memberStatuses = memberStatuses,
-        discoveries = discoveries,
+        parsedDiscoveries = parsedDiscoveries,
         discoveryMembers = discoveryMembers,
         archIgnoredSourceMembers = archIgnoredSourceMembers,
         unresolvedAnnotationMembers = unresolvedAnnotationMembers,
@@ -819,6 +834,22 @@ private val LOG = Logger.getInstance(ArchRuleProjectService::class.java)
 
 private const val ARCH_TEST_WORD = "ArchTest"
 private const val NANOS_PER_MILLISECOND = 1_000_000
+
+/**
+ * This discovery as [paths], some execution paths of the rule, let it be evaluated: not evaluated when the ArchUnit of
+ * none of them [evaluates] its rule, and `null` when there is no path. Every path runs, so one that does is enough.
+ */
+private fun DiscoveredArchRule.evaluatedOn(paths: Sequence<ExecutionPath>): DiscoveredArchRule? {
+    val rule = liveRule
+    if (paths.any { rule == null || it.evaluates(rule) }) return this
+    val newest = paths.mapNotNull { it.baseline.archUnit }.maxOrNull() ?: return null
+    val reason = UnsupportedReason.DependenciesOfOlderArchUnit(newest)
+    return copy(liveRule = null, descriptor = descriptor.copy(supportStatus = SupportStatus.Unsupported(reason)))
+}
+
+/** Whether the ArchUnit of this path reads the dependencies that [rule] is evaluated with; an unknown one is taken to do so. */
+private fun ExecutionPath.evaluates(rule: LiveArchRule): Boolean = !rule.readsDependencies ||
+    VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED.isPresentIn(baseline.archUnit) != false
 
 private fun DiscoveredArchRule.appliesToPackage(packageName: String): Boolean = !executionPathUnconfirmed &&
     (liveRule?.appliesToPackage(packageName) ?: descriptor.scope.includes(packageName))

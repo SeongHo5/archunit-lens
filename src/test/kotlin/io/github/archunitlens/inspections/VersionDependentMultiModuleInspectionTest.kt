@@ -2,6 +2,7 @@ package io.github.archunitlens.inspections
 
 import com.intellij.openapi.components.service
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiJavaFile
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ARCHUNIT_JAR_PROPERTY
@@ -9,10 +10,14 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.COMPARED_ARCHUNIT_JAR_PROPERTY
 import io.github.archunitlens.oracleArchUnitJar
 import io.github.archunitlens.rules.ArchRuleProjectService
+import io.github.archunitlens.rules.ArchUnitVersion
+import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.testing.FixtureModule
 import io.github.archunitlens.testing.MultiModuleProjectDescriptor
 import io.github.archunitlens.testing.addArchUnitStubs
 import io.github.archunitlens.testing.addModuleFile
+import io.github.archunitlens.testing.archUnitLookalikeJar
 import io.github.archunitlens.testing.cleanMultiModuleFiles
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.renameModules
@@ -119,6 +124,59 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
             }
         }
     }
+
+    /**
+     * One rule that a test class of module a, with ArchUnit 1.0.0, and one of module b, with 1.4.1, both run. Only the
+     * latter reads the dependencies that the rule is evaluated with, so the rule is live, but not evaluated on a file
+     * that module b does not see, and the explanation of that file lists it once, with the reason.
+     */
+    fun testDependencyRuleIsEvaluatedOnlyOnTheFilesOfAnArchUnitThatReadsItsDependencies() {
+        addFile(FixtureModule.ARCHUNIT, "com/example/infrastructure", "InfraException.java")
+        addFile(FixtureModule.ARCHUNIT, "com/example/infrastructure", "InfraGateway.java")
+        addFile(FixtureModule.ARCHUNIT, "com/example/shared", "Holder.java")
+        val rules = fixtures.resolve("DependencyRules.java").readText()
+            .replace("@AnalyzeClasses(packages = \"com.example\")\nclass DependencyRules", "public abstract class SharedRules")
+        project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/rules/SharedRules.java", rules)
+        listOf(FixtureModule.A to "RunOfA", FixtureModule.B to "RunOfB").forEach { (module, name) ->
+            project.addModuleFile(module, "com/example/rules/$name.java", testClass(name), test = true)
+        }
+        val inA = addFile(FixtureModule.A, "com/example/domain", "CatchingService.java", "ServiceOfA")
+        val inB = addFile(FixtureModule.B, "com/example/domain", "CatchingService.java", "ServiceOfB")
+        val inBoth = addFile(FixtureModule.ARCHUNIT, "com/example/domain", "CatchingService.java", "ServiceOfBoth")
+        val moduleB = FixtureModule.B.module(project)
+        val service = project.service<ArchRuleProjectService>()
+
+        FixtureModule.A.module(project).withJarLibrary(testRootDisposable, "ArchUnit of a", archUnitLookalikeJar("1.0.0")) {
+            val older = SupportStatus.Unsupported(UnsupportedReason.DependenciesOfOlderArchUnit(ArchUnitVersion(1, 0, 0)))
+            moduleB.withJarLibrary(testRootDisposable, "ArchUnit of b", archUnitLookalikeJar("1.4.1")) {
+                assertEquals(SupportStatus.Supported, service.discoveries().single().descriptor.supportStatus)
+                assertEquals(emptyList<String>(), dependencyCategories(inA))
+                assertEquals(listOf(RuleApplicability.NotEvaluated(older)), applicability(inA))
+                listOf(inB, inBoth).forEach { file ->
+                    assertEquals(file.name, listOf("method call"), dependencyCategories(file))
+                    assertInstanceOf(applicability(file).single(), RuleApplicability.Evaluated::class.java)
+                }
+            }
+            moduleB.withJarLibrary(testRootDisposable, "ArchUnit of b", archUnitLookalikeJar("0.23.1")) {
+                assertEquals(older, service.discoveries().single().descriptor.supportStatus)
+                listOf(inA, inB, inBoth).forEach { assertEquals(it.name, emptyList<String>(), dependencyCategories(it)) }
+            }
+        }
+    }
+
+    private fun testClass(name: String): String = """
+        package com.example.rules;
+
+        @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example")
+        class $name extends SharedRules {
+        }
+    """.trimIndent()
+
+    /** Whether each rule of the project applies to [file], as the explanation of the file lists it. */
+    private fun applicability(file: VirtualFile): List<RuleApplicability> = EvaluationExplainer
+        .fileApplicability(project, checkNotNull(psiManager.findFile(file)) as PsiJavaFile)
+        .rules
+        .map { it.applicability }
 
     private fun addRules(name: String) {
         project.addModuleFile(FixtureModule.APP_TEST, "com/example/rules/$name", fixtures.resolve(name).readText(), test = true)

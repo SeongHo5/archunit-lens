@@ -60,6 +60,7 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             UnsupportedReason.UnresolvedSymbol("method", "symbol"),
             UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
             UnsupportedReason.LayerRuleNotEvaluated,
+            UnsupportedReason.DependenciesOfOlderArchUnit(ArchUnitVersion(1, 0, 0)),
             UnsupportedReason.PredefinedRule("com.example.Rules.RULE"),
             UnsupportedReason.PredefinedRule("com.example.Rules.RULE", ArchUnitVersion(1, 2, 0)),
         ) + PredefinedRuleGap.entries.map { UnsupportedReason.PredefinedRule("com.example.Rules.RULE", gap = it) } +

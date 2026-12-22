@@ -257,10 +257,11 @@ class PredefinedRuleDiscoveryTest : BasePlatformTestCase() {
         fun lookup(constant: String, version: ArchUnitVersion?) = PredefinedRuleCatalog.lookup(PredefinedRuleReference("$LIBRARY.GeneralCodingRules", constant, version))
         fun notEvaluated(constant: String, version: ArchUnitVersion? = null, gap: PredefinedRuleGap? = null) = PredefinedRuleLookup.NotEvaluated(UnsupportedReason.PredefinedRule("$LIBRARY.GeneralCodingRules.$constant", version, gap))
 
-        // Before 1.3.0 field injection does not list the jakarta annotations; the other two rules did not exist before.
+        // Before 1.3.0 field injection does not list the jakarta annotations, before 1.0.1 ArchUnit reads other dependencies
+        // for the rule on Joda-Time, and before 1.4.0 the third rule did not exist.
         val firstRelease = mapOf(
             "NO_CLASSES_SHOULD_USE_FIELD_INJECTION" to (ArchUnitVersion(1, 3, 0) to ArchUnitVersion(1, 2, 2)),
-            "NO_CLASSES_SHOULD_USE_JODATIME" to (ArchUnitVersion(0, 10, 0) to ArchUnitVersion(0, 9, 3)),
+            "NO_CLASSES_SHOULD_USE_JODATIME" to (ArchUnitVersion(1, 0, 1) to ArchUnitVersion(1, 0, 0)),
             "OLD_DATE_AND_TIME_CLASSES_SHOULD_NOT_BE_USED" to (ArchUnitVersion(1, 4, 0) to ArchUnitVersion(1, 3, 2)),
         )
         assertEquals(firstRelease.keys, PredefinedRuleCatalog.definitions.map { it.fieldName }.toSet())

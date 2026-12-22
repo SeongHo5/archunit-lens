@@ -1,8 +1,8 @@
 package io.github.archunitlens.rules
 
 /**
- * A plain ArchUnit release version, such as `1.5.1`, as the `Implementation-Version` of the ArchUnit JAR manifest names
- * it. A version with a qualifier, such as a snapshot or a release candidate, has no [ArchUnitVersion].
+ * An ArchUnit version, such as `1.5.1`, as the `Implementation-Version` of the ArchUnit JAR manifest names it. A version
+ * with a qualifier, such as `1.0.0-rc1` or `1.6.0-SNAPSHOT`, counts as the release that it precedes.
  */
 data class ArchUnitVersion(
     val major: Int,
@@ -14,11 +14,11 @@ data class ArchUnitVersion(
     override fun toString(): String = "$major.$minor.$patch"
 
     companion object {
-        private val RELEASE = Regex("""(\d{1,6})\.(\d{1,6})\.(\d{1,6})""")
+        private val VERSION = Regex("""(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-\S+)?""")
 
-        /** The version that [text] names, or `null` when it is no plain release version. */
+        /** The version that [text] names, without its qualifier, or `null` when it has another form than `major.minor.patch[-qualifier]`. */
         fun parse(text: String?): ArchUnitVersion? {
-            val (major, minor, patch) = text?.trim()?.let(RELEASE::matchEntire)?.destructured ?: return null
+            val (major, minor, patch) = text?.trim()?.let(VERSION::matchEntire)?.destructured ?: return null
             return ArchUnitVersion(major.toInt(), minor.toInt(), patch.toInt())
         }
     }
@@ -92,6 +92,21 @@ internal object VersionBehaviorTable {
     ) {
         /** ArchUnit reads the type of a `catch` clause as a dependency of the class whose code holds it. */
         CATCH_CLAUSE_DEPENDENCY(since = ArchUnitVersion(1, 5, 0), reference = "https://github.com/TNG/ArchUnit/pull/1555"),
+
+        /**
+         * ArchUnit reads every kind of dependency and access that ArchUnit Lens evaluates, and no other. An older release
+         * reads a different set: before 0.23.0 some kinds are missing, such as type arguments or method references, before
+         * 1.0.0 the parameter types of the synthetic methods of lambdas count as well, and 1.0.0 loses the `instanceof`
+         * checks and class literals in a lambda body. A dependency or access rule is evaluated only from this release on
+         * ([readsDependencies]); the kind that a later release added is [CATCH_CLAUSE_DEPENDENCY].
+         */
+        DEPENDENCIES_AS_EVALUATED(since = ArchUnitVersion(1, 0, 1), reference = "https://github.com/TNG/ArchUnit/issues/992"),
+
+        /** An array type has the visibility of its element class; in an older release every array type is `public`. */
+        ARRAY_HAS_ELEMENT_VISIBILITY(
+            since = ArchUnitVersion(1, 3, 0),
+            reference = "https://github.com/TNG/ArchUnit/commit/99e5dae867c6e8267c059bd8872a6a88f47d75b9",
+        ),
 
         /**
          * `ImportOption.DoNotIncludeTests` and `OnlyIncludeTests` also count the Gradle source sets named `tests`,

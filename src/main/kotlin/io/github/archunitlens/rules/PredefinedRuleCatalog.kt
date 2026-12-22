@@ -26,9 +26,9 @@ internal data class PredefinedRuleReference(
 }
 
 /**
- * The definition of one predefined rule in the ArchUnit releases [since] to [until], as [rule] evaluates it. [description]
- * and [reason] make up the rule text ArchUnit reports: the text of `because(...)`, and the description before it, which
- * the definition gives with `as(...)` or ArchUnit composes from the described condition.
+ * The definition of one predefined rule in the ArchUnit releases [since] to [until], whose verdicts [rule] gives.
+ * [description] and [reason] make up the rule text ArchUnit reports: the text of `because(...)`, and the description
+ * before it, which the definition gives with `as(...)` or ArchUnit composes from the described condition.
  */
 internal class PredefinedRuleDefinition(
     val className: String,
@@ -43,7 +43,7 @@ internal class PredefinedRuleDefinition(
     val modifiers: List<RuleModifier>
         get() = listOf(RuleModifier.As(description), RuleModifier.Because(reason))
 
-    /** Whether ArchUnit [version] defines the rule this way; an unknown version is taken to be the reference version. */
+    /** Whether the table gives the verdicts of ArchUnit [version]; an unknown version is taken to be the reference version. */
     fun appliesTo(version: ArchUnitVersion?): Boolean = version == null || version in since..until
 
     /** The live rule that [source], whose initializer refers to this definition, is evaluated as. */
@@ -69,9 +69,10 @@ internal sealed interface PredefinedRuleLookup {
  * compared with every release up to [VersionBehaviorTable.NEWEST_KNOWN_ARCHUNIT].
  *
  * A reference is evaluated only when the ArchUnit release it resolves into has the definition of the table, or when that
- * release is unknown. One whose release defines it otherwise or is not known to the table is listed as not evaluated, and
- * so is a rule whose definition the rule model can express only in part: a rule is evaluated with the exact meaning of
- * its definition or not at all.
+ * release is unknown. One whose release defines it otherwise, reads other dependencies for it
+ * ([VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED]), or is not known to the table is listed as not
+ * evaluated, and so is a rule whose definition the rule model can express only in part: a rule is evaluated with the
+ * exact meaning of its definition or not at all.
  */
 internal object PredefinedRuleCatalog {
     private const val GENERAL_CODING_RULES = "$ARCHUNIT_LIBRARY_PACKAGE.GeneralCodingRules"
@@ -126,7 +127,8 @@ internal object PredefinedRuleCatalog {
         PredefinedRuleDefinition(
             className = GENERAL_CODING_RULES,
             fieldName = "NO_CLASSES_SHOULD_USE_JODATIME",
-            since = ArchUnitVersion(0, 10, 0),
+            // The releases from 0.10.0 on define it the same way, but read other dependencies.
+            since = VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED.since,
             until = ArchUnitVersion(1, 5, 1),
             description = "no classes should use JodaTime",
             reason = "modern Java projects use the [java.time] API instead",

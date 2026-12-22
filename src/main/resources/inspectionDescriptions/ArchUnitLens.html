@@ -84,7 +84,8 @@ no dependencies, but accesses of a class to its own members count. The JDK types
 such as its superclass <code>java.lang.Object</code>, and the JDK calls that javac adds, such as boxing, are not reported
 when the rule does not allow them, except the constructor call of an implicit <code>super()</code>, which an
 <code>onlyAccessClassesThat()</code> rule reports. <code>classes()</code> with <code>dependOnClassesThat()</code> and
-<code>noClasses()</code> with <code>onlyDependOnClassesThat()</code> are not evaluated.
+<code>noClasses()</code> with <code>onlyDependOnClassesThat()</code> are not evaluated. Dependency, access, and <code>only...</code>
+rules are evaluated for ArchUnit 1.0.1 and later, or when the version is unknown; an older ArchUnit reads a different set of dependencies.
 </p>
 <p>
 Dependency rules warn where ArchUnit 1.4.1 reads a dependency from the class file: supertypes; field, return,
@@ -237,7 +238,7 @@ Only <code>static final</code> fields declared as <code>ArchRule</code> whose in
 Of the predefined rules, recognized by the qualified name of the class they resolve to, three constants of <code>GeneralCodingRules</code> are evaluated
 with their definitions in ArchUnit 1.4.1, which hold up to 1.5.1, also when <code>because(...)</code>, <code>as(...)</code>, or <code>allowEmptyShould(...)</code> follows the constant:
 <code>NO_CLASSES_SHOULD_USE_FIELD_INJECTION</code> (from ArchUnit 1.3.0) reports a field annotated with Spring <code>@Autowired</code> or <code>@Value</code>, or with a Guice, <code>javax</code>, or <code>jakarta</code>
-<code>@Inject</code>, or a <code>javax</code> or <code>jakarta</code> <code>@Resource</code>; <code>NO_CLASSES_SHOULD_USE_JODATIME</code> (from 0.10.0) reports each dependency on a class of the package <code>org.joda.time</code>;
+<code>@Inject</code>, or a <code>javax</code> or <code>jakarta</code> <code>@Resource</code>; <code>NO_CLASSES_SHOULD_USE_JODATIME</code> (from 1.0.1) reports each dependency on a class of the package <code>org.joda.time</code>;
 <code>OLD_DATE_AND_TIME_CLASSES_SHOULD_NOT_BE_USED</code> (from 1.4.0) reports each dependency on <code>java.util.Date</code>, <code>java.util.Calendar</code>, <code>java.sql.Date</code>, <code>java.sql.Time</code>, or <code>java.sql.Timestamp</code>.
 Every other predefined rule is listed in the Rule Overview with what ArchUnit Lens cannot express of it, and one of these three with an ArchUnit JAR of another release as a rule that is not evaluated.
 Every other <code>@ArchTest</code> field or method whose annotation resolves to ArchUnit's <code>@ArchTest</code>, such as an <code>@ArchTest</code> method, an <code>@ArchTest ArchTests</code> inclusion field (whose included rules are listed where they are declared),

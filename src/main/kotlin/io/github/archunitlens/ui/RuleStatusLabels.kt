@@ -14,6 +14,7 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedCallKind
 import io.github.archunitlens.rules.UnsupportedDeclarationShape
 import io.github.archunitlens.rules.UnsupportedReason
+import io.github.archunitlens.rules.VersionBehaviorTable
 import javax.swing.Icon
 
 // Shared by the Rule Overview and the rule-file status display so both show the same text and icon for one rule.
@@ -128,6 +129,11 @@ internal fun UnsupportedReason.label(): String = when (this) {
     is UnsupportedReason.UnsupportedCall -> ArchUnitLensBundle.message(kind.labelKey(), methodName)
     UnsupportedReason.UnsupportedOrAmbiguousRuleChain -> ArchUnitLensBundle.message("overview.unsupported.ambiguous")
     UnsupportedReason.LayerRuleNotEvaluated -> ArchUnitLensBundle.message("overview.unsupported.layerRuleNotEvaluated")
+    is UnsupportedReason.DependenciesOfOlderArchUnit -> ArchUnitLensBundle.message(
+        "overview.unsupported.dependenciesOfOlderArchUnit",
+        archUnit.toString(),
+        VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED.since.toString(),
+    )
     is UnsupportedReason.UnsupportedDeclaration -> ArchUnitLensBundle.message(shape.labelKey())
     is UnsupportedReason.PredefinedRule -> {
         val version = unknownDefinitionIn
