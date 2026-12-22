@@ -61,6 +61,18 @@ class TryOfDeclarations {
     }
 }
 
+// A label generates no code.
+class TryOfLabel {
+    void use() {
+        try {
+            label:
+            ;
+        } catch (RuntimeException e) {
+            InfraLog.write();
+        }
+    }
+}
+
 // An if statement whose constant condition selects no branch generates no code.
 class TryOfRemovedBranch {
     void use() {
@@ -93,6 +105,20 @@ class TryOfCall {
     void use() {
         try {
             hashCode();
+        } catch (RuntimeException e) {
+            InfraLog.write();
+        }
+    }
+}
+
+// Control: a labeled statement with code.
+class TryOfLabeledCall {
+    void use() {
+        try {
+            label:
+            {
+                hashCode();
+            }
         } catch (RuntimeException e) {
             InfraLog.write();
         }

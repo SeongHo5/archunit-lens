@@ -157,6 +157,25 @@ class AccessRuleInspectionTest : BasePlatformTestCase() {
     }
 
     /**
+     * The static initializer of the enum stores a constant with a body in its field, so that access belongs to the enum. The
+     * rule is the only one, because the body, which it does not select, is read for every rule once another selects it.
+     */
+    fun testStoreOfAnEnumConstantWithABodyIsAnAccessOfTheEnum() {
+        addRules("""noClasses().that().haveSimpleName("Modes").should().accessClassesThat().haveSimpleName("Modes")""")
+        myFixture.configureByText("Modes.java", "package com.example.app; enum Modes { PLAIN, BODY { } }")
+
+        assertEquals(listOf("rule0" to "Modes", "rule0" to "PLAIN", "rule0" to "BODY"), warningsByRule())
+    }
+
+    /** The body of an enum constant accesses the enum only with the call of its superclass constructor. */
+    fun testBodyOfAnEnumConstantAccessesTheEnumWithItsConstructorCallOnly() {
+        addRules("""noClasses().that().areAnonymousClasses().should().accessClassesThat().haveSimpleName("Modes")""")
+        myFixture.configureByText("Modes.java", "package com.example.app; enum Modes { PLAIN, BODY { } }")
+
+        assertEquals(listOf("rule0" to "{"), warningsByRule())
+    }
+
+    /**
      * javac writes accesses of a class to its own fields and constructors for an enum, a record, and a field initialized in
      * its declaration, except a `static` constant, which is no write. A dependency rule counts none of them.
      */

@@ -114,11 +114,6 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
     }
 
     /**
-     * Issue #344: javac's code generator skips the code after a constant operand of a condition that is no constant
-     * expression, whatever the operands before it. Only the code is skipped: a local or anonymous class declared there
-     * is still written, so its code stays, unlike a class in a branch that `Lower` removes.
-     */
-    /**
      * javac compiles no `catch` clause of a `try` block without code. A class in the clause goes only when the block holds no
      * statement at all, which `Lower` removes; the code generator leaves the class file.
      */
@@ -135,6 +130,8 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
                     try { } catch (RuntimeException e) { removedEmpty(); class Removed {} } finally { keptFinally(); }
                     try { ; } catch (RuntimeException e) { removedStatement(); class Kept { void go() { keptInClass(); } } }
                     try { { } int unused; class Local {} } catch (RuntimeException e) { removedDeclarations(); }
+                    try { label: ; } catch (RuntimeException e) { removedLabel(); }
+                    try { label: { keptBody(); } } catch (RuntimeException e) { keptLabel(); }
                     try { if (DEBUG) removedThen(); } catch (RuntimeException e) { removedBranch(); }
                     try { if (DEBUG) removedThen(); else keptElse(); } catch (RuntimeException e) { keptBranch(); }
                     try { try { ; } catch (RuntimeException e) { } } catch (RuntimeException e) { removedNested(); }
@@ -159,6 +156,11 @@ class ConstantConditionBranchesTest : BasePlatformTestCase() {
         assertFalse(branches.isClassRemoved(classes.getValue("Kept")))
     }
 
+    /**
+     * Issue #344: javac's code generator skips the code after a constant operand of a condition that is no constant
+     * expression, whatever the operands before it. Only the code is skipped: a local or anonymous class declared there
+     * is still written, so its code stays, unlike a class in a branch that `Lower` removes.
+     */
     fun testCodeAfterAConstantOperandOfAChainIsRemovedLikeTheCodeGeneratorSkipsIt() {
         myFixture.configureByText(
             "Sample.java",

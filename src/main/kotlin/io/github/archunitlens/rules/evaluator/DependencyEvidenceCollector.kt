@@ -132,12 +132,12 @@ internal class DependencyEvidenceCollector(
         val isSelected = isOriginSelected(aClass)
         if (generatedAccesses && isSelected) generatedClassAccesses(aClass)
         if (aClass is PsiEnumConstantInitializer) {
-            // The static initializer of the enum creates the constant through the constructor of its body.
+            // The static initializer of the enum, not the body, creates the constant through the constructor of its body and
+            // stores it in the field of the enum.
             val constant = aClass.enumConstant
-            val enumClass = constant.containingClass
-            val body = classTarget(aClass)
-            if (enumClass != null && body != null && isOriginSelected(enumClass)) {
-                emit(enumClass, body, DependencyCategory.CONSTRUCTOR_CALL, constant.nameIdentifier, isAccessTarget = true)
+            constant.containingClass?.takeIf(isOriginSelected)?.let { enumClass ->
+                if (generatedAccesses) generated(enumClass, classTarget(enumClass), DependencyCategory.FIELD_ACCESS, constant.nameIdentifier)
+                classTarget(aClass)?.let { emit(enumClass, it, DependencyCategory.CONSTRUCTOR_CALL, constant.nameIdentifier, isAccessTarget = true) }
             }
         }
         if (!typeReferences || !isSelected) return
@@ -384,15 +384,10 @@ internal class DependencyEvidenceCollector(
      * The accesses javac writes for the class [aClass] itself: the call of the superclass constructor in a constructor
      * without a declaration ([ExactCodeAccessEvaluator.generatedConstructorSuperClass],
      * [ExactCodeAccessEvaluator.anonymousSuperClass]), and for an enum the field that keeps its constants (`$VALUES`),
-     * which `values()` reads and clones, so that the array type of the enum is accessed too. The static initializer of the
-     * enum stores a constant with a body in its field.
+     * which `values()` reads and clones, so that the array type of the enum is accessed too.
      */
     private fun generatedClassAccesses(aClass: PsiClass) {
         if (aClass is PsiAnonymousClass) {
-            if (aClass is PsiEnumConstantInitializer) {
-                val constant = aClass.enumConstant
-                constant.containingClass?.let { generated(it, classTarget(it), DependencyCategory.FIELD_ACCESS, constant.nameIdentifier) }
-            }
             val superClass = classTarget(ExactCodeAccessEvaluator.anonymousSuperClass(aClass))
             generated(aClass, superClass, DependencyCategory.CONSTRUCTOR_CALL, ImplicitMembers.anonymousClassAnchor(aClass))
             return
