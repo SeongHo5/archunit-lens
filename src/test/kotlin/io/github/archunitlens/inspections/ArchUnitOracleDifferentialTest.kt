@@ -4,6 +4,7 @@ import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.application.runWriteAction
 import com.intellij.openapi.components.service
+import com.intellij.openapi.projectRoots.Sdk
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
@@ -41,7 +42,8 @@ import java.nio.file.Path
  * `src/test/testData/archunitOracle/scenarios` with javac and evaluates its rules with ArchUnit. This test
  * puts the same sources into an IntelliJ fixture, derives `(rule, class, violated)` facts from the inspection
  * highlights, and fails for every difference that `known-differences.txt` does not list, as well as for
- * every listed difference that no longer occurs.
+ * every listed difference that no longer occurs. The verdicts are those of the baseline javac, and for a scenario that
+ * needs a newer one, those of the newest javac of the matrix with a module SDK of that version.
  *
  * A warning counts for the class around it in the source. A warning on the selector of an enum `switch` counts for the
  * synthetic switch map class of its top-level class as well, which javac compiles without a source and whose
@@ -59,12 +61,14 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
 
     fun testLensVerdictsMatchArchUnitExceptKnownDifferences() {
         val verdicts = oracleVerdicts()
+        val newerJavacScenarios = newerJavacScenarios(verdicts)
         val known = knownDifferences()
         assertFalse("The ArchUnit oracle produced no verdicts", verdicts.scenarios.isEmpty())
-        val failures = verdicts.scenarios.mapNotNull { scenario ->
+        fun failuresOf(scenarios: List<OracleScenario>): List<Pair<String, List<String>>> = scenarios.mapNotNull { scenario ->
             scenarioFailures(scenario, known).takeIf { it.isNotEmpty() }?.let { scenario.id to it }
         }
-        val orphans = ArchUnitOracleComparison.orphans(known, verdicts.scenarios.mapTo(mutableSetOf()) { it.id })
+        val failures = failuresOf(verdicts.scenarios) + module.withSdk(testJdk(NEWEST_JAVAC)) { failuresOf(newerJavacScenarios) }
+        val orphans = ArchUnitOracleComparison.orphans(known, (verdicts.scenarios + newerJavacScenarios).mapTo(mutableSetOf()) { it.id })
 
         if (failures.isEmpty() && orphans.isEmpty()) return
         fail(
@@ -146,8 +150,7 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         val table = JavacMatrix.parseTable(versionTableFile.readLines())
         val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
         val lensViolationsByJavac = JavacMatrix.VERSIONS.associateWith { version ->
-            val jdk = registerTestJdk(testRootDisposable, "JDK $version (test)", "java version \"$version.0.1\"")
-            module.withSdk(jdk) { lensViolationsOf(table.map { it.scenario }.distinct(), scenarios) }
+            module.withSdk(testJdk(version)) { lensViolationsOf(table.map { it.scenario }.distinct(), scenarios) }
         }
 
         val failures = JavacMatrix.lensMatchFailures(table, lensViolationsByJavac)
@@ -357,9 +360,21 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         return myFixture.addFileToProject(directory + source.name, text).virtualFile
     }
 
-    private fun oracleVerdicts(): OracleVerdicts {
-        val path = checkNotNull(System.getProperty(VERDICTS_PROPERTY)) {
-            "System property $VERDICTS_PROPERTY is not set. Run this test through Gradle: ./gradlew test"
+    private fun testJdk(javac: Int): Sdk = registerTestJdk(testRootDisposable, "JDK $javac (test)", "java version \"$javac.0.1\"")
+
+    /**
+     * The scenarios that the baseline javac does not compile, with the verdicts of the newest javac of the matrix, which
+     * must compile every scenario.
+     */
+    private fun newerJavacScenarios(baseline: OracleVerdicts): List<OracleScenario> {
+        val scenarios = oracleVerdicts("$VERDICTS_PROPERTY.javac$NEWEST_JAVAC").scenarios.filter { it.id in baseline.skippedScenarios }
+        assertEquals("javac $NEWEST_JAVAC must compile every scenario", baseline.skippedScenarios, scenarios.mapTo(sortedSetOf()) { it.id })
+        return scenarios
+    }
+
+    private fun oracleVerdicts(property: String = VERDICTS_PROPERTY): OracleVerdicts {
+        val path = checkNotNull(System.getProperty(property)) {
+            "System property $property is not set. Run this test through Gradle: ./gradlew test"
         }
         return ArchUnitOracleComparison.parseVerdicts(File(path).readLines())
     }
@@ -378,6 +393,7 @@ private const val VERDICTS_PROPERTY = "archunitlens.oracle.verdicts"
 private const val RULES_FILE_NAME = "ArchitectureRules.java"
 private const val TYPE_PARAMETER_MARKER = "<"
 private const val JAVAC_MATRIX_TABLE = JavacMatrix.VERSION_TABLE_FILE
+private val NEWEST_JAVAC = JavacMatrix.VERSIONS.max()
 
 private val corpus: File = Path.of("src/test/testData/archunitOracle").toFile()
 private val scenariosRoot: File = corpus.resolve("scenarios")

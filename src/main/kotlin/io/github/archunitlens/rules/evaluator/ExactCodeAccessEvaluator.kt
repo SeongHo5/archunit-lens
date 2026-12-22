@@ -162,26 +162,39 @@ internal object ExactCodeAccessEvaluator {
      * when [aClass] declares the constructors that run, or the call is known not to compile. A record declares the
      * constructor only with an explicit or compact canonical constructor; any other of its constructors must delegate.
      */
-    fun resolveGeneratedConstructorSuperCall(aClass: PsiClass): ResolvedConstructorCall? {
-        if (aClass is PsiAnonymousClass || aClass is PsiTypeParameter || aClass.isInterface) return null
-        val place = aClass.nameIdentifier ?: return null
-        val constructors = aClass.constructors
-        val generated = if (aClass.isRecord) constructors.any { it is LightRecordCanonicalConstructor } else constructors.isEmpty()
-        return if (generated) aClass.implicitSuperCall(place) else null
+    fun resolveGeneratedConstructorSuperCall(aClass: PsiClass): ResolvedConstructorCall? = aClass.generatedConstructorPlace()?.let { aClass.implicitSuperCall(it) }
+
+    /**
+     * The class whose constructor the call of [resolveGeneratedConstructorSuperCall] runs, through the same checks but
+     * without its signature, so that a superclass whose constructor takes varargs or synthetic parameters counts.
+     */
+    fun generatedConstructorSuperClass(aClass: PsiClass): PsiClass? = aClass.generatedConstructorPlace()?.let { aClass.implicitSuperClass(it) }
+
+    /** The place of the constructor that javac generates for this class, or `null` when it generates none. */
+    private fun PsiClass.generatedConstructorPlace(): PsiElement? {
+        if (this is PsiAnonymousClass || this is PsiTypeParameter || isInterface) return null
+        val generated = if (isRecord) constructors.any { it is LightRecordCanonicalConstructor } else constructors.isEmpty()
+        return if (generated) nameIdentifier else null
     }
 
     /**
      * The `super()` call that javac inserts into [constructor] because it neither delegates with `this(...)` nor calls
      * `super(...)` (JLS 8.8.7), or `null` when it does, or the call is known not to compile.
      */
-    fun resolveImplicitSuperCall(constructor: PsiMethod): ResolvedConstructorCall? {
-        if (!constructor.isConstructor || !constructor.isPhysical) return null
-        val body = constructor.body ?: return null
-        val aClass = constructor.containingClass?.takeUnless { it is PsiAnonymousClass || it.isInterface } ?: return null
-        if (JavaPsiConstructorUtil.findThisOrSuperCallInConstructor(constructor) != null) return null
+    fun resolveImplicitSuperCall(constructor: PsiMethod): ResolvedConstructorCall? = constructor.implicitSuperCallPlace()?.let { constructor.containingClass?.implicitSuperCall(it) }
+
+    /** The class whose constructor the call of [resolveImplicitSuperCall] runs, as [generatedConstructorSuperClass]. */
+    fun implicitSuperClass(constructor: PsiMethod): PsiClass? = constructor.implicitSuperCallPlace()?.let { constructor.containingClass?.implicitSuperClass(it) }
+
+    /** The body of this constructor when javac inserts a `super()` call into it, or `null`. */
+    private fun PsiMethod.implicitSuperCallPlace(): PsiElement? {
+        if (!isConstructor || !isPhysical) return null
+        val body = body ?: return null
+        val aClass = containingClass?.takeUnless { it is PsiAnonymousClass || it.isInterface } ?: return null
+        if (JavaPsiConstructorUtil.findThisOrSuperCallInConstructor(this) != null) return null
         // Any constructor of a record but the canonical or compact one must delegate, so javac rejects it without this(...).
-        if (aClass.isRecord && !JavaPsiRecordUtil.isCanonicalConstructor(constructor)) return null
-        return aClass.implicitSuperCall(body)
+        if (aClass.isRecord && !JavaPsiRecordUtil.isCanonicalConstructor(this)) return null
+        return body
     }
 
     /**
@@ -191,14 +204,35 @@ internal object ExactCodeAccessEvaluator {
      * and for a creation that is known not to compile.
      */
     fun resolveAnonymousSuperCall(aClass: PsiAnonymousClass): ResolvedConstructorCall? {
-        if (aClass is PsiEnumConstantInitializer) return null
-        val expression = aClass.parent as? PsiNewExpression ?: return null
-        val baseResult = aClass.baseClassReference.advancedResolve(false)
+        val (baseClass, constructor) = aClass.checkedBaseConstructor() ?: return null
+        if (baseClass.isInterface) return ResolvedConstructorCall(CommonClassNames.JAVA_LANG_OBJECT, emptyList())
+        val parameterTypes = baseClass.constructorParameterTypeQualifiedNames(constructor) ?: return null
+        return ResolvedConstructorCall(baseClass.jvmBinaryName ?: return null, parameterTypes)
+    }
+
+    /**
+     * The class whose constructor the constructor of the anonymous class [aClass] calls, through the checks of
+     * [resolveAnonymousSuperCall] but without its signature, so that the body of an enum constant, which calls a
+     * constructor of its enum whatever the bytecode target, counts.
+     */
+    fun anonymousSuperClass(aClass: PsiAnonymousClass): PsiClass? {
+        if (aClass is PsiEnumConstantInitializer) return aClass.enumConstant.containingClass
+        val (baseClass, _) = aClass.checkedBaseConstructor() ?: return null
+        // An anonymous class of an interface extends Object.
+        return if (baseClass.isInterface) aClass.superClass else baseClass
+    }
+
+    /**
+     * The base type of this anonymous class and the declared constructor that its creation selects, which is `null` for an
+     * implicit default constructor and for an interface, or `null` when the creation is known not to compile.
+     */
+    private fun PsiAnonymousClass.checkedBaseConstructor(): Pair<PsiClass, PsiMethod?>? {
+        if (this is PsiEnumConstantInitializer) return null
+        val expression = parent as? PsiNewExpression ?: return null
+        val baseResult = baseClassReference.advancedResolve(false)
         if (!baseResult.isValidResult || !baseResult.isAccessible) return null
         val baseClass = (baseResult.element as? PsiClass)?.takeUnless { it is PsiTypeParameter } ?: return null
-        if (baseClass.isInterface) {
-            return if (expression.hasEmptyCompleteArgumentList()) ResolvedConstructorCall(CommonClassNames.JAVA_LANG_OBJECT, emptyList()) else null
-        }
+        if (baseClass.isInterface) return if (expression.hasEmptyCompleteArgumentList()) baseClass to null else null
         if (!baseClass.isExtendable()) return null
         val constructor = expression.resolveConstructor()?.takeIf { it.ownerDeclaresConstructors() }
         if (constructor == null) {
@@ -207,8 +241,7 @@ internal object ExactCodeAccessEvaluator {
             return null
         }
         if (!baseClass.hasEnclosingInstanceAt(expression, expression.qualifier)) return null
-        val parameterTypes = baseClass.constructorParameterTypeQualifiedNames(constructor) ?: return null
-        return ResolvedConstructorCall(baseClass.jvmBinaryName ?: return null, parameterTypes)
+        return baseClass to constructor
     }
 
     /**
@@ -350,19 +383,35 @@ internal object ExactCodeAccessEvaluator {
     private fun PsiClass.implicitSuperCall(place: PsiElement): ResolvedConstructorCall? {
         if (isEnum) return ResolvedConstructorCall(CommonClassNames.JAVA_LANG_ENUM, listOf(CommonClassNames.JAVA_LANG_STRING, "int"))
         if (isRecord) return ResolvedConstructorCall(CommonClassNames.JAVA_LANG_RECORD, emptyList())
-        val superClass = accessibleDirectSuperClass()?.takeIf { it.isExtendable() } ?: return null
+        val superClass = extendedSuperClassAt(place) ?: return null
         val superConstructors = superClass.constructors
         val constructor = if (superConstructors.isEmpty()) {
             null
         } else {
-            superConstructors.singleOrNull { it.parameterList.isEmpty }
-                ?.takeIf { JavaPsiFacade.getInstance(project).resolveHelper.isAccessible(it, place, null) }
-                ?: return null
+            superConstructors.singleOrNull { it.parameterList.isEmpty }?.takeIf { it.isAccessibleAt(place) } ?: return null
         }
-        if (!superClass.hasEnclosingInstanceAt(place, qualifier = null)) return null
         val parameterTypes = superClass.constructorParameterTypeQualifiedNames(constructor) ?: return null
         return ResolvedConstructorCall(superClass.jvmBinaryName ?: return null, parameterTypes)
     }
+
+    /**
+     * The class whose constructor the call of [implicitSuperCall] runs. Which constructor it is does not matter here, so
+     * one that takes only varargs counts as well.
+     */
+    private fun PsiClass.implicitSuperClass(place: PsiElement): PsiClass? {
+        if (isEnum || isRecord) return superClass
+        val superClass = extendedSuperClassAt(place) ?: return null
+        val superConstructors = superClass.constructors
+        val callable = superConstructors.isEmpty() ||
+            superConstructors.any { (it.parameterList.isEmpty || (it.isVarArgs && it.parameterList.parametersCount == 1)) && it.isAccessibleAt(place) }
+        return superClass.takeIf { callable }
+    }
+
+    /** The direct superclass of [this], when a class can extend it and [place] provides its enclosing instance, if any. */
+    private fun PsiClass.extendedSuperClassAt(place: PsiElement): PsiClass? = accessibleDirectSuperClass()
+        ?.takeIf { it.isExtendable() && it.hasEnclosingInstanceAt(place, qualifier = null) }
+
+    private fun PsiMethod.isAccessibleAt(place: PsiElement): Boolean = JavaPsiFacade.getInstance(project).resolveHelper.isAccessible(this, place, null)
 
     /** True when a class can extend [this]: an ordinary class that is not `final`. */
     private fun PsiClass.isExtendable(): Boolean = this !is PsiTypeParameter &&

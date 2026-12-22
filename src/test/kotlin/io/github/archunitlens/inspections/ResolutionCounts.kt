@@ -145,6 +145,39 @@ internal fun countCatchSectionReads(file: PsiJavaFile): Int {
     return reads
 }
 
+/**
+ * Runs the inspection visitor once over every named class and every field in [file], and counts the reads that only the
+ * accesses that javac generates need: the constructors of a class and whether a field has an initializer.
+ */
+internal fun countGeneratedAccessReads(file: PsiJavaFile): Int {
+    val holder = ProblemsHolder(InspectionManager.getInstance(file.project), file, false)
+    val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
+    var reads = 0
+    PsiTreeUtil.findChildrenOfType(file, PsiClass::class.java)
+        .filter { it !is PsiTypeParameter && it !is PsiAnonymousClass }
+        .forEach { aClass ->
+            visitor.visitClass(
+                object : PsiClass by aClass {
+                    override fun getConstructors(): Array<PsiMethod> {
+                        reads++
+                        return aClass.constructors
+                    }
+                },
+            )
+        }
+    PsiTreeUtil.findChildrenOfType(file, PsiField::class.java).filter { it !is PsiEnumConstant }.forEach { field ->
+        visitor.visitField(
+            object : PsiField by field {
+                override fun hasInitializer(): Boolean {
+                    reads++
+                    return field.hasInitializer()
+                }
+            },
+        )
+    }
+    return reads
+}
+
 /** The parts of a file, other than references, calls, and constructions, that dependency rules resolve. */
 internal enum class DependencyPath {
     CLASS_HEADER,
