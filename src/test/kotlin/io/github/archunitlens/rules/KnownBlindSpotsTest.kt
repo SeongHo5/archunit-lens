@@ -241,16 +241,21 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
     }
 
     /**
-     * Issue #159: a class rule lists the class that javac generates for an enum `switch` when its selector may select that
-     * class and its condition may be violated by it: an anonymous class without a simple name, an annotation, or an
-     * interface. The oracle confirms the facts of the class (`classPolarity/generatedClasses`).
+     * Issue #159: a class rule lists the class that javac generates for an enum `switch`, or below bytecode target 11 for
+     * the call of a private constructor (#325), when its selector may select that class and its condition may be violated
+     * by it: an anonymous class without a simple name, an annotation, or an interface. The oracle confirms the facts of
+     * the class (`classPolarity/generatedClasses`).
      */
     fun testClassRuleListsTheGeneratedClassThatMayViolateIt() {
         fun listed(
             condition: ConditionExpr,
             polarity: RulePolarity,
             predicate: PredicateExpr = PredicateExpr.All,
-        ): Boolean = GENERATED_CLASS in keysOf(condition, polarity, predicate)
+        ): Boolean {
+            val keys = keysOf(condition, polarity, predicate)
+            assertEquals("Both generated classes have the same facts", GENERATED_CLASS in keys, GENERATED_CONSTRUCTOR_CLASS in keys)
+            return GENERATED_CLASS in keys
+        }
 
         val service = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true)
         val annotated = ConditionExpr.BeAnnotatedWith("com.example.Marker", required = true)
@@ -323,6 +328,7 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
 
     private companion object {
         const val GENERATED_CLASS = "blindSpot.generatedClass"
+        const val GENERATED_CONSTRUCTOR_CLASS = "blindSpot.generatedConstructorClass"
         const val ENUM_VALUES_FIELD = "blindSpot.enumValuesField"
         const val ENUM_VALUES_METHOD = "blindSpot.enumValuesMethod"
         const val ENUM_CONSTANT_BODY = "blindSpot.enumConstantBodyConstructor"

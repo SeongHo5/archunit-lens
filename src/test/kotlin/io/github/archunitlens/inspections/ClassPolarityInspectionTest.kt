@@ -3,9 +3,11 @@ package io.github.archunitlens.inspections
 import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
+import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
+import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
@@ -179,6 +181,32 @@ class ClassPolarityInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf(removal), fixesAt("@Internal").filter { it == removal })
         warnings("polarity/undecided/Undecided.java")
         assertEmpty(fixesAt("InternalClass").filter { it == removal })
+    }
+
+    /**
+     * The rename also changes a class literal of the rule, but not a String that names the class, with which ArchUnit would
+     * then fail the rule because it finds no such class.
+     */
+    fun testARuleOfOneClassOffersTheRenameOnlyWhenAClassLiteralNamesTheClass() {
+        myFixture.addFileToProject("com/example/SingleClassTargets.java", testData("javaSources/classPolarity/SingleClassTargets.java"))
+        addRules("singleClassNameRules.java", supported = 5)
+        val constant = "ConstantTarget" to "constant"
+        val named = listOf("NamedTarget" to "name", "NegativeNamedTarget" to "negative_name")
+        val literals = listOf("LiteralTarget" to "literal", "NegativeLiteralTarget" to "negative_literal")
+        assertEquals((literals + named + constant).sortedBy { it.first }, warnings("SingleClassTargets.java"))
+
+        val rename = ArchUnitLensBundle.message("quickfix.appendSuffix.name", "Service")
+        (named + constant).forEach { (name, rule) ->
+            assertEquals(listOf(ArchUnitLensBundle.message("quickfix.goto.name", "ArchitectureRules.$rule")), fixesAt(name).filter { it == rename || rule in it })
+        }
+        literals.forEach { (name, _) ->
+            assertTrue(name, rename in fixesAt(name))
+            myFixture.launchAction(myFixture.findSingleIntention(rename))
+        }
+        val rules = checkNotNull(JavaPsiFacade.getInstance(project).findClass("com.example.ArchitectureRules", GlobalSearchScope.projectScope(project))).text
+        assertTrue(rules, "theClass(LiteralTargetService.class)" in rules && "noClass(NegativeLiteralTargetService.class)" in rules)
+        assertEquals("the renamed classes comply", (named + constant).sortedBy { it.first }, warnings("SingleClassTargets.java"))
+        assertEquals(5, project.service<ArchRuleProjectService>().discoveries().count { it.liveRule != null })
     }
 
     private fun fixesAt(text: String): List<String> {

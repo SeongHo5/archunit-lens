@@ -185,10 +185,13 @@ private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (thi
 }
 
 private fun ArchUnitViolation.ClassConvention.classConventionFixes(): List<LocalQuickFix> {
-    val leaves = (rule as? ClassConventionRule)?.effectiveCondition?.leaves() ?: return emptyList()
+    val classRule = rule as? ClassConventionRule ?: return emptyList()
+    val leaves = classRule.effectiveCondition?.leaves() ?: return emptyList()
     return when (detail) {
         is ClassConditionViolation.MissingSuffix -> listOfNotNull(
-            AppendClassSuffixQuickFix(detail.suffix).takeIf { canAppendSuffix && leaves.none { it.readsNameOtherThan(detail.suffix) } },
+            AppendClassSuffixQuickFix(detail.suffix).takeIf {
+                canAppendSuffix && !classRule.isSingleClassNamedByString && leaves.none { it.readsNameOtherThan(detail.suffix) }
+            },
         )
         is ClassConditionViolation.ForbiddenAnnotation,
         is ClassConditionViolation.ForbiddenMetaAnnotation,

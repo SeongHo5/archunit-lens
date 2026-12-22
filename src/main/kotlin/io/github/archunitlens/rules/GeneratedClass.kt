@@ -6,9 +6,10 @@ import io.github.archunitlens.rules.evaluator.disjunction
 /**
  * A class that javac writes without a source element, so ArchUnit checks it and ArchUnit Lens does not evaluate it: the
  * class `Outer$1` that holds the case numbers of a `switch` on an enum, or the field `$assertionsDisabled` of an
- * interface with an `assert` statement. ArchUnit reads it as an anonymous class without a simple name that is inner,
- * package-private, and synthetic, extends `java.lang.Object`, and has no annotation and no interface. Its package and its
- * number depend on the code.
+ * interface with an `assert` statement, or that marks the constructor through which javac below target 11 calls a
+ * private one of another class of `Outer` (#325). ArchUnit reads it as an anonymous class without a simple name that is
+ * inner, package-private, and synthetic, extends `java.lang.Object`, and has no annotation and no interface. Its package
+ * and its number depend on the code.
  */
 internal object GeneratedClass {
     /** Whether ArchUnit may report the class for [rule]: neither its selector nor its condition rules that out. */

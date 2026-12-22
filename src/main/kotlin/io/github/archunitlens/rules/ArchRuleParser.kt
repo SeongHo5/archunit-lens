@@ -426,7 +426,7 @@ object ArchRuleParser {
             .classPredicate(chain, source.initializer, factResolver, entryPoint)
             .valueOr { return it.decision() }
         val condition = chain.dependencyCondition(shouldIndex, source.initializer, factResolver, entryPoint.polarity).valueOr { return it.decision() }
-        return classRule(source, entryPoint, predicate, condition)
+        return classRule(source, chain, entryPoint, predicate, condition)
     }
 
     /**
@@ -483,7 +483,7 @@ object ArchRuleParser {
         val predicate = selectorCalls.withIndexes().classPredicate(chain, source.initializer, factResolver, entryPoint)
             .valueOr { return it.decision() }
         val condition = chain.codeAccessCondition(shouldIndex, source.initializer, entryPoint.polarity).valueOr { return it.decision() }
-        return classRule(source, entryPoint, predicate, condition)
+        return classRule(source, chain, entryPoint, predicate, condition)
     }
 
     /**
@@ -509,12 +509,13 @@ object ArchRuleParser {
             .withIndexes(shouldIndex + 1)
             .classCondition(chain, shouldIndex, source.initializer, factResolver, entryPoint.polarity)
             .valueOr { return it.decision() }
-        return classRule(source, entryPoint, predicate, condition)
+        return classRule(source, chain, entryPoint, predicate, condition)
     }
 
-    /** The class rule of [entryPoint] over the classes that [predicate] selects. */
+    /** The class rule of [entryPoint], the first call of [chain], over the classes that [predicate] selects. */
     private fun classRule(
         source: ArchRuleSource,
+        chain: ChainCalls,
         entryPoint: SubjectEntryPoint,
         predicate: PredicateExpr,
         condition: ConditionExpr,
@@ -527,6 +528,7 @@ object ArchRuleParser {
             analyzeScope = source.analyzeScope,
             polarity = entryPoint.polarity,
             singleClassName = (predicate as? PredicateExpr.HaveFullyQualifiedName)?.name?.takeIf { entryPoint.argument == EntryPointArgument.CLASS },
+            isSingleClassNamedByString = chain.calls.first().arguments.singleOrNull() is RawArgument.StringLiteral,
         ),
     )
 

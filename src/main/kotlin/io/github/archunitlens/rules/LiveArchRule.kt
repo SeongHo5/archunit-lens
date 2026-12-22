@@ -45,6 +45,11 @@ data class ClassConventionRule(
      * selects; `null` for a rule that starts from every class.
      */
     val singleClassName: String? = null,
+    /**
+     * Whether the rule names [singleClassName] by a String. A rename of the class does not change the String, so ArchUnit
+     * then fails the rule, while a class literal is renamed with the class.
+     */
+    val isSingleClassNamedByString: Boolean = false,
 ) : LiveArchRule {
     /**
      * The condition a selected class must satisfy to comply with this rule; `null` when the condition of a

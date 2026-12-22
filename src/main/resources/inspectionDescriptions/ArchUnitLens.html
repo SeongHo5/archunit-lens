@@ -218,7 +218,8 @@ An annotation or meta-annotation that a <code>classes()</code> rule or a positiv
 or that of a <code>noClasses()</code> rule or a negative member rule such as a <code>noFields()</code> rule
 whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
 quick fix can remove it. Other warnings, such as those of a negative rule with more than one condition, stay on the name. A rename
-or removal is offered only when applying it cannot make another condition of the same rule fail, and a warning that several
+or removal is offered only when applying it cannot make another condition of the same rule fail, a rename not in a
+<code>theClass(...)</code> or <code>noClass(...)</code> rule that names the class by a String, and a warning that several
 rules share offers only the fixes that every rule offers.
 </p>
 <p>

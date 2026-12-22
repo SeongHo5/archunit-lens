@@ -156,6 +156,7 @@ internal object KnownBlindSpots {
         generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT, GENERATED_CALL_PACKAGES),
         generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT, GENERATED_CALL_PACKAGES),
         KnownBlindSpot("blindSpot.generatedClass", BlindSpotLeaf.CLASS_DECLARATION, emptyList(), issue = 159),
+        KnownBlindSpot("blindSpot.generatedConstructorClass", BlindSpotLeaf.CLASS_DECLARATION, emptyList(), issue = 325),
         generatedMember("blindSpot.enumValuesField", GeneratedMember.ENUM_VALUES_FIELD),
         generatedMember("blindSpot.enumValuesMethod", GeneratedMember.ENUM_VALUES_METHOD),
         generatedMember("blindSpot.enumConstantBodyConstructor", GeneratedMember.ENUM_CONSTANT_BODY_CONSTRUCTOR, issue = 325),

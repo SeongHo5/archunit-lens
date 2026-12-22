@@ -170,7 +170,7 @@ reason은 rule 이름과 함께 표시하며, rule마다 이동 action을 제공
 <code>classes()</code> rule이나 <code>methods()</code> rule 같은 positive member rule이 <code>orShould()</code> 밖에서 금지한 annotation이나 meta-annotation,
 그리고 조건이 그 annotation 하나뿐인 <code>noClasses()</code> rule이나 <code>noFields()</code> rule 같은 negative member rule의 위반은 요소에 직접 쓴 annotation 가운데 그것을 지니는 annotation마다 warning을 표시하며, quick fix로 그 annotation을 제거할 수 있습니다.
 조건이 둘 이상인 negative rule 같은 다른 warning은 이름에 표시합니다.
-이름 변경이나 제거는 적용해도 같은 rule의 다른 조건이 실패하지 않을 때만 제공하며, 여러 rule이 함께 쓰는 warning은 모든 rule이 제공하는 fix만 제공합니다.
+이름 변경이나 제거는 적용해도 같은 rule의 다른 조건이 실패하지 않을 때만 제공하고, class를 문자열로 지정한 <code>theClass(...)</code>나 <code>noClass(...)</code> rule에는 이름 변경을 제공하지 않으며, 여러 rule이 함께 쓰는 warning은 모든 rule이 제공하는 fix만 제공합니다.
 </p>
 <p>
 지원하는 subject entry point는 실제 <code>ArchRuleDefinition</code>의 유일하고 유효한 static 메서드 선언으로 resolve되어야 합니다. <code>priority(Priority.HIGH).classes()</code>처럼 진입점 앞에 <code>priority(...)</code>를 붙인 rule은 붙이지 않은 rule과 같은 판정을 받습니다. 같은 이름의 project helper(<code>priority(...)</code> helper 포함), 소유권이 미해결이거나 모호한 root, field에 담아 둔 <code>Creator</code>는 metadata-only로 유지합니다.
