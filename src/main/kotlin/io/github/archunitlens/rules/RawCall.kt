@@ -74,24 +74,46 @@ sealed interface RawArgument {
     ) : RawArgument
 }
 
+/** What this argument is, for an [UnsupportedReason.UnsupportedArgument]. */
+internal fun RawArgument.kindName(): String = when (this) {
+    is RawArgument.StringLiteral -> if (fromConstant) "string constant" else "string literal"
+    is RawArgument.ClassLiteral -> "class literal"
+    is RawArgument.Reference -> "dynamic reference"
+    is RawArgument.NestedCall -> "helper call"
+    is RawArgument.Lambda -> "lambda"
+    is RawArgument.CustomExpression -> "custom expression"
+}
+
 /**
  * Extracts ArchUnit DSL calls in source order without executing user code.
  */
 object RawCallExtractor {
-    private const val ARCH_RULE_DEFINITION = "com.tngtech.archunit.lang.syntax.ArchRuleDefinition"
+    /** The package of every ArchUnit class, which tells an unsupported ArchUnit method from an unknown one. */
+    private const val ARCHUNIT_PACKAGE_PREFIX = "com.tngtech.archunit."
 
-    /** Whether [call] resolves to exactly one valid static method of ArchUnit's `ArchRuleDefinition`. */
-    internal fun isArchUnitEntryPoint(call: PsiMethodCallExpression): Boolean = call.uniqueMethod()?.let { method ->
-        method.hasModifierProperty(PsiModifier.STATIC) && method.containingClass?.qualifiedName == ARCH_RULE_DEFINITION
-    } == true
+    /**
+     * Whether [call] resolves to exactly one valid static method of the ArchUnit class that owns the entry point of its
+     * name ([DslEntryPoint.owner]).
+     */
+    internal fun isArchUnitEntryPoint(call: PsiMethodCallExpression): Boolean {
+        val owner = ARCHUNIT_ENTRY_POINTS_BY_NAME[call.methodExpression.referenceName]?.owner ?: return false
+        val method = call.uniqueMethod() ?: return false
+        return method.hasModifierProperty(PsiModifier.STATIC) && method.containingClass?.qualifiedName == owner.qualifiedName
+    }
 
     /**
      * Whether [call] resolves to exactly one valid instance method of `ArchRuleDefinition.Creator`, the object that
      * `priority(...)` returns, whose entry points begin a rule as the static methods of the same name do.
      */
     internal fun isArchUnitCreatorEntryPoint(call: PsiMethodCallExpression): Boolean = call.uniqueMethod()?.let { method ->
-        !method.hasModifierProperty(PsiModifier.STATIC) && method.containingClass?.qualifiedName == "$ARCH_RULE_DEFINITION.Creator"
+        !method.hasModifierProperty(PsiModifier.STATIC) &&
+            method.containingClass?.qualifiedName == "${EntryPointOwner.ARCH_RULE_DEFINITION.qualifiedName}.Creator"
     } == true
+
+    /** Whether [call] may resolve to a method of any ArchUnit class. */
+    internal fun resolvesToArchUnitMethod(call: PsiMethodCallExpression): Boolean = call.methodExpression.multiResolve(false).any { result ->
+        (result.element as? PsiMethod)?.containingClass?.qualifiedName?.startsWith(ARCHUNIT_PACKAGE_PREFIX) == true
+    }
 
     private fun PsiMethodCallExpression.uniqueMethod(): PsiMethod? {
         val result = methodExpression.multiResolve(false).singleOrNull() ?: return null

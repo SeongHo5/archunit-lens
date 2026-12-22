@@ -42,6 +42,7 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             SubjectKind.Methods,
             SubjectKind.CustomTransformer("custom description"),
             SubjectKind.CustomTransformer(null),
+            SubjectKind.Layers,
             SubjectKind.NotDetermined,
         )
         assertSamplesCoverSealedLeaves(SubjectKind::class.java, subjects)
@@ -57,6 +58,7 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             UnsupportedReason.UnsupportedArgument("method", 0, "kind"),
             UnsupportedReason.UnresolvedSymbol("method", "symbol"),
             UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+            UnsupportedReason.LayerRuleNotEvaluated,
             UnsupportedReason.PredefinedRule("com.example.Rules.RULE"),
             UnsupportedReason.PredefinedRule("com.example.Rules.RULE", ArchUnitVersion(1, 2, 0)),
         ) + UnsupportedDeclarationShape.entries.map(UnsupportedReason::UnsupportedDeclaration) +

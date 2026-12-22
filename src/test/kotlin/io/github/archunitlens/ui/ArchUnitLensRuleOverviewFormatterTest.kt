@@ -16,6 +16,7 @@ import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.VerdictBaseline
+import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.settings.ArchUnitLensSettings
@@ -699,6 +700,83 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertEquals(listOf("controller_rule"), search("ControllerRules"))
         assertEmpty(search("ResideInPackages(patterns="))
         assertEmpty(search("HaveSimpleNameEndingWith(suffix="))
+    }
+
+    /** A layer rule has no selector, condition, or polarity, so its calls are shown and searched instead of placeholders (#168). */
+    fun testALayerRuleShowsItsLayersAndConstraintsInsteadOfASelectorAndACondition() {
+        myFixture.addArchUnitArchitecturesDeclaration()
+        myFixture.addFileToProject(
+            "src/test/java/com/example/LayerRules.java",
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class LayerRules {
+                    @ArchTest
+                    static final ArchRule layers = layeredArchitecture().consideringOnlyDependenciesInAnyPackage("com.example..")
+                            .layer("Web").definedBy("..web..", "..rest..")
+                            .optionalLayer("Data").definedBy("..data..")
+                            .whereLayer("Web").mayNotBeAccessedByAnyLayer()
+                            .whereLayer("Data").mayOnlyBeAccessedByLayers("Web")
+                            .ignoreDependency("com.example.A", "com.example.B")
+                            .withOptionalLayers(true);
+
+                    @ArchTest
+                    static final ArchRule blocked = layeredArchitecture().consideringAllDependencies()
+                            .layer("Web").definedBy("..web..").ensureAllClassesAreContainedInArchitecture();
+
+                    @ArchTest
+                    static final ArchRule names = classes().should().haveSimpleNameEndingWith("Service");
+                }
+            """.trimIndent(),
+        )
+        val items = project.service<ArchRuleProjectService>().discoveries().toOverviewItems("LayerRules.java")
+
+        fun details(rule: String): List<String> = ArchUnitLensRuleOverviewFormatter
+            .renderDetails(items.single { it.discovery.ruleName == rule }, currentPackage = null)
+            .lines().map { it.trim() }
+
+        fun search(query: String): List<String> = ArchUnitLensRuleOverviewFormatter
+            .filteredDiscoveries(items, RuleOverviewFilter(searchQuery = query))
+            .map { it.discovery.ruleName }
+
+        val selectorAndCondition = listOf("polarity", "predicate", "condition").map { ArchUnitLensBundle.message("overview.$it", "").trim() }
+
+        val layers = details("layers")
+        assertEquals(
+            listOf(
+                "consideringOnlyDependenciesInAnyPackage(com.example..)",
+                "layer(Web).definedBy(..web.., ..rest..)",
+                "optionalLayer(Data).definedBy(..data..)",
+                "whereLayer(Web).mayNotBeAccessedByAnyLayer",
+                "whereLayer(Data).mayOnlyBeAccessedByLayers(Web)",
+                "ignoreDependency(com.example.A, com.example.B)",
+                "withOptionalLayers(true)",
+            ),
+            layers.dropWhile { it != ArchUnitLensBundle.message("overview.layerRule") }.drop(1).take(7),
+        )
+        assertTrue(layers.toString(), ArchUnitLensBundle.message("overview.subject", ArchUnitLensBundle.message("overview.subject.layers")) in layers)
+        val notEvaluated = ArchUnitLensBundle.message("overview.unsupported.layerRuleNotEvaluated")
+        assertTrue(layers.toString(), layers.any { notEvaluated in it })
+        assertTrue(layers.toString(), layers.none { line -> selectorAndCondition.any { line.startsWith(it) } })
+
+        val blocked = details("blocked")
+        assertFalse(blocked.toString(), ArchUnitLensBundle.message("overview.layerRule") in blocked)
+        assertTrue(blocked.toString(), blocked.any { "ensureAllClassesAreContainedInArchitecture()" in it })
+        assertTrue(blocked.toString(), blocked.none { line -> selectorAndCondition.any { line.startsWith(it) } })
+
+        // Positive control: a rule of classes shows all three.
+        val names = details("names")
+        assertTrue(names.toString(), selectorAndCondition.all { label -> names.any { it.startsWith(label) } })
+
+        assertEquals(listOf("layers"), search("whereLayer(Data)"))
+        assertEquals(listOf("layers"), search("..rest.."))
+        assertEquals(listOf("layers"), search(notEvaluated))
+        assertEquals(listOf("blocked", "layers"), search(ArchUnitLensBundle.message("overview.subject.layers")).sorted())
+        assertEmpty(search("layerRule("))
+        assertEmpty(search("unknown"))
     }
 
     fun testSearchSkipsThePlaceholdersOfAnEntryWithoutARuleCallChain() {

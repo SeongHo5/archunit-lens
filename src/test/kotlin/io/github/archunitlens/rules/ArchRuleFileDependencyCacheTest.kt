@@ -145,6 +145,60 @@ class ArchRuleFileDependencyCacheTest : BasePlatformTestCase() {
         )
     }
 
+    /** The root of a layer rule is an ownership input like the ones of `ArchRuleDefinition`, and its constants are value inputs (#168). */
+    fun testLayerRuleRootOwnershipAndConstantEditsReparseItsRuleFile() {
+        myFixture.addArchUnitArchitecturesDeclaration()
+        // Without java.lang.String in the fixture, a String constant has no value.
+        myFixture.addFileToProject("java/lang/String.java", archRulesData("analyzeScopeString.java"))
+        val helpers = myFixture.addFileToProject("com/example/helpers/LayerHelpers.java", "package com.example.helpers;\n\npublic class LayerHelpers {}\n")
+        val names = myFixture.addFileToProject(
+            "com/example/helpers/LayerNames.java",
+            "package com.example.helpers; public class LayerNames { public static final String PACKAGE = \"..service..\"; }",
+        )
+        myFixture.addFileToProject(
+            "com/example/rules/LayerRules.java",
+            """
+                package com.example.rules;
+
+                import com.example.helpers.LayerNames;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.example.helpers.LayerHelpers.*;
+                import static com.tngtech.archunit.library.Architectures.*;
+
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class LayerRules {
+                    @ArchTest
+                    static final ArchRule layers = layeredArchitecture().consideringAllDependencies()
+                            .layer("Service").definedBy(LayerNames.PACKAGE)
+                            .whereLayer("Service").mayNotBeAccessedByAnyLayer();
+                }
+            """.trimIndent(),
+        )
+        val unrelated = addUnrelatedJavaFile()
+        val service = project.service<ArchRuleProjectService>()
+
+        fun layerPatterns() = service.discovery("layers").descriptor.layerRule?.layers?.single()?.patterns
+
+        assertEquals(listOf("..service.."), layerPatterns())
+
+        names.edit { it.replace("..service..", "..application..") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertEquals(listOf("..application.."), layerPatterns())
+
+        // A second layeredArchitecture() imported on demand makes the root ambiguous.
+        helpers.edit { it.replace("{}", "{ public static Object layeredArchitecture() { return null; } }") }
+        assertEquals(1, service.recollect().parsedRuleCandidateFiles)
+        assertNull(layerPatterns())
+        assertEquals(
+            SupportStatus.Unsupported(UnsupportedReason.UnsupportedEntryPoint("layeredArchitecture")),
+            service.discovery("layers").descriptor.supportStatus,
+        )
+
+        // Positive control of the reparse counts: an edit that the rule was not read from reparses nothing.
+        unrelated.edit { "// touched\n$it" }
+        assertEquals(0, service.recollect().parsedRuleCandidateFiles)
+    }
+
     fun testDeclaredTypeSupertypeEditReparsesRuleFileAndChangesTheUnsupportedShape() {
         val base = myFixture.addFileToProject(
             "com/example/types/RuleBase.java",
