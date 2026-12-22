@@ -1,6 +1,7 @@
 package io.github.archunitlens.rules
 
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.LayerRuleEvaluator
 
 /** The DSL leaf whose live evaluation a [KnownBlindSpot] concerns. */
 internal enum class BlindSpotLeaf {
@@ -8,7 +9,10 @@ internal enum class BlindSpotLeaf {
     CALL_METHOD,
     CALL_CONSTRUCTOR,
 
-    /** `dependOnClassesThat()`, whatever the target packages: the blind spot depends on the code, not on the target. */
+    /**
+     * `dependOnClassesThat()`, whatever the target packages: the blind spot depends on the code, not on the target. A
+     * constraint of a layer rule judges the same dependencies.
+     */
     DEPEND_ON_CLASSES_THAT,
 
     /** `accessClassesThat()`, whatever the target packages, as for [DEPEND_ON_CLASSES_THAT]. */
@@ -16,18 +20,31 @@ internal enum class BlindSpotLeaf {
 
     /**
      * `onlyDependOnClassesThat()` with a target whose packages do not allow every class of the [KnownBlindSpot.packages]:
-     * what javac writes there violates the rule in ArchUnit. [DEPEND_ON_CLASSES_THAT] concerns such a rule as well.
+     * what javac writes there violates the rule in ArchUnit. [DEPEND_ON_CLASSES_THAT] concerns such a rule as well. So does
+     * a layer rule that restricts what a layer accesses and allows it not every one of these packages.
      */
     ONLY_DEPEND_ON_CLASSES_THAT,
 
     /** `onlyAccessClassesThat()` with such a target, as for [ONLY_DEPEND_ON_CLASSES_THAT]. */
     ONLY_ACCESS_CLASSES_THAT,
 
-    /** The selector and the condition of a class rule, which read the declaration of a [GeneratedClass]. */
+    /**
+     * The selector and the condition of a class rule, which read the declaration of a [GeneratedClass], and a constraint of a
+     * layer rule on what a layer accesses that forbids its superclass, `java.lang.Object`.
+     */
     CLASS_DECLARATION,
 
     /** The selector and the condition of a member rule, which read the declaration of a member that javac generates. */
     MEMBER_DECLARATION,
+
+    /** `layer(...)` of a layer rule that lets no layer be empty, neither all of them nor each by `optionalLayer(...)`. */
+    LAYER,
+
+    /**
+     * A constraint of a layer rule on who may access a layer, in a rule that a test class runs without importing every class:
+     * ArchUnit finds the dependencies on the layer also among the classes that it only resolves.
+     */
+    LAYER_ACCESS,
 }
 
 /**
@@ -46,12 +63,12 @@ internal data class BlindSpotTarget(
 
 /**
  * A documented case in which a live rule gives no warning where ArchUnit reports a violation, because ArchUnit Lens does
- * not synthesize what javac generates there. [descriptionKey] names the text that the Rule Overview shows, [targets] the
- * members of [leaf] that the case accesses (none for a dependency leaf), and [issue] the issue that tracks the row of the
- * "Known differences from ArchUnit" table of `docs/rule-support-matrix.md` that documents it. A
- * [BlindSpotLeaf.MEMBER_DECLARATION] blind spot has no target but the generated [members] that ArchUnit checks, a
- * [BlindSpotLeaf.CLASS_DECLARATION] one has none at all, because every [GeneratedClass] has the same facts, and one of a
- * rule that allows only some classes has the JDK [packages] of the classes that only javac names.
+ * not synthesize what javac generates there, or because no single file shows the violation. [descriptionKey] names the text
+ * that the Rule Overview shows, [targets] the members of [leaf] that the case accesses (none for a dependency leaf), and
+ * [issue] the issue that tracks the row of the "Known differences from ArchUnit" table of `docs/rule-support-matrix.md` that
+ * documents it. A [BlindSpotLeaf.MEMBER_DECLARATION] blind spot has no target but the generated [members] that ArchUnit
+ * checks, a [BlindSpotLeaf.CLASS_DECLARATION] one has none at all, because every [GeneratedClass] has the same facts, and
+ * one of a rule that allows only some classes has the JDK [packages] of the classes that only javac names.
  */
 internal data class KnownBlindSpot(
     val descriptionKey: String,
@@ -155,6 +172,10 @@ internal object KnownBlindSpots {
         generatedCode("blindSpot.implicitJdkTypes", BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT, IMPLICIT_TYPE_PACKAGES),
         generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT, GENERATED_CALL_PACKAGES),
         generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT, GENERATED_CALL_PACKAGES),
+        // Whether a layer has a class is a question about every imported class, which no inspected file answers.
+        KnownBlindSpot("blindSpot.emptyLayer", BlindSpotLeaf.LAYER, emptyList(), issue = 168),
+        // Which classes ArchUnit resolves depends on every imported class, and on the archunit.properties of the project.
+        KnownBlindSpot("blindSpot.unimportedOrigin", BlindSpotLeaf.LAYER_ACCESS, emptyList(), issue = 168),
         KnownBlindSpot("blindSpot.generatedClass", BlindSpotLeaf.CLASS_DECLARATION, emptyList(), issue = 159),
         KnownBlindSpot("blindSpot.generatedConstructorClass", BlindSpotLeaf.CLASS_DECLARATION, emptyList(), issue = 325),
         generatedMember("blindSpot.enumValuesField", GeneratedMember.ENUM_VALUES_FIELD),
@@ -173,16 +194,33 @@ internal object KnownBlindSpots {
      * The blind spots of [rule], each once, in table order: those of the condition leaves of a class rule, or the
      * generated class when its selector and its declaration conditions do not rule it out; and for a member rule those of
      * the generated members that its subject, selector, and condition do not rule out, so a `fields()` rule lists no
-     * method and a rule that a private member satisfies lists no private one.
+     * method and a rule that a private member satisfies lists no private one. A layer rule has those of the dependencies
+     * that its constraints judge, the generated class when it may not access `java.lang.Object`, and what no single file
+     * shows: an empty layer, and a class that accesses a layer and that one of the test classes, whose scopes are [scopes],
+     * does not import.
      */
-    fun of(rule: LiveArchRule): List<KnownBlindSpot> = when (rule) {
+    fun of(
+        rule: LiveArchRule,
+        scopes: Collection<AnalyzeScope> = listOf(rule.analyzeScope),
+    ): List<KnownBlindSpot> = when (rule) {
         is ClassConventionRule -> {
             val leaves = rule.condition.leaves()
             val generatedClass = rule.conditionEvidence == ConditionEvidence.DECLARATION && GeneratedClass.mayViolate(rule)
             TABLE.filter { spot -> if (spot.leaf == BlindSpotLeaf.CLASS_DECLARATION) generatedClass else leaves.any { spot.matches(it) } }
         }
         is MemberConventionRule -> TABLE.filter { spot -> spot.members.any { it.mayViolate(rule) } }
+        is LayerConventionRule -> TABLE.filter { it.concerns(rule.layerRule, scopes) }
     }.distinctBy { it.descriptionKey }
+
+    /**
+     * The blind spots of the live rule of [discovery]; a metadata-only rule is not evaluated and has none. Each test class
+     * that runs the rule with an ArchUnit it is evaluated for counts with its own scope: the scope of the rule itself is the
+     * [AnalyzeScope.union] of all of them, which does not keep import options that differ between them.
+     */
+    fun of(discovery: DiscoveredArchRule): List<KnownBlindSpot> {
+        val rule = discovery.liveRule ?: return emptyList()
+        return of(rule, discovery.executionPaths.filter { it.evaluates(rule) }.map(ExecutionPath::scope).ifEmpty { listOf(rule.analyzeScope) })
+    }
 
     private fun generatedMember(
         descriptionKey: String,
@@ -215,6 +253,21 @@ internal object KnownBlindSpots {
         }
         else -> false
     }
+
+    private fun KnownBlindSpot.concerns(
+        rule: LayerRule,
+        scopes: Collection<AnalyzeScope>,
+    ): Boolean = when (leaf) {
+        BlindSpotLeaf.DEPEND_ON_CLASSES_THAT -> rule.constraints.isNotEmpty()
+        BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> packages.any { LayerRuleEvaluator.mayForbidTargetsIn(rule, it) }
+        BlindSpotLeaf.CLASS_DECLARATION -> LayerRuleEvaluator.mayForbidTargetsIn(rule, "java.lang")
+        BlindSpotLeaf.LAYER -> !rule.optionalLayers && rule.layers.any { !it.optional }
+        BlindSpotLeaf.LAYER_ACCESS -> rule.constraints.any { it.restrictedEnd == DependencyEnd.ORIGIN } && !scopes.all { it.importsEveryClass() }
+        else -> false
+    }
+
+    /** Whether a test class with this scope imports every class of its class path. Only a scope of all packages includes the root package. */
+    private fun AnalyzeScope.importsEveryClass(): Boolean = includes("") && (this as? AnalyzeScope.Packages)?.importOptions.isNullOrEmpty()
 
     /** Whether this condition allows only some classes, and its packages do not allow every class of [packages]. */
     private fun ConditionExpr.Dependency.mayForbidAnyOf(packages: List<String>): Boolean = mode == DependencyMode.ONLY &&

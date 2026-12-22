@@ -29,14 +29,13 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchUnitWordingSamples
 import io.github.archunitlens.rules.KnownBlindSpots
 import io.github.archunitlens.rules.LAYER_CHAIN_METHODS
+import io.github.archunitlens.rules.LayerConventionRule
 import io.github.archunitlens.rules.LayerRule
-import io.github.archunitlens.rules.RuleModifier
-import io.github.archunitlens.rules.SupportStatus
-import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.archUnitDescription
 import io.github.archunitlens.rules.dslLines
+import io.github.archunitlens.rules.evaluator.LayerRuleEvaluator
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.withSdk
@@ -72,12 +71,11 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         val verdicts = oracleVerdicts()
         val newerJavacScenarios = newerJavacScenarios(verdicts)
         val known = knownDifferences()
-        val evaluated = verdicts.scenarios.filterNot { it.id in LAYER_RULE_SCENARIOS }
-        assertFalse("The ArchUnit oracle produced no verdicts", evaluated.isEmpty())
+        assertFalse("The ArchUnit oracle produced no verdicts", verdicts.scenarios.isEmpty())
         fun failuresOf(scenarios: List<OracleScenario>): List<Pair<String, List<String>>> = scenarios.mapNotNull { scenario ->
             scenarioFailures(scenario, known).takeIf { it.isNotEmpty() }?.let { scenario.id to it }
         }
-        val failures = failuresOf(evaluated) + module.withSdk(testJdk(NEWEST_JAVAC)) { failuresOf(newerJavacScenarios) }
+        val failures = failuresOf(verdicts.scenarios) + module.withSdk(testJdk(NEWEST_JAVAC)) { failuresOf(newerJavacScenarios) }
         val orphans = ArchUnitOracleComparison.orphans(known, (verdicts.scenarios + newerJavacScenarios).mapTo(mutableSetOf()) { it.id })
 
         if (failures.isEmpty() && orphans.isEmpty()) return
@@ -175,40 +173,58 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     }
 
     /**
-     * The scenarios of [LAYER_RULE_SCENARIOS] hold rules that ArchUnit Lens reads but does not evaluate yet, so there are
-     * no warnings to compare. Each of their rules is read into a layer rule, is not live, and has the reason that says so;
-     * the rule description that ArchUnit Lens derives from the layer rule is the one ArchUnit reports; and ArchUnit finds
-     * both a violating and a passing class, so that the scenario compares verdicts as soon as the rules are evaluated. A
-     * rule that becomes live fails here until its scenario is taken off the list.
+     * The layer rules of the corpus (#168) confirm the wording of every DSL method of a layer rule that ArchUnit's description
+     * mentions, and each rule of the scenarios for the constraints, the considered dependencies, and the settings has both a
+     * violating and a passing class, so that comparing its verdicts means something.
      */
-    fun testLayerRulesAreReadAsArchUnitDescribesThemAndNotEvaluated() {
-        val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
-        val failures = mutableListOf<String>()
+    fun testLayerRulesOfTheOracleCoverTheirMethodsAndBothVerdicts() {
         val described = mutableSetOf<String>()
-        LAYER_RULE_SCENARIOS.forEach { id ->
-            val scenario = checkNotNull(scenarios[id]) { "$id is not an oracle scenario" }
-            withScenarioSources(scenario) {
-                val discoveries = project.service<ArchRuleProjectService>().discoveries().associateBy { it.ruleName }
-                assertEquals(id, scenario.rules, discoveries.keys.toSortedSet())
-                discoveries.forEach { (rule, discovery) ->
-                    val descriptor = discovery.descriptor
-                    val layerRule = descriptor.layerRule
-                    if (discovery.liveRule != null || layerRule == null || descriptor.supportStatus != SupportStatus.Unsupported(UnsupportedReason.LayerRuleNotEvaluated)) {
-                        failures += "$id $rule: not a layer rule that is read and not evaluated: $discovery"
-                        return@forEach
-                    }
-                    val describedAs = descriptor.ruleModifiers.filterIsInstance<RuleModifier.As>().lastOrNull()
-                    val lens = (describedAs?.description ?: layerRule.archUnitDescription()) + descriptor.reason?.let { ", because $it" }.orEmpty()
-                    val archUnit = scenario.descriptions[rule]
-                    if (lens != archUnit) failures += "$id $rule:\n    ArchUnit Lens: $lens\n    ArchUnit:      $archUnit"
-                    if (describedAs == null) described += describedMethods(layerRule)
-                    val verdicts = scenario.verdicts.filterKeys { it.rule == rule }.values.toSet()
-                    if (verdicts != setOf(true, false)) failures += "$id $rule: ArchUnit gives every class the verdict $verdicts"
+        val failures = mutableListOf<String>()
+        layerScenarios().forEach { scenario ->
+            layerRulesOf(scenario).forEach { (name, rule) ->
+                if (rule.describedAs == null) described += describedMethods(rule.layerRule)
+                val verdicts = scenario.verdicts.filterKeys { it.rule == name }.values.toSet()
+                if (scenario.id in LAYER_RULE_CONTROLS && verdicts != setOf(true, false)) {
+                    failures += "${scenario.id} $name: ArchUnit gives every class the verdict $verdicts"
                 }
             }
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
         assertEquals("The DSL methods that a rule description of the oracle confirms", LAYER_CHAIN_METHODS.map { it.name }.toSet() - "ignoreDependency", described)
+    }
+
+    /**
+     * ArchUnit fails a rule for a layer that contains no class, which Lens lists as a blind spot instead of a warning. The
+     * layers that ArchUnit reports are those that are empty and that neither `optionalLayer(...)` nor the last
+     * `withOptionalLayers(...)` or `allowEmptyShould(...)` makes optional ([LayerRule.optionalLayers]).
+     */
+    fun testEmptyLayersOfTheOracleAreTheOnesThatAreNotOptional() {
+        val failures = mutableListOf<String>()
+        val reported = mutableSetOf<Boolean>()
+        layerScenarios().forEach { scenario ->
+            layerRulesOf(scenario).forEach { (name, rule) ->
+                val packages = scenario.classNames.map { it.substringBeforeLast('.', "") }.filter(rule.analyzeScope::includes).toSet()
+                val layers = rule.layerRule.layers
+                val filled = packages.flatMapTo(mutableSetOf()) { LayerRuleEvaluator.placeOf(rule.layerRule, it).layers }
+                val lens = if (rule.layerRule.optionalLayers) emptySet() else layers.filter { !it.optional && it.name !in filled }.mapTo(mutableSetOf()) { it.name }
+                val archUnit = scenario.emptyLayers[name].orEmpty()
+                if (lens != archUnit) failures += "${scenario.id} $name: ArchUnit reports the empty layers $archUnit, the layer rule tells $lens"
+                val isBlindSpot = KnownBlindSpots.of(rule).any { it.descriptionKey == "blindSpot.emptyLayer" }
+                if (archUnit.isNotEmpty() && !isBlindSpot) failures += "${scenario.id} $name: the empty layers $archUnit are no blind spot of the rule"
+                if (layers.any { it.name !in filled }) reported += archUnit.isNotEmpty()
+            }
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        assertEquals("The oracle needs an empty layer that ArchUnit reports and one that it accepts", setOf(true, false), reported)
+    }
+
+    private fun layerScenarios(): List<OracleScenario> = oracleVerdicts().scenarios.filter { it.id.startsWith("layerRule/") }.also { assertFalse(it.isEmpty()) }
+
+    /** The rules of [scenario], each of which must be a live layer rule. */
+    private fun layerRulesOf(scenario: OracleScenario): Map<String, LayerConventionRule> = withScenarioSources(scenario) {
+        val rules = project.service<ArchRuleProjectService>().discoveries().associate { it.ruleName to (it.liveRule as? LayerConventionRule) }
+        assertEquals(scenario.id, scenario.rules, rules.keys.toSortedSet())
+        rules.mapValues { (name, rule) -> checkNotNull(rule) { "${scenario.id} $name is not a live layer rule" } }
     }
 
     /** The DSL methods that the rule description of [rule] has words for; ArchUnit leaves the ignored dependencies out. */
@@ -246,6 +262,30 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
         val memberBlindSpots = KnownBlindSpots.TABLE.filter { it.members.isNotEmpty() }.mapTo(mutableSetOf()) { it.descriptionKey }
         assertEquals("The oracle confirms every member blind spot", memberBlindSpots, described)
+    }
+
+    /**
+     * Each class of a layer rule that ArchUnit reports and Lens does not (#168) belongs to a blind spot that the Rule Overview
+     * lists for the rule, unless a number that javac assigns decides it (#165) and Lens withholds the verdict.
+     */
+    fun testEveryKnownMissOfALayerRuleIsABlindSpotOfTheRule() {
+        val scenarios = oracleVerdicts().scenarios.associateBy { it.id }
+        val described = mutableSetOf<String>()
+        val failures = mutableListOf<String>()
+        knownDifferences().filter { it.difference.scenario.startsWith("layerRule/") && !it.reason.startsWith("#165: ") }.groupBy { it.difference.scenario }.forEach { (id, entries) ->
+            val rules = layerRulesOf(scenarios.getValue(id))
+            entries.forEach { entry ->
+                val expected = checkNotNull(LAYER_BLIND_SPOTS_BY_REASON.firstOrNull { (text, _) -> text in entry.reason }) {
+                    "No blind spot is known for the reason of ${entry.difference.toEntry()}"
+                }.second
+                described += expected
+                val listed = KnownBlindSpots.of(rules.getValue(entry.difference.rule)).map { it.descriptionKey }
+                if (expected !in listed) failures += "${entry.difference.toEntry()}: expected $expected, listed $listed"
+            }
+        }
+
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+        assertEquals("The oracle confirms each of them", LAYER_BLIND_SPOTS_BY_REASON.mapTo(mutableSetOf()) { it.second }, described)
     }
 
     /** Positive control: without its entry on the list, a known difference must fail its scenario. */
@@ -378,15 +418,20 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
                 harnessProblems += "${target.name}: warning of a rule outside the scenario: $description"
                 return@forEach
             }
-            file.blamedClassNames(info.startOffset).forEach { className ->
+            // The warning on the selector of an enum switch says so when only the generated class has the violation.
+            val onlySwitchMapClass = SWITCH_MAP_CLASS_LINE in description
+            (if (onlySwitchMapClass) emptyList() else file.blamedClassNames(info.startOffset)).forEach { className ->
                 // A type parameter is a class for PSI only, so it never has a compiled counterpart.
                 if (className !in scenario.classNames && TYPE_PARAMETER_MARKER !in className) {
                     harnessProblems += "${target.name}: warning of ${rules.joinToString()} in $className, which javac did not compile to a class"
                 }
                 rules.forEach { rule -> violations += RuleClass(rule, className) }
             }
-            file.switchMapClass(info.startOffset, info.endOffset, scenario)?.let { switchMap ->
-                rules.forEach { rule -> violations += RuleClass(rule, switchMap) }
+            val switchMapClass = file.switchMapClass(info.startOffset, info.endOffset, scenario)
+            if (switchMapClass != null) {
+                rules.forEach { rule -> violations += RuleClass(rule, switchMapClass) }
+            } else if (onlySwitchMapClass) {
+                harnessProblems += "${target.name}: warning about a switch map class that javac did not write: $description"
             }
         }
         return violations
@@ -460,13 +505,13 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     }
 
     /** Runs [action] with the sources of [scenario] in the fixture, and removes them again. */
-    private fun withScenarioSources(
+    private fun <T> withScenarioSources(
         scenario: OracleScenario,
-        action: () -> Unit,
-    ) {
+        action: () -> T,
+    ): T {
         val added = javaSources(scenariosRoot.resolve(scenario.id)).map(::addToFixture)
         try {
-            action()
+            return action()
         } finally {
             runWriteAction { added.forEach { it.delete(this) } }
         }
@@ -516,8 +561,20 @@ private const val TYPE_PARAMETER_MARKER = "<"
 private const val JAVAC_MATRIX_TABLE = JavacMatrix.VERSION_TABLE_FILE
 private val NEWEST_JAVAC = JavacMatrix.VERSIONS.max()
 
-/** The scenarios whose rules ArchUnit Lens reads but does not evaluate yet (#168); every other scenario is compared. */
-private val LAYER_RULE_SCENARIOS = setOf("layerRule/scopes", "layerRule/settings")
+/** The start of the line that a warning has when only the class that javac writes for an enum `switch` violates the rule. */
+private const val SWITCH_MAP_CLASS_LINE = "The class that javac generates for this switch, "
+
+/** The scenarios in which every layer rule must have a violating and a passing class. */
+private val LAYER_RULE_CONTROLS = setOf("layerRule/scopes", "layerRule/settings")
+
+/** The text that the reason of a known difference of a layer rule has for each blind spot; the first match counts. */
+private val LAYER_BLIND_SPOTS_BY_REASON = listOf(
+    "the test does not import the class" to "blindSpot.unimportedOrigin",
+    "synthetic class" to "blindSpot.generatedClass",
+    "boxes the value" to "blindSpot.generatedJdkCalls",
+    "of an assert statement" to "blindSpot.generatedJdkCalls",
+    "javac writes java.lang." to "blindSpot.implicitJdkTypes",
+)
 
 /** The text that the reason of a known difference of a member rule has for each blind spot; the first match counts. */
 private val BLIND_SPOTS_BY_REASON = listOf(

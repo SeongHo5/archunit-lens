@@ -120,6 +120,64 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         assertEquals(dependencies + "blindSpot.generatedJdkCalls", only(DependencyKind.DEPEND_ON, withoutUtilities))
     }
 
+    /**
+     * Issue #168: a layer rule judges dependencies, so it has the blind spots of a dependency rule while it has a constraint,
+     * and those of the JDK classes that only javac names, among them the superclass of the classes that it generates, when a
+     * constraint on what a layer accesses considers and does not allow them. ArchUnit also fails a rule for an empty layer that
+     * is not optional.
+     */
+    fun testLayerRuleHasTheBlindSpotsOfItsDependenciesAndOfAnEmptyLayer() {
+        val dependencies = listOf("blindSpot.diamondAnonymousClass", "blindSpot.enclosingInstance", "blindSpot.recordPatternMerge")
+        val jdkClasses = listOf("blindSpot.implicitJdkTypes", "blindSpot.generatedJdkCalls")
+        val generatedClasses = listOf("blindSpot.generatedClass", "blindSpot.generatedConstructorClass")
+        val web = LayerDefinition("Web", listOf("..web.."))
+        val jdk = LayerDefinition("Jdk", listOf("java.."), optional = true)
+        val isNotAccessed = LayerConstraint("Web", DependencyEnd.ORIGIN)
+        val accessesNothing = LayerConstraint("Web", DependencyEnd.TARGET)
+        val rule = LayerRule(LayerDependencyScope.All, listOf(web), listOf(isNotAccessed))
+
+        assertEquals(dependencies + EMPTY_LAYER, keysOf(rule))
+        assertEquals(dependencies, keysOf(rule.copy(optionalLayers = true)))
+        assertEquals(dependencies, keysOf(rule.copy(layers = listOf(web.copy(optional = true)))))
+        assertEquals(dependencies + EMPTY_LAYER, keysOf(rule.copy(layers = listOf(web, jdk))))
+        assertEquals(listOf(EMPTY_LAYER), keysOf(rule.copy(constraints = emptyList())))
+        assertEmpty(keysOf(LayerRule(LayerDependencyScope.All, emptyList(), emptyList())))
+
+        assertEquals(dependencies + jdkClasses + EMPTY_LAYER + generatedClasses, keysOf(rule.copy(constraints = listOf(accessesNothing))))
+        assertEquals(dependencies + EMPTY_LAYER, keysOf(rule.copy(dependencies = LayerDependencyScope.InLayers, constraints = listOf(accessesNothing))))
+        assertEquals(
+            dependencies + EMPTY_LAYER,
+            keysOf(rule.copy(layers = listOf(web, jdk), constraints = listOf(LayerConstraint("Web", DependencyEnd.TARGET, listOf("Jdk"))))),
+        )
+    }
+
+    /**
+     * Issue #168: ArchUnit finds who accesses a layer also among the classes that it does not import but resolves, so only a
+     * rule with a constraint on that, which a test runs without importing every class, has the blind spot. Packages and import
+     * options both leave classes out.
+     */
+    fun testLayerRuleOfATestThatLeavesClassesOutHasTheirBlindSpot() {
+        fun isListed(end: DependencyEnd, vararg scopes: AnalyzeScope): Boolean {
+            val rule = LayerRule(LayerDependencyScope.InLayers, listOf(LayerDefinition("Web", listOf("..web.."))), listOf(LayerConstraint("Web", end)))
+            return "blindSpot.unimportedOrigin" in keysOf(rule, AnalyzeScope.union(scopes.asList()), scopes.asList())
+        }
+        val somePackages = AnalyzeScope.Packages(listOf("com.example"))
+        val noJars = AnalyzeScope.Packages(listOf(""), setOf(BuiltInImportOption.DO_NOT_INCLUDE_JARS))
+        val noTests = AnalyzeScope.Packages(listOf(""), setOf(BuiltInImportOption.DO_NOT_INCLUDE_TESTS))
+
+        assertTrue(isListed(DependencyEnd.ORIGIN, somePackages))
+        assertFalse(isListed(DependencyEnd.TARGET, somePackages))
+        assertFalse(isListed(DependencyEnd.ORIGIN, AnalyzeScope.All))
+        assertFalse(isListed(DependencyEnd.ORIGIN, AnalyzeScope.Packages(listOf("com.example", ""))))
+
+        assertTrue(isListed(DependencyEnd.ORIGIN, noJars))
+        assertFalse(isListed(DependencyEnd.TARGET, noJars))
+        assertEquals("the union keeps no option", AnalyzeScope.Packages(listOf("")), AnalyzeScope.union(listOf(noJars, noTests)))
+        assertTrue(isListed(DependencyEnd.ORIGIN, noJars, noTests))
+        assertTrue(isListed(DependencyEnd.ORIGIN, noJars, AnalyzeScope.Packages(listOf(""))))
+        assertFalse(isListed(DependencyEnd.TARGET, noJars, noTests))
+    }
+
     /** Each blind spot is listed once, however many leaves of the condition name it. */
     fun testCompoundConditionListsEachBlindSpotOnce() {
         val condition = ConditionExpr.And(
@@ -311,6 +369,15 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
     ).map { it.descriptionKey }
 
     private fun keysOf(
+        layerRule: LayerRule,
+        scope: AnalyzeScope = AnalyzeScope.All,
+        testScopes: List<AnalyzeScope> = listOf(scope),
+    ): List<String> = KnownBlindSpots.of(
+        LayerConventionRule(RuleId("com.example.Rules", RuleMemberKind.FIELD, "rule"), layerRule, unresolvedSourcePointer(), scope),
+        testScopes,
+    ).map { it.descriptionKey }
+
+    private fun keysOf(
         subject: MemberSubjectKind,
         condition: MemberConditionExpr,
         polarity: RulePolarity = RulePolarity.POSITIVE,
@@ -339,5 +406,6 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         const val ENUM_SWITCH_CLASS = "blindSpot.enumSwitchClass"
         const val DESERIALIZE_LAMBDA = "blindSpot.deserializeLambda"
         const val BRIDGE = "blindSpot.bridgeMethod"
+        const val EMPTY_LAYER = "blindSpot.emptyLayer"
     }
 }

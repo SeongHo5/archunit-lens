@@ -131,25 +131,31 @@ object ArchRuleSourceFinder {
 
     /**
      * Classifies the declared type by its resolved class hierarchy, as ArchUnit assigns the field value to `ArchRule`
-     * or `ArchTests`. A rule type of `Architectures` counts as `ArchRule` when the initializer begins with the entry point
-     * that builds such a rule, because the chain then says the same whichever of the two types the field names. A type that
-     * does not resolve counts as `ArchRule` only when it is written as ArchUnit's `ArchRule`, as it always did.
+     * or `ArchTests`. A rule type of `Architectures` counts as `ArchRule` when the initializer is a chain of that type from the
+     * entry point that builds such a rule, because the chain then says the same whichever of the two types the field names. A
+     * type that does not resolve counts as `ArchRule` only when it is written as ArchUnit's `ArchRule`, as it always did.
      */
     private fun PsiField.declaredRuleType(): DeclaredRuleType {
         val declaredClass = (type as? PsiClassType)?.resolve()
             ?: return if (isWrittenAsArchRule()) DeclaredRuleType.ARCH_RULE else DeclaredRuleType.OTHER
         return when {
-            declaredClass.qualifiedName == ARCH_RULE_FQN || beginsWithEntryPointOf(declaredClass) -> DeclaredRuleType.ARCH_RULE
+            declaredClass.qualifiedName == ARCH_RULE_FQN || isInitializedWithEntryPointOf(declaredClass) -> DeclaredRuleType.ARCH_RULE
             declaredClass.qualifiedName == ARCH_TESTS_FQN -> DeclaredRuleType.ARCH_TESTS
             InheritanceUtil.isInheritor(declaredClass, ARCH_RULE_FQN) -> DeclaredRuleType.ARCH_RULE_SUBTYPE
             else -> DeclaredRuleType.OTHER
         }
     }
 
-    /** Whether [ruleType] is a rule type of `Architectures` and the initializer begins with its entry point, by name. */
-    private fun PsiField.beginsWithEntryPointOf(ruleType: PsiClass): Boolean {
+    /**
+     * Whether [ruleType] is a rule type of `Architectures` and the initializer begins with its entry point, by name, and has
+     * that type. A chain that ends with `because(...)` or `allowEmptyShould(...)` has the type `ArchRule`, so a field of
+     * [ruleType] with such an initializer does not compile.
+     */
+    private fun PsiField.isInitializedWithEntryPointOf(ruleType: PsiClass): Boolean {
         val entryPoint = ARCHITECTURE_ENTRY_POINTS_BY_RULE_TYPE[ruleType.qualifiedName] ?: return false
-        return initializer?.let(RawCallExtractor::callsWithSource)?.firstOrNull()?.first?.name == entryPoint.name
+        val chain = initializer ?: return false
+        return RawCallExtractor.callsWithSource(chain).firstOrNull()?.first?.name == entryPoint.name &&
+            (chain.type as? PsiClassType)?.resolve()?.qualifiedName == entryPoint.ruleType
     }
 
     private enum class DeclaredRuleType {

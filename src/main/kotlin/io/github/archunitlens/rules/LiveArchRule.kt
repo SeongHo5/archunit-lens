@@ -116,13 +116,28 @@ data class MemberConventionRule(
 ) : LiveArchRule
 
 /**
+ * A rule about the dependencies between the layers of an architecture, as `layeredArchitecture()` writes it. [layerRule]
+ * says which dependencies violate it. The packages of the two classes of a dependency decide that, and for a rule with
+ * ignored dependencies also their names.
+ */
+data class LayerConventionRule(
+    override val id: RuleId,
+    val layerRule: LayerRule,
+    override val sourcePointer: SmartPsiElementPointer<out PsiElement>,
+    override val analyzeScope: AnalyzeScope = AnalyzeScope.All,
+    override val reason: String? = null,
+    override val describedAs: RuleModifier.As? = null,
+) : LiveArchRule
+
+/**
  * Whether the verdicts of this rule come from the dependencies or the accesses that ArchUnit reads for a class: a rule
  * with a dependency or access condition, such as `dependOnClassesThat()`, or with exact `accessField`, `callMethod`, and
- * `callConstructor` conditions. Such a rule is evaluated only for an ArchUnit release that reads those that ArchUnit Lens
- * evaluates it with ([VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED]).
+ * `callConstructor` conditions, and every layer rule. Such a rule is evaluated only for an ArchUnit release that reads
+ * those that ArchUnit Lens evaluates it with ([VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED]).
  */
 internal val LiveArchRule.readsDependencies: Boolean
     get() = when (this) {
         is ClassConventionRule -> conditionEvidence != ConditionEvidence.DECLARATION
         is MemberConventionRule -> false
+        is LayerConventionRule -> true
     }

@@ -24,6 +24,7 @@ import com.intellij.psi.search.PsiSearchHelper
 import com.intellij.psi.search.UsageSearchContext
 import com.intellij.psi.util.PsiModificationTracker
 import com.intellij.util.concurrency.annotations.RequiresReadLock
+import io.github.archunitlens.rules.evaluator.LayerRuleEvaluator
 import io.github.archunitlens.settings.archUnitLensSettingsFor
 import org.jetbrains.annotations.TestOnly
 import java.util.concurrent.CompletableFuture
@@ -98,8 +99,8 @@ class ArchRuleProjectService(private val project: Project) {
      * when one of its execution paths imports the file, because the file's package is in the path's scope and the file
      * is on the test runtime classpath of the module the path's test class runs in. The package step is cached per package; the
      * file step reads the file's source root once and answers each module's classpath from a cache that lives until the
-     * next collection. A dependency or access rule that only an older ArchUnit checks on the file is not evaluated on it
-     * ([evaluatedOn]).
+     * next collection. A dependency, access, or layer rule that only an older ArchUnit checks on the file is not
+     * evaluated on it ([evaluatedOn]).
      */
     @RequiresReadLock
     internal fun fileRules(
@@ -602,6 +603,11 @@ internal class FileRules(
                 return paths.any { it.importsFile(context, classpaths) }
             }
 
+            override fun excludes(aClass: PsiClass): Boolean {
+                val context = contextOf(aClass) ?: return false
+                return paths.all { it.leavesOutFile(context, classpaths) }
+            }
+
             override fun includesAlone(
                 aClass: PsiClass,
                 namesakes: Collection<PsiClass>,
@@ -854,12 +860,16 @@ internal fun ExecutionPath.evaluates(rule: LiveArchRule): Boolean = VersionBehav
 private fun DiscoveredArchRule.appliesToPackage(packageName: String): Boolean = !executionPathUnconfirmed &&
     (liveRule?.appliesToPackage(packageName) ?: descriptor.scope.includes(packageName))
 
-private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyzeScope.includes(packageName) &&
+/** Whether [this] rule may say something about a class of [packageName], judged by packages only. */
+internal fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyzeScope.includes(packageName) &&
     when (this) {
         // A prefilter only: the inspection evaluates the selector on each class, so a dependency rule collects nothing
         // in a package that its package leaves exclude.
         is ClassConventionRule -> predicate.mayMatchPackage(packageName)
         is MemberConventionRule -> true
+        // The packages of a dependency decide which constraints it violates, so where none concerns the origin, no
+        // dependency is collected.
+        is LayerConventionRule -> LayerRuleEvaluator.constraintsOn(layerRule, LayerRuleEvaluator.placeOf(layerRule, packageName)).isNotEmpty()
     }
 
 /**

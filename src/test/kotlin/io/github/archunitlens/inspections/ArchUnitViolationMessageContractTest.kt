@@ -13,8 +13,14 @@ import io.github.archunitlens.rules.ClassModifier
 import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.DependencyEnd
 import io.github.archunitlens.rules.DependencyKind
 import io.github.archunitlens.rules.DependencyMode
+import io.github.archunitlens.rules.LayerConstraint
+import io.github.archunitlens.rules.LayerConventionRule
+import io.github.archunitlens.rules.LayerDefinition
+import io.github.archunitlens.rules.LayerDependencyScope
+import io.github.archunitlens.rules.LayerRule
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
@@ -25,6 +31,7 @@ import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RuleModifier
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.rules.archUnitDescription
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
@@ -153,6 +160,34 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         )
     }
 
+    /** The warning of a layer rule (#168) tells the kind of dependency, the layers of both classes, and each constraint apart. */
+    fun testEveryLayerDependencyHasADistinctResolvedMessage() {
+        val layers = listOf(emptySet(), setOf("Web"), setOf("Data"), setOf("Web", "Data"))
+        val constraints = DependencyEnd.entries.flatMap { end ->
+            listOf(emptyList(), listOf("Web"), listOf("Web", "Data")).map { listOf(LayerConstraint("Service", end, it)) }
+        }
+        fun violation(
+            category: DependencyCategory = DependencyCategory.METHOD_CALL,
+            origin: Set<String> = setOf("Web"),
+            target: Set<String> = setOf("Service"),
+            violated: List<LayerConstraint> = constraints.first(),
+            switchMapClassOf: String? = null,
+        ) = ArchUnitViolation.ForbiddenLayerDependency(rule, "com.example.Target", category, origin, target, violated, switchMapClassOf)
+
+        assertDistinctResolvedMessages(DependencyCategory.entries.map { it to violation(category = it) })
+        assertDistinctResolvedMessages(layers.flatMap { origin -> layers.map { target -> (origin to target) to violation(origin = origin, target = target) } })
+        assertDistinctResolvedMessages((constraints + listOf(constraints.flatten())).map { it to violation(violated = it) })
+
+        // The line about the class that javac writes for an enum switch follows the line about the dependency.
+        val ofOuterClass = violation().renderedMessage().lines()
+        val ofSwitchMapClass = listOf("Outer", "Other").map { violation(switchMapClassOf = it).renderedMessage().lines() }
+        ofSwitchMapClass.forEach {
+            assertEquals(ofOuterClass, it.dropLast(1))
+            assertNoUnresolvedKey("switchMapClass", it.last())
+        }
+        assertEquals(ofSwitchMapClass.size, ofSwitchMapClass.map { it.last() }.distinct().size)
+    }
+
     fun testEveryArchUnitViolationTypeResolvesItsMessage() {
         val violations = listOf(
             ArchUnitViolation.ForbiddenDependency(
@@ -161,6 +196,14 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
                 DependencyTargetMatch.Package("..p.."),
                 DependencyCategory.METHOD_CALL,
                 DependencyKind.DEPEND_ON,
+            ),
+            ArchUnitViolation.ForbiddenLayerDependency(
+                rule,
+                "com.example.Target",
+                DependencyCategory.METHOD_CALL,
+                originLayers = emptySet(),
+                targetLayers = setOf("Web"),
+                constraints = listOf(LayerConstraint("Web", DependencyEnd.ORIGIN)),
             ),
             ArchUnitViolation.ClassConvention(rule, ClassConditionViolation.MustBeEnum),
             ArchUnitViolation.ForbiddenFieldAccess(rule, ConditionExpr.AccessField("com.example.A", "field")),
@@ -432,6 +475,23 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
             worded.ruleLines("rule", localizedLine = true),
         )
         assertEquals(listOf(ArchUnitLensBundle.message("inspection.problem.rule", "rule", lensFrame)), arrayParameter.ruleLines("rule", localizedLine = true))
+    }
+
+    /**
+     * ArchUnit describes a layer rule with one line per layer and constraint, so its requirement line is only the start, or
+     * the text of a literal `as(...)`; the violation names the constraints.
+     */
+    fun testRequirementLineOfALayerRuleIsTheStartOfItsDescription() {
+        val layerRule = LayerRule(LayerDependencyScope.InLayers, listOf(LayerDefinition("Web", listOf("..web.."))), listOf(LayerConstraint("Web", DependencyEnd.ORIGIN)))
+        val rule = LayerConventionRule(RuleId(null, RuleMemberKind.FIELD, "rule"), layerRule, unresolvedSourcePointer())
+        val headline = "Layered architecture considering only dependencies in layers"
+
+        assertEquals(headline, rule.requirementMessage())
+        assertTrue(checkNotNull(rule.archUnitDescription()).startsWith(headline))
+        assertEquals("the layers", rule.copy(describedAs = RuleModifier.As("the layers")).requirementMessage())
+        val lensRequirement = ArchUnitLensBundle.message("inspection.problem.requirement.layers", "consideringOnlyDependenciesInLayers")
+        assertEquals(lensRequirement, rule.copy(describedAs = RuleModifier.As(null)).requirementMessage())
+        assertEquals(listOf(lensRequirement), rule.ruleLines("rule", localizedLine = true).drop(1))
     }
 
     private fun assertDistinctResolvedMessages(violations: List<Pair<Any, ArchUnitViolation>>) {

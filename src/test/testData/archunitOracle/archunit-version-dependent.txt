@@ -29,6 +29,7 @@ dependencyBan/catchClauseForms | domain_must_not_depend_on_infrastructure | com.
 dependencyBan/catchClauseForms | domain_must_not_depend_on_infrastructure | com.example.domain.ConstantFirst | false | true | reference
 dependencyBan/catchClauseForms | domain_must_not_depend_on_infrastructure | com.example.domain.TryAfterOpeningBrace | false | true | reference
 dependencyRule/externalTargets | app_must_not_depend_on_illegal_arguments | com.example.app.CatchClause | false | true | reference,compared
+layerRule/catchClause | app_accesses_no_layer | com.example.app.Catches | false | true | reference,compared
 predefinedRule/jodaTime | no_jodatime | com.example.time.JodaCatchClause | false | true | reference,compared
 
 # Controls: a try block that starts on the line of the code before it leaves ArchUnit no try-catch block, javac compiles no

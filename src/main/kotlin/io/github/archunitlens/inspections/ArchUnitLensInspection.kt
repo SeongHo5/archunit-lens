@@ -53,6 +53,7 @@ import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DependencyKind
 import io.github.archunitlens.rules.DependencyMode
 import io.github.archunitlens.rules.ImportedClasses
+import io.github.archunitlens.rules.LayerConventionRule
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
@@ -184,6 +185,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         // The service keeps only the rules whose selector may select this package; the selector of a dependency rule is
         // evaluated on the class whose class file holds each dependency that its target counts.
         val dependencyRules = classRulesByEvidence[ConditionEvidence.DEPENDENCY].orEmpty()
+        // Those of a layer rule are kept only for a package whose classes one of its constraints concerns.
+        val layerRules = rules.filterIsInstance<LayerConventionRule>()
         // A rule with an `andShould` leaf is violated only by accesses in several places of one class, so its warnings
         // are registered while the class is visited (#287); any other rule's warning depends only on its own access.
         val (aggregateCodeAccessRules, accessLocalCodeAccessRules) = classRulesByEvidence[ConditionEvidence.CODE_ACCESS]
@@ -221,24 +224,32 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             return violations ?: emptyList<ClassConditionViolation>().also { withheld?.withhold(rule, aClass) }
         }
         val reporter = ViolationReporter(holder)
-        // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.
-        val catchCountingRules = dependencyRules.filterTo(HashSet()) {
-            it.dependencyKind?.countsTypeReferences == true && fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it)
+        // Only a file in a package that a dependency or layer rule applies to collects dependencies, so no other file resolves
+        // for them.
+        val typeCountingRules = dependencyRules.filter { it.dependencyKind?.countsTypeReferences == true } + layerRules
+        val catchCountingRules = typeCountingRules.filterTo(HashSet()) {
+            fileRules.archUnitHas(VersionBehaviorTable.ArchUnitBehavior.CATCH_CLAUSE_DEPENDENCY, it)
         }
 
         /** Whether each ArchUnit that checks this file against [rule] is known to take every array type as `public`. */
         fun isArrayPublic(rule: ClassConventionRule): Boolean = fileRules.archUnitLacks(VersionBehaviorTable.ArchUnitBehavior.ARRAY_HAS_ELEMENT_VISIBILITY, rule)
 
-        val dependencies = dependencyRules.takeIf { it.isNotEmpty() }?.let { rules ->
-            val dependencyReporter = DependencyReporter(reporter, rules, removedCode, catchCountingRules, ::isArrayPublic, hierarchySession, ::dependencySelection, ::importsOf, withheld)
+        val dependencies = if (dependencyRules.isEmpty() && layerRules.isEmpty()) {
+            null
+        } else {
+            val dependencyReporter = DependencyReporter(reporter, dependencyRules, removedCode, catchCountingRules, ::isArrayPublic, hierarchySession, ::dependencySelection, ::importsOf, withheld)
+            val layerReporter = LayerDependencyReporter(reporter, layerRules, packageName, removedCode, catchCountingRules, hierarchySession, ::importsOf, withheld)
             // Without a rule that counts types, such as with access rules only, no declaration is read for dependencies, and
             // without one that counts the accesses javac generates, such as with dependency rules only, none is looked for.
             DependencyEvidenceCollector(
-                dependencyReporter::report,
+                { evidence ->
+                    dependencyReporter.report(evidence)
+                    layerReporter.report(evidence)
+                },
                 removedCode::isRemoved,
-                isOriginSelected = { origin -> rules.any { dependencySelection(it, origin) != false } },
-                typeReferences = rules.any { it.dependencyKind?.countsTypeReferences == true },
-                generatedAccesses = rules.any { it.dependencyKind?.countsGeneratedAccesses == true },
+                isOriginSelected = { origin -> layerRules.isNotEmpty() || dependencyRules.any { dependencySelection(it, origin) != false } },
+                typeReferences = typeCountingRules.isNotEmpty(),
+                generatedAccesses = dependencyRules.any { it.dependencyKind?.countsGeneratedAccesses == true },
             )
         }
         // Without a rule whose ArchUnit reads catch clauses, as with ArchUnit 1.4, no catch clause is read or resolved.
@@ -626,7 +637,7 @@ private class DependencyReporter(
     private val reporter: ViolationReporter,
     rules: List<ClassConventionRule>,
     private val removedCode: ConstantConditionBranches,
-    private val catchCountingRules: Set<ClassConventionRule>,
+    private val catchCountingRules: Set<LiveArchRule>,
     private val isArrayPublic: (ClassConventionRule) -> Boolean,
     private val session: ClassHierarchySession,
     private val selection: (ClassConventionRule, PsiClass?) -> Boolean?,
@@ -1006,6 +1017,7 @@ internal fun LiveArchRule.isEnabledBy(
     // The selector only narrows which classes are checked; the conditions decide which family a rule belongs to.
     is ClassConventionRule -> condition.isEnabledBy(settings)
     is MemberConventionRule -> settings.memberDeclarationRulesEnabled
+    is LayerConventionRule -> settings.dependencyRulesEnabled
 }
 
 /** True when [this] is violated only by several accesses together, which an `andShould` leaf anywhere in it requires. */

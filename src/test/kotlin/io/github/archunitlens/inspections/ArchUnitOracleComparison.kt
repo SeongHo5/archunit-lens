@@ -11,7 +11,8 @@ internal data class RuleClass(val rule: String, val className: String)
  * Verdicts real ArchUnit gives for one corpus scenario: whether each rule is violated by each class.
  *
  * [emptyShouldRules] names the rules whose `that()` clause selects no class. ArchUnit fails such a rule as
- * a whole and blames no class, so every class verdict of it is `false`.
+ * a whole and blames no class, so every class verdict of it is `false`. [emptyLayers] maps each layer rule to the names of
+ * the layers that ArchUnit reports as empty, a violation that blames no class either.
  *
  * [descriptions] maps each rule to ArchUnit's rule description, `ArchRule.getDescription()`, which ends with
  * `, because <reason>` for a rule with `because(...)`. [violationMessages] maps each violated `(rule, class)` to the
@@ -25,6 +26,7 @@ internal data class OracleScenario(
     val id: String,
     val verdicts: Map<RuleClass, Boolean>,
     val emptyShouldRules: Set<String> = emptySet(),
+    val emptyLayers: Map<String, Set<String>> = emptyMap(),
     val descriptions: Map<String, String> = emptyMap(),
     val violationMessages: Map<RuleClass, List<String>> = emptyMap(),
     val ruleErrors: Map<String, String> = emptyMap(),
@@ -104,6 +106,7 @@ internal object ArchUnitOracleComparison {
     private const val COMMENT_PREFIX = "#"
     private const val TOOLCHAIN_PREFIX = "# archunit="
     private const val EMPTY_SHOULD_MARKER = "empty-should"
+    private const val EMPTY_LAYER_MARKER = "empty-layer"
     private const val REQUIRES_JAVAC_MARKER = "requires-javac"
     private const val PACKAGE_IDENTIFIER_MARKER = "package-identifier"
     private const val GENERATED_PACKAGE_SEED_MARKER = "generated-package-seed"
@@ -117,6 +120,7 @@ internal object ArchUnitOracleComparison {
     fun parseVerdicts(lines: List<String>): OracleVerdicts {
         val verdictsByScenario = linkedMapOf<String, MutableMap<RuleClass, Boolean>>()
         val emptyShouldRules = mutableMapOf<String, MutableSet<String>>()
+        val emptyLayers = mutableMapOf<String, MutableMap<String, MutableSet<String>>>()
         val descriptions = mutableMapOf<String, MutableMap<String, String>>()
         val violationMessages = mutableMapOf<String, MutableMap<RuleClass, MutableList<String>>>()
         val ruleErrors = mutableMapOf<String, MutableMap<String, String>>()
@@ -151,6 +155,13 @@ internal object ArchUnitOracleComparison {
                     }
                     violationMessages.getOrPut(fields[1], ::mutableMapOf).getOrPut(RuleClass(fields[2], fields[3]), ::mutableListOf) +=
                         fields[4].unquoted().unescaped()
+                    return@forEach
+                }
+                EMPTY_LAYER_MARKER -> {
+                    require(fields.size == 4 && fields[1].isNotEmpty() && fields[2].isNotEmpty() && fields[3].isQuoted()) {
+                        "Malformed oracle empty layer line: $line"
+                    }
+                    emptyLayers.getOrPut(fields[1], ::mutableMapOf).getOrPut(fields[2], ::mutableSetOf) += fields[3].unquoted().unescaped()
                     return@forEach
                 }
                 IMPORT_OPTION_MARKER -> {
@@ -221,6 +232,7 @@ internal object ArchUnitOracleComparison {
                     id,
                     verdicts,
                     emptyShouldRules[id].orEmpty(),
+                    emptyLayers[id].orEmpty(),
                     descriptions[id].orEmpty(),
                     violationMessages[id].orEmpty(),
                     ruleErrors[id].orEmpty(),

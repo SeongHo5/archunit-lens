@@ -23,6 +23,8 @@ import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionEvidence
 import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.FileRules
+import io.github.archunitlens.rules.LayerConstraint
+import io.github.archunitlens.rules.LayerConventionRule
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberSubjectKind
@@ -30,6 +32,7 @@ import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.SupportStatus
+import io.github.archunitlens.rules.appliesToPackage
 import io.github.archunitlens.rules.conditionEvidence
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
@@ -39,6 +42,7 @@ import io.github.archunitlens.rules.evaluator.EvaluationStep
 import io.github.archunitlens.rules.evaluator.EvaluationStepKind
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
 import io.github.archunitlens.rules.evaluator.ImplicitMembers
+import io.github.archunitlens.rules.evaluator.LayerRuleEvaluator
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.rules.evaluator.StepVerdict
 import io.github.archunitlens.rules.evaluator.codeOrigin
@@ -64,6 +68,9 @@ internal sealed interface RuleApplicability {
 
     /** The package leaves of the selector [predicate] select no class of the package of the file. */
     data class SelectorExcludesPackage(val predicate: PredicateExpr) : RuleApplicability
+
+    /** The package of the file is in [layers] of the layer rule, by name, and no constraint concerns the dependencies of its classes. */
+    data class NoLayerConstraint(val layers: Set<String>) : RuleApplicability
 
     /**
      * The package is in scope, but no test class that runs the rule imports the file: the file is not on the test
@@ -165,6 +172,16 @@ internal class ClassRuleExplanation(
     val outcome: ExplanationOutcome,
 )
 
+/**
+ * The [layers] of a layer rule that a class is in, by name, the [constraints] that its dependencies can violate, in the
+ * order of the rule, and what the inspection reports on them.
+ */
+internal class LayerRuleExplanation(
+    val layers: Set<String>,
+    val constraints: List<LayerConstraint>,
+    val outcome: ExplanationOutcome,
+)
+
 /** The steps and outcome of a member rule on one member, named by [label]; [implicit] for a member without a declaration. */
 internal class MemberExplanation(
     val label: String,
@@ -174,7 +191,8 @@ internal class MemberExplanation(
 )
 
 /**
- * One rule in an explanation: [classRule], or [subject] and [members], are set when the inspection evaluates the rule.
+ * One rule in an explanation: [classRule], [layerRule], or [subject] and [members], are set when the inspection evaluates
+ * the rule.
  * [negativeMembers] tells that the member rule is a negative rule, such as a `noFields()` rule, whose condition is
  * violated when it holds. [predefinedRule] is the predefined rule of ArchUnit that the rule field is assigned, if any.
  */
@@ -182,6 +200,7 @@ internal class RuleExplanation(
     val id: RuleId,
     val applicability: RuleApplicability,
     val classRule: ClassRuleExplanation? = null,
+    val layerRule: LayerRuleExplanation? = null,
     val subject: MemberSubjectKind? = null,
     val members: List<MemberExplanation> = emptyList(),
     val negativeMembers: Boolean = false,
@@ -199,7 +218,7 @@ internal class ClassEvaluationExplanation(
 /**
  * Explains the verdicts of the `ArchUnitLens` inspection on a class step by step. It reads the rules from the same
  * lookup as the inspection and runs the same evaluation functions with an [EvaluationTrace], so the explanation cannot
- * disagree with the editor. Code access and dependency rules are judged per access by the inspection visitor itself,
+ * disagree with the editor. Code access, dependency, and layer rules are judged per access by the inspection visitor itself,
  * restricted to the rule, and the explanation counts its warnings. Everything here needs a read action in smart mode.
  */
 internal object EvaluationExplainer {
@@ -235,6 +254,7 @@ internal object EvaluationExplainer {
                         negativeMembers = rule.polarity == RulePolarity.NEGATIVE,
                         predefinedRule = predefinedRule,
                     )
+                    is LayerConventionRule -> RuleExplanation(entry.discovery.id, applies, layerRule = context.explain(rule))
                 }
                 else -> RuleExplanation(entry.discovery.id, applies, predefinedRule = predefinedRule)
             }
@@ -268,6 +288,8 @@ internal object EvaluationExplainer {
                 rule == null -> RuleApplicability.NotEvaluated(discovery.descriptor.supportStatus)
                 rule is ClassConventionRule && !rule.predicate.mayMatchPackage(packageName) ->
                     RuleApplicability.SelectorExcludesPackage(rule.predicate)
+                rule is LayerConventionRule && !rule.appliesToPackage(packageName) ->
+                    RuleApplicability.NoLayerConstraint(LayerRuleEvaluator.placeOf(rule.layerRule, packageName).layers)
                 discovery.descriptor.sourcePointer !in imported -> RuleApplicability.NotImported
                 !rule.isEnabledBy(settings) -> RuleApplicability.FamilyDisabled
                 else -> RuleApplicability.Evaluated(rule)
@@ -313,6 +335,15 @@ internal object EvaluationExplainer {
                 else -> perAccessOutcome(rule, evidence)
             }
             return ClassRuleExplanation(trace.steps, evidence, rule.polarity == RulePolarity.NEGATIVE, outcome.unlessRemoved())
+        }
+
+        fun explain(rule: LayerConventionRule): LayerRuleExplanation {
+            val place = LayerRuleEvaluator.placeOf(rule.layerRule, packageName)
+            return LayerRuleExplanation(
+                place.layers,
+                LayerRuleEvaluator.constraintsOn(rule.layerRule, place),
+                perAccessOutcome(rule, ConditionEvidence.DEPENDENCY),
+            )
         }
 
         fun explain(rule: MemberConventionRule): List<MemberExplanation> = membersOf(rule.subject).map { member ->
@@ -377,7 +408,7 @@ internal object EvaluationExplainer {
          * Runs the inspection visitor on the file for [rule] only and counts the warnings in the own code of the class,
          * where the inspection judges [rule] access by access or dependency by dependency.
          */
-        private fun perAccessOutcome(rule: ClassConventionRule, evidence: ConditionEvidence): ExplanationOutcome {
+        private fun perAccessOutcome(rule: LiveArchRule, evidence: ConditionEvidence): ExplanationOutcome {
             val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
             val visitor = inspection.buildVisitor(holder, ClassHierarchySession(), ruleFilter = { it == rule })
             if (visitor !== PsiElementVisitor.EMPTY_VISITOR) {

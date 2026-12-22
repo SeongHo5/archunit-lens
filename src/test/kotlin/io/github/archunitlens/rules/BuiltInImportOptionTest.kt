@@ -153,6 +153,32 @@ class BuiltInImportOptionTest {
     }
 
     /**
+     * A file is proven to be left out only when no location includes it: not for a source set whose name is not known, and not
+     * for another build project, whose classes come from a directory or a JAR.
+     */
+    @Test
+    fun fileIsLeftOutOnlyWhenEveryLocationIs() {
+        val main = FileContext("com.example", "temp:///work/shop/src/main/java", SourceRootLayout.of("/work/shop/src/main/java", false, MODULE), "Order")
+        val test = FileContext("com.example", "temp:///work/shop/src/test/java", SourceRootLayout.of("/work/shop/src/test/java", true, MODULE), "OrderTest")
+        val unknown = FileContext("com.example", "temp:///work/shop/src", SourceRootLayout.of("/work/shop/src", false, MODULE), "Order")
+        val runnable = SourceRootLayout.of("/work/shop/src/test/java", test = true, module = MODULE)
+        val otherProject = SourceRootLayout.of("/work/billing/src/test/java", test = true, module = "billing")
+        val noTests = setOf(BuiltInImportOption.DO_NOT_INCLUDE_TESTS)
+        val onlyTests = setOf(BuiltInImportOption.ONLY_INCLUDE_TESTS)
+        val noJars = setOf(BuiltInImportOption.DO_NOT_INCLUDE_JARS)
+
+        assertTrue(test.isLeftOutBy(noTests, runnable, archUnit = null))
+        assertTrue(main.isLeftOutBy(onlyTests, runnable, archUnit = null))
+        assertFalse(main.isLeftOutBy(noTests, runnable, archUnit = null))
+        assertFalse(unknown.isLeftOutBy(noTests, runnable, archUnit = null))
+        assertFalse(main.isLeftOutBy(noJars, runnable, archUnit = null))
+        assertFalse(main.isLeftOutBy(noJars, otherProject, archUnit = null))
+        assertTrue(main.isLeftOutBy(noJars + onlyTests, runnable, archUnit = null))
+        assertFalse(main.isLeftOutBy(emptySet(), runnable, archUnit = null))
+        assertFalse(main.copy(layout = null).isLeftOutBy(onlyTests, runnable, archUnit = null))
+    }
+
+    /**
      * A custom build directory or Maven `testOutputDirectory` moves the classes to a directory that ArchUnit's test
      * patterns may not match: the project model's output directory only takes warnings away.
      */

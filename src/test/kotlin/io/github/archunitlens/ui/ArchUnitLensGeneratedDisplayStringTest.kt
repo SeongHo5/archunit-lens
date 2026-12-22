@@ -14,6 +14,7 @@ import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.LayerConventionRule
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
@@ -254,6 +255,7 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
             val site = when (live) {
                 is ClassConventionRule -> "formatter"
                 is MemberConventionRule -> "descriptor-member"
+                is LayerConventionRule -> error("Generated chain ${chain.source} is a layer rule")
             }
             val (predicateLine, conditionLine) = overviewLines(rule)
             val expectedPredicate = chain.predicate?.let { predicate ->

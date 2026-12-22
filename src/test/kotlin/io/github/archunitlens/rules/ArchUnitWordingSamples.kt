@@ -161,6 +161,8 @@ internal object ArchUnitWordingSamples {
                 nodes(rule.predicate).mapTo(this, ::key)
                 nodes(rule.condition).mapTo(this, ::key)
             }
+            // A layer rule has no nodes; ArchUnitOracleDifferentialTest checks which DSL methods its description pins.
+            is LayerConventionRule -> Unit
         }
     }
 
@@ -190,6 +192,7 @@ internal object ArchUnitWordingSamples {
             else -> "frame(single class, ${rule.polarity})"
         }
         is MemberConventionRule -> "frame(${rule.subject}, ${rule.polarity}, that=${rule.predicate != MemberPredicateExpr.All})"
+        is LayerConventionRule -> "frame(layers)"
     }
 
     private fun nodes(predicate: PredicateExpr): List<PredicateExpr> = listOf(predicate) + when (predicate) {

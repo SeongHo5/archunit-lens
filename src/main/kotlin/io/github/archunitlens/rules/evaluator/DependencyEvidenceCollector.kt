@@ -367,7 +367,8 @@ internal class DependencyEvidenceCollector(
      *
      * The switch map class (`Outer$1`, numbered after the anonymous classes of the top-level class `Outer`) calls
      * `values()` and `ordinal()` of the enum as well. It has no source of its own and resides in the package of the
-     * class that holds the `switch`, so the warning on the selector stands for both classes.
+     * class that holds the `switch`, so the warning on the selector stands for both classes, and its call is marked as
+     * [DependencyEvidence.isInSwitchMapClass] for a rule that tells the two apart by name.
      */
     private fun enumSwitch(block: PsiSwitchBlock) {
         val origin = block.selectedOrigin() ?: return
@@ -377,7 +378,9 @@ internal class DependencyEvidenceCollector(
             .filterIsInstance<PsiSwitchLabelStatementBase>()
             .flatMap { it.caseLabelElementList?.elements.orEmpty().asList() }
         if (labels.any { it !is PsiReferenceExpression }) return
-        classTarget(enumClass)?.let { emit(origin, it, DependencyCategory.METHOD_CALL, selector, isAccessTarget = true) }
+        val target = classTarget(enumClass) ?: return
+        emit(origin, target, DependencyCategory.METHOD_CALL, selector, isAccessTarget = true)
+        emit(origin, target, DependencyCategory.METHOD_CALL, selector, isAccessTarget = true, isInSwitchMapClass = true)
     }
 
     /**
@@ -800,12 +803,13 @@ internal class DependencyEvidenceCollector(
         isAccessTarget: Boolean = false,
         isGenerated: Boolean = false,
         isOwnerProven: Boolean = true,
+        isInSwitchMapClass: Boolean = false,
     ) {
         if (!isAccessTarget && !typeReferences) return
-        val isSelf = origin != null && target != null && origin.isClassOf(target)
+        val isSelf = !isInSwitchMapClass && origin != null && target != null && origin.isClassOf(target)
         // ArchUnit reads no dependency of a class on itself, but counts an access to itself.
         if (isSelf && !isAccessTarget) return
-        sink(DependencyEvidence(origin, target, category, anchor, isAccessTarget, isSelf, isGenerated, isOwnerProven))
+        sink(DependencyEvidence(origin, target, category, anchor, isAccessTarget, isSelf, isGenerated, isOwnerProven, isInSwitchMapClass))
     }
 
     /** The class whose code holds this element ([codeOrigin]), unless no rule selects it. */
