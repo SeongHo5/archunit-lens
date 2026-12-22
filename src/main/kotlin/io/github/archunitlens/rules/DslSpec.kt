@@ -520,7 +520,13 @@ internal enum class EntryPointPath {
     METADATA_ONLY,
 }
 
-/** The argument of an entry point, as `ArchRuleDefinition` declares it. */
+/** The ArchUnit class that declares an entry point as a public static method, by its [qualifiedName]. */
+internal enum class EntryPointOwner(val qualifiedName: String) {
+    ARCH_RULE_DEFINITION("com.tngtech.archunit.lang.syntax.ArchRuleDefinition"),
+    ARCHITECTURES("com.tngtech.archunit.library.Architectures"),
+}
+
+/** The argument of an entry point, as its [EntryPointOwner] declares it. */
 internal enum class EntryPointArgument {
     NONE,
 
@@ -535,12 +541,13 @@ internal enum class EntryPointArgument {
 }
 
 /**
- * One row of the entry point table: a public static method [name] of ArchUnit's `ArchRuleDefinition`, the [argument]
- * it takes, and whether `ArchRuleDefinition.Creator`, the object that `priority(...)` returns, declares a method of the
- * same name ([onCreator]).
+ * One row of the entry point table: a public static method [name] of the ArchUnit class [owner], the [argument] it
+ * takes, and whether `ArchRuleDefinition.Creator`, the object that `priority(...)` returns, declares a method of the same
+ * name ([onCreator]). A call begins a rule only when it resolves to the method of its [owner].
  */
 internal sealed class DslEntryPoint(
     val name: String,
+    val owner: EntryPointOwner,
     val argument: EntryPointArgument,
     val onCreator: Boolean,
 )
@@ -556,7 +563,7 @@ internal class SubjectEntryPoint(
     val path: EntryPointPath,
     argument: EntryPointArgument = EntryPointArgument.NONE,
     onCreator: Boolean = true,
-) : DslEntryPoint(name, argument, onCreator) {
+) : DslEntryPoint(name, EntryPointOwner.ARCH_RULE_DEFINITION, argument, onCreator) {
     init {
         require(path != EntryPointPath.MEMBER_RULE || memberSubject != null) { "$name has no member subject for the member rule path" }
     }
@@ -580,12 +587,24 @@ internal class SubjectEntryPoint(
 internal class PrefixEntryPoint(
     name: String,
     argument: EntryPointArgument,
-) : DslEntryPoint(name, argument, onCreator = false)
+) : DslEntryPoint(name, EntryPointOwner.ARCH_RULE_DEFINITION, argument, onCreator = false)
 
 /**
- * The entry points of ArchUnit's `ArchRuleDefinition`, one row per public static method name, in the order of its
- * source. The parser derives from the rows the names it recognizes as the root of a rule chain, the entry point
- * ownership check, the subject and polarity of every rule, and the path that evaluates it.
+ * An entry point of `Architectures`, which begins a rule about the layers of an architecture instead of a subject with a
+ * selector and a condition. A field may declare the rule by its type [ruleType], a subtype of `ArchRule`, as well as by
+ * `ArchRule`. [chainType] is the type that the entry point returns and [LAYER_CHAIN_METHODS] reads the next call on, or
+ * `null` when ArchUnit Lens does not read the chain.
+ */
+internal class ArchitectureEntryPoint(
+    name: String,
+    val ruleType: String,
+    val chainType: LayerChainType?,
+) : DslEntryPoint(name, EntryPointOwner.ARCHITECTURES, EntryPointArgument.NONE, onCreator = false)
+
+/**
+ * The entry points of ArchUnit's `ArchRuleDefinition` and `Architectures`, one row per public static method name, in the
+ * order of their sources. The parser derives from the rows the names it recognizes as the root of a rule chain, the entry
+ * point ownership check, the subject and polarity of every rule, and the path that evaluates it.
  */
 internal val ARCHUNIT_ENTRY_POINTS: List<DslEntryPoint> = listOf(
     SubjectEntryPoint(
@@ -617,6 +636,16 @@ internal val ARCHUNIT_ENTRY_POINTS: List<DslEntryPoint> = listOf(
     SubjectEntryPoint("noConstructors", SubjectKind.Constructors, RulePolarity.NEGATIVE, EntryPointPath.MEMBER_RULE),
     SubjectEntryPoint("methods", SubjectKind.Methods, RulePolarity.POSITIVE, EntryPointPath.MEMBER_RULE),
     SubjectEntryPoint("noMethods", SubjectKind.Methods, RulePolarity.NEGATIVE, EntryPointPath.MEMBER_RULE),
+    ArchitectureEntryPoint(
+        "layeredArchitecture",
+        ruleType = "com.tngtech.archunit.library.Architectures.LayeredArchitecture",
+        chainType = LayerChainType.DEPENDENCY_SETTINGS,
+    ),
+    ArchitectureEntryPoint(
+        "onionArchitecture",
+        ruleType = "com.tngtech.archunit.library.Architectures.OnionArchitecture",
+        chainType = null,
+    ),
 )
 
 /** Every specification table; the parser derives its name checks over all of them. */

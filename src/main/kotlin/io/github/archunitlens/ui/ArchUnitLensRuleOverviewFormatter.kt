@@ -10,6 +10,7 @@ import io.github.archunitlens.rules.SubjectKind
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.VersionBehaviorTable
+import io.github.archunitlens.rules.dslLines
 import io.github.archunitlens.rules.dslText
 import io.github.archunitlens.rules.shownRuleNames
 
@@ -380,15 +381,19 @@ internal object ArchUnitLensRuleOverviewFormatter {
         appendLine(indented("overview.status", discovery.statusLabel()))
         discovery.statusHint()?.let { appendLine(indented("overview.hint", it)) }
         appendLine(indented("overview.subject", descriptor.subject.label()))
-        if (discovery.hasRuleCallChain()) {
+        if (discovery.hasSelectorAndCondition()) {
             appendLine(indented("overview.polarity", descriptor.polarity.label()))
         }
         if (!discovery.executionPathUnconfirmed) appendLine(indented("overview.scope", descriptor.scope.label()))
         discovery.executionPathLines(item.showPathModules).forEach { appendLine("   $it") }
         discovery.verdictBaselineLine()?.let(::appendLine)
-        if (discovery.hasRuleCallChain()) {
+        if (discovery.hasSelectorAndCondition()) {
             appendLine(indented("overview.predicate", descriptor.predicate.dslText()))
             appendLine(indented("overview.condition", descriptor.condition.dslText()))
+        }
+        descriptor.layerRule?.let { layerRule ->
+            appendLine(indented("overview.layerRule"))
+            layerRule.dslLines().forEach { appendLine("      $it") }
         }
         descriptor.reason?.let { appendLine(indented("overview.reason", it)) }
         appendBlindSpots(discovery)
@@ -435,7 +440,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
         val query = searchQuery.trim()
         if (query.isEmpty()) return true
         val descriptor = discovery.descriptor
-        val callChainLines = if (discovery.hasRuleCallChain()) {
+        val callChainLines = if (discovery.hasSelectorAndCondition()) {
             listOf(descriptor.polarity.label(), descriptor.predicate.dslText(), descriptor.condition.dslText())
         } else {
             emptyList()
@@ -450,7 +455,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
             discovery.unsupportedReasonLabel(),
             discovery.statusHint(),
             sourceFileName,
-        ) + callChainLines + discovery.executionPaths.map { it.label(showPathModules) }
+        ) + callChainLines + descriptor.layerRule?.dslLines().orEmpty() + discovery.executionPaths.map { it.label(showPathModules) }
         return haystack.any { it.contains(query, ignoreCase = true) }
     }
 
@@ -477,8 +482,11 @@ internal object ArchUnitLensRuleOverviewFormatter {
 
     private fun unknownBaseline(): String = ArchUnitLensBundle.message("overview.baseline.unknown")
 
-    /** Without a rule call chain the polarity, predicate, and condition are placeholders, so they are neither shown nor searched. */
-    private fun DiscoveredArchRule.hasRuleCallChain(): Boolean = descriptor.subject != SubjectKind.NotDetermined
+    /**
+     * Without a rule call chain, and in a layer rule, which has none of them, the polarity, predicate, and condition are
+     * placeholders, so they are neither shown nor searched.
+     */
+    private fun DiscoveredArchRule.hasSelectorAndCondition(): Boolean = descriptor.subject != SubjectKind.NotDetermined && descriptor.subject != SubjectKind.Layers
 
     private fun DiscoveredArchRule.unsupportedReasonLabel(): String? = when (val status = descriptor.supportStatus) {
         SupportStatus.Supported -> null

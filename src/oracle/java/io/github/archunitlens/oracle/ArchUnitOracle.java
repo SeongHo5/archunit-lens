@@ -65,7 +65,8 @@ import java.util.stream.Stream;
  *
  * <p>Every rule of a scenario also gets one {@value #RULE_DESCRIPTION_MARKER} line with ArchUnit's rule description,
  * {@link ArchRule#getDescription()}, as the field declares it: with {@code , because <reason>} when the rule calls
- * {@code because(...)}, and replaced by the text of {@code as(...)}. Every violation event of a rule gets one
+ * {@code because(...)}, and replaced by the text of {@code as(...)}. ArchUnit separates the lines of a layer rule's
+ * description with the line separator of the platform, which is written as a line feed. Every violation event of a rule gets one
  * {@value #VIOLATION_MESSAGE_MARKER} line with the class it is attributed to and the description of the event, as
  * {@code EvaluationResult.handleViolations} passes it, sorted. The source location of an event, such as
  * {@code (Service.java:12)} or {@code (Service.java:0)} for a class, keeps the file name and drops the line number,
@@ -332,7 +333,7 @@ public final class ArchUnitOracle {
                         ? Set.of()
                         : violatingClasses(id, rule.getKey(), rule.getValue(), imported, messagesByClass);
                 wording.add(String.join("\t", RULE_DESCRIPTION_MARKER, id, rule.getKey(),
-                        escapedQuoted(rule.getValue().getDescription())));
+                        escapedQuoted(rule.getValue().getDescription().replace(System.lineSeparator(), "\n"))));
                 messagesByClass.forEach((className, messages) -> messages.forEach(message ->
                         wording.add(String.join("\t", VIOLATION_MESSAGE_MARKER, id, rule.getKey(), className,
                                 escapedQuoted(message)))));
@@ -370,7 +371,8 @@ public final class ArchUnitOracle {
     private static Set<String> violatingClasses(
             String id, String ruleName, ArchRule rule, JavaClasses imported, Map<String, Set<String>> messagesByClass) {
         // A rule that selects no class fails as a whole in ArchUnit and blames no class, so it has no
-        // per-class verdict. Allowing the empty should keeps such rules comparable.
+        // per-class verdict. Allowing the empty should keeps such rules comparable. For a layer rule it is
+        // withOptionalLayers(true): the violation "Layer 'X' is empty", which blames no class either, is left out.
         EvaluationResult result = rule.allowEmptyShould(true).evaluate(imported);
         Set<String> violating = new TreeSet<>();
         result.handleViolations((Collection<Object> objects, String message) ->

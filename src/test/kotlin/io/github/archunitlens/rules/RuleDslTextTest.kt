@@ -64,6 +64,55 @@ class RuleDslTextTest {
     }
 
     @Test
+    fun aLayerRuleIsOneLinePerCallPair() {
+        val rule = LayerRule(
+            LayerDependencyScope.InAnyPackage(listOf("..a..", "..b..")),
+            layers = listOf(LayerDefinition("Web", listOf("..web..", "..rest..")), LayerDefinition("Data", listOf("..data.."), optional = true)),
+            constraints = listOf(
+                LayerConstraint("Web", DependencyEnd.ORIGIN),
+                LayerConstraint("Data", DependencyEnd.ORIGIN, listOf("Web", "Data")),
+                LayerConstraint("Data", DependencyEnd.TARGET),
+                LayerConstraint("Web", DependencyEnd.TARGET, listOf("Data")),
+            ),
+            ignoredDependencies = listOf(IgnoredLayerDependency("a.A", "b.B")),
+            optionalLayers = true,
+        )
+        assertEquals(
+            listOf(
+                "consideringOnlyDependenciesInAnyPackage(..a.., ..b..)",
+                "layer(Web).definedBy(..web.., ..rest..)",
+                "optionalLayer(Data).definedBy(..data..)",
+                "whereLayer(Web).mayNotBeAccessedByAnyLayer",
+                "whereLayer(Data).mayOnlyBeAccessedByLayers(Web, Data)",
+                "whereLayer(Data).mayNotAccessAnyLayer",
+                "whereLayer(Web).mayOnlyAccessLayers(Data)",
+                "ignoreDependency(a.A, b.B)",
+                "withOptionalLayers(true)",
+            ),
+            rule.dslLines(),
+        )
+        // The wording is compared with ArchUnit's own by ArchUnitOracleDifferentialTest.
+        assertEquals(
+            """
+                Layered architecture considering only dependencies in any package ['..a..', '..b..'], consisting of (optional)
+                layer 'Web' ('..web..', '..rest..')
+                optional layer 'Data' ('..data..')
+                where layer 'Web' may not be accessed by any layer
+                where layer 'Data' may only be accessed by layers ['Web', 'Data']
+                where layer 'Data' may not access any layer
+                where layer 'Web' may only access layers ['Data']
+            """.trimIndent(),
+            rule.archUnitDescription(),
+        )
+        // The notation has the setting that counts, and the wording has the one that ArchUnit's description states.
+        val reasonBeforeTheSetting = LayerRule(LayerDependencyScope.All, emptyList(), emptyList(), optionalLayers = true, describedAsOptional = false)
+        assertEquals(listOf("consideringAllDependencies", "withOptionalLayers(true)"), reasonBeforeTheSetting.dslLines())
+        assertEquals("Layered architecture considering all dependencies, consisting of", reasonBeforeTheSetting.archUnitDescription())
+        assertEquals(listOf("consideringAllDependencies"), LayerRule(LayerDependencyScope.All, emptyList(), emptyList()).dslLines())
+        assertEquals("consideringOnlyDependenciesInLayers", LayerDependencyScope.InLayers.dslText())
+    }
+
+    @Test
     fun aRawCallIsItsNameWithTheArgumentsItHas() {
         assertEquals("areInterfaces", dslCall("areInterfaces", emptyList()))
         assertEquals("resideInAnyPackage(..a.., ..b..)", dslCall("resideInAnyPackage", listOf("..a..", "..b..")))

@@ -1,6 +1,7 @@
 package io.github.archunitlens.docs
 
 import io.github.archunitlens.rules.ARCHUNIT_ENTRY_POINTS
+import io.github.archunitlens.rules.ArchitectureEntryPoint
 import io.github.archunitlens.rules.CLASS_CONDITION_LEAVES
 import io.github.archunitlens.rules.CLASS_PREDICATE_LEAVES
 import io.github.archunitlens.rules.CODE_ACCESS_CONDITION_LEAVES
@@ -71,6 +72,7 @@ class DslSupportAppendixTest {
             rows.single { it.startsWith("| `theClass`") },
         )
         assertEquals("| `priority` | `Priority` | n/a | n/a | as the entry point after it | no |", rows.single { it.startsWith("| `priority`") })
+        assertEquals("| `layeredArchitecture` | none | layers | n/a | no (metadata only) | no |", rows.single { it.startsWith("| `layeredArchitecture`") })
     }
 
     @Test
@@ -257,7 +259,8 @@ class DslSupportAppendixTest {
 
         const val ENTRY_POINT_TITLE = "Entry points"
 
-        private const val ENTRY_POINT_DESCRIPTION = "The public static methods of `ArchRuleDefinition` that begin a rule. " +
+        private const val ENTRY_POINT_DESCRIPTION = "The public static methods of `ArchRuleDefinition`, and `layeredArchitecture()` and " +
+            "`onionArchitecture()` of `Architectures`, that begin a rule. " +
             "`priority(...)` begins none itself: the entry point of the `Creator` it returns follows it, and the rule has the " +
             "verdict that it has without the priority. The rules of an entry point that is not evaluated keep their subject " +
             "and polarity as metadata."
@@ -281,6 +284,7 @@ class DslSupportAppendixTest {
                     val onCreator = if (row.onCreator) "yes" else "no"
                     when (row) {
                         is PrefixEntryPoint -> "| `${row.name}` | ${entryPointArgument(row.argument)} | n/a | n/a | as the entry point after it | $onCreator |"
+                        is ArchitectureEntryPoint -> "| `${row.name}` | ${entryPointArgument(row.argument)} | layers | n/a | no (metadata only) | $onCreator |"
                         is SubjectEntryPoint -> "| `${row.name}` | ${entryPointArgument(row.argument)} | ${subject(row.subject)} | " +
                             "${polarities(setOf(row.polarity))} | ${evaluated(row.path)} | $onCreator |"
                     }
@@ -327,6 +331,7 @@ class DslSupportAppendixTest {
             SubjectKind.Constructors -> "constructors"
             SubjectKind.Methods -> "methods"
             is SubjectKind.CustomTransformer -> "objects of the transformer"
+            SubjectKind.Layers -> "layers"
             SubjectKind.NotDetermined -> "not determined"
         }
 
