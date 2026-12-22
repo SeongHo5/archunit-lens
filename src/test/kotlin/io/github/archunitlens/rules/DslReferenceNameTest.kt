@@ -40,22 +40,41 @@ class DslReferenceNameTest : BasePlatformTestCase() {
     }
 
     fun testEveryMemberRowExistsInTheReferenceTypeOfEachOfItsSubjects() {
-        assertEquals(reference.subjectTypes("fields"), reference.subjectTypes("noFields"))
-        assertEquals(reference.subjectTypes("methods"), reference.subjectTypes("noMethods"))
+        SUBJECT_ENTRY_POINTS.values.forEach { positive ->
+            assertEquals(reference.subjectTypes(positive), reference.subjectTypes("no${positive.replaceFirstChar(Char::uppercase)}"))
+        }
         val missing = rowsMissingFromSubjectTypes(MEMBER_TABLES)
         assertTrue("Member rows that the type of one of their subjects does not declare: $missing", missing.isEmpty())
     }
 
-    /** `beStatic` is declared by `MethodsShould` and `FieldsShould`, but not by `CodeUnitsShould` of `constructors()`. */
+    /**
+     * A member row lists every subject whose reference type declares the method, so no rule that compiles is left out for
+     * its subject (#159).
+     */
+    fun testEveryMemberRowListsEverySubjectThatTheReferenceDeclaresItFor() {
+        val unlisted = MEMBER_TABLES.values.flatMap { (rows, clause) ->
+            rows.flatMap { row ->
+                SUBJECT_ENTRY_POINTS
+                    .filter { (subject, entryPoint) -> subject !in row.subjects && row.name in reference.methodNames(clause.typeOf(reference.subjectTypes(entryPoint))) }
+                    .map { (subject, _) -> "${row.name} for $subject" }
+            }
+        }
+        assertEquals(emptyList<String>(), unlisted)
+    }
+
+    /**
+     * `beStatic` is declared by `MethodsShould` and `FieldsShould`, but not by `CodeUnitsShould` of `codeUnits()` and
+     * `constructors()`, or by `MembersShould`.
+     */
     fun testReportsAMemberRowWhoseSubjectTypeDoesNotDeclareIt() {
         val constructorTypes = reference.subjectTypes("constructors")
         assertEquals("CodeUnitsThat" to "CodeUnitsShould", constructorTypes)
         assertFalse(reference.methodNames(constructorTypes.second).contains("beStatic"))
 
-        val everySubject = DslLeaf("beStatic", DslArguments.None, setOf(RulePolarity.NEGATIVE), MEMBER_SUBJECTS.toSet()) { "flag" }
+        val everySubject = DslLeaf("beStatic", DslArguments.None, RulePolarity.entries.toSet(), MEMBER_SUBJECTS.toSet()) { "flag" }
         val withEverySubject = MEMBER_TABLES + ("MEMBER_CONDITION_LEAVES" to (MEMBER_CONDITION_LEAVES.filter { it.name != "beStatic" } + everySubject to Clause.SHOULD))
         assertEquals(
-            mapOf("MEMBER_CONDITION_LEAVES" to setOf("beStatic for Constructors")),
+            mapOf("MEMBER_CONDITION_LEAVES" to setOf("beStatic for Members", "beStatic for CodeUnits", "beStatic for Constructors")),
             rowsMissingFromSubjectTypes(withEverySubject),
         )
     }
@@ -221,7 +240,9 @@ class DslReferenceNameTest : BasePlatformTestCase() {
 
         /** An ArchUnit entry point of each member subject; the negative one of a subject returns the same type. */
         val SUBJECT_ENTRY_POINTS = mapOf(
+            MemberSubjectKind.Members to "members",
             MemberSubjectKind.Fields to "fields",
+            MemberSubjectKind.CodeUnits to "codeUnits",
             MemberSubjectKind.Methods to "methods",
             MemberSubjectKind.Constructors to "constructors",
         )

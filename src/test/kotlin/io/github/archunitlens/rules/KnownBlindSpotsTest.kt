@@ -95,6 +95,114 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         assertEquals(listOf("blindSpot.boxing", "blindSpot.primitiveClassLiteral", "blindSpot.initializerWrite"), keysOf(condition))
     }
 
+    /**
+     * Issue #159: a member rule lists the members that javac generates and that its subject selects and its condition may
+     * not be satisfied by, so a rule that the private `$values()` satisfies does not list it.
+     */
+    fun testMemberRuleListsTheGeneratedMembersThatMayViolateIt() {
+        val public = MemberConditionExpr.HaveModifier("public", required = true)
+        assertEquals(
+            listOf(ENUM_VALUES_METHOD, DESERIALIZE_LAMBDA),
+            keysOf(MemberSubjectKind.Methods, public),
+        )
+        assertEquals(
+            listOf(ENUM_VALUES_FIELD, ENCLOSING_INSTANCE, CAPTURED_VARIABLE, ASSERT_FIELD, ENUM_SWITCH_CLASS),
+            keysOf(MemberSubjectKind.Fields, public),
+        )
+        assertEquals(listOf(ENUM_CONSTANT_BODY), keysOf(MemberSubjectKind.Constructors, public))
+        assertEquals(
+            listOf(ENUM_VALUES_METHOD, ENUM_CONSTANT_BODY, STATIC_INITIALIZER, ENUM_SWITCH_CLASS, DESERIALIZE_LAMBDA),
+            keysOf(MemberSubjectKind.CodeUnits, public),
+        )
+        assertEquals(
+            listOf(ENUM_VALUES_FIELD, ENUM_VALUES_METHOD, ENUM_CONSTANT_BODY, ENCLOSING_INSTANCE, CAPTURED_VARIABLE, ASSERT_FIELD, ENUM_SWITCH_CLASS, DESERIALIZE_LAMBDA),
+            keysOf(MemberSubjectKind.Members, public),
+        )
+
+        assertEmpty(keysOf(MemberSubjectKind.Methods, MemberConditionExpr.BePrivate))
+        assertEmpty(keysOf(MemberSubjectKind.Methods, public, RulePolarity.NEGATIVE))
+        assertEquals(listOf(ENUM_VALUES_METHOD, DESERIALIZE_LAMBDA), keysOf(MemberSubjectKind.Methods, MemberConditionExpr.BePrivate, RulePolarity.NEGATIVE))
+        assertEquals(
+            listOf(ENCLOSING_INSTANCE, CAPTURED_VARIABLE, ASSERT_FIELD, ENUM_SWITCH_CLASS),
+            keysOf(MemberSubjectKind.Fields, MemberConditionExpr.BePrivate),
+        )
+        assertEquals(
+            listOf(STATIC_INITIALIZER, ENUM_SWITCH_CLASS),
+            keysOf(MemberSubjectKind.CodeUnits, MemberConditionExpr.HaveName("<clinit>", required = true), RulePolarity.NEGATIVE),
+        )
+    }
+
+    /** No generated member but a bridge method carries an annotation, so a rule that forbids one is not affected. */
+    fun testAnnotationLeavesListTheGeneratedMembersOnlyWhenTheyRequireAnAnnotation() {
+        fun annotated(required: Boolean) = MemberConditionExpr.BeAnnotatedWith("com.example.Inject", metaAnnotated = false, required = required)
+        assertEmpty(keysOf(MemberSubjectKind.Members, annotated(true), RulePolarity.NEGATIVE))
+        assertEmpty(keysOf(MemberSubjectKind.Members, annotated(false)))
+        assertEquals(listOf(ENUM_VALUES_METHOD, DESERIALIZE_LAMBDA), keysOf(MemberSubjectKind.Methods, annotated(true)))
+        assertEmpty(
+            keysOf(MemberSubjectKind.Methods, annotated(true), predicate = MemberPredicateExpr.IsAnnotatedWith("com.example.Rest", metaAnnotated = false)),
+        )
+    }
+
+    /** The name of a captured variable depends on the code, so only a leaf that `val$` alone decides leaves its field out. */
+    fun testNameLeavesReadTheNamesThatJavacGenerates() {
+        fun fields(condition: MemberConditionExpr) = keysOf(MemberSubjectKind.Fields, condition, RulePolarity.NEGATIVE)
+        assertEquals(listOf(ENUM_VALUES_FIELD), fields(MemberConditionExpr.HaveName("\$VALUES", required = true)))
+        assertEmpty(fields(MemberConditionExpr.HaveName("id", required = true)))
+        assertEquals(listOf(CAPTURED_VARIABLE), fields(MemberConditionExpr.HaveName("val\$id", required = true)))
+        assertEquals(
+            listOf(ENCLOSING_INSTANCE, CAPTURED_VARIABLE, ENUM_SWITCH_CLASS),
+            fields(MemberConditionExpr.HaveNameMatching(".*Service", required = true)),
+        )
+        fun selected(predicate: MemberPredicateExpr) = keysOf(MemberSubjectKind.Fields, MemberConditionExpr.BePrivate, predicate = predicate)
+        assertEquals(listOf(ENCLOSING_INSTANCE), selected(MemberPredicateExpr.HaveNameStartingWith("this", required = true)))
+        assertEquals(listOf(CAPTURED_VARIABLE), selected(MemberPredicateExpr.HaveNameStartingWith("val\$name", required = true)))
+        assertEmpty(selected(MemberPredicateExpr.HaveNameStartingWith("name", required = true)))
+        assertEquals(
+            listOf(ENCLOSING_INSTANCE, CAPTURED_VARIABLE, ASSERT_FIELD, ENUM_SWITCH_CLASS),
+            selected(MemberPredicateExpr.HaveNameContaining("s", required = true)),
+        )
+        assertEquals(
+            listOf(ENCLOSING_INSTANCE, CAPTURED_VARIABLE, ASSERT_FIELD, ENUM_SWITCH_CLASS),
+            selected(MemberPredicateExpr.HaveNameEndingWith("Disabled", required = true)),
+        )
+    }
+
+    /** The selector rules a generated member out, unless it reads the declaring class, which depends on the code. */
+    fun testSelectorLeavesOutTheGeneratedMembersItExcludes() {
+        val public = MemberConditionExpr.HaveModifier("public", required = true)
+        fun methods(predicate: MemberPredicateExpr) = keysOf(MemberSubjectKind.Methods, public, predicate = predicate)
+        val api = MemberPredicateExpr.DeclaredInClasses(PredicateExpr.ResideInPackages(listOf("..api..")))
+        val notPrivate = MemberPredicateExpr.HaveModifier("private", required = false)
+        assertEquals(listOf(ENUM_VALUES_METHOD, DESERIALIZE_LAMBDA), methods(api))
+        assertEmpty(methods(notPrivate))
+        assertEmpty(methods(MemberPredicateExpr.And(api, notPrivate)))
+        assertEquals(listOf(ENUM_VALUES_METHOD, DESERIALIZE_LAMBDA), methods(MemberPredicateExpr.Or(api, notPrivate)))
+        assertEquals(listOf(ENUM_VALUES_METHOD), methods(MemberPredicateExpr.HaveRawParameterTypes(emptyList(), required = true)))
+        assertEquals(
+            listOf(DESERIALIZE_LAMBDA, BRIDGE),
+            methods(MemberPredicateExpr.HaveRawParameterTypes(listOf("java.lang.invoke.SerializedLambda"), required = true)),
+        )
+        assertEquals(listOf(DESERIALIZE_LAMBDA, BRIDGE), methods(MemberPredicateExpr.HaveRawReturnType("java.lang.Object", required = true)))
+        assertEquals(
+            listOf(ASSERT_FIELD, ENCLOSING_INSTANCE, CAPTURED_VARIABLE).toSet(),
+            keysOf(MemberSubjectKind.Fields, public, predicate = MemberPredicateExpr.HaveRawType("boolean", required = true)).toSet(),
+        )
+    }
+
+    /** A bridge method differs from the method that Lens reports in `final` and in the erased types, and in nothing else. */
+    fun testBridgeMethodMattersOnlyToTheFactsInWhichItDiffers() {
+        val final = MemberConditionExpr.HaveModifier("final", required = true)
+        assertEquals(listOf(ENUM_VALUES_METHOD, DESERIALIZE_LAMBDA, BRIDGE), keysOf(MemberSubjectKind.Methods, final))
+        assertEmpty(keysOf(MemberSubjectKind.Methods, final, RulePolarity.NEGATIVE))
+        assertEquals(
+            listOf(ENUM_VALUES_METHOD, DESERIALIZE_LAMBDA, BRIDGE),
+            keysOf(MemberSubjectKind.Methods, MemberConditionExpr.HaveRawReturnType("java.lang.String")),
+        )
+        assertEquals(listOf(BRIDGE), keysOf(MemberSubjectKind.Methods, MemberConditionExpr.Or(final, MemberConditionExpr.BePrivate)))
+        assertFalse(BRIDGE in keysOf(MemberSubjectKind.Methods, MemberConditionExpr.HaveModifier("public", required = true)))
+        assertFalse(BRIDGE in keysOf(MemberSubjectKind.Methods, MemberConditionExpr.HaveName("compareTo", required = true)))
+    }
+
     fun testEveryBlindSpotHasAText() {
         KnownBlindSpots.TABLE.forEach { spot ->
             assertFalse(spot.descriptionKey, ArchUnitLensBundle.message(spot.descriptionKey).isBlank())
@@ -111,4 +219,33 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
             polarity = RulePolarity.NEGATIVE,
         ),
     ).map { it.descriptionKey }
+
+    private fun keysOf(
+        subject: MemberSubjectKind,
+        condition: MemberConditionExpr,
+        polarity: RulePolarity = RulePolarity.POSITIVE,
+        predicate: MemberPredicateExpr = MemberPredicateExpr.All,
+    ): List<String> = KnownBlindSpots.of(
+        MemberConventionRule(
+            RuleId("com.example.Rules", RuleMemberKind.FIELD, "rule"),
+            subject,
+            predicate,
+            condition,
+            polarity = polarity,
+            sourcePointer = unresolvedSourcePointer(),
+        ),
+    ).map { it.descriptionKey }
+
+    private companion object {
+        const val ENUM_VALUES_FIELD = "blindSpot.enumValuesField"
+        const val ENUM_VALUES_METHOD = "blindSpot.enumValuesMethod"
+        const val ENUM_CONSTANT_BODY = "blindSpot.enumConstantBodyConstructor"
+        const val STATIC_INITIALIZER = "blindSpot.staticInitializer"
+        const val ENCLOSING_INSTANCE = "blindSpot.enclosingInstanceField"
+        const val CAPTURED_VARIABLE = "blindSpot.capturedVariableField"
+        const val ASSERT_FIELD = "blindSpot.assertField"
+        const val ENUM_SWITCH_CLASS = "blindSpot.enumSwitchClass"
+        const val DESERIALIZE_LAMBDA = "blindSpot.deserializeLambda"
+        const val BRIDGE = "blindSpot.bridgeMethod"
+    }
 }

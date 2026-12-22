@@ -50,16 +50,16 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
                     call("haveSimpleNameEndingWith", 4, UNSUPPORTED_POLARITY)
                 ),
             "or_should_in_class_rule" to ("classes().should().bePublic().orShould().beInterfaces()" to call("orShould", 3, UNSUPPORTED_COMBINATION)),
-            "methods_be_public" to ("methods().should().bePublic()" to call("bePublic", 2, UNSUPPORTED_POLARITY)),
-            "fields_be_private" to ("fields().should().bePrivate()" to UnsupportedReason.UnsupportedEntryPoint("fields")),
+            "methods_be_public" to ("methods().should().bePublic()" to LIVE),
+            "fields_be_private" to ("fields().should().bePrivate()" to LIVE),
             "only_depend_on" to (
                 "classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to
                     call("onlyDependOnClassesThat", 4, UNSUPPORTED_METHOD)
                 ),
             "have_simple_name" to ("classes().that().haveSimpleName(\"Base\").should().bePublic()" to LIVE),
             "top_level_classes" to ("classes().that().areTopLevelClasses().should().bePublic()" to LIVE),
-            "members_subject" to ("members().should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("members")),
-            "code_units_subject" to ("codeUnits().should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("codeUnits")),
+            "members_subject" to ("members().should().bePublic()" to LIVE),
+            "code_units_subject" to ("codeUnits().should().bePublic()" to LIVE),
             "the_class_subject" to ("theClass(\"com.example.Base\").should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("theClass")),
             "only_final_fields" to ("classes().should().haveOnlyFinalFields()" to call("haveOnlyFinalFields", 2, UNSUPPORTED_METHOD)),
             "code_access_with_class_condition" to (
@@ -77,6 +77,8 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
                     call("andShould", 3, UNSUPPORTED_COMBINATION)
                 ),
             "constructors_be_static" to ("constructors().should().beStatic()" to call("beStatic", 2, UNSUPPORTED_FOR_SUBJECT)),
+            "members_be_static" to ("noMembers().should().beStatic()" to call("beStatic", 2, UNSUPPORTED_FOR_SUBJECT)),
+            "code_units_be_static" to ("codeUnits().should().beStatic()" to call("beStatic", 2, UNSUPPORTED_FOR_SUBJECT)),
             "member_selector_two_connectives" to (
                 "methods().that().arePublic().and().or().areStatic().should().beStatic()" to call("or", 4, UNSUPPORTED_COMBINATION)
                 ),
@@ -85,7 +87,7 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             "no_classes_any_package_selector" to (
                 "noClasses().that().resideInAnyPackage(\"..a..\").should().beInterfaces()" to call("beInterfaces", 4, UNSUPPORTED_POLARITY)
                 ),
-            "or_should_in_positive_member_rule" to ("methods().should().beStatic().orShould().haveName(\"x\")" to call("orShould", 3, UNSUPPORTED_COMBINATION)),
+            "or_should_in_positive_member_rule" to ("methods().should().beStatic().orShould().haveName(\"x\")" to LIVE),
             "code_access_where" to ("noClasses().should().callMethodWhere(null)" to call("callMethodWhere", 2, UNSUPPORTED_METHOD)),
             "unknown_method" to ("classes().should().bePublic().zzNoSuchMethod()" to call("zzNoSuchMethod", 3, UNKNOWN_METHOD)),
             "rule_modifier_before_another_call" to (
@@ -145,10 +147,8 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             "all_subject" to ("all(null).should(null)" to UnsupportedReason.UnsupportedEntryPoint("all")),
             "no_subject" to ("no(null).should(null)" to UnsupportedReason.UnsupportedEntryPoint("no")),
             "no_class_subject" to ("noClass(Base.class).should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("noClass")),
-            "no_members_subject" to ("noMembers().should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("noMembers")),
-            "no_code_units_subject" to ("noCodeUnits().should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("noCodeUnits")),
-            "no_constructors_subject" to ("noConstructors().should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("noConstructors")),
-            "prefixed_fields_subject" to ("priority(HIGH).fields().should().bePrivate()" to UnsupportedReason.UnsupportedEntryPoint("fields")),
+            "the_class_subject" to ("theClass(Base.class).should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("theClass")),
+            "prefixed_the_class_subject" to ("priority(HIGH).theClass(Base.class).should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("theClass")),
             "composite_rule_priority" to (
                 "com.tngtech.archunit.lang.CompositeArchRule.priority(HIGH).of(classes().should().bePublic())" to
                     UnsupportedReason.UnsupportedEntryPoint("priority")
@@ -207,7 +207,7 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             }
         }
         assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
-        assertEquals(9, shapes.indices.count { discoveries.getValue("prioritized_$it").liveRule != null })
+        assertEquals(11, shapes.indices.count { discoveries.getValue("prioritized_$it").liveRule != null })
     }
 
     /** The priority of a rule whose prefix names no constant of ArchUnit's `Priority` is unknown, and the rule is still evaluated. */

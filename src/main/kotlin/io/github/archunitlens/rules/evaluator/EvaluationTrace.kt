@@ -45,7 +45,7 @@ internal sealed interface EvaluationStepKind {
     /** A node of the selector of a member rule. */
     data class MemberPredicate(val predicate: MemberPredicateExpr) : EvaluationStepKind
 
-    /** A node of the condition of a member rule, as written: a `noMethods()` rule is violated when it holds. */
+    /** A node of the condition of a member rule, as written: a negative rule, such as a `noMethods()` rule, is violated when it holds. */
     data class MemberCondition(val condition: MemberConditionExpr) : EvaluationStepKind
 }
 
@@ -245,7 +245,8 @@ internal fun memberConditionReason(
     verdict: StepVerdict,
 ): StepReason? = when {
     verdict != StepVerdict.UNKNOWN -> when (condition) {
-        is MemberConditionExpr.HaveName, is MemberConditionExpr.HaveNameMatching -> member.name?.let(StepReason::Observed)
+        is MemberConditionExpr.HaveName, is MemberConditionExpr.HaveNameMatching ->
+            MemberDeclarationFacts.name(member)?.let(StepReason::Observed)
         else -> null
     }
     else -> StepReason.Undecided(
@@ -253,11 +254,10 @@ internal fun memberConditionReason(
             MemberConditionExpr.BePrivate,
             MemberConditionExpr.BeStatic,
             is MemberConditionExpr.HaveModifier,
-            is MemberConditionExpr.HaveName,
             -> UndecidedCause.UNDETERMINED_DECLARATION_FACT
             is MemberConditionExpr.HaveRawReturnType -> UndecidedCause.UNRESOLVED_RETURN_TYPE
             is MemberConditionExpr.BeAnnotatedWith -> UndecidedCause.UNRESOLVED_ANNOTATION
-            is MemberConditionExpr.HaveNameMatching -> UndecidedCause.UNDETERMINED_NAME
+            is MemberConditionExpr.HaveName, is MemberConditionExpr.HaveNameMatching -> UndecidedCause.UNDETERMINED_NAME
             is MemberConditionExpr.And, is MemberConditionExpr.Or -> UndecidedCause.UNDECIDED_OPERAND
         },
     )

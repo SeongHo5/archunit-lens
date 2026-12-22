@@ -217,8 +217,9 @@ class ImplicitMemberInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("Step()"), implicitSignatures("Step"))
         assertEmpty(implicitSignatures("DeclaredStep"))
         assertEquals(listOf("Part()"), implicitSignatures("Part"))
-        // A nest mate's call makes javac below target 11 drop `private` from this constructor (#325).
-        assertEmpty(implicitSignatures("Secret"))
+        // A nest mate's call makes javac below target 11 drop `private` from this constructor (#325), which leaves the
+        // rule that requires `private` without a verdict, not without a target.
+        assertEquals(listOf("Secret()"), implicitSignatures("Secret"))
         assertEmpty(implicitSignatures("Shape"))
         // The constructor of an enum constant body is private for bytecode target 11 and later and package-private
         // below (#325), so it is not evaluated: neither a rule against private nor one against package-private

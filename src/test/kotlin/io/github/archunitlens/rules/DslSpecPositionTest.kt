@@ -4,9 +4,9 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 
 /**
  * Every row of a specification table is accepted at its position, and a name is accepted at no position whose table has
- * no row of that name. At a member position a row is accepted in a rule of exactly the subjects and polarities that its
- * subject and polarity columns list. The conversion functions look rows up by name, so no per-name branch can exist
- * without a row. The target of a dependency condition is a position of the class predicate table.
+ * no row of that name. At a member position a row is accepted in a rule of exactly the subjects that its subject column
+ * lists, of either polarity. The conversion functions look rows up by name, so no per-name branch can exist without a
+ * row. The target of a dependency condition is a position of the class predicate table.
  */
 class DslSpecPositionTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -76,7 +76,7 @@ class DslSpecPositionTest : BasePlatformTestCase() {
     ) {
         val names: Set<String> = table.map { it.name }.toSet()
 
-        fun takes(row: DslLeaf<*, *>): Boolean = if (subject == null) polarity in row.polarities else polarity in row.polaritiesOf(subject)
+        fun takes(row: DslLeaf<*, *>): Boolean = polarity in row.polarities && (subject == null || subject in row.subjects)
 
         fun chain(row: DslLeaf<*, *>): String = template.format(call(row))
     }
@@ -139,9 +139,9 @@ class DslSpecPositionTest : BasePlatformTestCase() {
 /**
  * The member entry points that the parser takes: the rows of [ARCHUNIT_ENTRY_POINTS] of the member rule path, with their
  * subject, their polarity, and a condition that a rule of them takes, which completes a chain whose selector is tested.
- * [DslSpecPositionTest] proves that each member row is accepted at exactly the entry points whose polarity its subject
- * and polarity columns list, and the DSL appendix of the support matrix lists those entry points as the subjects of the
- * row. An entry point whose row moves to the member rule path is listed here without an edit.
+ * [DslSpecPositionTest] proves that each member row is accepted at exactly the entry points whose subject its subject
+ * column lists, and the DSL appendix of the support matrix lists those entry points as the subjects of the row. An entry
+ * point whose row moves to the member rule path is listed here without an edit.
  */
 internal val MEMBER_ENTRY_POINTS: List<MemberEntryPoint> = ARCHUNIT_ENTRY_POINTS
     .filterIsInstance<SubjectEntryPoint>()
@@ -149,7 +149,7 @@ internal val MEMBER_ENTRY_POINTS: List<MemberEntryPoint> = ARCHUNIT_ENTRY_POINTS
     .map { row ->
         val subject = checkNotNull(row.memberSubject)
         // The first condition without an argument that a rule of the entry point takes.
-        val condition = MEMBER_CONDITION_LEAVES.first { it.arguments == DslArguments.None && row.polarity in it.polaritiesOf(subject) }
+        val condition = MEMBER_CONDITION_LEAVES.first { it.arguments == DslArguments.None && subject in it.subjects }
         MemberEntryPoint(row.name, subject, row.polarity, "${condition.name}()")
     }
 
@@ -159,6 +159,6 @@ internal class MemberEntryPoint(
     val polarity: RulePolarity,
     val condition: String,
 ) {
-    /** Whether a rule of this entry point takes [row], by the subject and polarity columns of the row. */
-    fun takes(row: DslLeaf<*, *>): Boolean = polarity in row.polaritiesOf(subject)
+    /** Whether a rule of this entry point takes [row], by the subject column of the row. */
+    fun takes(row: DslLeaf<*, *>): Boolean = subject in row.subjects
 }

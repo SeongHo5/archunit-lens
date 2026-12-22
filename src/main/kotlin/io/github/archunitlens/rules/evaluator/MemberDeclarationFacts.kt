@@ -12,7 +12,27 @@ import com.intellij.psi.PsiType
 import com.intellij.psi.util.JavaPsiRecordUtil
 import com.intellij.psi.util.PsiUtil
 import com.intellij.psi.util.TypeConversionUtil
+import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.jvmBinaryName
+
+/** The name of the static initializer in a class file, which no declared method can have. */
+internal const val STATIC_INITIALIZER_NAME = "<clinit>"
+
+/**
+ * Whether [member] is one of the members that a rule of this subject selects from, as ArchUnit collects them
+ * (`JavaClass.getMembers()`, `getCodeUnits()`): a static initializer is a code unit, but neither a member nor a method.
+ */
+internal fun MemberSubjectKind.includes(member: PsiMember): Boolean = when (this) {
+    MemberSubjectKind.Members -> member is PsiField || (member is PsiMethod && !member.isStaticInitializer)
+    MemberSubjectKind.Fields -> member is PsiField
+    MemberSubjectKind.CodeUnits -> member is PsiMethod
+    MemberSubjectKind.Methods -> member is PsiMethod && !member.isConstructor && !member.isStaticInitializer
+    MemberSubjectKind.Constructors -> member is PsiMethod && member.isConstructor
+}
+
+/** Whether this is the light method that [ImplicitMembers] builds for the static initializer of a class. */
+internal val PsiMethod.isStaticInitializer: Boolean
+    get() = !isConstructor && name == STATIC_INITIALIZER_NAME
 
 /**
  * The declaration facts of a member that member predicates and member conditions both read, so a selector and a
@@ -27,11 +47,28 @@ internal object MemberDeclarationFacts {
 
     private const val VOID = "void"
 
-    /** Whether [member] has [modifier], a Java keyword or [PACKAGE_PRIVATE], with the modifiers Java implies. */
-    fun hasModifier(member: PsiMember, modifier: String): Boolean = if (modifier == PACKAGE_PRIVATE) {
-        listOf(PsiModifier.PUBLIC, PsiModifier.PROTECTED, PsiModifier.PRIVATE).none(member::hasModifierProperty)
-    } else {
-        member.hasModifierProperty(modifier)
+    private val ACCESS_MODIFIERS = listOf(PsiModifier.PUBLIC, PsiModifier.PROTECTED, PsiModifier.PRIVATE)
+
+    /**
+     * Whether [member] has [modifier], a Java keyword or [PACKAGE_PRIVATE], with the modifiers Java implies. `null` for
+     * `private` and [PACKAGE_PRIVATE] of a constructor that javac may write without its `private` ([mayLosePrivate]).
+     */
+    fun hasModifier(member: PsiMember, modifier: String): Boolean? = when {
+        (modifier == PsiModifier.PRIVATE || modifier == PACKAGE_PRIVATE) && member.mayLosePrivate() -> null
+        modifier == PACKAGE_PRIVATE -> ACCESS_MODIFIERS.none(member::hasModifierProperty)
+        else -> member.hasModifierProperty(modifier)
+    }
+
+    /**
+     * Whether this is a `private` constructor of a local or anonymous class or of a class nested in one, explicit or
+     * default. When a nest mate calls it, javac below bytecode target 11 relaxes it to package access
+     * (`Lower.needsPrivateAccess`), and the target is not known (#325). A class that needs Java 16 there, which is an
+     * enum, a record, or an interface, or a class nested in one, has a newer target.
+     */
+    private fun PsiMember.mayLosePrivate(): Boolean {
+        if (this !is PsiMethod || !isConstructor || !hasModifierProperty(PsiModifier.PRIVATE)) return false
+        val classes = generateSequence(containingClass) { it.containingClass }
+        return classes.any(PsiUtil::isLocalOrAnonymousClass) && classes.none { it.isEnum || it.isRecord || it.isInterface }
     }
 
     /** The name that ArchUnit reads: `<init>` for every constructor. */

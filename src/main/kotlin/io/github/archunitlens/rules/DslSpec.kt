@@ -152,53 +152,37 @@ internal sealed class DslArguments<V : Any>(val check: DslArgumentCheck) {
 }
 
 /**
- * The form in which one member subject takes a row when it differs from the row: the rule [polarities] that take it,
- * and the IR node it builds, or `null` for the node of the row.
- */
-internal class SubjectForm<in V : Any, out T>(
-    val polarities: Set<RulePolarity>,
-    val build: ((V) -> T)? = null,
-)
-
-/**
  * One row of a DSL specification table: the ArchUnit DSL method [name] as the parser accepts it at one position of a
  * rule chain, the [arguments] it takes, the rule [polarities] in which it is accepted, and the IR node [T] it becomes.
  *
- * A row of a member position also has the subject column: the member [subjects] whose rules take the method there.
- * [subjectForms] holds the subject-dependent forms, the subjects of [subjects] that take the method in other polarities
- * or as another node, such as `bePrivate`, which a `constructors()` rule takes in either polarity as its own node. The
- * subject column is empty at a class position, whose subject is always classes.
+ * A row of a member position has the subject column instead of the polarity column: the member [subjects] whose rules
+ * take the method there, in either polarity. [subjectNodes] builds the node of a subject that has its own, such as
+ * `bePrivate` of a constructor. The subject column is empty at a class position, whose subject is always classes.
  */
 internal class DslLeaf<V : Any, out T>(
     val name: String,
     val arguments: DslArguments<V>,
     val polarities: Set<RulePolarity>,
     val subjects: Set<MemberSubjectKind> = emptySet(),
-    private val subjectForms: Map<MemberSubjectKind, SubjectForm<V, T>> = emptyMap(),
+    private val subjectNodes: Map<MemberSubjectKind, (V) -> T> = emptyMap(),
     private val build: (V) -> T,
 ) {
     init {
-        require(subjects.containsAll(subjectForms.keys)) { "$name has a subject form for a subject it does not list" }
+        require(subjects.containsAll(subjectNodes.keys)) { "$name has a node for a subject it does not list" }
+        require(subjects.isEmpty() || polarities == ANY_POLARITY) { "$name is a member row that does not take rules of either polarity" }
     }
 
     /** The IR node of a call of this method at a class position, or why [reader] cannot read its arguments. */
     fun convert(reader: DslArgumentReader): DslRead<T> = arguments.read(reader).map(build)
 
-    /** The rule polarities in which a rule of [subject] takes this row at its member position; empty when none does. */
-    fun polaritiesOf(subject: MemberSubjectKind): Set<RulePolarity> = if (subject in subjects) {
-        subjectForms[subject]?.polarities ?: polarities
-    } else {
-        emptySet()
-    }
-
     /**
-     * The IR node of a call of this method in a member rule of [subject], or why [reader] cannot read its arguments.
-     * The caller checks first that a rule of [subject] and its polarity takes the row ([polaritiesOf]).
+     * The IR node of a call of this method in a member rule of [subject], one of [subjects], or why [reader] cannot read
+     * its arguments.
      */
     fun convert(
         subject: MemberSubjectKind,
         reader: DslArgumentReader,
-    ): DslRead<T> = arguments.read(reader).map(subjectForms[subject]?.build ?: build)
+    ): DslRead<T> = arguments.read(reader).map(subjectNodes[subject] ?: build)
 }
 
 /**
@@ -216,10 +200,10 @@ internal class DslTable<T>(
         arguments: DslArguments<V>,
         polarities: Set<RulePolarity> = this.polarities,
         subjects: Set<MemberSubjectKind> = this.subjects,
-        subjectForms: Map<MemberSubjectKind, SubjectForm<V, T>> = emptyMap(),
+        subjectNodes: Map<MemberSubjectKind, (V) -> T> = emptyMap(),
         build: (V) -> T,
     ) {
-        rows += DslLeaf(name, arguments, polarities, subjects, subjectForms, build)
+        rows += DslLeaf(name, arguments, polarities, subjects, subjectNodes, build)
     }
 
     fun flag(
@@ -227,34 +211,39 @@ internal class DslTable<T>(
         node: T,
         polarities: Set<RulePolarity> = this.polarities,
         subjects: Set<MemberSubjectKind> = this.subjects,
-        subjectForms: Map<MemberSubjectKind, SubjectForm<Unit, T>> = emptyMap(),
-    ) = leaf(name, DslArguments.None, polarities, subjects, subjectForms) { node }
-
-    /** The form of a flag for a subject whose [polarities] or [node] differ from those of the row. */
-    fun form(
-        polarities: Set<RulePolarity>,
-        node: T? = null,
-    ): SubjectForm<Unit, T> = SubjectForm(polarities, node?.let { { _: Unit -> it } })
+        subjectNodes: Map<MemberSubjectKind, T> = emptyMap(),
+    ) = leaf(name, DslArguments.None, polarities, subjects, subjectNodes.mapValues { (_, node) -> { _: Unit -> node } }) { node }
 }
 
+/** The table of a class position, whose rows take [polarities] unless they name their own. */
 private fun <T> dslTable(
     polarities: Set<RulePolarity>,
-    subjects: Set<MemberSubjectKind> = emptySet(),
     rows: DslTable<T>.() -> Unit,
-): List<DslLeaf<*, T>> = DslTable<T>(polarities, subjects).apply(rows).rows.toList()
+): List<DslLeaf<*, T>> = DslTable<T>(polarities, emptySet()).apply(rows).rows.toList()
+
+/** The table of a member position, whose rows take rules of every member subject unless they name their own subjects. */
+private fun <T> memberDslTable(rows: DslTable<T>.() -> Unit): List<DslLeaf<*, T>> = DslTable<T>(ANY_POLARITY, ALL_MEMBERS).apply(rows).rows.toList()
 
 private val ANY_POLARITY = RulePolarity.entries.toSet()
 private val POSITIVE_ONLY = setOf(RulePolarity.POSITIVE)
 private val NEGATIVE_ONLY = setOf(RulePolarity.NEGATIVE)
 
 /** Every [MemberSubjectKind], in declaration order: the subjects a member row may list. */
-internal val MEMBER_SUBJECTS: List<MemberSubjectKind> = listOf(MemberSubjectKind.Fields, MemberSubjectKind.Methods, MemberSubjectKind.Constructors)
+internal val MEMBER_SUBJECTS: List<MemberSubjectKind> = listOf(
+    MemberSubjectKind.Members,
+    MemberSubjectKind.Fields,
+    MemberSubjectKind.CodeUnits,
+    MemberSubjectKind.Methods,
+    MemberSubjectKind.Constructors,
+)
 
+// ArchUnit declares a method on the type that every subject listed here continues with: `MembersThat` for all of them,
+// `CodeUnitsThat` for the code units, and `FieldsThat` and `MethodsThat` apart for fields and methods, so that a
+// `members()` or `codeUnits()` rule has no `areStatic()`. The conditions after `should()` are divided in the same way.
 private val ALL_MEMBERS = MEMBER_SUBJECTS.toSet()
+private val CODE_UNITS = setOf(MemberSubjectKind.CodeUnits, MemberSubjectKind.Methods, MemberSubjectKind.Constructors)
 private val FIELDS_AND_METHODS = setOf(MemberSubjectKind.Fields, MemberSubjectKind.Methods)
-private val METHODS = setOf(MemberSubjectKind.Methods)
 private val FIELDS = setOf(MemberSubjectKind.Fields)
-private val CODE_UNITS = setOf(MemberSubjectKind.Methods, MemberSubjectKind.Constructors)
 
 internal fun classPositionPredicateName(
     position: ClassPosition,
@@ -432,10 +421,9 @@ internal val MEMBER_DECLARING_CLASS_PREDICATE_LEAVES: List<DslLeaf<*, PredicateE
 
 /**
  * Member predicates after `that()` of a member rule, one row per DSL method, with the member subjects that take it. A
- * selector serves rules of either polarity. A member rule has no static fact resolver, so a type must resolve.
- * `constructors().that()` continues with `CodeUnitsThat`, which has no `areStatic()`, `areFinal()`, or `haveRawType()`.
+ * member rule has no static fact resolver, so a type must resolve.
  */
-internal val MEMBER_PREDICATE_LEAVES: List<DslLeaf<*, MemberPredicateExpr>> = dslTable(ANY_POLARITY, ALL_MEMBERS) {
+internal val MEMBER_PREDICATE_LEAVES: List<DslLeaf<*, MemberPredicateExpr>> = memberDslTable {
     leaf("areAnnotatedWith", RESOLVED_CLASS) { MemberPredicateExpr.IsAnnotatedWith(it, metaAnnotated = false) }
     leaf("areMetaAnnotatedWith", RESOLVED_CLASS) { MemberPredicateExpr.IsAnnotatedWith(it, metaAnnotated = true) }
     leaf("areNotAnnotatedWith", RESOLVED_CLASS) { MemberPredicateExpr.IsAnnotatedWith(it, metaAnnotated = false, required = false) }
@@ -477,15 +465,14 @@ internal val MEMBER_PREDICATE_LEAVES: List<DslLeaf<*, MemberPredicateExpr>> = ds
 }
 
 /**
- * Member conditions after `should()` of a member rule, one row per DSL method, with the member subjects that take it.
- * Only a negative rule (`noFields()`, `noMethods()`) takes them, except where a row or a subject form names other
- * polarities. A member rule has no static fact resolver, so a type must resolve.
+ * Member conditions after `should()` of a member rule, one row per DSL method, with the member subjects that take it. A
+ * member rule has no static fact resolver, so a type must resolve.
  */
-internal val MEMBER_CONDITION_LEAVES: List<DslLeaf<*, MemberConditionExpr>> = dslTable(NEGATIVE_ONLY, ALL_MEMBERS) {
+internal val MEMBER_CONDITION_LEAVES: List<DslLeaf<*, MemberConditionExpr>> = memberDslTable {
     flag(
         "bePrivate",
         MemberConditionExpr.HaveModifier("private", required = true),
-        subjectForms = mapOf(MemberSubjectKind.Constructors to form(ANY_POLARITY, MemberConditionExpr.BePrivate)),
+        subjectNodes = mapOf(MemberSubjectKind.Constructors to MemberConditionExpr.BePrivate),
     )
     flag("notBePrivate", MemberConditionExpr.HaveModifier("private", required = false))
     flag("bePublic", MemberConditionExpr.HaveModifier("public", required = true))
@@ -497,9 +484,8 @@ internal val MEMBER_CONDITION_LEAVES: List<DslLeaf<*, MemberConditionExpr>> = ds
     flag(
         "beStatic",
         MemberConditionExpr.HaveModifier("static", required = true),
-        ANY_POLARITY,
-        FIELDS_AND_METHODS,
-        mapOf(MemberSubjectKind.Methods to form(ANY_POLARITY, MemberConditionExpr.BeStatic)),
+        subjects = FIELDS_AND_METHODS,
+        subjectNodes = mapOf(MemberSubjectKind.Methods to MemberConditionExpr.BeStatic),
     )
     flag("notBeStatic", MemberConditionExpr.HaveModifier("static", required = false), subjects = FIELDS_AND_METHODS)
     flag("beFinal", MemberConditionExpr.HaveModifier("final", required = true), subjects = FIELDS_AND_METHODS)
@@ -507,14 +493,12 @@ internal val MEMBER_CONDITION_LEAVES: List<DslLeaf<*, MemberConditionExpr>> = ds
     leaf("beAnnotatedWith", RESOLVED_CLASS) { MemberConditionExpr.BeAnnotatedWith(it, metaAnnotated = false, required = true) }
     leaf("notBeAnnotatedWith", RESOLVED_CLASS) { MemberConditionExpr.BeAnnotatedWith(it, metaAnnotated = false, required = false) }
     leaf("beMetaAnnotatedWith", RESOLVED_CLASS) { MemberConditionExpr.BeAnnotatedWith(it, metaAnnotated = true, required = true) }
-    leaf("notBeMetaAnnotatedWith", RESOLVED_CLASS, subjectForms = mapOf(MemberSubjectKind.Methods to SubjectForm(ANY_POLARITY))) {
-        MemberConditionExpr.BeAnnotatedWith(it, metaAnnotated = true, required = false)
-    }
+    leaf("notBeMetaAnnotatedWith", RESOLVED_CLASS) { MemberConditionExpr.BeAnnotatedWith(it, metaAnnotated = true, required = false) }
     leaf("haveName", DslArguments.Text) { MemberConditionExpr.HaveName(it, required = true) }
     leaf("notHaveName", DslArguments.Text) { MemberConditionExpr.HaveName(it, required = false) }
     leaf("haveNameMatching", DslArguments.RegularExpression) { MemberConditionExpr.HaveNameMatching(it, required = true) }
     leaf("haveNameNotMatching", DslArguments.RegularExpression) { MemberConditionExpr.HaveNameMatching(it, required = false) }
-    leaf("haveRawReturnType", RESOLVED_CLASS, ANY_POLARITY, METHODS) { MemberConditionExpr.HaveRawReturnType(it) }
+    leaf("haveRawReturnType", RESOLVED_CLASS, subjects = CODE_UNITS) { MemberConditionExpr.HaveRawReturnType(it) }
 }
 
 /** The parser path that evaluates the rules of a [SubjectEntryPoint]. */
@@ -573,7 +557,9 @@ internal class SubjectEntryPoint(
     /** The member subject of a member rule of this entry point; `null` for a subject that no member rule has. */
     val memberSubject: MemberSubjectKind?
         get() = when (subject) {
+            SubjectKind.Members -> MemberSubjectKind.Members
             SubjectKind.Fields -> MemberSubjectKind.Fields
+            SubjectKind.CodeUnits -> MemberSubjectKind.CodeUnits
             SubjectKind.Methods -> MemberSubjectKind.Methods
             SubjectKind.Constructors -> MemberSubjectKind.Constructors
             else -> null
@@ -614,14 +600,14 @@ internal val ARCHUNIT_ENTRY_POINTS: List<DslEntryPoint> = listOf(
     SubjectEntryPoint("noClasses", SubjectKind.Classes, RulePolarity.NEGATIVE, EntryPointPath.CLASS_RULE),
     SubjectEntryPoint("theClass", SubjectKind.SingleClass, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY, EntryPointArgument.CLASS),
     SubjectEntryPoint("noClass", SubjectKind.SingleClass, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY, EntryPointArgument.CLASS),
-    SubjectEntryPoint("members", SubjectKind.Members, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY),
-    SubjectEntryPoint("noMembers", SubjectKind.Members, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY),
-    SubjectEntryPoint("fields", SubjectKind.Fields, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY),
+    SubjectEntryPoint("members", SubjectKind.Members, RulePolarity.POSITIVE, EntryPointPath.MEMBER_RULE),
+    SubjectEntryPoint("noMembers", SubjectKind.Members, RulePolarity.NEGATIVE, EntryPointPath.MEMBER_RULE),
+    SubjectEntryPoint("fields", SubjectKind.Fields, RulePolarity.POSITIVE, EntryPointPath.MEMBER_RULE),
     SubjectEntryPoint("noFields", SubjectKind.Fields, RulePolarity.NEGATIVE, EntryPointPath.MEMBER_RULE),
-    SubjectEntryPoint("codeUnits", SubjectKind.CodeUnits, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY),
-    SubjectEntryPoint("noCodeUnits", SubjectKind.CodeUnits, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY),
+    SubjectEntryPoint("codeUnits", SubjectKind.CodeUnits, RulePolarity.POSITIVE, EntryPointPath.MEMBER_RULE),
+    SubjectEntryPoint("noCodeUnits", SubjectKind.CodeUnits, RulePolarity.NEGATIVE, EntryPointPath.MEMBER_RULE),
     SubjectEntryPoint("constructors", SubjectKind.Constructors, RulePolarity.POSITIVE, EntryPointPath.MEMBER_RULE),
-    SubjectEntryPoint("noConstructors", SubjectKind.Constructors, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY),
+    SubjectEntryPoint("noConstructors", SubjectKind.Constructors, RulePolarity.NEGATIVE, EntryPointPath.MEMBER_RULE),
     SubjectEntryPoint("methods", SubjectKind.Methods, RulePolarity.POSITIVE, EntryPointPath.MEMBER_RULE),
     SubjectEntryPoint("noMethods", SubjectKind.Methods, RulePolarity.NEGATIVE, EntryPointPath.MEMBER_RULE),
 )
