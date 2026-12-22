@@ -4,17 +4,23 @@ import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
+import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.RealJdkProjectDescriptor
 import java.nio.file.Path
 
 /**
  * Pins which rules `rulesForPackage` and `discoveriesForPackage` return for a package: the suffix, forbidden
  * annotation, and dependency shapes are restricted by their source package selector, a class convention rule by the
- * package leaves of its selector (each conjunct of `and()`, both sides of `or()`), every other live rule applies to
- * every package, and a metadata-only rule is restricted by its analysis scope only.
+ * package leaves of its selector (each conjunct of `and()`, both sides of `or()`), a rule of `theClass(...)` or
+ * `noClass(...)` by the package of its class, every other live rule applies to every package, and a metadata-only rule
+ * is restricted by its analysis scope only.
  */
 class RulePackageApplicabilityTest : BasePlatformTestCase() {
     private lateinit var rulesFile: PsiFile
+
+    /** Without a JDK, `theClass(Class)` and `theClass(String)` are ambiguous, since neither parameter type resolves. */
+    override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
 
     override fun setUp() {
         super.setUp()
@@ -33,6 +39,8 @@ class RulePackageApplicabilityTest : BasePlatformTestCase() {
             "src/test/java/com/example/applicability/Util.java",
             "package com.example.applicability; public class Util { public static void reset() {} }",
         )
+        myFixture.addFileToProject("src/test/java/com/example/svc/Order.java", "package com.example.svc; public class Order {}")
+        myFixture.addFileToProject("src/test/java/Order.java", "public class Order {}")
         rulesFile = myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("archrules/rulePackageApplicability.java"))
     }
 
@@ -53,15 +61,17 @@ class RulePackageApplicabilityTest : BasePlatformTestCase() {
             "convention_without_package_selector",
             "convention_or_without_package_selector",
             "convention_outside_package_selector",
+            "convention_not_full_name",
         )
         val inSvc = setOf("exact_suffix", "convention_package_selector", "convention_package_selectors_or")
         val expectedLiveRules = mapOf(
-            "com.example.svc" to everyPackage + inSvc,
+            "com.example.svc" to everyPackage + inSvc + "single_class",
             "com.example.svc.impl" to everyPackage + inSvc + "convention_package_selectors_and",
             "com.example.domain" to everyPackage + setOf("exact_forbidden_annotation", "exact_dependency_ban", "code_access_package_selector"),
             "com.example.app" to everyPackage + setOf("exact_dependency_ban", "convention_package_selectors_or"),
+            "com.example.applicability" to everyPackage + "single_class_by_literal",
             "com.example.other" to everyPackage,
-            "" to everyPackage,
+            "" to everyPackage + "single_class_of_the_default_package",
         )
         val actualLiveRules = expectedLiveRules.keys.associateWith { packageName ->
             service.rulesForPackage(packageName).mapTo(mutableSetOf()) { it.ruleName }

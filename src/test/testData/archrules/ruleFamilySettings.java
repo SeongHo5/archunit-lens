@@ -39,7 +39,11 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
     @ArchTest static final ArchRule twin_method_meta_annotation = noMethods().that().areDeclaredInClassesThat().areInterfaces()
             .should().beMetaAnnotatedWith(Legacy.class);
 
-    // Conditions of two rule families; a class rule with orShould() is metadata-only, so only andShould() is live here.
+    // Conditions of two rule families.
     @ArchTest static final ArchRule two_families_and = classes().that().resideInAPackage("..settings.both..")
             .should().notBeAnnotatedWith(Entity.class).andShould().haveSimpleNameEndingWith("Record");
+    @ArchTest static final ArchRule two_families_or = classes().that().resideInAPackage("..settings.either..")
+            .should().beAnnotatedWith(Entity.class).orShould().haveSimpleNameEndingWith("Record");
+    @ArchTest static final ArchRule two_families_negative = noClasses().that().resideInAPackage("..settings.neither..")
+            .should().beAnnotatedWith(Entity.class).orShould().haveSimpleNameEndingWith("Record");
 }

@@ -123,6 +123,9 @@ internal object ArchUnitWordingSamples {
             listOf(PredicateExpr.All, PredicateExpr.AreInterfaces(true)).forEach { predicate ->
                 add(ClassConventionRule(id, predicate, ConditionExpr.BeEnums(true), pointer, polarity = polarity))
             }
+            val name = "com.example.Order"
+            val named = PredicateExpr.HaveFullyQualifiedName(name, expected = true)
+            add(ClassConventionRule(id, named, ConditionExpr.BeEnums(true), pointer, polarity = polarity, singleClassName = name))
         }
         MEMBER_ENTRY_POINTS.forEach { entryPoint ->
             listOf(MemberPredicateExpr.All, MemberPredicateExpr.IsAnnotatedWith(TYPE, false)).forEach { predicate ->
@@ -150,7 +153,8 @@ internal object ArchUnitWordingSamples {
         add(frameKey(rule))
         when (rule) {
             is ClassConventionRule -> {
-                nodes(rule.predicate).mapTo(this, ::key)
+                // The frame of a rule of one class has the name of the class in place of the predicate.
+                if (rule.singleClassName == null) nodes(rule.predicate).mapTo(this, ::key)
                 nodes(rule.condition).mapTo(this, ::key)
             }
             is MemberConventionRule -> {
@@ -181,7 +185,10 @@ internal object ArchUnitWordingSamples {
     }
 
     private fun frameKey(rule: LiveArchRule): String = when (rule) {
-        is ClassConventionRule -> "frame(classes, ${rule.polarity}, that=${rule.predicate != PredicateExpr.All})"
+        is ClassConventionRule -> when (rule.singleClassName) {
+            null -> "frame(classes, ${rule.polarity}, that=${rule.predicate != PredicateExpr.All})"
+            else -> "frame(single class, ${rule.polarity})"
+        }
         is MemberConventionRule -> "frame(${rule.subject}, ${rule.polarity}, that=${rule.predicate != MemberPredicateExpr.All})"
     }
 

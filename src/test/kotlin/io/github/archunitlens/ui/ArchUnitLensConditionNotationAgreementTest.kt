@@ -48,7 +48,8 @@ import io.github.archunitlens.unresolvedSourcePointer
  *   the rule. A member rule is shown through the descriptor that the parser builds for it.
  * - The first line of every warning states what the rule requires with the predicate and the condition in that same
  *   text, each in single quotes.
- * - The warning detail of a member rule whose forbidden condition holds shows that same text.
+ * - The warning detail of a member rule whose forbidden condition holds, and of a class rule whose joined condition is
+ *   forbidden or whose `orShould()` condition is not met, shows that same text.
  * - Every other warning detail names the violated fact in words and the arguments of the leaf as the Overview shows
  *   them: the text in the parentheses of the notation, or, for a call that selects classes for the next call, in the
  *   parentheses of that next call. A leaf without arguments, such as `beInterfaces`, is named in words only.
@@ -101,6 +102,7 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
     fun testTheLensRequirementShowsThePredicateAndTheConditionAsTheOverview() {
         val cases = PREDICATES.filterNot { it == PredicateExpr.All }.map { classDescriptor(predicate = it) to classRule(ConditionExpr.BeInterfaces(true), it) } +
             CONDITIONS.map { classDescriptor(condition = it) to classRule(it) } +
+            CONDITIONS.map { classDescriptor(condition = it) to classRule(it).copy(polarity = RulePolarity.NEGATIVE) } +
             MEMBER_PREDICATES.filterNot { it == MemberPredicateExpr.All }.map {
                 memberDescriptor(predicate = it) to memberRule(MemberConditionExpr.BeStatic, RulePolarity.POSITIVE, it)
             } +
@@ -127,6 +129,33 @@ class ArchUnitLensConditionNotationAgreementTest : BasePlatformTestCase() {
             listOfNotNull(forbiddenMemberConditionProblem(condition, shown), requiredMemberConditionProblem(condition, shown))
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /** A joined condition that a class rule forbids, and an `orShould()` condition that a class does not meet, is named as a whole. */
+    fun testWarningDetailsOfJoinedClassConditionsShowTheConditionAsTheOverview() {
+        val interfaceNotFinal = ConditionExpr.And(ConditionExpr.BeInterfaces(true), ConditionExpr.HaveModifier(ClassModifier.FINAL, false))
+        val interfaceOrEnum = ConditionExpr.Or(ConditionExpr.BeInterfaces(true), ConditionExpr.BeEnums(true))
+        listOf(
+            Triple(classRule(interfaceOrEnum), "com.example.Plain", "inspection.problem.class.unmetAlternatives"),
+            Triple(classRule(interfaceOrEnum).copy(polarity = RulePolarity.NEGATIVE), "com.example.Iface", "inspection.problem.class.forbiddenCondition"),
+            Triple(classRule(interfaceNotFinal).copy(polarity = RulePolarity.NEGATIVE), "com.example.Iface", "inspection.problem.class.forbiddenCondition"),
+        ).forEach { (rule, className, key) ->
+            val shown = overviewLine(classDescriptor(condition = rule.condition), "overview.condition")
+            val violation = ClassSubjectEvaluator.violations(rule, fixtureClass(className), "com.example").single()
+            assertEquals(ArchUnitLensBundle.message(key, shown), ArchUnitViolation.ClassConvention(rule, violation).detailMessage())
+        }
+    }
+
+    /** The requirement of a `theClass(...)` or `noClass(...)` rule quotes the name of the class and the condition. */
+    fun testTheLensRequirementOfARuleOfOneClassNamesTheClass() {
+        val name = "com.example.Plain"
+        val rule = classRule(ConditionExpr.BeInterfaces(true), PredicateExpr.HaveFullyQualifiedName(name, true)).copy(singleClassName = name)
+        val condition = rule.condition.dslText()
+        assertEquals(ArchUnitLensBundle.message("inspection.problem.requirement.theClass", name, condition), rule.lensRequirementMessage())
+        assertEquals(
+            ArchUnitLensBundle.message("inspection.problem.requirement.noClass", name, condition),
+            rule.copy(polarity = RulePolarity.NEGATIVE).lensRequirementMessage(),
+        )
     }
 
     /** A `noMethods()` rule whose condition holds for a member names the whole condition. */

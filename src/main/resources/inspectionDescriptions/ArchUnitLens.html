@@ -28,7 +28,8 @@ is listed in the Rule Overview with its layers and constraints, but it is not ev
 </p>
 <p>
 The canonical support contract lives in <code>docs/rule-support-matrix.md</code>. Current live-warning
-families include dependency rules, class suffix rules, forbidden annotations,
+families include dependency rules, class suffix rules, <code>noClasses()</code> rules with any supported class condition, such as forbidden annotations,
+rules of one class (<code>theClass(...)</code> and <code>noClass(...)</code>),
 annotation exclusivity, typed class conventions over annotation/meta-annotation/package/suffix/interface/enum/record/final-modifier facts, QueryMapper-style interface rules,
 literal class/member meta-annotation rules, and member rules of <code>members()</code>, <code>fields()</code>, <code>codeUnits()</code>,
 <code>methods()</code>, <code>constructors()</code>, and their <code>no...()</code> forms over visibility, <code>static</code> and <code>final</code>
@@ -48,8 +49,9 @@ Compiled inner constructor signatures that cannot be proven produce no warning. 
 from mandated forms: implicit default constructors (also of local classes), enum <code>values()</code>/<code>valueOf(String)</code>, record canonical constructors, accessors,
 component fields, and <code>equals</code>/<code>hashCode</code>/<code>toString</code>, anonymous classes and their constructors, and the <code>package-info</code> class of an annotated package with its annotations.
 A <code>codeUnits()</code> rule also evaluates the static initializer of a class with <code>static</code> blocks.
-Compiler-synthesized members such as <code>$values()</code>, <code>$VALUES</code>, and bridge methods are not evaluated. Class predicate <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, and left-associative
-code-access <code>andShould()</code>/<code>orShould()</code> are live only when every leaf is exact, statically supported, and resolved.
+Compiler-synthesized members such as <code>$values()</code>, <code>$VALUES</code>, and bridge methods are not evaluated. Class predicate <code>and()</code>/<code>or()</code> and class and
+code-access condition <code>andShould()</code>/<code>orShould()</code>, joined left to right, are live only when every leaf is exact, statically supported, and resolved.
+A class that satisfies no side of an <code>orShould()</code> gets one warning.
 </p>
 <p>
 Dependency rules are <code>noClasses()</code> rules with any supported class selector after <code>that()</code>, or none,
@@ -107,7 +109,8 @@ operand of a condition that is not a constant expression, such as the body of <c
 operand after <code>call() &amp;&amp; false</code>, and the body and update of a <code>while</code> or <code>for</code> loop with such
 a condition; the operands before the constant still warn. Any other condition that is not a constant expression keeps the
 warning. A <code>catch</code> clause of a <code>try</code> block that javac generates no code for, such as an empty one, is not
-compiled either. A member rule gives no warning on the members of a local or anonymous class declared in a removed branch or operand,
+compiled either. A class or member rule gives no warning on a local or anonymous class declared in a removed branch or operand, or in the
+<code>catch</code> clause of an empty <code>try</code> block, or on its members,
 because javac removes the class with it.
 </p>
 <p>
@@ -211,11 +214,12 @@ requirement line of each rule, states the violation once, gives the reason of ea
 navigation to each rule.
 </p>
 <p>
-A forbidden annotation or meta-annotation of a <code>classes()</code> rule, the annotation of a <code>noClasses()</code> rule whose only condition is
-<code>beAnnotatedWith(...)</code>, an annotation or meta-annotation that a positive member rule such as a <code>methods()</code> rule forbids outside an <code>orShould()</code>, or that of a negative member rule such as a <code>noFields()</code> rule
+An annotation or meta-annotation that a <code>classes()</code> rule or a positive member rule such as a <code>methods()</code> rule forbids outside an <code>orShould()</code>,
+or that of a <code>noClasses()</code> rule or a negative member rule such as a <code>noFields()</code> rule
 whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
-quick fix can remove it. Other warnings, such as those of a negative member rule with more than one condition, stay on the name. A rename
-or removal is offered only when applying it cannot make another condition of the same rule fail, and a warning that several
+quick fix can remove it. Other warnings, such as those of a negative rule with more than one condition, stay on the name. A rename
+or removal is offered only when applying it cannot make another condition of the same rule fail, a rename not in a
+<code>theClass(...)</code> or <code>noClass(...)</code> rule that names the class by a String, and a warning that several
 rules share offers only the fixes that every rule offers.
 </p>
 <p>

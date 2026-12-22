@@ -14,7 +14,7 @@ import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.PredicateExpr
-import io.github.archunitlens.rules.effectiveCondition
+import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.jvmBinaryName
 
 internal sealed interface ClassConditionViolation {
@@ -54,6 +54,43 @@ internal sealed interface ClassConditionViolation {
     data class MissingMetaAnnotation(val qualifiedName: String) : ClassConditionViolation
     data class ForbiddenMetaAnnotation(val qualifiedName: String) : ClassConditionViolation
     data class MissingAssignableType(val qualifiedName: String) : ClassConditionViolation
+
+    /**
+     * The class satisfies neither side of the `orShould()` [condition] of a positive rule: one violation for the
+     * condition, because either side would satisfy it.
+     */
+    data class UnmetAlternatives(val condition: ConditionExpr.Or) : ClassConditionViolation
+
+    /** The joined [condition] that a negative rule, such as a `noClasses()` rule, forbids holds for the class. */
+    data class ForbiddenCondition(val condition: ConditionExpr) : ClassConditionViolation
+}
+
+/** Which sides of a joined condition are evaluated after the first one. */
+internal enum class JoinEvaluation {
+    /** Both sides of every joined condition: an explanation records a step for each. */
+    EVERY_SIDE,
+
+    /** Both sides of an `and`, whose violations are reported one by one, and those of an `or` until one is satisfied. */
+    EVERY_VIOLATION,
+
+    /** The sides until one decides the verdict, which is reported as a single violation of the whole condition. */
+    VERDICT,
+    ;
+
+    /** For the sides of an `or`, whose own violations are not reported. */
+    val forAlternatives: JoinEvaluation
+        get() = if (this == EVERY_VIOLATION) VERDICT else this
+
+    companion object {
+        fun of(
+            rule: ClassConventionRule,
+            trace: EvaluationTrace? = null,
+        ): JoinEvaluation = when {
+            trace != null -> EVERY_SIDE
+            rule.polarity == RulePolarity.NEGATIVE -> VERDICT
+            else -> EVERY_VIOLATION
+        }
+    }
 }
 
 /** Three-valued `and` of two facts, each `null` when undecided: a side that is `false` decides it, whatever the other is. */
@@ -80,23 +117,50 @@ internal fun disjunction(
  * Three-valued `and` of two condition results, each `null` when unknown, empty when satisfied, and otherwise the
  * violations: every conjunct that is definitely violated is reported, whatever the other one is.
  */
-internal fun conjunction(
+internal inline fun conjunction(
+    join: JoinEvaluation,
     left: List<ClassConditionViolation>?,
-    right: List<ClassConditionViolation>?,
-): List<ClassConditionViolation>? = when {
-    left == null -> right?.takeIf { it.isNotEmpty() }
-    right == null -> left.takeIf { it.isNotEmpty() }
-    else -> left + right
+    evaluateRight: () -> List<ClassConditionViolation>?,
+): List<ClassConditionViolation>? {
+    if (join == JoinEvaluation.VERDICT && !left.isNullOrEmpty()) return left
+    val right = evaluateRight()
+    return when {
+        left == null -> right?.takeIf { it.isNotEmpty() }
+        right == null -> left.takeIf { it.isNotEmpty() }
+        else -> left + right
+    }
 }
 
-/** Three-valued `or` of two condition results: violated only when both disjuncts are definitely violated. */
-internal fun disjunction(
+/**
+ * Three-valued `or` of the results of the sides of [condition]: violated, with one violation, only when both are
+ * definitely violated.
+ */
+internal inline fun disjunction(
+    condition: ConditionExpr.Or,
+    join: JoinEvaluation,
     left: List<ClassConditionViolation>?,
-    right: List<ClassConditionViolation>?,
-): List<ClassConditionViolation>? = when {
-    left?.isEmpty() == true || right?.isEmpty() == true -> emptyList()
-    left == null || right == null -> null
-    else -> left + right
+    evaluateRight: () -> List<ClassConditionViolation>?,
+): List<ClassConditionViolation>? {
+    if (join != JoinEvaluation.EVERY_SIDE && left?.isEmpty() == true) return emptyList()
+    val right = evaluateRight()
+    return when {
+        left?.isEmpty() == true || right?.isEmpty() == true -> emptyList()
+        left == null || right == null -> null
+        else -> listOf(ClassConditionViolation.UnmetAlternatives(condition))
+    }
+}
+
+/**
+ * The violations of [rule] for the [result] of its [ClassConventionRule.effectiveCondition]. A negative rule forbids its
+ * joined condition as a whole, as ArchUnit negates it, so the violation names that condition and not its negated sides.
+ */
+internal fun violationsOf(
+    rule: ClassConventionRule,
+    result: List<ClassConditionViolation>?,
+): List<ClassConditionViolation>? {
+    val joined = rule.condition is ConditionExpr.And || rule.condition is ConditionExpr.Or
+    val forbidden = rule.polarity == RulePolarity.NEGATIVE && joined && !result.isNullOrEmpty()
+    return if (forbidden) listOf(ClassConditionViolation.ForbiddenCondition(rule.condition)) else result
 }
 
 /**
@@ -149,7 +213,7 @@ object ClassSubjectEvaluator {
         imports: ImportedClasses = ImportedClasses.byPackage(rule.analyzeScope),
         trace: EvaluationTrace? = null,
     ): List<ClassConditionViolation> = rule.effectiveCondition
-        ?.let { evaluateCondition(aClass, packageName, it, imports, session, trace) }
+        ?.let { violationsOf(rule, evaluateCondition(aClass, packageName, it, imports, session, JoinEvaluation.of(rule, trace), trace)) }
         .orEmpty()
 
     /**
@@ -181,7 +245,7 @@ object ClassSubjectEvaluator {
         imports: ImportedClasses,
     ): List<ClassConditionViolation>? {
         val condition = rule.effectiveCondition ?: return emptyList()
-        return evaluateCondition(aClass, packageName, condition, imports, session, null)
+        return violationsOf(rule, evaluateCondition(aClass, packageName, condition, imports, session, JoinEvaluation.of(rule), null))
     }
 
     /**
@@ -416,14 +480,15 @@ object ClassSubjectEvaluator {
         condition: ConditionExpr,
         imports: ImportedClasses,
         session: ClassHierarchySession,
+        join: JoinEvaluation,
         trace: EvaluationTrace?,
     ): List<ClassConditionViolation>? {
-        if (trace == null) return conditionValue(aClass, packageName, condition, imports, session, null)
+        if (trace == null) return conditionValue(aClass, packageName, condition, imports, session, join, null)
         return trace.record(
             EvaluationStepKind.ClassCondition(condition),
             ::classConditionVerdict,
             { classConditionReason(aClass, packageName, condition, it) },
-        ) { conditionValue(aClass, packageName, condition, imports, session, trace) }
+        ) { conditionValue(aClass, packageName, condition, imports, session, join, trace) }
     }
 
     private fun conditionValue(
@@ -432,6 +497,7 @@ object ClassSubjectEvaluator {
         condition: ConditionExpr,
         imports: ImportedClasses,
         session: ClassHierarchySession,
+        join: JoinEvaluation,
         trace: EvaluationTrace?,
     ): List<ClassConditionViolation>? = when (condition) {
         is ConditionExpr.Leaf -> null
@@ -562,14 +628,14 @@ object ClassSubjectEvaluator {
             ClassConditionViolation.MissingImplementation(condition.qualifiedName),
             ClassConditionViolation.ForbiddenImplementation(condition.qualifiedName),
         )
-        is ConditionExpr.And -> conjunction(
-            evaluateCondition(aClass, packageName, condition.left, imports, session, trace),
-            evaluateCondition(aClass, packageName, condition.right, imports, session, trace),
-        )
+        is ConditionExpr.And -> conjunction(join, evaluateCondition(aClass, packageName, condition.left, imports, session, join, trace)) {
+            evaluateCondition(aClass, packageName, condition.right, imports, session, join, trace)
+        }
         is ConditionExpr.Or -> disjunction(
-            evaluateCondition(aClass, packageName, condition.left, imports, session, trace),
-            evaluateCondition(aClass, packageName, condition.right, imports, session, trace),
-        )
+            condition,
+            join,
+            evaluateCondition(aClass, packageName, condition.left, imports, session, join.forAlternatives, trace),
+        ) { evaluateCondition(aClass, packageName, condition.right, imports, session, join.forAlternatives, trace) }
         is ConditionExpr.AccessField,
         is ConditionExpr.CallMethod,
         is ConditionExpr.CallConstructor,

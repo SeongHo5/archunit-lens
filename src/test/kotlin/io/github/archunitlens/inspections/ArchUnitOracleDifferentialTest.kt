@@ -138,6 +138,43 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
     }
 
     /**
+     * ArchUnit fails a `theClass(...)` or `noClass(...)` rule as a whole when the class is not imported (#159): it blames no
+     * class, and ArchUnit Lens, which cannot tell what the test imports, warns about none.
+     */
+    fun testRuleOfAClassThatIsNotImportedBlamesNoClass() {
+        val scenarios = oracleVerdicts().scenarios.filter { it.ruleErrors.isNotEmpty() }
+        assertEquals(
+            mapOf("classPolarity/singleClass" to mapOf("not_imported" to "JavaClasses do not contain JavaClass of type java.lang.String")),
+            scenarios.associate { it.id to it.ruleErrors },
+        )
+        val scenario = scenarios.single()
+        val violations = lensViolationsOf(listOf(scenario.id), mapOf(scenario.id to scenario)).getValue(scenario.id)
+        assertFalse(scenario.verdicts.any { (verdict, violated) -> violated && verdict.rule == "not_imported" })
+        assertFalse(violations.any { it.rule == "not_imported" })
+        assertTrue("Control: the same rule of an imported class", RuleClass("order_is_an_interface", "com.example.single.Order") in violations)
+    }
+
+    /**
+     * The Rule Overview tells the user about the class that javac generates exactly for the class rules that ArchUnit
+     * reports it for (#159), whose selector and condition read its facts ([KnownBlindSpots]).
+     */
+    fun testAClassRuleListsTheGeneratedClassExactlyWhenArchUnitReportsIt() {
+        val scenario = oracleVerdicts().scenarios.single { it.id == "classPolarity/generatedClasses" }
+        val reported = listOf("Switching$1", "AssertingPort$1").map { name ->
+            scenario.verdicts.filter { (verdict, violated) -> violated && verdict.className == "com.example.generatedclass.$name" }.keys.mapTo(sortedSetOf()) { it.rule }
+        }.distinct().single()
+        val listed = sortedSetOf<String>()
+        withScenarioSources(scenario) {
+            project.service<ArchRuleProjectService>().discoveries().filter { discovery ->
+                KnownBlindSpots.of(checkNotNull(discovery.liveRule)).any { it.descriptionKey == "blindSpot.generatedClass" }
+            }.mapTo(listed) { it.ruleName }
+        }
+
+        assertEquals(reported, listed)
+        assertTrue("Control: a rule that the class satisfies", (scenario.rules - listed).isNotEmpty())
+    }
+
+    /**
      * The scenarios of [LAYER_RULE_SCENARIOS] hold rules that ArchUnit Lens reads but does not evaluate yet, so there are
      * no warnings to compare. Each of their rules is read into a layer rule, is not live, and has the reason that says so;
      * the rule description that ArchUnit Lens derives from the layer rule is the one ArchUnit reports; and ArchUnit finds

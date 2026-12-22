@@ -205,18 +205,19 @@ class ArchUnitLensInspection : LocalInspectionTool() {
         }
 
         /**
-         * The violations of the declaration [rule] on [aClass]: none when the rule does not select the class, and none,
-         * collected as withheld, when the selector or the condition cannot be decided.
+         * The violations of the declaration [rule] on [aClass]: none when the rule does not select the class, none when
+         * javac writes no class file for it ([removedCode]), and none, collected as withheld, when the selector or
+         * the condition cannot be decided.
          */
         fun classViolations(rule: ClassConventionRule, aClass: PsiClass): List<ClassConditionViolation> {
             val imports = importsOf(rule)
-            val selected = ClassSubjectEvaluator.selection(rule, aClass, packageName, hierarchySession, imports)
-            if (selected != true) {
-                if (selected == null) withheld?.withhold(rule, aClass)
-                return emptyList()
+            val violations = when (ClassSubjectEvaluator.selection(rule, aClass, packageName, hierarchySession, imports)) {
+                false -> emptyList()
+                true -> ClassSubjectEvaluator.conditionViolations(rule, aClass, packageName, hierarchySession, imports)
+                null -> null
             }
-            return ClassSubjectEvaluator.conditionViolations(rule, aClass, packageName, hierarchySession, imports)
-                ?: emptyList<ClassConditionViolation>().also { withheld?.withhold(rule, aClass) }
+            if (violations?.isEmpty() == true || removedCode.isClassRemoved(aClass)) return emptyList()
+            return violations ?: emptyList<ClassConditionViolation>().also { withheld?.withhold(rule, aClass) }
         }
         val reporter = ViolationReporter(holder)
         // Only a file in a package that a dependency rule applies to collects dependencies, so no other file resolves for them.

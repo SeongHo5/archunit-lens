@@ -19,10 +19,10 @@ import java.nio.file.Path
 /**
  * The table of which rules each combination of the rule family settings of Settings | Tools | ArchUnit Lens leaves
  * warning: the eight fixed shapes that exact handlers once made live and that are class or member conventions now,
- * three convention rules with the meaning of such a shape, and a convention rule whose conditions belong to two families. Each rule has one file that violates it and no
- * other rule. The conditions of a rule decide its family, its `that()` selector never does, and a rule whose conditions
- * belong to several families needs each of them on. A class rule with `orShould()` is metadata-only, so the verdict for
- * `orShould()` is pinned by [ConditionFamilySettingsTest].
+ * three convention rules with the meaning of such a shape, and three convention rules whose conditions belong to two
+ * families, joined by `andShould()` and by `orShould()`, the latter in rules of both polarities. Each rule has one file
+ * that violates it and no other rule. The conditions of a rule decide its family, its `that()` selector never does, and a
+ * rule whose conditions belong to several families needs each of them on.
  */
 class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
     private lateinit var violatingFiles: Map<String, VirtualFile>
@@ -43,7 +43,9 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
         assertEquals(REQUIRED_FAMILIES.keys, liveRules.toSet())
         // The cases the settings page and the documents describe.
         assertEquals(setOf(RuleFamilySetting.ANNOTATION), REQUIRED_FAMILIES.getValue("twin_forbidden_annotation"))
-        assertEquals(setOf(RuleFamilySetting.ANNOTATION, RuleFamilySetting.CLASS_NAMING), REQUIRED_FAMILIES.getValue("two_families_and"))
+        listOf("two_families_and", "two_families_or", "two_families_negative").forEach { rule ->
+            assertEquals(rule, setOf(RuleFamilySetting.ANNOTATION, RuleFamilySetting.CLASS_NAMING), REQUIRED_FAMILIES.getValue(rule))
+        }
 
         val settings = service<ArchUnitLensSettings>()
         val families = RuleFamilySetting.entries
@@ -125,6 +127,8 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
             "twin_interface_naming" to "PaymentPort",
             "twin_method_meta_annotation" to "LegacyApi",
             "two_families_and" to "Ledger",
+            "two_families_or" to "Journal",
+            "two_families_negative" to "ClosedRecord",
         )
 
         /** An exact shape follows its rule type, a convention class rule needs the family of every condition leaf. */
@@ -141,6 +145,8 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
             "twin_interface_naming" to setOf(RuleFamilySetting.INTERFACE),
             "twin_method_meta_annotation" to setOf(RuleFamilySetting.MEMBER_DECLARATION),
             "two_families_and" to setOf(RuleFamilySetting.ANNOTATION, RuleFamilySetting.CLASS_NAMING),
+            "two_families_or" to setOf(RuleFamilySetting.ANNOTATION, RuleFamilySetting.CLASS_NAMING),
+            "two_families_negative" to setOf(RuleFamilySetting.ANNOTATION, RuleFamilySetting.CLASS_NAMING),
         )
     }
 }

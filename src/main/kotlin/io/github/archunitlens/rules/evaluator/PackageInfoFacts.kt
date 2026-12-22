@@ -8,7 +8,6 @@ import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.PredicateExpr
-import io.github.archunitlens.rules.effectiveCondition
 
 /**
  * Class facts of `package-info`, which javac compiles to an interface named `package-info` whenever the package
@@ -34,7 +33,7 @@ internal object PackageInfoFacts {
     fun matches(rule: ClassConventionRule, statement: PsiPackageStatement, packageName: String): Boolean = rule.analyzeScope.includes(packageName) && evaluatePredicate(statement, packageName, rule.predicate) == true
 
     fun violations(rule: ClassConventionRule, statement: PsiPackageStatement, packageName: String): List<ClassConditionViolation> = rule.effectiveCondition
-        ?.let { evaluateCondition(statement, packageName, it) }
+        ?.let { violationsOf(rule, evaluateCondition(statement, packageName, it, JoinEvaluation.of(rule))) }
         .orEmpty()
 
     /** [matches] without folding an undecided selector to `false`: `null` when the scope includes the package but the selector is undecided. */
@@ -50,7 +49,7 @@ internal object PackageInfoFacts {
      */
     fun conditionViolations(rule: ClassConventionRule, statement: PsiPackageStatement, packageName: String): List<ClassConditionViolation>? {
         val condition = rule.effectiveCondition ?: return emptyList()
-        return evaluateCondition(statement, packageName, condition)
+        return violationsOf(rule, evaluateCondition(statement, packageName, condition, JoinEvaluation.of(rule)))
     }
 
     private fun evaluatePredicate(statement: PsiPackageStatement, packageName: String, predicate: PredicateExpr): Boolean? = when (predicate) {
@@ -84,7 +83,12 @@ internal object PackageInfoFacts {
         -> null
     }
 
-    private fun evaluateCondition(statement: PsiPackageStatement, packageName: String, condition: ConditionExpr): List<ClassConditionViolation>? = when (condition) {
+    private fun evaluateCondition(
+        statement: PsiPackageStatement,
+        packageName: String,
+        condition: ConditionExpr,
+        join: JoinEvaluation,
+    ): List<ClassConditionViolation>? = when (condition) {
         is ConditionExpr.ResideInPackages -> violationUnless(
             condition.compiledPatterns.any { it.matches(packageName) },
             ClassConditionViolation.OutsidePackages(condition.patterns),
@@ -165,8 +169,12 @@ internal object PackageInfoFacts {
                 ClassConditionViolation.ForbiddenMetaAnnotation(condition.qualifiedName),
             )
         }
-        is ConditionExpr.And -> conjunction(evaluateCondition(statement, packageName, condition.left), evaluateCondition(statement, packageName, condition.right))
-        is ConditionExpr.Or -> disjunction(evaluateCondition(statement, packageName, condition.left), evaluateCondition(statement, packageName, condition.right))
+        is ConditionExpr.And -> conjunction(join, evaluateCondition(statement, packageName, condition.left, join)) {
+            evaluateCondition(statement, packageName, condition.right, join)
+        }
+        is ConditionExpr.Or -> disjunction(condition, join, evaluateCondition(statement, packageName, condition.left, join.forAlternatives)) {
+            evaluateCondition(statement, packageName, condition.right, join.forAlternatives)
+        }
         is ConditionExpr.Leaf,
         is ConditionExpr.BeAssignableTo,
         is ConditionExpr.BeAssignableFrom,
