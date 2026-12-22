@@ -168,7 +168,7 @@ internal object MemberSubjectEvaluator {
         }
         is MemberPredicateExpr.DeclaredIn ->
             MemberDeclarationFacts.declaringClassName(member)?.let { it == predicate.qualifiedName }.holds(predicate.required)
-        is MemberPredicateExpr.HaveModifier -> MemberDeclarationFacts.hasModifier(member, predicate.modifier) == predicate.required
+        is MemberPredicateExpr.HaveModifier -> MemberDeclarationFacts.hasModifier(member, predicate.modifier).holds(predicate.required)
         is MemberPredicateExpr.HaveName -> MemberDeclarationFacts.name(member)?.let { it == predicate.name }.holds(predicate.required)
         is MemberPredicateExpr.HaveNameMatching ->
             MemberDeclarationFacts.name(member)?.let(predicate.compiledPattern::matches).holds(predicate.required)
@@ -232,7 +232,7 @@ internal object MemberSubjectEvaluator {
                 )
             }
             is MemberConditionExpr.HaveModifier -> {
-                val present = MemberDeclarationFacts.hasModifier(member, condition.modifier)
+                val present = MemberDeclarationFacts.hasModifier(member, condition.modifier) ?: return null
                 conditionResult(
                     present == condition.required,
                     if (condition.required) MemberConditionViolation.RequiredModifier(condition.modifier) else MemberConditionViolation.ForbiddenModifier(condition.modifier),
@@ -264,7 +264,7 @@ internal object MemberSubjectEvaluator {
         }
     }
 
-    private fun modifierResult(member: PsiMember, modifier: String, violation: MemberConditionViolation) = conditionResult(MemberDeclarationFacts.hasModifier(member, modifier), violation)
+    private fun modifierResult(member: PsiMember, modifier: String, violation: MemberConditionViolation): ConditionResult? = MemberDeclarationFacts.hasModifier(member, modifier)?.let { conditionResult(it, violation) }
 
     /** Whether this three-valued fact is [required]; `null` stays `null`. */
     private fun Boolean?.holds(required: Boolean): Boolean? = this?.let { it == required }

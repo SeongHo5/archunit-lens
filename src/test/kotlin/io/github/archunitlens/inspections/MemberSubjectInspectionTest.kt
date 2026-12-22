@@ -5,6 +5,7 @@ import com.intellij.codeInspection.InspectionManager
 import com.intellij.codeInspection.ProblemsHolder
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.TextRange
+import com.intellij.psi.PsiField
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
@@ -107,6 +108,24 @@ class MemberSubjectInspectionTest : BasePlatformTestCase() {
             ),
             warnings("com/example/member/implicit/Plain.java"),
         )
+    }
+
+    /**
+     * javac writes no class for a local or anonymous class in a branch that a constant condition removes, nor for a class
+     * in one, so their members are neither reported nor withheld, unlike those of the branch that it selects.
+     */
+    fun testMembersOfAClassInRemovedCodeAreNotEvaluated() {
+        assertEquals(
+            listOf("Kept", "KeptStep", "Thread", "keptCount", "useKept")
+                .flatMap { listOf(it to "implicit_code_units_are_public", it to "implicit_members_are_public") }
+                .minus("keptCount" to "implicit_code_units_are_public"),
+            warnings("com/example/member/implicit/RemovedCode.java"),
+        )
+
+        myFixture.configureFromTempProjectFile("com/example/member/annotated/RemovedUndecided.java")
+        val file = myFixture.file as PsiJavaFile
+        val kept = PsiTreeUtil.findChildrenOfType(file, PsiField::class.java).single { it.name == "kept" }
+        assertEquals(listOf("members_are_audited", "no_member_is_audited").map { it to kept.textRange }.toSet(), withheldVerdicts(file))
     }
 
     /** A negative rule warns on the annotation it forbids and removes it; a positive one, on the member that misses it. */
@@ -226,6 +245,8 @@ class MemberSubjectInspectionTest : BasePlatformTestCase() {
             "com/example/member/implicit/Implicit.java" to "Implicit.java",
             "com/example/member/implicit/Kind.java" to "Kind.java",
             "com/example/member/implicit/Plain.java" to "Plain.java",
+            "com/example/member/implicit/RemovedCode.java" to "RemovedCode.java",
+            "com/example/member/annotated/RemovedUndecided.java" to "RemovedUndecided.java",
             "com/example/member/annotated/Annotated.java" to "Annotated.java",
             "com/example/member/annotated/Undecided.java" to "Undecided.java",
         )

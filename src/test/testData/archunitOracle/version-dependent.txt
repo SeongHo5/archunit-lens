@@ -59,6 +59,29 @@ constantConditionAccess/removedBranches | no_InfraLog_enabled | com.example.acce
 constantConditionAccess/removedBranches | no_InfraLog_level | com.example.access.AnonymousClassInRemovedBranch$1 | absent | absent | false | 17,21,25
 constantConditionAccess/removedBranches | no_InfraLog_constructor | com.example.access.AnonymousClassInRemovedBranch$1 | absent | absent | false | 17,21,25
 constantConditionAccess/removedBranches | no_InfraLog_enabled | com.example.access.AnonymousClassInRemovedBranch | false | false | false | 17,21,25
+# The same javac versions decide on the members of a local or anonymous class in a removed branch, which ArchUnit Lens does
+# not evaluate, and on a class nested in one (#159). The operand of && ($1) is removed by every javac. The controls are the
+# class in the branch that the condition selects and the class in code that only the code generator skips.
+constantConditionAccess/removedBranches | no_InfraLog_enabled | com.example.access.MemberOfLocalClassInRemovedBranch$1Local | absent | absent | false | 17,21,25
+constantConditionAccess/removedBranches | no_InfraLog_level | com.example.access.MemberOfLocalClassInRemovedBranch$1Local | absent | absent | false | 17,21,25
+constantConditionAccess/removedBranches | no_InfraLog_constructor | com.example.access.MemberOfLocalClassInRemovedBranch$1Local | absent | absent | false | 17,21,25
+constantConditionAccess/removedBranches | no_InfraLog_enabled | com.example.access.MemberOfLocalClassInRemovedBranch$1Local$Step | absent | absent | true | 17,21
+constantConditionAccess/removedBranches | no_InfraLog_level | com.example.access.MemberOfLocalClassInRemovedBranch$1Local$Step | absent | absent | false | 17,21,25
+constantConditionAccess/removedBranches | no_InfraLog_constructor | com.example.access.MemberOfLocalClassInRemovedBranch$1Local$Step | absent | absent | false | 17,21,25
+memberSubject/removedCode | code_units_are_public | com.example.removed.RemovedIfBranch$1 | absent | absent | true | 17,21
+memberSubject/removedCode | code_units_are_public | com.example.removed.RemovedIfBranch$1Local | absent | absent | true | 17,21
+memberSubject/removedCode | code_units_are_public | com.example.removed.RemovedIfBranch$1Local$Step | absent | absent | true | 17,21
+memberSubject/removedCode | code_units_are_public | com.example.removed.RemovedOperand$2 | absent | absent | true | 17,21
+memberSubject/removedCode | fields_are_private | com.example.removed.RemovedIfBranch$1 | absent | absent | true | 17,21
+memberSubject/removedCode | fields_are_private | com.example.removed.RemovedIfBranch$1Local | absent | absent | true | 17,21
+memberSubject/removedCode | fields_are_private | com.example.removed.RemovedIfBranch$1Local$Step | absent | absent | true | 17,21
+memberSubject/removedCode | fields_are_private | com.example.removed.RemovedOperand$2 | absent | absent | true | 17,21
+memberSubject/removedCode | no_method_is_package_private | com.example.removed.RemovedIfBranch$1 | absent | absent | true | 17,21
+memberSubject/removedCode | no_method_is_package_private | com.example.removed.RemovedIfBranch$1Local | absent | absent | true | 17,21
+memberSubject/removedCode | no_method_is_package_private | com.example.removed.RemovedIfBranch$1Local$Step | absent | absent | true | 17,21
+memberSubject/removedCode | no_method_is_package_private | com.example.removed.RemovedOperand$2 | absent | absent | true | 17,21
+memberSubject/removedCode | code_units_are_public | com.example.removed.TakenIfBranch$1Local$Step | true | true | true | 17,21,25
+memberSubject/removedCode | code_units_are_public | com.example.removed.GeneratorSkipped$1 | true | true | true | 17,21,25
 
 # A local or anonymous class stores each variable it captures in a synthetic field of the variable's type (#251). When
 # only a class nested in the capturing class reads the variable, javac 17 and 21 read it through the outer instance of

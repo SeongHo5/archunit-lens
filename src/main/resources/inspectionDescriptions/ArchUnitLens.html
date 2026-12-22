@@ -92,7 +92,8 @@ does not select, and the right operand of <code>&amp;&amp;</code> after a consta
 operand of a condition that is not a constant expression, such as the body of <code>if (call() &amp;&amp; DEBUG)</code>, the
 operand after <code>call() &amp;&amp; false</code>, and the body and update of a <code>while</code> or <code>for</code> loop with such
 a condition; the operands before the constant still warn. Any other condition that is not a constant expression keeps the
-warning.
+warning. A member rule gives no warning on the members of a local or anonymous class declared in a removed branch or operand,
+because javac removes the class with it.
 </p>
 <p>
 Class selectors and conditions on the simple name (<code>haveSimpleName</code>, <code>haveSimpleNameStartingWith</code>,
@@ -198,7 +199,7 @@ navigation to each rule.
 A forbidden annotation or meta-annotation of a <code>classes()</code> rule, the annotation of a <code>noClasses()</code> rule whose only condition is
 <code>beAnnotatedWith(...)</code>, an annotation or meta-annotation that a positive member rule such as a <code>methods()</code> rule forbids outside an <code>orShould()</code>, or that of a negative member rule such as a <code>noFields()</code> rule
 whose only condition is that annotation, is reported on each annotation written on the element that carries it, where a
-quick fix can remove it. Other warnings, such as those of a <code>noFields()</code>/<code>noMethods()</code> rule with more than one condition, stay on the name. A rename
+quick fix can remove it. Other warnings, such as those of a negative member rule with more than one condition, stay on the name. A rename
 or removal is offered only when applying it cannot make another condition of the same rule fail, and a warning that several
 rules share offers only the fixes that every rule offers.
 </p>
@@ -237,7 +238,7 @@ type or an annotation does not resolve, the file is not under a Java source root
 turns this inspection off for the file, or the IDE is indexing. Nothing is shown when every applicable rule was evaluated, or when
 no rule applies. The banner links to the explanation, to the rules of the file in the Rule Overview, and to the setting that turns it off.
 The Rule Overview details of a live rule also list its known blind spots: code that javac generates, such as the calls of an
-enhanced <code>for</code> or of boxing, which ArchUnit checks and this inspection does not.
+enhanced <code>for</code> or of boxing, or the method <code>$values()</code> of an enum, which ArchUnit checks and this inspection does not.
 </p>
 <p>
 IDE suppression does not affect the ArchUnit test result. Suppressing <code>ArchUnitLens</code>, for example with

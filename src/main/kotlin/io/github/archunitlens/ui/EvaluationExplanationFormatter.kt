@@ -197,6 +197,7 @@ internal object EvaluationExplanationFormatter {
             outcome.suppressed,
         )
         is ExplanationOutcome.NoAnchor -> ArchUnitLensBundle.message("explain.outcome.noAnchor", outcome.violations)
+        ExplanationOutcome.RemovedCode -> ArchUnitLensBundle.message("explain.outcome.removedCode")
         ExplanationOutcome.NotEvaluable -> ArchUnitLensBundle.message("explain.outcome.notEvaluable")
     }
 

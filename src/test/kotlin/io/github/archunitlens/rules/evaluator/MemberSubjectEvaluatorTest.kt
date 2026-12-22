@@ -1,7 +1,10 @@
 package io.github.archunitlens.rules.evaluator
 
+import com.intellij.psi.PsiAnonymousClass
+import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
@@ -108,6 +111,50 @@ class MemberSubjectEvaluatorTest : BasePlatformTestCase() {
         }
         assertEquals(listOf("Loader", STATIC_INITIALIZER_NAME), violated(RulePolarity.POSITIVE))
         assertEquals(listOf("method"), violated(RulePolarity.NEGATIVE))
+    }
+
+    /**
+     * javac below bytecode target 11 drops `private` from a constructor of a local class, or of a class in one, that a nest
+     * mate calls (#325), so `private` and package-private of it are undecided, whether it is explicit or the default one of
+     * a `private` class. Its other modifiers are decided, and so is every modifier of a constructor of another class: one
+     * that is not local, or a local enum, whose target is newer.
+     */
+    fun testPrivateConstructorOfALocalClassMayNotStayPrivate() {
+        val file = myFixture.addFileToProject(
+            "com/example/api/Locals.java",
+            """
+                package com.example.api;
+
+                class Locals {
+                    private Locals() {}
+                    private static class Member {}
+                    void run() {
+                        class Local {
+                            private Local() {}
+                            private class DefaultStep {}
+                            class ExplicitStep { private ExplicitStep() {} }
+                            class OpenStep {}
+                        }
+                        Object anonymous = new Object() { class AnonymousStep { private AnonymousStep() {} } };
+                        enum Level { LOW; private Level() {} }
+                    }
+                }
+            """.trimIndent(),
+        )
+        val constructors = PsiTreeUtil.findChildrenOfType(file, PsiClass::class.java)
+            .filterNot { it is PsiAnonymousClass }
+            .associate { aClass -> aClass.name to (aClass.constructors.singleOrNull() ?: ImplicitMembers.of(aClass).single().member) }
+        fun violated(modifier: String): Map<String?, Boolean?> {
+            val rule = rule(MemberConditionExpr.HaveModifier(modifier, required = true), RulePolarity.POSITIVE, MemberSubjectKind.Constructors)
+            return constructors.mapValues { (_, constructor) ->
+                MemberSubjectEvaluator.conditionViolations(rule, constructor, DeclarationAnnotationCache())?.isNotEmpty()
+            }
+        }
+        val undecided = setOf("Local", "DefaultStep", "ExplicitStep", "AnonymousStep")
+        assertEquals(constructors.keys.associateWith { if (it in undecided) null else it == "OpenStep" }, violated("private"))
+        assertEquals(constructors.keys.associateWith { if (it in undecided) null else it != "OpenStep" }, violated("package-private"))
+        assertEquals(constructors.keys.associateWith { true }, violated("public"))
+        assertEquals(setOf("Locals", "Member", "OpenStep", "Level") + undecided, constructors.keys)
     }
 
     private fun addMethods(): Map<String, PsiMethod> {

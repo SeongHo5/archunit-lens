@@ -63,21 +63,21 @@ cell | innerClass | classAccess | constructCoverage/classAccess, accessRule/self
 
 cell | localClass | className | nestedTypeName/localClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | localClass | classAnnotation | constructCoverage/localClassAnnotation
-cell | localClass | member | constructCoverage/localClassMember, memberSubject/constructs
+cell | localClass | member | constructCoverage/localClassMember, memberSubject/constructs, memberSubject/localConstructorAccess, memberSubject/removedCode
 cell | localClass | codeAccess | constructCoverage/localClassCodeAccess, exactHandler/codeAccessAndShouldPerClass
 cell | localClass | dependency | constructCoverage/localClassDependency
 cell | localClass | classAccess | constructCoverage/classAccess, accessRule/selfAccess, accessRule/implicitSuperCall
 
 cell | anonymousClass | className | nestedTypeName/anonymousClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability, packageOutside/nestedPackages
 cell | anonymousClass | classAnnotation | constructCoverage/anonymousClassAnnotation
-cell | anonymousClass | member | constructCoverage/anonymousClassMember, memberSubject/constructs
+cell | anonymousClass | member | constructCoverage/anonymousClassMember, memberSubject/constructs, memberSubject/removedCode
 cell | anonymousClass | codeAccess | codeAccessOwner/anonymousClassReceiver, implicitMember/anonymousClassConstructorCall, exactHandler/codeAccessAndShouldPerClass
 cell | anonymousClass | dependency | dependencyBan/anonymousClassArgument, dependencyBan/anonymousClassBody, dependencyBan/capturedVariableType, dependencyBan/anonymousSuperConstructorParameter
 cell | anonymousClass | classAccess | constructCoverage/classAccess, accessRule/accessesOnly, accessRule/selfAccess, accessRule/implicitSuperCall
 
 cell | record | className | constructCoverage/recordName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | record | classAnnotation | constructCoverage/recordClassAnnotation
-cell | record | member | implicitMember/recordCanonicalConstructor, implicitMember/recordComponentFields, constructCoverage/recordAccessorMember, constructCoverage/recordCompactConstructorMember, memberSubject/constructs
+cell | record | member | implicitMember/recordCanonicalConstructor, implicitMember/recordComponentFields, constructCoverage/recordAccessorMember, constructCoverage/recordCompactConstructorMember, memberSubject/constructs, memberSubject/recordComponentAnnotations
 cell | record | codeAccess | constructCoverage/recordCodeAccess
 cell | record | dependency | constructCoverage/recordDependency, dependencyBan/annotationTargets, dependencyBan/recordPatternSwitch
 cell | record | classAccess | constructCoverage/classAccess, accessRule/recordPatternCalls, accessRule/unnamedPatternCalls, accessRule/selfAccess, accessRule/implicitSuperCall

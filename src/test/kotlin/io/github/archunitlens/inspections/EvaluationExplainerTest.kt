@@ -6,6 +6,7 @@ import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiManager
 import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
@@ -37,7 +38,7 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
         add("src/main/java/com/example/app/Service.java", "Service.java")
         add("src/main/java/com/example/app/Base.java", "Base.java")
         add("src/main/java/com/example/legacy/Legacy.java", "Legacy.java")
-        listOf("OrderManager", "OrderHelper", "OrderWidget", "OrderEntity", "CustomerEntity", "OrderFacade", "OrderLoader").forEach { name ->
+        listOf("OrderManager", "OrderHelper", "OrderWidget", "OrderEntity", "CustomerEntity", "OrderFacade", "OrderLoader", "OrderReport").forEach { name ->
             targets[name] = add("src/main/java/com/example/order/$name.java", "$name.java")
         }
     }
@@ -207,6 +208,21 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
             ruleBlock("OrderLoader", "ArchitectureRules.no_loader_member_is_named_load"),
         )
         assertEquals(setOf("loader_code_units_are_public", "no_loader_member_is_named_load"), warnedRules("OrderLoader"))
+    }
+
+    /** javac removes a class in the branch of a constant condition, so its members get no warning and the outcome says why. */
+    fun testMembersOfAClassInRemovedCodeAreNotEvaluated() {
+        val rule = "loader_code_units_are_public"
+        val classes = PsiTreeUtil.findChildrenOfType(psiClass("OrderReport"), PsiClass::class.java).associateBy { it.name }
+        fun explanation(name: String) = EvaluationExplainer.explainClass(project, classes.getValue(name))
+        fun outcomes(name: String) = explanation(name).rules.single { it.id.name == rule }.members.associate { it.label to it.outcome }
+
+        val removed = explanation("RemovedLoader")
+        assertEquals(mapOf("load()" to ExplanationOutcome.RemovedCode, "RemovedLoader()" to ExplanationOutcome.RemovedCode), outcomes("RemovedLoader"))
+        assertTrue(EvaluationExplanationFormatter.render(removed).contains(ArchUnitLensBundle.message("explain.outcome.removedCode")))
+        val reported = ExplanationOutcome.Reported(violations = 1, suppressed = false)
+        assertEquals(mapOf("load()" to reported, "KeptLoader()" to reported), outcomes("KeptLoader"))
+        assertEquals("the members of KeptLoader only", 2, highlightedRules("OrderReport").count { it.first == rule })
     }
 
     /** The rules that the explanation reports on a class are the rules that the editor warns about in its own code. */

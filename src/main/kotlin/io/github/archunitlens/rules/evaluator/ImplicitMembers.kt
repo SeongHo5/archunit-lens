@@ -15,7 +15,6 @@ import com.intellij.psi.impl.light.LightMethodBuilder
 import com.intellij.psi.impl.light.LightRecordCanonicalConstructor
 import com.intellij.psi.impl.light.LightRecordField
 import com.intellij.psi.impl.light.LightRecordMethod
-import com.intellij.psi.util.PsiUtil
 
 /**
  * A member that the Java Language Specification mandates without a source declaration, as javac writes it into
@@ -35,9 +34,7 @@ internal data class ImplicitMember(
 
 /**
  * Synthesizes the mandated members and the static initializer of one class:
- * - the default constructor of a named ordinary class, local ones included, with the access of the class (JLS 8.8.9),
- *   except a `private` one inside a local or anonymous class: when a nest mate calls it, javac below bytecode target
- *   11 drops `private`, and the target is not known (#325);
+ * - the default constructor of a named ordinary class, local ones included, with the access of the class (JLS 8.8.9);
  * - the constructor of an anonymous class (JLS 15.9.5.1), which javac generates without an access modifier. The
  *   class body of an enum constant gets none: javac makes its constructor private for bytecode target 11 and later
  *   but package-private below, and the target is not known (#325);
@@ -73,10 +70,8 @@ internal object ImplicitMembers {
 
     private fun defaultConstructor(aClass: PsiClass): ImplicitMember? {
         if (aClass.constructors.isNotEmpty()) return null
-        val access = aClass.accessModifier()
-        if (access == PsiModifier.PRIVATE && aClass.isInsideLocalOrAnonymousClass()) return null
         val constructor = aClass.constructorBuilder()
-        access?.let(constructor::addModifier)
+        aClass.accessModifier()?.let(constructor::addModifier)
         return ImplicitMember(constructor, aClass.nameIdentifier ?: return null, "${aClass.name}()")
     }
 
@@ -165,9 +160,6 @@ internal object ImplicitMembers {
         .setMethodReturnType(returnType)
         .setModifiers(*modifiers)
         .also { it.navigationElement = this }
-
-    private fun PsiClass.isInsideLocalOrAnonymousClass(): Boolean = generateSequence(containingClass) { it.containingClass }
-        .any(PsiUtil::isLocalOrAnonymousClass)
 
     /** The access modifier of this class, or `null` for package access. */
     private fun PsiClass.accessModifier(): String? = listOf(PsiModifier.PUBLIC, PsiModifier.PROTECTED, PsiModifier.PRIVATE)

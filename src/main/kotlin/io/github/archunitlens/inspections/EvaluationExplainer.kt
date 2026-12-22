@@ -33,6 +33,7 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.conditionEvidence
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.rules.evaluator.ClassSubjectEvaluator
+import io.github.archunitlens.rules.evaluator.ConstantConditionBranches
 import io.github.archunitlens.rules.evaluator.DeclarationAnnotationCache
 import io.github.archunitlens.rules.evaluator.EvaluationStep
 import io.github.archunitlens.rules.evaluator.EvaluationStepKind
@@ -144,6 +145,12 @@ internal sealed interface ExplanationOutcome {
      * class whose name is still missing while it is typed, so the inspection shows no warning.
      */
     data class NoAnchor(val violations: Int) : ExplanationOutcome
+
+    /**
+     * The member would be reported or withheld, but javac writes no class file for its class, which is declared in code
+     * that a constant condition removes, so the inspection shows no warning.
+     */
+    data object RemovedCode : ExplanationOutcome
 
     /** The condition mixes leaves that nothing evaluates together; the inspection skips the rule. */
     data object NotEvaluable : ExplanationOutcome
@@ -279,6 +286,7 @@ internal object EvaluationExplainer {
         private val inspection = ArchUnitLensInspection()
         private val session = ClassHierarchySession()
         private val annotations = DeclarationAnnotationCache()
+        private val classRemoved by lazy(LazyThreadSafetyMode.NONE) { ConstantConditionBranches().isClassRemoved(aClass) }
 
         fun explain(rule: ClassConventionRule): ClassRuleExplanation {
             val trace = EvaluationTrace()
@@ -310,14 +318,20 @@ internal object EvaluationExplainer {
                 annotations,
                 trace,
             )
-            val outcome = if (selected) {
+            val evaluated = if (selected) {
                 val violations = MemberSubjectEvaluator.violations(rule, member.member, annotations, trace)
                 conditionOutcome(violations.size, trace.steps.conditionVerdict(), member.anchor)
             } else {
                 unselectedOutcome(trace.steps)
             }
+            val outcome = if (evaluated.isDroppedInRemovedCode() && classRemoved) ExplanationOutcome.RemovedCode else evaluated
             MemberExplanation(member.label, member.implicit, trace.steps, outcome)
         }
+
+        /** Whether the inspection drops this outcome of a member whose class javac removes. */
+        private fun ExplanationOutcome.isDroppedInRemovedCode(): Boolean = this is ExplanationOutcome.Reported ||
+            this == ExplanationOutcome.SelectorUndecided ||
+            this == ExplanationOutcome.ConditionUndecided
 
         private fun unselectedOutcome(steps: List<EvaluationStep>): ExplanationOutcome = when {
             steps.any { it.kind is EvaluationStepKind.Scope && it.verdict != StepVerdict.TRUE } -> ExplanationOutcome.OutOfScope

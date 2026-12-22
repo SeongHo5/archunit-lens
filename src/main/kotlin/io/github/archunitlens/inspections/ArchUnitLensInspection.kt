@@ -244,16 +244,17 @@ class ArchUnitLensInspection : LocalInspectionTool() {
 
         /**
          * The violations of the member [rule] on [member], visited as [owner]: none when the rule does not select the
-         * member, and none, collected as withheld, when the selector or the condition cannot be decided.
+         * member, none when javac removes its class for a constant condition ([removedCode]), and none, collected as
+         * withheld, when the selector or the condition cannot be decided.
          */
         fun memberViolations(rule: MemberConventionRule, member: PsiMember, owner: PsiElement): List<MemberConditionViolation> {
-            val selected = MemberSubjectEvaluator.selection(rule, member, packageName, memberClassPredicateCache::evaluate, declarationAnnotations)
-            if (selected != true) {
-                if (selected == null) withheld?.withhold(rule, owner)
-                return emptyList()
+            val violations = when (MemberSubjectEvaluator.selection(rule, member, packageName, memberClassPredicateCache::evaluate, declarationAnnotations)) {
+                false -> emptyList()
+                true -> MemberSubjectEvaluator.conditionViolations(rule, member, declarationAnnotations)
+                null -> null
             }
-            return MemberSubjectEvaluator.conditionViolations(rule, member, declarationAnnotations)
-                ?: emptyList<MemberConditionViolation>().also { withheld?.withhold(rule, owner) }
+            if (violations?.isEmpty() == true || member.containingClass?.let(removedCode::isClassRemoved) == true) return emptyList()
+            return violations ?: emptyList<MemberConditionViolation>().also { withheld?.withhold(rule, owner) }
         }
 
         return object : JavaElementVisitor() {
