@@ -15,9 +15,8 @@ import io.github.archunitlens.ui.RuleFileStatus
 import java.nio.file.Path
 
 /**
- * What the parser reads from a `layeredArchitecture()` chain, and the call that each other chain names as the reason why it
- * is metadata-only. The chains resolve against the real ArchUnit JAR. No layer rule is evaluated yet, so a chain that is
- * read completely has the reason [UnsupportedReason.LayerRuleNotEvaluated].
+ * What the parser reads from a `layeredArchitecture()` chain, which is live when it is read completely, and the call that
+ * each other chain names as the reason why it is metadata-only. The chains resolve against the real ArchUnit JAR.
  */
 class LayerRuleParserTest : BasePlatformTestCase() {
     override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkAndArchUnitProjectDescriptor
@@ -123,12 +122,19 @@ class LayerRuleParserTest : BasePlatformTestCase() {
     }
 
     fun testTheTextsOfTheRuleAreTheOnesOfEveryRule() {
-        val described = discover("rule" to "$TWO_LAYERS.as(\"Layers\").because(\"of the reason\")").second.getValue("rule").descriptor
+        val discovered = discover("rule" to "$TWO_LAYERS.as(\"Layers\").because(\"of the reason\")").second.getValue("rule")
+        val described = discovered.descriptor
         assertEquals(listOf(RuleModifier.As("Layers"), RuleModifier.Because("of the reason")), described.ruleModifiers)
         assertEquals("of the reason", described.reason)
         assertEquals(SubjectKind.Layers, described.subject)
         assertEquals(LayerRule(LayerDependencyScope.All, listOf(WEB, SERVICE), emptyList()), described.layerRule)
-        assertEquals(SupportStatus.Unsupported(UnsupportedReason.LayerRuleNotEvaluated), described.supportStatus)
+        assertEquals(SupportStatus.Supported, described.supportStatus)
+        val rule = discovered.liveRule as LayerConventionRule
+        assertEquals("of the reason", rule.reason)
+        assertEquals(RuleModifier.As("Layers"), rule.describedAs)
+        assertEquals(described.layerRule, rule.layerRule)
+        assertEquals(AnalyzeScope.Packages(listOf("com.example")), rule.analyzeScope)
+        assertEquals(described.scope, rule.analyzeScope)
     }
 
     /** A part that is not statically known names its call, so the Rule Overview and the editor say what keeps the rule from being read. */
@@ -175,6 +181,12 @@ class LayerRuleParserTest : BasePlatformTestCase() {
         )
     }
 
+    /** ArchUnit accepts a rule without a layer or without a constraint; nothing can violate it. */
+    fun testARuleWithoutLayersOrConstraintsIsLive() {
+        assertEquals(LayerRule(LayerDependencyScope.All, emptyList(), emptyList()), layerRule(ALL))
+        assertEquals(LayerRule(LayerDependencyScope.All, listOf(WEB, SERVICE), emptyList()), layerRule(TWO_LAYERS))
+    }
+
     fun testACallWithoutARowAndAnIncompleteChainNameTheCall() {
         assertReasons(
             "contained" to ("$TWO_LAYERS.ensureAllClassesAreContainedInArchitecture()" to call("ensureAllClassesAreContainedInArchitecture", 6, UNSUPPORTED_METHOD)),
@@ -183,7 +195,6 @@ class LayerRuleParserTest : BasePlatformTestCase() {
                     call("ensureAllClassesAreContainedInArchitectureIgnoring", 6, UNSUPPORTED_METHOD)
                 ),
             "described_before_a_layer" to ("$ALL.as(\"Layers\").layer(\"Web\").definedBy(\"..a..\")" to call("as", 2, MISPLACED_RULE_MODIFIER)),
-            "no_layer" to ("$ALL" to LAYER_RULE),
             // Not Java: the editor shows such a chain while it is written.
             "no_scope" to ("layeredArchitecture()" to call("layeredArchitecture", 0, INCOMPLETE_CHAIN)),
             "no_scope_before_a_layer" to ("layeredArchitecture().layer(\"Web\").definedBy(\"..a..\")" to call("layer", 1, UNSUPPORTED_AT_POSITION)),
@@ -232,19 +243,25 @@ class LayerRuleParserTest : BasePlatformTestCase() {
         myFixture.addFileToProject("com/example/other/ArchRuleDefinition.java", "package com.example.other; ${HELPER_CLASS.replace("class Architectures", "class ArchRuleDefinition")}")
         val chain = "layeredArchitecture().consideringAllDependencies().layer(\"Web\").definedBy(\"..web..\")"
 
+        fun ruleWith(
+            imports: String,
+            initializer: String,
+            members: String = "",
+        ): DiscoveredArchRule = discover(listOf("rule" to initializer), imports, members).second.getValue("rule")
+
         fun reasonWith(
             imports: String,
             initializer: String,
             members: String = "",
-        ): UnsupportedReason? = discover(listOf("rule" to initializer), imports, members).second.getValue("rule").unsupportedReason()
+        ): UnsupportedReason? = ruleWith(imports, initializer, members).unsupportedReason()
 
         val own = mapOf(
-            "explicit import" to reasonWith("import static com.tngtech.archunit.library.Architectures.layeredArchitecture;", chain),
-            "import on demand" to reasonWith("import static com.tngtech.archunit.library.Architectures.*;", chain),
-            "qualified" to reasonWith("import com.tngtech.archunit.library.Architectures;", "Architectures.$chain"),
-            "fully qualified" to reasonWith("", "com.tngtech.archunit.library.Architectures.$chain"),
+            "explicit import" to ruleWith("import static com.tngtech.archunit.library.Architectures.layeredArchitecture;", chain),
+            "import on demand" to ruleWith("import static com.tngtech.archunit.library.Architectures.*;", chain),
+            "qualified" to ruleWith("import com.tngtech.archunit.library.Architectures;", "Architectures.$chain"),
+            "fully qualified" to ruleWith("", "com.tngtech.archunit.library.Architectures.$chain"),
         )
-        assertEquals(own.mapValues { LAYER_RULE }, own)
+        assertEquals(own.mapValues { true }, own.mapValues { (_, rule) -> rule.liveRule is LayerConventionRule })
 
         val foreign = mapOf(
             "helper of the class" to reasonWith(
@@ -285,7 +302,8 @@ class LayerRuleParserTest : BasePlatformTestCase() {
 
     /**
      * `Architectures` declares its own rule types, which a field may name instead of `ArchRule` when its chain begins with
-     * the entry point of that type; any other chain does not compile and stays a field of an `ArchRule` subtype.
+     * the entry point of that type and has that type to its end. Any other chain does not compile, such as one that ends with
+     * `because(...)` or `allowEmptyShould(...)`, which return `ArchRule`, and stays a field of an `ArchRule` subtype.
      */
     fun testAFieldMayDeclareTheRuleTypesOfArchitectures() {
         val file = rulesFile(
@@ -302,6 +320,10 @@ class LayerRuleParserTest : BasePlatformTestCase() {
                 @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture class_rule = $NO_CLASSES_RULE;
                 @ArchTest static final com.tngtech.archunit.library.Architectures.OnionArchitecture onion_class_rule = $NO_CLASSES_RULE;
                 @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture not_initialized;
+                @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture described = $TWO_LAYERS.as("Layers");
+                @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture with_reason = $TWO_LAYERS.because("r");
+                @ArchTest static final com.tngtech.archunit.library.Architectures.LayeredArchitecture with_empty_should = $TWO_LAYERS.allowEmptyShould(true);
+                @ArchTest static final ArchRule rule_with_reason = $TWO_LAYERS.because("r").allowEmptyShould(true);
                 @ArchTest static final ArchRule live_control = $NO_CLASSES_RULE;
             """.trimIndent(),
             LAYERED_IMPORT,
@@ -310,38 +332,46 @@ class LayerRuleParserTest : BasePlatformTestCase() {
         val discoveries = ArchRuleSourceFinder.findInFile(file).associate { it.ruleName to checkNotNull(ArchRuleParser.discover(it)) }
         assertEquals(
             mapOf(
-                "typed" to LAYER_RULE,
+                "typed" to null,
                 "onion" to UnsupportedReason.UnsupportedEntryPoint("onionArchitecture"),
                 "subtype" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
                 "project_type" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
                 "not_final" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.NOT_FINAL),
                 "reference" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
-                "parenthesized" to LAYER_RULE,
+                "parenthesized" to null,
                 "other_architecture" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
                 "class_rule" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
                 "onion_class_rule" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
                 "not_initialized" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
+                "described" to null,
+                "with_reason" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
+                "with_empty_should" to UnsupportedReason.UnsupportedDeclaration(UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE),
+                "rule_with_reason" to null,
                 "live_control" to null,
             ),
             discoveries.mapValues { (_, rule) -> rule.unsupportedReason() },
         )
-        assertEquals(setOf("live_control"), discoveries.filterValues { it.liveRule != null }.keys)
+        assertEquals(
+            setOf("typed", "parenthesized", "described", "rule_with_reason", "live_control"),
+            discoveries.filterValues { it.liveRule != null }.keys,
+        )
     }
 
     private fun layerRule(initializer: String): LayerRule {
         val discovered = discover("rule" to initializer).second.getValue("rule")
-        assertEquals(initializer, LAYER_RULE, discovered.unsupportedReason())
-        assertNull(discovered.liveRule)
-        return checkNotNull(discovered.descriptor.layerRule)
+        assertNull(initializer, discovered.unsupportedReason())
+        val rule = discovered.liveRule as? LayerConventionRule ?: error("$initializer is no live layer rule: $discovered")
+        assertEquals(rule.layerRule, discovered.descriptor.layerRule)
+        return rule.layerRule
     }
 
-    /** Each rule has its reason, no layer rule but for a chain that is read completely, and is never live. */
+    /** Each rule has its reason and no layer rule, and is not live. */
     private fun assertReasons(vararg shapes: Pair<String, Pair<String, UnsupportedReason>>) {
         val discoveries = discover(*shapes.map { (name, shape) -> name to shape.first }.toTypedArray()).second
         val mismatches = shapes.mapNotNull { (name, shape) ->
             val discovered = discoveries.getValue(name)
             val actual = discovered.unsupportedReason()
-            val consistent = discovered.liveRule == null && (discovered.descriptor.layerRule != null) == (actual == LAYER_RULE)
+            val consistent = discovered.liveRule == null && discovered.descriptor.layerRule == null
             "$name: expected ${shape.second}, actual $actual (${discovered.descriptor.layerRule})".takeIf { actual != shape.second || !consistent }
         }
         assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
@@ -399,7 +429,6 @@ class LayerRuleParserTest : BasePlatformTestCase() {
     private fun notDefined(layer: String): String = "no layer named '$layer' is defined before this call"
 
     private companion object {
-        val LAYER_RULE: UnsupportedReason = UnsupportedReason.LayerRuleNotEvaluated
         const val LAYERED_IMPORT = "import static com.tngtech.archunit.library.Architectures.layeredArchitecture;"
         const val ALL = "layeredArchitecture().consideringAllDependencies()"
         const val TWO_LAYERS = "$ALL.layer(\"Web\").definedBy(\"..web..\").layer(\"Service\").definedBy(\"..service..\")"

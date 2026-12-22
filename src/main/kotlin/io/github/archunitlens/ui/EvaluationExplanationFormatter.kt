@@ -5,14 +5,17 @@ import io.github.archunitlens.inspections.ClassEvaluationExplanation
 import io.github.archunitlens.inspections.ClassRuleExplanation
 import io.github.archunitlens.inspections.ExplanationOutcome
 import io.github.archunitlens.inspections.FileEvaluationStatus
+import io.github.archunitlens.inspections.LayerRuleExplanation
 import io.github.archunitlens.inspections.MemberExplanation
 import io.github.archunitlens.inspections.RuleApplicability
 import io.github.archunitlens.inspections.RuleExplanation
+import io.github.archunitlens.inspections.layersText
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionEvidence
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DSL_AND
 import io.github.archunitlens.rules.DSL_OR
+import io.github.archunitlens.rules.DependencyEnd
 import io.github.archunitlens.rules.DependencyMode
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberPredicateExpr
@@ -73,6 +76,7 @@ internal object EvaluationExplanationFormatter {
         out.blank()
         out.text(rule.id.label)
         renderPredefinedRule(out, rule, INDENT)
+        rule.layerRule?.let { renderLayerRule(out, it) }
         rule.classRule?.let { renderClassRule(out, it, (rule.applicability as RuleApplicability.Evaluated).rule as? ClassConventionRule) }
         val subject = rule.subject ?: return
         out.text(ArchUnitLensBundle.message("explain.subject", subjectName(subject)), INDENT)
@@ -102,6 +106,23 @@ internal object EvaluationExplanationFormatter {
                         evidence != ConditionEvidence.DEPENDENCY -> "explain.perAccess"
                         (rule.condition as? ConditionExpr.Dependency)?.mode == DependencyMode.ONLY -> "explain.perDependency.only"
                         else -> "explain.perDependency"
+                    },
+                ),
+            )
+        }
+        out.text("$ARROW${outcomeText(explanation.outcome)}", INDENT)
+    }
+
+    private fun renderLayerRule(out: Lines, explanation: LayerRuleExplanation) {
+        out.text("${label("explain.step.layers")}${layersText(explanation.layers)}", INDENT)
+        explanation.constraints.forEach { constraint ->
+            out.step(
+                "${label("explain.step.should")}${constraint.dslText()}",
+                INDENT,
+                ArchUnitLensBundle.message(
+                    when (constraint.restrictedEnd) {
+                        DependencyEnd.ORIGIN -> "explain.perDependency.layerOrigin"
+                        DependencyEnd.TARGET -> "explain.perDependency.layerTarget"
                     },
                 ),
             )
@@ -225,6 +246,8 @@ internal object EvaluationExplanationFormatter {
         }
         is RuleApplicability.SelectorExcludesPackage ->
             ArchUnitLensBundle.message("explain.skipped.selectorExcludesPackage", applicability.predicate.dslText(), packageName)
+        is RuleApplicability.NoLayerConstraint ->
+            ArchUnitLensBundle.message("explain.skipped.noLayerConstraint", packageName, layersText(applicability.layers))
         RuleApplicability.NotImported -> ArchUnitLensBundle.message("explain.skipped.notImported")
         RuleApplicability.FamilyDisabled -> ArchUnitLensBundle.message("explain.skipped.familyDisabled")
     }

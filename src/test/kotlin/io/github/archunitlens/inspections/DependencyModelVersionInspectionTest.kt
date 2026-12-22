@@ -4,6 +4,7 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMember
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.LightProjectDescriptor
@@ -15,6 +16,7 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
+import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addJarLibrary
 import io.github.archunitlens.testing.archUnitLookalikeJar
@@ -30,7 +32,7 @@ import java.io.File
 import java.nio.file.Path
 
 /**
- * A dependency or access rule, also one with exact access conditions, is evaluated only for an ArchUnit release that
+ * A dependency, access, or layer rule, also one with exact access conditions, is evaluated only for an ArchUnit release that
  * reads the dependencies and accesses ArchUnit Lens evaluates it with, 1.0.1 and later (#167): an older one is known to
  * read others, such as no type argument of a field or no class literal in a lambda body, and the rule is listed with that
  * reason. The class rule and the method rule next to them are the controls.
@@ -119,23 +121,52 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
         assertEquals("no ArchUnit JAR", warned, warnings(vault))
     }
 
+    /**
+     * A constraint of a layer rule judges the dependencies that a dependency rule counts (#168). ArchUnit 1.0.0 passes the
+     * class literal in the lambda body of the field `type`, which 1.0.1 reports. Every view of the rule follows the release.
+     */
+    fun testLayerRulesAreEvaluatedFromArchUnit101On() {
+        myFixture.addArchUnitArchitecturesDeclaration()
+        listOf("LayerRules.java", "InfraGateway.java").forEach(::addFixture)
+        val client = addFixture("GatewayClient.java")
+        val classRuleWarning = "named_Service on GatewayClient"
+
+        listOf("0.23.1", "1.0.0-rc1", "1.0.0").forEach { version ->
+            withArchUnit(version) {
+                val older = olderThanTheModel(version)
+                assertEquals(version, mapOf("layers" to older, "named_Service" to SupportStatus.Supported), statuses())
+                assertEquals(version, listOf(classRuleWarning), warnings(client))
+                assertEquals(version, RuleApplicability.NotEvaluated(older), applicability(client).getValue("layers"))
+                assertEquals(version, EvaluationStatus(EvaluationStatusKind.PARTLY_METADATA_ONLY, applicableRules = 2, notEvaluatedRules = 1), EvaluationStatusResolver.statusOf(project, client))
+                assertEquals(version, mapOf("layers" to null, "named_Service" to 1), violationCounts(client))
+                val overview = overviewOf("layers", "LayerRules.java")
+                assertTrue(overview, overview.contains(ArchUnitLensBundle.message("overview.unsupported.dependenciesOfOlderArchUnit", version, "1.0.1")))
+            }
+        }
+        fun assertIsEvaluated(message: String) {
+            assertEquals(message, mapOf("layers" to SupportStatus.Supported, "named_Service" to SupportStatus.Supported), statuses())
+            assertEquals(message, listOf("gateways", "isGateway", "run", "type").map { "layers on $it" } + classRuleWarning, warnings(client))
+            assertInstanceOf(applicability(client).getValue("layers"), RuleApplicability.Evaluated::class.java)
+            assertEquals(message, EvaluationStatus(EvaluationStatusKind.COMPLIANT, applicableRules = 2), EvaluationStatusResolver.statusOf(project, client))
+            assertEquals(message, mapOf("layers" to 4, "named_Service" to 1), violationCounts(client))
+        }
+        listOf("1.0.1", "1.4.1", "1.5.1").forEach { version -> withArchUnit(version) { assertIsEvaluated(version) } }
+        assertIsEvaluated("no ArchUnit JAR")
+    }
+
     /** The editor banner counts a rule that the ArchUnit does not let ArchUnit Lens evaluate as not evaluated, and the search finds nothing for it. */
     fun testEditorStatusAndViolationSearchFollowTheArchUnitRelease() {
         val client = addClientFixture()
         val rules = DEPENDENCY_RULES.size + OTHER_RULES.size
-        fun violationCounts(): Map<String, Int?> = project.service<ArchRuleProjectService>().discoveries().associate { discovery ->
-            val key = RuleOverviewSelectionKey(discovery.descriptor.sourcePointer.virtualFile?.url, discovery.id)
-            discovery.ruleName to ruleViolationsIn(project, client, key)?.violations?.size
-        }
 
         withArchUnit("1.0.0") {
             assertEquals(EvaluationStatus(EvaluationStatusKind.PARTLY_METADATA_ONLY, rules, notEvaluatedRules = DEPENDENCY_RULES.size), EvaluationStatusResolver.statusOf(project, client))
-            assertEquals(DEPENDENCY_RULES.associateWith { null } + OTHER_RULES.associateWith { 1 }, violationCounts())
+            assertEquals(DEPENDENCY_RULES.associateWith { null } + OTHER_RULES.associateWith { 1 }, violationCounts(client))
         }
         withArchUnit("1.0.1") {
             assertEquals(EvaluationStatus(EvaluationStatusKind.COMPLIANT, rules), EvaluationStatusResolver.statusOf(project, client))
             val found = mapOf("no_dependency" to 4, "no_access" to 1, "only_dependency" to 4, "only_access" to 1, "no_report" to 1)
-            assertEquals(found + OTHER_RULES.associateWith { 1 }, violationCounts())
+            assertEquals(found + OTHER_RULES.associateWith { 1 }, violationCounts(client))
         }
     }
 
@@ -181,9 +212,7 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
 
         listOf("1.0.0", "1.0.0-rc1").forEach { version ->
             withArchUnit(version) {
-                val service = project.service<ArchRuleProjectService>()
-                val rule = service.discoveries().single { it.ruleName == "only_access" }
-                val overview = ArchUnitLensRuleOverviewFormatter.render(listOf(RuleOverviewItem(rule, "DependencyFormRules.java")), service.scanMetrics())
+                val overview = overviewOf("only_access", "DependencyFormRules.java")
 
                 val reason = ArchUnitLensBundle.message("overview.unsupported.dependenciesOfOlderArchUnit", version, "1.0.1")
                 assertTrue(overview, overview.contains(reason))
@@ -225,6 +254,27 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
     private fun statuses(): Map<String, SupportStatus> = project.service<ArchRuleProjectService>().discoveries().associate { discovery ->
         assertEquals(discovery.ruleName, discovery.descriptor.supportStatus == SupportStatus.Supported, discovery.liveRule != null)
         discovery.ruleName to discovery.descriptor.supportStatus
+    }
+
+    /** The number of violations that the search of the Rule Overview finds in [file] for each rule; `null` for one it does not search. */
+    private fun violationCounts(file: VirtualFile): Map<String, Int?> = project.service<ArchRuleProjectService>().discoveries().associate { discovery ->
+        val key = RuleOverviewSelectionKey(discovery.descriptor.sourcePointer.virtualFile?.url, discovery.id)
+        discovery.ruleName to ruleViolationsIn(project, file, key)?.violations?.size
+    }
+
+    /** Whether each rule applies to [file], as the explanation of the file lists it. */
+    private fun applicability(file: VirtualFile): Map<String, RuleApplicability> = EvaluationExplainer
+        .fileApplicability(project, checkNotNull(psiManager.findFile(file)) as PsiJavaFile)
+        .rules
+        .associate { it.discovery.ruleName to it.applicability }
+
+    private fun overviewOf(
+        rule: String,
+        sourceFileName: String,
+    ): String {
+        val service = project.service<ArchRuleProjectService>()
+        val discovery = service.discoveries().single { it.ruleName == rule }
+        return ArchUnitLensRuleOverviewFormatter.render(listOf(RuleOverviewItem(discovery, sourceFileName)), service.scanMetrics())
     }
 
     private fun withArchUnit(

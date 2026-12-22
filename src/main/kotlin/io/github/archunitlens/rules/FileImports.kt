@@ -177,6 +177,21 @@ internal fun FileContext.isIncludedBy(
 }
 
 /**
+ * Whether [options] leave this file out for a test class of [runnable], whatever build runs it: at each of the locations
+ * that [isIncludedBy] considers, one of them does not include it. Neither holds for a file that only some builds leave out.
+ */
+internal fun FileContext.isLeftOutBy(
+    options: Set<BuiltInImportOption>,
+    runnable: SourceRootLayout?,
+    archUnit: ArchUnitVersion?,
+): Boolean {
+    val locations = classLocations(runnable) ?: return false
+    return TestLocationPatterns.forArchUnit(archUnit).all { patterns ->
+        locations.none { location -> options.all { it.includes(location, patterns) } }
+    }
+}
+
+/**
  * The locations a test class of [runnable] can read the top-level class of this file from, or `null` without a known
  * layout; see [isIncludedBy].
  */
@@ -221,6 +236,7 @@ private const val TEST_FIXTURES_SOURCE_SET = "testFixtures"
  */
 internal class ModuleClasspaths(private val project: Project) {
     private val sourceRootUrls = ConcurrentHashMap<String, Set<String>>()
+    private val widestSourceRootUrls = ConcurrentHashMap<String, Set<String>>()
     private val runnableLayouts = ConcurrentHashMap<String, Optional<SourceRootLayout>>()
 
     /** The layout of the source root of the file at [fileUrl], the file of a test class, or `null` outside every source root. */
@@ -234,14 +250,29 @@ internal class ModuleClasspaths(private val project: Project) {
     fun contains(
         module: String,
         sourceRootUrl: String,
-    ): Boolean = sourceRootUrl in sourceRootUrls.computeIfAbsent(module) { name ->
-        val classpathModule = ModuleManager.getInstance(project).findModuleByName(name) ?: return@computeIfAbsent emptySet()
-        ModuleRootManager.getInstance(classpathModule)
+    ): Boolean = sourceRootUrl in sourceRootUrls.computeIfAbsent(module) { name -> rootUrls(name) { !it.isCompileOnlyOfGradleModule() } }
+
+    /**
+     * Whether the classpath of [module] may hold the source root, which is [contains] or the root of a dependency that the
+     * order entry does not tell from `compileOnly`.
+     */
+    @RequiresReadLock
+    fun mayContain(
+        module: String,
+        sourceRootUrl: String,
+    ): Boolean = contains(module, sourceRootUrl) || sourceRootUrl in widestSourceRootUrls.computeIfAbsent(module) { name -> rootUrls(name) { true } }
+
+    private fun rootUrls(
+        module: String,
+        isOnClasspath: (OrderEntry) -> Boolean,
+    ): Set<String> {
+        val classpathModule = ModuleManager.getInstance(project).findModuleByName(module) ?: return emptySet()
+        return ModuleRootManager.getInstance(classpathModule)
             .orderEntries()
             .recursively()
             .withoutSdk()
             .withoutLibraries()
-            .satisfying { !it.isCompileOnlyOfGradleModule() }
+            .satisfying(isOnClasspath)
             .sources()
             .roots
             .mapTo(HashSet()) { it.url }
@@ -269,6 +300,22 @@ internal fun ExecutionPath.importsFile(
     return importOptions.isEmpty() || file.isIncludedBy(importOptions, classpaths.layoutOf(runnableFileUrl), baseline.archUnit)
 }
 
+/**
+ * Whether it is proven that this path does not import the file of [file]. It is not proven for a file that [importsFile]
+ * does not hold for only because the module, the source root, or the build that runs the test is not known.
+ */
+internal fun ExecutionPath.leavesOutFile(
+    file: FileContext,
+    classpaths: ModuleClasspaths,
+): Boolean {
+    if (!scope.includes(file.packageName)) return true
+    val pathModule = module ?: return false
+    val root = file.sourceRootUrl ?: return false
+    if (!classpaths.mayContain(pathModule, root)) return true
+    val importOptions = (scope as? AnalyzeScope.Packages)?.importOptions.orEmpty()
+    return file.isLeftOutBy(importOptions, classpaths.layoutOf(runnableFileUrl), baseline.archUnit)
+}
+
 /** Whether the source root of [file] is on the classpath of this path's module, whatever the path's scope imports. */
 internal fun ExecutionPath.holdsOnClasspath(
     file: FileContext,
@@ -290,7 +337,14 @@ internal fun ExecutionPath.holdsOnClasspath(
  * ([#333](https://github.com/SeongHo5/archunit-lens/issues/333)), which [includesAlone] answers.
  */
 fun interface ImportedClasses {
+    /** Whether one path that imports the inspected file is proven to import [aClass] too. */
     fun includes(aClass: PsiClass): Boolean
+
+    /**
+     * Whether it is proven that no path that imports the inspected file imports [aClass]. A class for which neither this nor
+     * [includes] holds may be imported, such as one that `DoNotIncludeJars` leaves out only when the build puts it in a JAR.
+     */
+    fun excludes(aClass: PsiClass): Boolean = false
 
     /**
      * Whether one path that imports the inspected file imports [aClass] too, while its classpath holds no other class of

@@ -513,11 +513,8 @@ sealed interface UnsupportedReason {
 
     data object UnsupportedOrAmbiguousRuleChain : UnsupportedReason
 
-    /** Every call of the `layeredArchitecture()` rule is read into [RuleDescriptor.layerRule], but no layer rule is evaluated yet. */
-    data object LayerRuleNotEvaluated : UnsupportedReason
-
     /**
-     * The dependency or access rule is readable, but the test classes that run it, or for one checked file those that
+     * The dependency, access, or layer rule is readable, but the test classes that run it, or for one checked file those that
      * import it, all use an ArchUnit older than [VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED];
      * [archUnit] is the newest of these releases.
      */
@@ -629,7 +626,7 @@ enum class UnsupportedDeclarationShape {
 
     /**
      * Field declared as a subtype of `ArchRule`, such as `ClassesShouldConjunction` or `SliceRule`, or as a rule type of
-     * `Architectures` ([ArchitectureEntryPoint.ruleType]) that does not belong to the entry point its initializer begins with.
+     * `Architectures` ([ArchitectureEntryPoint.ruleType]) that is not the type of its initializer.
      */
     ARCH_RULE_SUBTYPE,
 

@@ -23,8 +23,8 @@ static imports are supported when their owner resolves. A <code>priority(...)</c
 such as <code>priority(Priority.HIGH).classes()</code>, keeps the verdict of the rule without it. Same-name project
 helpers (including a <code>priority(...)</code> helper), unresolved or ambiguous roots, and a <code>Creator</code> held
 in a field remain metadata-only; helper bodies are never interpreted.
-A <code>layeredArchitecture()</code> rule, whose entry point must resolve to <code>com.tngtech.archunit.library.Architectures</code>,
-is listed in the Rule Overview with its layers and constraints, but it is not evaluated yet and never produces a warning.
+The entry point of a <code>layeredArchitecture()</code> rule must resolve to <code>com.tngtech.archunit.library.Architectures</code>
+in the same way.
 </p>
 <p>
 The canonical support contract lives in <code>docs/rule-support-matrix.md</code>. Current live-warning
@@ -85,8 +85,18 @@ such as its superclass <code>java.lang.Object</code>, and the JDK calls that jav
 when the rule does not allow them, except the constructor call of an implicit <code>super()</code>, which an
 <code>onlyAccessClassesThat()</code> rule reports. <code>classes()</code> with <code>dependOnClassesThat()</code> and
 <code>noClasses()</code> with <code>onlyDependOnClassesThat()</code> are not evaluated. Dependency, access, and <code>only...</code>
-rules, and rules with exact field, method, or constructor access conditions, are evaluated for ArchUnit 1.0.1 and later, or when the
-version is unknown; an older ArchUnit reads a different set of dependencies and accesses.
+rules, layer rules, and rules with exact field, method, or constructor access conditions, are evaluated for ArchUnit 1.0.1 and
+later, or when the version is unknown; an older ArchUnit reads a different set of dependencies and accesses.
+</p>
+<p>
+Layer rules are <code>layeredArchitecture()</code> rules whose layers are defined by package identifiers. They read the same
+dependencies as a dependency rule, as far as the rule considers them, and warn on each one that violates a constraint such as
+<code>whereLayer("Web").mayNotBeAccessedByAnyLayer()</code>, once per rule. The warning is in the file of the class that has the
+dependency, also when the constraint is on who may access the layer of the other class, which must then be a class that the test
+class imports; when that is not known, as for a Groovy or Scala class, there is no warning. The JDK types that a class
+has without naming them, the JDK calls that javac adds, a layer without any class, and a class that the test does not import but
+that an imported class refers to are not reported. A layer defined by a predicate, <code>ensureAllClassesAreContainedInArchitecture()</code>, and
+<code>onionArchitecture()</code> are not evaluated.
 </p>
 <p>
 Dependency rules warn where ArchUnit 1.4.1 reads a dependency from the class file: supertypes; field, return,

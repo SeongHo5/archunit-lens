@@ -18,6 +18,7 @@ import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.net.URI;
@@ -49,12 +50,14 @@ import java.util.stream.Stream;
  *
  * <p>Every scenario directory of the corpus is compiled with {@code javac}, imported with the real
  * {@link ClassFileImporter}, and evaluated against the {@code @ArchTest static final ArchRule} fields of its
- * {@value #RULES_FILE_NAME}. The result is one {@code (scenario, rule, class, violated)} line per rule and
- * imported class, which the IntelliJ fixture tests compare with the warnings ArchUnit Lens reports for the
- * same sources. A rule whose {@code that()} clause selects no class also gets an
+ * {@value #RULES_FILE_NAME}. The packages of the {@code @AnalyzeClasses} annotation of that file are imported; with an
+ * empty one, as in most scenarios, every class. The result is one {@code (scenario, rule, class, violated)} line per rule
+ * and compiled class, also for a class that is not imported, because ArchUnit can report a dependency of such a class. The
+ * IntelliJ fixture tests compare it with the warnings ArchUnit Lens reports for the same sources. A rule whose {@code that()} clause selects no class also gets an
  * {@value #EMPTY_SHOULD_MARKER} line, so that the comparison can tell it from a rule that passes. A rule that ArchUnit
  * cannot evaluate, because {@code theClass(...)} or {@code noClass(...)} names a class that is not imported, blames no
- * class either and gets a {@value #RULE_ERROR_MARKER} line with the message of the exception. Every
+ * class either and gets a {@value #RULE_ERROR_MARKER} line with the message of the exception. A layer that ArchUnit reports
+ * as empty ({@code Layer 'X' is empty}) blames no class either and gets an {@value #EMPTY_LAYER_MARKER} line. Every
  * identifier of {@value #PACKAGE_IDENTIFIERS_FILE} gets a {@value #PACKAGE_IDENTIFIER_MARKER} line with the result
  * of {@link PackageMatcher#of(String)}. The identifiers that {@link PackagePatternCases} generates get a
  * {@value #GENERATED_PACKAGE_PATTERN_MARKER} line with the same result and, when {@code PackageMatcher.of} accepts
@@ -85,6 +88,7 @@ import java.util.stream.Stream;
 public final class ArchUnitOracle {
     static final String RULES_FILE_NAME = "ArchitectureRules.java";
     static final String EMPTY_SHOULD_MARKER = "empty-should";
+    static final String EMPTY_LAYER_MARKER = "empty-layer";
     static final String PACKAGE_IDENTIFIER_MARKER = "package-identifier";
     static final String PACKAGE_IDENTIFIERS_FILE = "package-identifiers.txt";
     static final String REQUIRES_JAVAC_MARKER = "requires-javac";
@@ -97,11 +101,13 @@ public final class ArchUnitOracle {
     static final String RULE_DESCRIPTION_MARKER = "rule-description";
     static final String VIOLATION_MESSAGE_MARKER = "violation-message";
     static final String RULE_ERROR_MARKER = "rule-error";
+    private static final Pattern EMPTY_LAYER = Pattern.compile("Layer '(.*)' is empty");
     /** A source location of a violation event, {@code (File.java:line)}; the line number is dropped. */
     private static final Pattern SOURCE_LOCATION = Pattern.compile("\\(([^()\\s]+\\.java):\\d+\\)");
     private static final String SCENARIOS_DIRECTORY = "scenarios";
     private static final String SUPPORT_DIRECTORY = "support";
     private static final String ARCH_TEST_ANNOTATION = "com.tngtech.archunit.junit.ArchTest";
+    private static final String ANALYZE_CLASSES_ANNOTATION = "com.tngtech.archunit.junit.AnalyzeClasses";
 
     private ArchUnitOracle() {
     }
@@ -133,7 +139,7 @@ public final class ArchUnitOracle {
         lines.add("# archunit=" + ArchRule.class.getPackage().getImplementationVersion()
                 + " javac=" + System.getProperty("java.version"));
         lines.add("# scenario\trule\tclass\tviolated, or " + EMPTY_SHOULD_MARKER + "\tscenario\trule, or "
-                + PACKAGE_IDENTIFIER_MARKER + "\t\"identifier\"\taccepted, or " + PACKAGE_IDENTIFIER_MARKER
+                + EMPTY_LAYER_MARKER + "\tscenario\trule\t\"layer\", or " + PACKAGE_IDENTIFIER_MARKER + "\t\"identifier\"\taccepted, or " + PACKAGE_IDENTIFIER_MARKER
                 + "\t\"identifier\"\trejected\tdetail, or " + GENERATED_PACKAGE_PATTERN_MARKER
                 + "\tindex\t\"identifier\"\taccepted or rejected\tdetail, or " + GENERATED_PACKAGE_MATCH_MARKER
                 + "\tindex\t\"package\"\tmatches, or " + IMPORT_OPTION_MARKER + "\t\"location\"\toption\tincludes, or "
@@ -315,8 +321,8 @@ public final class ArchUnitOracle {
         compile(compiler, id, ruleSources, ruleClasses,
                 targetClasses + System.getProperty("path.separator") + System.getProperty("java.class.path"));
 
-        JavaClasses imported = new ClassFileImporter().importPath(targetClasses);
-        Set<String> classNames = imported.stream().map(JavaClass::getName).collect(Collectors.toCollection(TreeSet::new));
+        JavaClasses compiled = new ClassFileImporter().importPath(targetClasses);
+        Set<String> classNames = compiled.stream().map(JavaClass::getName).collect(Collectors.toCollection(TreeSet::new));
         if (classNames.isEmpty()) {
             throw new IllegalStateException("Scenario " + id + " compiled to no importable class");
         }
@@ -324,6 +330,8 @@ public final class ArchUnitOracle {
         Map<String, Map<String, Boolean>> verdicts = new TreeMap<>();
         URL[] classPath = {ruleClasses.toUri().toURL(), targetClasses.toUri().toURL()};
         try (URLClassLoader loader = new URLClassLoader(classPath, ArchUnitOracle.class.getClassLoader())) {
+            Set<String> packages = analyzedPackages(id, loader, ruleClasses);
+            JavaClasses imported = packages.contains("") ? compiled : importPackages(id, packages, targetClasses);
             for (Map.Entry<String, ArchRule> rule : archRules(id, loader, ruleClasses).entrySet()) {
                 Map<String, Set<String>> messagesByClass = new TreeMap<>();
                 Optional<String> error = missingClassError(rule.getValue(), imported);
@@ -331,7 +339,7 @@ public final class ArchUnitOracle {
                         wording.add(String.join("\t", RULE_ERROR_MARKER, id, rule.getKey(), escapedQuoted(message))));
                 Set<String> violating = error.isPresent()
                         ? Set.of()
-                        : violatingClasses(id, rule.getKey(), rule.getValue(), imported, messagesByClass);
+                        : violatingClasses(id, rule.getKey(), rule.getValue(), imported, classNames, messagesByClass);
                 wording.add(String.join("\t", RULE_DESCRIPTION_MARKER, id, rule.getKey(),
                         escapedQuoted(rule.getValue().getDescription().replace(System.lineSeparator(), "\n"))));
                 messagesByClass.forEach((className, messages) -> messages.forEach(message ->
@@ -339,6 +347,9 @@ public final class ArchUnitOracle {
                                 escapedQuoted(message)))));
                 if (error.isEmpty() && selectsNoClass(rule.getValue(), imported)) {
                     emptyShouldRules.add(rule.getKey());
+                } else if (error.isEmpty()) {
+                    emptyLayers(rule.getValue(), imported).forEach(layer ->
+                            wording.add(String.join("\t", EMPTY_LAYER_MARKER, id, rule.getKey(), escapedQuoted(layer))));
                 }
                 Map<String, Boolean> byClass = new TreeMap<>();
                 classNames.forEach(className -> byClass.put(className, violating.contains(className)));
@@ -369,10 +380,11 @@ public final class ArchUnitOracle {
     }
 
     private static Set<String> violatingClasses(
-            String id, String ruleName, ArchRule rule, JavaClasses imported, Map<String, Set<String>> messagesByClass) {
+            String id, String ruleName, ArchRule rule, JavaClasses imported, Set<String> classNames,
+            Map<String, Set<String>> messagesByClass) {
         // A rule that selects no class fails as a whole in ArchUnit and blames no class, so it has no
         // per-class verdict. Allowing the empty should keeps such rules comparable. For a layer rule it is
-        // withOptionalLayers(true): the violation "Layer 'X' is empty", which blames no class either, is left out.
+        // withOptionalLayers(true): the violation "Layer 'X' is empty", which blames no class either, is recorded apart.
         EvaluationResult result = rule.allowEmptyShould(true).evaluate(imported);
         Set<String> violating = new TreeSet<>();
         result.handleViolations((Collection<Object> objects, String message) ->
@@ -387,9 +399,9 @@ public final class ArchUnitOracle {
                             + result.getFailureReport().getDetails());
         }
         violating.forEach(className -> {
-            if (!imported.contain(className)) {
+            if (!classNames.contains(className)) {
                 throw new IllegalStateException(
-                        "Scenario " + id + ", rule " + ruleName + ": violation in " + className + ", which was not imported");
+                        "Scenario " + id + ", rule " + ruleName + ": violation in " + className + ", which is no target class");
             }
         });
         return violating;
@@ -408,6 +420,21 @@ public final class ArchUnitOracle {
         }
     }
 
+    /**
+     * The layers that ArchUnit reports as empty when {@code rule} is evaluated as the field declares it. The verdicts were
+     * computed with the empty should allowed, which makes every layer optional.
+     */
+    private static Set<String> emptyLayers(ArchRule rule, JavaClasses imported) {
+        Set<String> layers = new TreeSet<>();
+        for (String detail : rule.evaluate(imported).getFailureReport().getDetails()) {
+            Matcher matcher = EMPTY_LAYER.matcher(detail);
+            if (matcher.matches()) {
+                layers.add(matcher.group(1));
+            }
+        }
+        return layers;
+    }
+
     /** Maps the object an ArchUnit violation is reported for to the class it originates from. */
     private static JavaClass owningClass(Object violatingObject) {
         if (violatingObject instanceof JavaClass) {
@@ -421,6 +448,47 @@ public final class ArchUnitOracle {
         }
         throw new IllegalStateException("Cannot attribute a violation of " + violatingObject.getClass().getName()
                 + " to a class: " + violatingObject);
+    }
+
+    /** The packages that the {@code @AnalyzeClasses} annotations of the rule classes name; an empty one stands for all. */
+    private static Set<String> analyzedPackages(String id, ClassLoader loader, Path ruleClasses) throws IOException {
+        Set<String> packages = new TreeSet<>();
+        for (String className : classNames(ruleClasses)) {
+            try {
+                for (Annotation annotation : Class.forName(className, false, loader).getAnnotations()) {
+                    if (annotation.annotationType().getName().equals(ANALYZE_CLASSES_ANNOTATION)) {
+                        Object names = annotation.annotationType().getMethod("packages").invoke(annotation);
+                        packages.addAll(List.of((String[]) names));
+                    }
+                }
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Scenario " + id + ": cannot read the scope of " + className, e);
+            }
+        }
+        if (packages.isEmpty()) {
+            throw new IllegalStateException("Scenario " + id + " declares no packages in @AnalyzeClasses");
+        }
+        return packages;
+    }
+
+    /**
+     * Imports {@code packages} as a test does, from the class path: ArchUnit reads it from the context class loader, also to
+     * resolve the classes that the imported ones refer to and that are not in {@code packages}.
+     */
+    private static JavaClasses importPackages(String id, Set<String> packages, Path targetClasses) throws IOException {
+        Thread thread = Thread.currentThread();
+        ClassLoader contextClassLoader = thread.getContextClassLoader();
+        URL[] classPath = {targetClasses.toUri().toURL()};
+        try (URLClassLoader loader = new URLClassLoader(classPath, contextClassLoader)) {
+            thread.setContextClassLoader(loader);
+            JavaClasses imported = new ClassFileImporter().importPackages(packages);
+            if (imported.isEmpty()) {
+                throw new IllegalStateException("Scenario " + id + " has no class in " + packages);
+            }
+            return imported;
+        } finally {
+            thread.setContextClassLoader(contextClassLoader);
+        }
     }
 
     private static Map<String, ArchRule> archRules(String id, ClassLoader loader, Path ruleClasses) throws IOException {

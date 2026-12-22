@@ -27,6 +27,7 @@ column | codeAccess | Code access | \b(?:callMethod|callConstructor|accessField|
 column | dependency | Dependencies | \bdependOnClassesThat\(
 column | classAccess | Class accesses | \baccessClassesThat\(
 column | onlyClasses | Allowed classes of dependencies and accesses | \bonly(?:DependOn|Access)ClassesThat\(
+column | layer | Layers | \blayeredArchitecture\(
 
 row | typeParameter | Classes with type parameters | (?:class|interface|record)\s+\w+<[A-Z]|\s<[A-Z]\w*(?:\s+extends\s+[^>]+)?>\s+\w
 row | nestedClass | Static nested classes | \bstatic\s+(?:final\s+|abstract\s+)?class\s+\w+
@@ -47,6 +48,7 @@ cell | typeParameter | codeAccess | constructCoverage/typeParameterCodeAccess, c
 cell | typeParameter | dependency | typeParameter/upperBoundDependency, dependencyBan/methodSignatures
 cell | typeParameter | classAccess | constructCoverage/classAccess, accessRule/implicitSuperCall
 cell | typeParameter | onlyClasses | constructCoverage/onlyClasses
+cell | typeParameter | layer | constructCoverage/layers
 
 # Nested and inner classes share the memberClass* scenarios, which hold one class of each kind.
 cell | nestedClass | className | constructCoverage/memberClassName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, packageOutside/nestedPackages
@@ -56,6 +58,7 @@ cell | nestedClass | codeAccess | constructCoverage/memberClassCodeAccess
 cell | nestedClass | dependency | constructCoverage/memberClassDependency, dependencyBan/nestedClassReference
 cell | nestedClass | classAccess | constructCoverage/classAccess, accessRule/selfAccess
 cell | nestedClass | onlyClasses | constructCoverage/onlyClasses
+cell | nestedClass | layer | constructCoverage/layers
 
 cell | innerClass | className | constructCoverage/memberClassName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames
 cell | innerClass | classAnnotation | constructCoverage/memberClassAnnotation
@@ -64,6 +67,7 @@ cell | innerClass | codeAccess | constructCoverage/memberClassCodeAccess, codeAc
 cell | innerClass | dependency | constructCoverage/memberClassDependency
 cell | innerClass | classAccess | constructCoverage/classAccess, accessRule/selfAccess, accessRule/implicitSuperCall
 cell | innerClass | onlyClasses | constructCoverage/onlyClasses, onlyRule/layerRules
+cell | innerClass | layer | constructCoverage/layers
 
 cell | localClass | className | nestedTypeName/localClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | localClass | classAnnotation | constructCoverage/localClassAnnotation
@@ -72,6 +76,7 @@ cell | localClass | codeAccess | constructCoverage/localClassCodeAccess, exactHa
 cell | localClass | dependency | constructCoverage/localClassDependency
 cell | localClass | classAccess | constructCoverage/classAccess, accessRule/selfAccess, accessRule/implicitSuperCall
 cell | localClass | onlyClasses | constructCoverage/onlyClasses, onlyRule/unnamedAndSelf
+cell | localClass | layer | constructCoverage/layers
 
 cell | anonymousClass | className | nestedTypeName/anonymousClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability, packageOutside/nestedPackages
 cell | anonymousClass | classAnnotation | constructCoverage/anonymousClassAnnotation
@@ -80,6 +85,7 @@ cell | anonymousClass | codeAccess | codeAccessOwner/anonymousClassReceiver, imp
 cell | anonymousClass | dependency | dependencyBan/anonymousClassArgument, dependencyBan/anonymousClassBody, dependencyBan/capturedVariableType, dependencyBan/anonymousSuperConstructorParameter
 cell | anonymousClass | classAccess | constructCoverage/classAccess, accessRule/accessesOnly, accessRule/selfAccess, accessRule/implicitSuperCall
 cell | anonymousClass | onlyClasses | constructCoverage/onlyClasses, onlyRule/layerRules, onlyRule/unnamedAndSelf
+cell | anonymousClass | layer | constructCoverage/layers, layerRule/targets
 
 cell | record | className | constructCoverage/recordName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | record | classAnnotation | constructCoverage/recordClassAnnotation
@@ -88,6 +94,7 @@ cell | record | codeAccess | constructCoverage/recordCodeAccess
 cell | record | dependency | constructCoverage/recordDependency, dependencyBan/annotationTargets, dependencyBan/recordPatternSwitch
 cell | record | classAccess | constructCoverage/classAccess, accessRule/recordPatternCalls, accessRule/unnamedPatternCalls, accessRule/selfAccess, accessRule/implicitSuperCall
 cell | record | onlyClasses | constructCoverage/onlyClasses, onlyRule/layerRules, onlyRule/strictPackages, onlyRule/unnamedAndSelf
+cell | record | layer | constructCoverage/layers, layerRule/strictPackages
 
 cell | enum | className | constructCoverage/enumName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | enum | classAnnotation | constructCoverage/enumClassAnnotation
@@ -96,6 +103,7 @@ cell | enum | codeAccess | constantFieldAccess/enumConstantRead, constructCovera
 cell | enum | dependency | constructCoverage/enumDependency, dependencyBan/enumSwitch, dependencyBan/enumSwitchWithoutConstants, dependencyBan/enumSwitchTypeVariableSelector
 cell | enum | classAccess | constructCoverage/classAccess, accessRule/generatedCalls, accessRule/selfAccess, accessRule/implicitSuperCall
 cell | enum | onlyClasses | constructCoverage/onlyClasses, onlyRule/layerRules, onlyRule/strictPackages
+cell | enum | layer | constructCoverage/layers, layerRule/strictPackages
 
 cell | interface | className | constructCoverage/interfaceName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | interface | classAnnotation | constructCoverage/interfaceClassAnnotation
@@ -104,6 +112,7 @@ cell | interface | codeAccess | constructCoverage/interfaceMethodCodeAccess
 cell | interface | dependency | constructCoverage/interfaceDependency
 cell | interface | classAccess | constructCoverage/classAccess, accessRule/accessesOnly, accessRule/selfAccess
 cell | interface | onlyClasses | constructCoverage/onlyClasses, onlyRule/layerRules, onlyRule/strictPackages, onlyRule/classTargets
+cell | interface | layer | constructCoverage/layers, layerRule/strictPackages, layerRule/scopes
 
 cell | sealed | className | constructCoverage/sealedName
 cell | sealed | classAnnotation | constructCoverage/sealedClassAnnotation
@@ -112,6 +121,7 @@ cell | sealed | codeAccess | constructCoverage/sealedCodeAccess
 cell | sealed | dependency | constructCoverage/sealedDependency
 cell | sealed | classAccess | constructCoverage/classAccess
 cell | sealed | onlyClasses | constructCoverage/onlyClasses
+cell | sealed | layer | constructCoverage/layers
 
 # javac writes package-info.class only for an annotated package, so the scenarios annotate it.
 cell | packageInfo | className | constructCoverage/packageInfoName, fullName/binaryNames
@@ -121,3 +131,4 @@ cell | packageInfo | codeAccess | n/a: the package-info class holds no code that
 cell | packageInfo | dependency | constructCoverage/packageInfoDependency
 cell | packageInfo | classAccess | n/a: the package-info class holds no code that could access a class
 cell | packageInfo | onlyClasses | constructCoverage/onlyClasses, onlyRule/layerRules
+cell | packageInfo | layer | constructCoverage/layers, layerRule/targets

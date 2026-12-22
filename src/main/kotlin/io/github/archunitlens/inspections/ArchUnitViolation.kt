@@ -11,6 +11,8 @@ import io.github.archunitlens.rules.ClassPosition
 import io.github.archunitlens.rules.ClassVisibility
 import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DependencyKind
+import io.github.archunitlens.rules.LayerConstraint
+import io.github.archunitlens.rules.LayerConventionRule
 import io.github.archunitlens.rules.LiveArchRule
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
@@ -19,6 +21,7 @@ import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RulePolarity
 import io.github.archunitlens.rules.archUnitDescription
+import io.github.archunitlens.rules.archUnitHeadline
 import io.github.archunitlens.rules.declaringModuleName
 import io.github.archunitlens.rules.dslTarget
 import io.github.archunitlens.rules.dslText
@@ -48,6 +51,22 @@ internal sealed interface ArchUnitViolation {
         val target: DependencyTargetMatch,
         val category: DependencyCategory,
         val kind: DependencyKind,
+    ) : ArchUnitViolation
+
+    /**
+     * [targetName] names the class the source depends on, as for a [ForbiddenDependency]. The class that has the dependency
+     * is in [originLayers] and the target in [targetLayers], either of which can be empty, and the dependency violates each
+     * of [constraints]. [switchMapClassOf] is the simple name of the top-level class for a dependency that only the class
+     * has that javac writes for the enum `switch` statements of it, because the rule ignores the one of the class around.
+     */
+    data class ForbiddenLayerDependency(
+        override val rule: LiveArchRule,
+        val targetName: String,
+        val category: DependencyCategory,
+        val originLayers: Set<String>,
+        val targetLayers: Set<String>,
+        val constraints: List<LayerConstraint>,
+        val switchMapClassOf: String? = null,
     ) : ArchUnitViolation
 
     /**
@@ -176,6 +195,7 @@ private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (thi
         removableAnnotation?.takeUnless { (rule as? MemberConventionRule)?.requiresAnnotation() == true }?.let(::RemoveAnnotationQuickFix),
     )
     is ArchUnitViolation.ForbiddenDependency,
+    is ArchUnitViolation.ForbiddenLayerDependency,
     is ArchUnitViolation.ForbiddenFieldAccess,
     is ArchUnitViolation.ForbiddenMethodCall,
     is ArchUnitViolation.ForbiddenConstructorCall,
@@ -277,15 +297,20 @@ internal fun LiveArchRule.ruleLines(
 /**
  * What [this] rule requires, as the rule line of a warning states it: ArchUnit's rule description without its reason
  * ([archUnitDescription]) when every node of the rule has ArchUnit wording that the oracle pins, otherwise
- * [lensRequirementMessage].
+ * [lensRequirementMessage]. Of the description of a layer rule it is only the start ([archUnitHeadline]), because the
+ * violation names the constraints that matter out of its many lines.
  */
-internal fun LiveArchRule.requirementMessage(): String = archUnitDescription() ?: lensRequirementMessage()
+internal fun LiveArchRule.requirementMessage(): String = when {
+    this is LayerConventionRule && describedAs == null -> layerRule.archUnitHeadline()
+    else -> archUnitDescription() ?: lensRequirementMessage()
+}
 
 /**
  * What [this] rule requires in the words of the bundle, in the frame of ArchUnit's rule description, `classes that
  * <predicate> should <condition>` or `no classes ...` for a [RulePolarity.NEGATIVE] rule, without `that` when the rule
  * selects every class or member, or `the class <name> should <condition>` when it names one class. The predicate and the
- * condition are written in the DSL notation of `RuleDslText.kt`, as the Rule Overview shows them.
+ * condition are written in the DSL notation of `RuleDslText.kt`, as the Rule Overview shows them. A layer rule is named by
+ * the dependencies that it considers.
  */
 internal fun LiveArchRule.lensRequirementMessage(): String = when (this) {
     is ClassConventionRule -> when (singleClassName) {
@@ -312,6 +337,7 @@ internal fun LiveArchRule.lensRequirementMessage(): String = when (this) {
         predicate = predicate.takeUnless { it == MemberPredicateExpr.All }?.dslText(),
         condition = condition.dslText(),
     )
+    is LayerConventionRule -> ArchUnitLensBundle.message("inspection.problem.requirement.layers", layerRule.dependencies.dslText())
 }
 
 private fun requirementMessage(
@@ -422,12 +448,30 @@ internal fun ArchUnitViolation.detailMessage(): String = when (this) {
                 ArchUnitLensBundle.message("inspection.problem.accessNotAllowed", category.label(), targetName, target.predicate.dslText())
         }
     }
+    is ArchUnitViolation.ForbiddenLayerDependency -> listOfNotNull(
+        ArchUnitLensBundle.message(
+            "inspection.problem.layerDependency",
+            category.label(),
+            targetName,
+            layersText(originLayers),
+            layersText(targetLayers),
+            constraints.joinToString { "'${it.dslText()}'" },
+        ),
+        switchMapClassOf?.let { ArchUnitLensBundle.message("inspection.problem.layerDependency.switchMapClass", it) },
+    ).joinToString(separator = "\n")
     is ArchUnitViolation.ClassConvention -> detail.message()
     is ArchUnitViolation.ForbiddenFieldAccess -> ArchUnitLensBundle.message("inspection.problem.fieldAccess", condition.dslTarget())
     is ArchUnitViolation.ForbiddenMethodCall -> ArchUnitLensBundle.message("inspection.problem.methodCall", condition.dslTarget())
     is ArchUnitViolation.ForbiddenConstructorCall -> ArchUnitLensBundle.message("inspection.problem.constructorCall", condition.dslTarget())
     is ArchUnitViolation.MemberConvention -> detail.message()
     is ArchUnitViolation.UndeclaredTarget -> listOf(violation.detailMessage(), target.message()).joinToString(separator = "\n")
+}
+
+/** The layers of one class of a dependency, by name, as a sentence names them. */
+internal fun layersText(layers: Set<String>): String = when (layers.size) {
+    0 -> ArchUnitLensBundle.message("layers.none")
+    1 -> ArchUnitLensBundle.message("layers.one", layers.single())
+    else -> ArchUnitLensBundle.message("layers.several", layers.joinToString { "'$it'" })
 }
 
 private fun ViolationTarget.message(): String = when (this) {
