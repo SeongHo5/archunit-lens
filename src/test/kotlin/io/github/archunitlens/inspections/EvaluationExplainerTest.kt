@@ -163,6 +163,22 @@ class EvaluationExplainerTest : BasePlatformTestCase() {
         assertEquals(2, ownCodeWarnings("OrderManager", "order_must_not_call_legacy"))
     }
 
+    /** Issue #167: the step of an `only` rule tells that a dependency violates it by not matching the target. */
+    fun testOnlyRuleShowsThatEachDependencyThatDoesNotMatchIsAViolation() {
+        assertEquals(3, ownCodeWarnings("OrderManager", "order_must_only_access_order_and_java"))
+        assertEquals(
+            listOf(
+                "ArchitectureRules.order_must_only_access_order_and_java",
+                "  scope packages=com.example ✔ includes com.example.order",
+                "  that resideInPackages(..order..) ✔ com.example.order",
+                "  should onlyAccessClassesThat(resideInPackages(..order.., java..)) judged per dependency, not per class: " +
+                    "each one that does not match is a violation",
+                "  → warnings on dependencies in this class: 3 shown, 0 suppressed",
+            ),
+            ruleBlock("OrderManager", "ArchitectureRules.order_must_only_access_order_and_java"),
+        )
+    }
+
     fun testMemberRuleShowsEachMember() {
         assertEquals(
             listOf(

@@ -44,6 +44,14 @@ supertype, field·parameter·return 타입, annotation, <code>instanceof</code> 
 enclosing instance, 캡처한 변수, <code>assert</code>를 위해 javac가 추가하는 field에 대한 access와 bridge method가 하는 호출은 보고하지 않습니다.
 </p>
 <p>
+일부 class만 허용하는 rule은 <code>onlyDependOnClassesThat()</code>이나 <code>onlyAccessClassesThat()</code> 뒤에 지원되는 class predicate 하나가 오는
+<code>classes()</code> rule입니다. 같은 dependency와 access를 읽고, predicate가 선택하지 않는 target마다 경고합니다. primitive type과 class가 자신을 참조하는 것은
+dependency가 아니지만, class가 자기 member에 하는 access는 셉니다. superclass <code>java.lang.Object</code>처럼 소스에 적지 않아도 class가 갖는 JDK 타입과
+boxing처럼 javac가 추가하는 JDK 호출은 rule이 허용하지 않아도 보고하지 않습니다. 다만 암묵적 <code>super()</code>의 생성자 호출은
+<code>onlyAccessClassesThat()</code> rule이 보고합니다. <code>dependOnClassesThat()</code>을 쓴 <code>classes()</code>와
+<code>onlyDependOnClassesThat()</code>을 쓴 <code>noClasses()</code>는 평가하지 않습니다.
+</p>
+<p>
 dependency rule은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽는 위치에서 경고합니다. supertype, field·return·parameter·<code>throws</code>
 타입과 그 type argument의 class, type parameter bound, class 파일에 남는 annotation과 member 값, javac가 기록한 owner의 field access·호출·method reference,
 <code>instanceof</code> 검사와 class literal, 그리고 try-with-resources, 향상된 <code>for</code>, enum <code>switch</code>, record pattern에서 javac가 생성하는 호출,
@@ -56,7 +64,8 @@ ArchUnit이 보지 않으므로 경고하지 않습니다. 상수 조건 때문�
 상수 <code>true</code> 뒤의 <code>||</code> 오른쪽 피연산자가 여기에 해당합니다. 상수식이 아닌 조건이라도 javac의 code generator가 상수 피연산자 뒤에서
 생성하지 않는 코드는 경고하지 않습니다. <code>if (call() &amp;&amp; DEBUG)</code>의 본문, <code>call() &amp;&amp; false</code> 뒤의 피연산자,
 그런 조건을 가진 <code>while</code>·<code>for</code> 반복문의 본문과 update가 여기에 해당하며, 상수 앞의 피연산자는 계속 경고합니다.
-그 밖의 상수식이 아닌 조건 아래의 코드도 계속 경고합니다. member rule은 제거되는 branch나 피연산자에 선언한 local 또는 anonymous class의 member에도 경고하지 않습니다.
+그 밖의 상수식이 아닌 조건 아래의 코드도 계속 경고합니다. 빈 <code>try</code> block처럼 javac가 코드를 생성하지 않는 <code>try</code> block의
+<code>catch</code> 절도 컴파일되지 않으므로 경고하지 않습니다. member rule은 제거되는 branch나 피연산자에 선언한 local 또는 anonymous class의 member에도 경고하지 않습니다.
 javac가 그 class까지 제거하기 때문입니다.
 </p>
 <p>
@@ -73,8 +82,8 @@ resource 디렉터리의 템플릿처럼 그 밖에 있는 Java 파일은 무시
 fully qualified name(<code>haveFullyQualifiedName</code>, <code>haveNameMatching</code>)에 대한 class selector와 condition, 그리고 각각의 부정형은
 string literal이나 String 상수 하나를 받고, ArchUnit이 클래스 파일에서 읽는 이름을 사용합니다. 익명 클래스의 단순 이름은 빈 문자열이고,
 fully qualified name은 <code>com.example.Outer$Nested</code> 같은 binary name입니다. 소스만으로는 이름을 확정할 수 없으므로
-이름에 <code>$</code>가 들어간 top-level 클래스에는 단순 이름 warning을, local 클래스와 익명 클래스 및 그 안에 선언한 클래스에는
-fully qualified name warning을 표시하지 않습니다. 올바른 Java 정규식이 아닌 pattern은 rule 전체를 metadata-only로 유지합니다.
+이름에 <code>$</code>가 들어간 top-level 클래스에는 단순 이름 warning을 표시하지 않습니다. local 클래스와 익명 클래스 및 그 안에 선언한
+클래스의 fully qualified name에는 javac가 붙이는 번호가 들어가므로, 번호와 관계없이 판정이 같을 때만 warning을 표시합니다. 올바른 Java 정규식이 아닌 pattern은 rule 전체를 metadata-only로 유지합니다.
 선언 위치 leaf(<code>areTopLevelClasses</code>, <code>areNestedClasses</code>, <code>areMemberClasses</code>, <code>areInnerClasses</code>,
 <code>areAnonymousClasses</code>, <code>areLocalClasses</code>, 이에 대응하는 <code>be...Classes</code> condition과 각각의 부정형)는 ArchUnit을 따릅니다.
 inner 클래스는 javac가 static으로 표시하지 않은 중첩 클래스이므로 local enum과 local interface는 inner 클래스이고, record와 interface의 멤버는 inner 클래스가 아닙니다.
@@ -86,8 +95,8 @@ local 클래스와 익명 클래스는 package-private입니다. constant body�
 <code>areAnnotations</code>, <code>areAssignableTo</code>, <code>areAssignableFrom</code>, <code>implement</code>, <code>beAssignableTo</code>,
 <code>beAssignableFrom</code>과 각각의 부정형은 resolve되는 타입을 가리키는 class literal이나 String 하나를 인자로 받습니다. <code>implement</code>는
 interface에 할당 가능한 클래스에만 성립하고 interface에는 성립하지 않습니다. ArchUnit은 interface가 아닌 class literal을 받은 <code>implement</code>를
-거부하므로 이런 rule은 metadata로만 보존합니다. 상위 타입 계층이 resolve되지 않는 클래스에는 부정형이나 condition으로
-warning을 표시하지 않습니다. ArchUnit은 import한 클래스 중에서만 X를 찾으므로, X가 라이브러리 코드이거나 <code>@AnalyzeClasses</code> package 밖에 있으면
+거부하므로 이런 rule은 metadata로만 보존합니다. 상위 타입 계층이 resolve되지 않는 클래스는 이 leaf들로
+판정하지 않습니다. ArchUnit은 import한 클래스 중에서만 X를 찾으므로, X가 라이브러리 코드이거나 <code>@AnalyzeClasses</code> package 밖에 있으면
 <code>areAssignableFrom(X)</code>는 X의 상위 타입에 대해 판정하지 않습니다.
 </p>
 <p>

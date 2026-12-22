@@ -53,8 +53,15 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             "methods_be_public" to ("methods().should().bePublic()" to LIVE),
             "fields_be_private" to ("fields().should().bePrivate()" to LIVE),
             "only_depend_on" to (
-                "classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to
-                    call("onlyDependOnClassesThat", 4, UNSUPPORTED_METHOD)
+                "classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to LIVE
+                ),
+            "no_classes_only_depend_on" to (
+                "noClasses().should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to
+                    call("onlyDependOnClassesThat", 2, UNSUPPORTED_POLARITY)
+                ),
+            "only_have_dependents" to (
+                "classes().that().resideInAPackage(\"..domain..\").should().onlyHaveDependentClassesThat().resideInAPackage(\"..domain..\")" to
+                    call("onlyHaveDependentClassesThat", 4, UNSUPPORTED_METHOD)
                 ),
             "have_simple_name" to ("classes().that().haveSimpleName(\"Base\").should().bePublic()" to LIVE),
             "top_level_classes" to ("classes().that().areTopLevelClasses().should().bePublic()" to LIVE),
@@ -168,6 +175,9 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             "noClasses().should().beAnnotatedWith(Marker.class)",
             "noClasses().that().resideInAPackage(\"..domain..\").should().dependOnClassesThat().resideInAPackage(\"..infra..\")",
             "noClasses().should().accessField(Base.class, \"x\")",
+            "classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")",
+            "classes().should().onlyAccessClassesThat().arePublic()",
+            "noClasses().should().onlyDependOnClassesThat().arePublic()",
             "methods().should().beStatic()",
             "noMethods().should().bePublic()",
             "noFields().should().beFinal()",
@@ -207,7 +217,25 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             }
         }
         assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
-        assertEquals(11, shapes.indices.count { discoveries.getValue("prioritized_$it").liveRule != null })
+        assertEquals(13, shapes.indices.count { discoveries.getValue("prioritized_$it").liveRule != null })
+    }
+
+    /** Issue #167: the polarity that a dependency condition takes is the one of the entry point after the prefix. */
+    fun testOnlyConditionsAfterThePriorityPrefixAreLiveForClassesOnly() {
+        assertReasons(
+            "classes_only_depend_on" to (
+                "priority(HIGH).classes().that().resideInAPackage(\"..domain..\").should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to LIVE
+                ),
+            "classes_only_access" to ("priority(HIGH).classes().should().onlyAccessClassesThat().arePublic()" to LIVE),
+            "no_classes_only_depend_on" to (
+                "priority(HIGH).noClasses().should().onlyDependOnClassesThat().resideInAPackage(\"..domain..\")" to
+                    call("onlyDependOnClassesThat", 3, UNSUPPORTED_POLARITY)
+                ),
+            "no_classes_only_access" to (
+                "priority(HIGH).noClasses().that().arePublic().should().onlyAccessClassesThat().arePublic()" to
+                    call("onlyAccessClassesThat", 5, UNSUPPORTED_POLARITY)
+                ),
+        )
     }
 
     /** The priority of a rule whose prefix names no constant of ArchUnit's `Priority` is unknown, and the rule is still evaluated. */

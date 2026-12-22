@@ -625,10 +625,10 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
 
     /**
      * Issue #167: a selector without a package leaf excludes no package, so the dependency rule applies to every file in
-     * the scope of its test class, and each element there is resolved once, also in the classes that the selector does
-     * not select; only the selected class warns. A file outside that scope resolves nothing.
+     * the scope of its test class. Each element of the class that the selector selects is resolved once, and none of the
+     * other classes of the file. A file outside that scope resolves nothing.
      */
-    fun testSelectorWithoutAPackageLeafResolvesEachElementInScopeOnce() {
+    fun testSelectorWithoutAPackageLeafResolvesEachElementOfTheSelectedClassOnce() {
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
         myFixture.addFileToProject(
@@ -663,13 +663,144 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         val withheld = WithheldVerdictCollector()
         val counts = countInspectionResolutions(inScope, withheld)
 
-        val references = PsiTreeUtil.findChildrenOfType(inScope, PsiReferenceExpression::class.java).filter { it.parent !is PsiMethodCallExpression }
-        assertEquals(PsiTreeUtil.findChildrenOfType(inScope, PsiMethodCallExpression::class.java).size, counts.methodResolves)
-        assertEquals(PsiTreeUtil.findChildrenOfType(inScope, PsiNewExpression::class.java).size, counts.constructorResolves)
+        val selected = inScope.classes.single { it.name == "OrderService" }
+        val references = PsiTreeUtil.findChildrenOfType(selected, PsiReferenceExpression::class.java).filter { it.parent !is PsiMethodCallExpression }
+        assertEquals(PsiTreeUtil.findChildrenOfType(selected, PsiMethodCallExpression::class.java).size, counts.methodResolves)
+        assertEquals(PsiTreeUtil.findChildrenOfType(selected, PsiNewExpression::class.java).size, counts.constructorResolves)
         assertEquals(references.size, counts.fieldResolves)
         assertEquals("a call, a construction, and a field read of the selected class", 3, counts.problems)
         assertSame("the selector decides every class", emptyList<Any>(), withheld.found)
         assertEquals(ResolutionCounts(0, 0, 0, 0, 0, 0), countInspectionResolutions(outOfScope))
+    }
+
+    /**
+     * Issue #167: an `only` rule evaluates every dependency of the classes that it selects, most of which it allows. A file
+     * that the selector or the scope of the test class excludes resolves nothing, each element of any other file is
+     * resolved once, and the class of a target name is looked up once per pass, whatever number of dependencies names it.
+     */
+    fun testOnlyRuleReadsEachDependencyOfTheFilesItAppliesToOnce() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        myFixture.addFileToProject(
+            "com/example/infra/Dependency.java",
+            "package com.example.infra; public class Dependency { public static int value; public static void run() {} }",
+        )
+        myFixture.addFileToProject("com/example/app/Allowed.java", "package com.example.app; public class Allowed { public static void run() {} }")
+        myFixture.addFileToProject(
+            "com/example/rules/OnlyRules.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class OnlyRules {
+                    @ArchTest static final ArchRule packages = classes().that().resideInAPackage("..app..").should()
+                            .onlyDependOnClassesThat().resideInAnyPackage("..app..", "java..");
+                    @ArchTest static final ArchRule names = classes().that().resideInAPackage("..app..").should()
+                            .onlyDependOnClassesThat().haveSimpleNameNotStartingWith("Dep");
+                }
+            """.trimIndent(),
+        )
+        val uses = "{ void run() { Allowed.run(); Dependency.run(); new Dependency(); int value = Dependency.value; helper(); } void helper() {} }"
+        fun users(packageName: String) = myFixture.addFileToProject(
+            "${packageName.replace('.', '/')}/Users.java",
+            "package $packageName;\nimport com.example.app.Allowed;\nimport com.example.infra.Dependency;\n" +
+                (1..WORK_CLASSES).joinToString("\n") { "class Work$it $uses" },
+        ) as PsiJavaFile
+        val selected = users("com.example.app.work")
+        val notSelected = users("com.example.other")
+        val outOfScope = users("org.elsewhere.app")
+        val service = project.service<ArchRuleProjectService>()
+        assertEquals(
+            listOf(2, 0, 0),
+            listOf(selected, notSelected, outOfScope).map { file -> service.rulesForPackage(file.packageName).count { it.asDependencyRule != null } },
+        )
+
+        val withheld = WithheldVerdictCollector()
+        val counts = countInspectionResolutions(selected, withheld)
+
+        val references = PsiTreeUtil.findChildrenOfType(selected, PsiReferenceExpression::class.java).filter { it.parent !is PsiMethodCallExpression }
+        assertEquals(PsiTreeUtil.findChildrenOfType(selected, PsiMethodCallExpression::class.java).size, counts.methodResolves)
+        assertEquals(PsiTreeUtil.findChildrenOfType(selected, PsiNewExpression::class.java).size, counts.constructorResolves)
+        assertEquals(references.size, counts.fieldResolves)
+        assertEquals("a call, a construction, and a field read per class and rule", 2 * 3 * WORK_CLASSES, counts.problems)
+        assertSame("every target is decided", emptyList<Any>(), withheld.found)
+        listOf(notSelected, outOfScope).forEach { assertEquals(it.packageName, ResolutionCounts(0, 0, 0, 0, 0, 0), countInspectionResolutions(it)) }
+
+        var lookups = 0
+        val session = ClassHierarchySession { project, binaryName, scope ->
+            lookups++
+            findClassByBinaryName(project, binaryName, scope)
+        }
+        val visitor = ArchUnitLensInspection().buildVisitor(ProblemsHolder(InspectionManager.getInstance(project), selected, false), session)
+        PsiTreeUtil.processElements(selected) { element ->
+            element.accept(visitor)
+            true
+        }
+        assertEquals("the name rule looks up Allowed and Dependency once each, the package rule nothing", 2, lookups)
+    }
+
+    /**
+     * Issue #167: a selector on the name or an annotation says nothing about a package, so its rule applies to every file
+     * in scope. The class is selected before anything that its code names is resolved, so the dependencies of a class that
+     * no rule selects resolve nothing and look up no target, while those of a selected class in the same file do.
+     */
+    fun testDependenciesOfAClassThatNoSelectorSelectsAreNotResolved() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        myFixture.addFileToProject("com/example/infra/Marker.java", "package com.example.infra; public @interface Marker {}")
+        myFixture.addFileToProject(
+            "com/example/infra/Dependency.java",
+            "package com.example.infra; public class Dependency { public static int value; public static void run() {} }",
+        )
+        myFixture.addFileToProject(
+            "com/example/rules/SelectorRules.java",
+            """
+                package com.example.rules;
+                import com.example.infra.Marker;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class SelectorRules {
+                    @ArchTest static final ArchRule names = classes().that().haveSimpleNameEndingWith("Service").should()
+                            .onlyDependOnClassesThat().haveSimpleNameNotStartingWith("Dep");
+                    @ArchTest static final ArchRule annotations = noClasses().that().areAnnotatedWith(Marker.class).should()
+                            .dependOnClassesThat().haveSimpleNameStartingWith("Dep");
+                }
+            """.trimIndent(),
+        )
+        val uses = "{ Dependency field; void run(Dependency parameter) { Dependency.run(); new Dependency(); int value = Dependency.value; helper(); } void helper() {} }"
+        fun file(name: String, vararg classes: String) = myFixture.addFileToProject(
+            "com/example/app/$name.java",
+            "package com.example.app;\nimport com.example.infra.*;\n" + classes.joinToString("\n") { "$it $uses" },
+        ) as PsiJavaFile
+        val unselected = file("Unselected", "class Plain", "@Deprecated class Other")
+        val mixed = file("Mixed", "class Unused", "class OrderService", "@Marker class Marked")
+        assertEquals(2, project.service<ArchRuleProjectService>().rulesForPackage("com.example.app").count { it.asDependencyRule != null })
+
+        fun lookupsOfDependency(file: PsiJavaFile): Int {
+            var lookups = 0
+            val session = ClassHierarchySession { project, binaryName, scope ->
+                if (binaryName == "com.example.infra.Dependency") lookups++
+                findClassByBinaryName(project, binaryName, scope)
+            }
+            val visitor = ArchUnitLensInspection().buildVisitor(ProblemsHolder(InspectionManager.getInstance(project), file, false), session)
+            PsiTreeUtil.processElements(file) { element ->
+                element.accept(visitor)
+                true
+            }
+            return lookups
+        }
+        assertEquals(ResolutionCounts(0, 0, 0, 0, 0, 0), countInspectionResolutions(unselected))
+        assertEquals(0, lookupsOfDependency(unselected))
+
+        val counts = countInspectionResolutions(mixed)
+        val calls = PsiTreeUtil.findChildrenOfType(mixed.classes[1], PsiMethodCallExpression::class.java).size
+        assertEquals("the calls of the two selected classes", 2 * calls, counts.methodResolves)
+        assertEquals("a call, a construction, and a field read per selected class", 2 * 3, counts.problems)
+        assertEquals("both rules share the lookup", 1, lookupsOfDependency(mixed))
+        val paths = countDependencyPathQueries(unselected)
+        assertEquals(paths.toString(), 0, paths.getValue(DependencyPath.FIELD) + paths.getValue(DependencyPath.METHOD_SIGNATURE))
     }
 
     /**

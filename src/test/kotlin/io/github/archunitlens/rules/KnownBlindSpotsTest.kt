@@ -83,6 +83,43 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         )
     }
 
+    /**
+     * Issue #167: an `only` rule has the blind spots of its kind, and those of the JDK classes that only the code of javac
+     * names, unless the packages of its target allow all of them. A target that no package decides may forbid them.
+     */
+    fun testOnlyRuleListsTheJdkClassesThatItDoesNotAllow() {
+        fun only(kind: DependencyKind, target: PredicateExpr) = keysOf(ConditionExpr.Dependency(kind, DependencyMode.ONLY, target))
+        val dependencies = listOf("blindSpot.diamondAnonymousClass", "blindSpot.enclosingInstance", "blindSpot.recordPatternMerge")
+        val accesses = listOf("blindSpot.syntheticFields", "blindSpot.assert", "blindSpot.bridgeMethodCall")
+        listOf(
+            PredicateExpr.ResideInPackages(listOf("..domain..", "java..")),
+            PredicateExpr.ResideInPackages(listOf("java.lang..", "java.util..")),
+            PredicateExpr.ResideOutsideOfPackages(listOf("..infra..")),
+        ).forEach { target ->
+            assertEquals(target.toString(), dependencies, only(DependencyKind.DEPEND_ON, target))
+            assertEquals(target.toString(), accesses, only(DependencyKind.ACCESS, target))
+        }
+        listOf(
+            PredicateExpr.ResideInPackages(listOf("..domain..")),
+            PredicateExpr.ResideInPackages(listOf("..domain..", "java.util..")),
+            PredicateExpr.AreInterfaces(true),
+        ).forEach { target ->
+            assertEquals(
+                target.toString(),
+                dependencies + "blindSpot.implicitJdkTypes" + "blindSpot.generatedJdkCalls",
+                only(DependencyKind.DEPEND_ON, target),
+            )
+            assertEquals(target.toString(), accesses + "blindSpot.generatedJdkCalls", only(DependencyKind.ACCESS, target))
+        }
+
+        // The superinterface of an annotation type is in java.lang.annotation, and generated code calls no class of it.
+        val exactPackages = PredicateExpr.ResideInPackages(listOf("..app..", "java.lang", "java.util"))
+        assertEquals(dependencies + "blindSpot.implicitJdkTypes", only(DependencyKind.DEPEND_ON, exactPackages))
+        assertEquals(accesses, only(DependencyKind.ACCESS, exactPackages))
+        val withoutUtilities = PredicateExpr.ResideInPackages(listOf("..app..", "java.lang.."))
+        assertEquals(dependencies + "blindSpot.generatedJdkCalls", only(DependencyKind.DEPEND_ON, withoutUtilities))
+    }
+
     /** Each blind spot is listed once, however many leaves of the condition name it. */
     fun testCompoundConditionListsEachBlindSpotOnce() {
         val condition = ConditionExpr.And(

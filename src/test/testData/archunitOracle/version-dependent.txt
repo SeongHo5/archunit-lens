@@ -107,6 +107,10 @@ constantConditionAccess/removedBranches | no_InfraLog_enabled | com.example.acce
 # that write nothing for a class that ignores its enclosing instance. ReadsOwnerService, which uses it, is the control and
 # listed in known-differences.txt. (#167)
 accessRule/selfAccess | services_must_not_access_services | com.example.app.Owner$IgnoresOwnerService | true | false | false | 21,25
+# The same field decides a rule that does not allow the class itself. A dependency rule reads the enclosing instance from
+# the constructor parameter, which every version writes.
+onlyRule/unnamedAndSelf | app_must_only_access_java | com.example.app.CreatesAnonymous$1 | true | false | false | 21,25
+onlyRule/unnamedAndSelf | app_must_only_access_java | com.example.app.CreatesLocal$1Local | true | false | false | 21,25
 accessRule/selfAccess | services_must_not_access_services | com.example.app.Owner$ReadsOwnerService | true | true | true | none
 
 # JDK-8271623: since javac 18 an inner class that does not use its enclosing instance has no field this$0. ArchUnit Lens

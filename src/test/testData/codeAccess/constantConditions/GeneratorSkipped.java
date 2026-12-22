@@ -61,6 +61,12 @@ class GeneratorSkipped {
         }
     }
 
+    void assertions(boolean flag) {
+        assert flag || ON : Infra.level = 28;
+        assert flag && ON : Infra.level = 29;
+        assert (Infra.level = 30) > 0 || ON;
+    }
+
     void classes(boolean flag) {
         if (flag && DEBUG) {
             Runnable lambda = () -> Infra.level = 24;

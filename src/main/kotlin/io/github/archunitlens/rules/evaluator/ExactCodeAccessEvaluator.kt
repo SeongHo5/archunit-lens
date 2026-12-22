@@ -28,6 +28,7 @@ import com.intellij.psi.PsiResourceVariable
 import com.intellij.psi.PsiStatement
 import com.intellij.psi.PsiType
 import com.intellij.psi.PsiTypeParameter
+import com.intellij.psi.impl.light.LightElement
 import com.intellij.psi.impl.light.LightRecordCanonicalConstructor
 import com.intellij.psi.util.InheritanceUtil
 import com.intellij.psi.util.JavaPsiRecordUtil
@@ -161,8 +162,16 @@ internal object ExactCodeAccessEvaluator {
      * The `super()` call of the constructor that javac generates for [aClass] (JLS 8.8.9, 8.9.2, 8.10.4), or `null`
      * when [aClass] declares the constructors that run, or the call is known not to compile. A record declares the
      * constructor only with an explicit or compact canonical constructor; any other of its constructors must delegate.
+     *
+     * A constructor that a compiler plugin such as Lombok adds, which the IDE shows as a light method without source, counts
+     * as well when no written constructor calls the superclass. Its body is not known, so a superclass with more than one
+     * constructor gives `null`: Lombok's `@SuperBuilder` calls one with a parameter.
      */
-    fun resolveGeneratedConstructorSuperCall(aClass: PsiClass): ResolvedConstructorCall? = aClass.generatedConstructorPlace()?.let { aClass.implicitSuperCall(it) }
+    fun resolveGeneratedConstructorSuperCall(aClass: PsiClass): ResolvedConstructorCall? {
+        val place = aClass.generatedConstructorPlace() ?: return null
+        if (aClass.constructors.isNotEmpty() && (aClass.superClass?.constructors?.size ?: 0) > 1) return null
+        return aClass.implicitSuperCall(place)
+    }
 
     /**
      * The class whose constructor the call of [resolveGeneratedConstructorSuperCall] runs, through the same checks but
@@ -170,12 +179,23 @@ internal object ExactCodeAccessEvaluator {
      */
     fun generatedConstructorSuperClass(aClass: PsiClass): PsiClass? = aClass.generatedConstructorPlace()?.let { aClass.implicitSuperClass(it) }
 
-    /** The place of the constructor that javac generates for this class, or `null` when it generates none. */
+    /**
+     * The place of a constructor of this class that has no source and calls the superclass, or `null` when none is known
+     * to: the one that javac generates, or a light one when every written constructor delegates with `this(...)`. A
+     * light constructor might delegate too, but javac rejects a cycle, so one of them ends at the superclass.
+     */
     private fun PsiClass.generatedConstructorPlace(): PsiElement? {
         if (this is PsiAnonymousClass || this is PsiTypeParameter || isInterface) return null
-        val generated = if (isRecord) constructors.any { it is LightRecordCanonicalConstructor } else constructors.isEmpty()
+        val constructors = constructors
+        val generated = when {
+            isRecord -> constructors.any { it is LightRecordCanonicalConstructor }
+            constructors.isEmpty() -> true
+            else -> constructors.any { it is LightElement } && constructors.all { it is LightElement || it.delegatesToThis() }
+        }
         return if (generated) nameIdentifier else null
     }
+
+    private fun PsiMethod.delegatesToThis(): Boolean = JavaPsiConstructorUtil.findThisOrSuperCallInConstructor(this)?.methodExpression?.referenceName == "this"
 
     /**
      * The `super()` call that javac inserts into [constructor] because it neither delegates with `this(...)` nor calls

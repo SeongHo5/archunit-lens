@@ -124,7 +124,7 @@ class MemberSelectorEvaluatorTest : BasePlatformTestCase() {
         )
     }
 
-    /** `and()` and `or()` join left to right; an undecided side keeps the combination undecided, as before #166. */
+    /** `and()` and `or()` join left to right; an undecided side keeps the combination undecided unless the other one decides it. */
     fun testCombinedSelectors() {
         val static = MemberPredicateExpr.HaveModifier("static", required = true)
         val setter = MemberPredicateExpr.HaveNameMatching("get.*", required = true)
@@ -134,7 +134,9 @@ class MemberSelectorEvaluatorTest : BasePlatformTestCase() {
             MemberPredicateExpr.Or(MemberPredicateExpr.And(static, setter), MemberPredicateExpr.HaveName("reset", required = true)) to
                 mapOf("getName" to true, "reset" to true, "first" to false),
             MemberPredicateExpr.And(metaAnnotated, MemberPredicateExpr.HaveName("unresolved", required = true)) to mapOf("unresolved" to null),
-            MemberPredicateExpr.And(metaAnnotated, MemberPredicateExpr.HaveName("reset", required = true)) to mapOf("unresolved" to null),
+            MemberPredicateExpr.And(metaAnnotated, MemberPredicateExpr.HaveName("reset", required = true)) to mapOf("unresolved" to false),
+            MemberPredicateExpr.Or(metaAnnotated, MemberPredicateExpr.HaveName("unresolved", required = true)) to mapOf("unresolved" to true),
+            MemberPredicateExpr.Or(metaAnnotated, MemberPredicateExpr.HaveName("reset", required = true)) to mapOf("unresolved" to null),
         )
     }
 

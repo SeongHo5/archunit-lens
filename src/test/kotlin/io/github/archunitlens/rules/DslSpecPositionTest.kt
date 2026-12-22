@@ -125,7 +125,9 @@ class DslSpecPositionTest : BasePlatformTestCase() {
             // After another code access condition, since a single condition of noClasses() may also be a class condition.
             Position(CODE_ACCESS_CONDITION_LEAVES, "noClasses().should().accessField(Base.class, \"field\").andShould().%s", RulePolarity.NEGATIVE),
             Position(DEPENDENCY_CONDITION_LEAVES, "noClasses().should().%s.resideInAPackage(\"..a..\")", RulePolarity.NEGATIVE),
+            Position(DEPENDENCY_CONDITION_LEAVES, "classes().should().%s.resideInAPackage(\"..a..\")", RulePolarity.POSITIVE),
             Position(CLASS_PREDICATE_LEAVES, "noClasses().should().dependOnClassesThat().%s", RulePolarity.NEGATIVE),
+            Position(CLASS_PREDICATE_LEAVES, "classes().should().onlyDependOnClassesThat().%s", RulePolarity.POSITIVE),
             Position(MEMBER_DECLARING_CLASS_PREDICATE_LEAVES, "methods().that().areDeclaredInClassesThat().%s.should().beStatic()", RulePolarity.POSITIVE),
         ) + MEMBER_ENTRY_POINTS.flatMap { entry ->
             listOf(

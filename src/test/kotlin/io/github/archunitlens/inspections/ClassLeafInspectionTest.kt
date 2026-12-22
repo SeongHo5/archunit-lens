@@ -50,15 +50,20 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
     }
 
     /**
-     * The fully qualified name is the JVM binary name. Local and anonymous classes, and classes declared inside them, get no
-     * warning, because javac numbers them in attribution order.
+     * The fully qualified name is the JVM binary name. That of a local or anonymous class, and of a class declared inside one,
+     * contains a number that javac assigns. No number makes one a chain of members or the member class of a rule, so these
+     * classes warn as in the `fullName/binaryNames` oracle scenario.
      */
     fun testFullNameLeaves() {
         addRules("fullNameRules.java", supported = 3)
         assertEquals(
             setOf(
                 "names_are_member_chains: com.example.fullname.Shipment\$lower",
+                "names_are_member_chains: com.example.fullname.Shipment\$1",
+                "names_are_member_chains: com.example.fullname.Shipment\$1Item",
+                "names_are_member_chains: com.example.fullname.Shipment\$1Item\$part",
                 "Item_is_the_member_of_Shipment: com.example.fullname.Shipment\$Api\$Item",
+                "Item_is_the_member_of_Shipment: com.example.fullname.Shipment\$1Item",
                 "nested_classes_are_not_Shipment_Item: com.example.fullname.Shipment\$Item",
             ),
             warnings("Shipment.java"),
