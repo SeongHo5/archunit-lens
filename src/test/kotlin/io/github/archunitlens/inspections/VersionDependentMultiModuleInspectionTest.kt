@@ -13,6 +13,7 @@ import io.github.archunitlens.COMPARED_ARCHUNIT_JAR_PROPERTY
 import io.github.archunitlens.oracleArchUnitJar
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchUnitVersion
+import io.github.archunitlens.rules.DiscoveredArchRule
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.testing.FixtureModule
@@ -178,6 +179,64 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
     }
 
     /**
+     * The same for a layer rule (#168). The test class of module b imports every class, that of module a only `com.example`:
+     * the Rule Overview lists the classes that a test does not import only when the ArchUnit of module a evaluates the rule.
+     */
+    fun testLayerRuleIsEvaluatedOnlyOnTheFilesOfAnArchUnitThatReadsItsDependencies() {
+        project.addModuleFile(
+            FixtureModule.ARCHUNIT,
+            "com/tngtech/archunit/library/Architectures.java",
+            Path.of("src/test/testData/archunitEntryPoints/library/Architectures.java").toFile().readText(),
+        )
+        listOf("InfraException.java", "InfraGateway.java").forEach { addFile(FixtureModule.ARCHUNIT, "com/example/infrastructure", it) }
+        addFile(FixtureModule.ARCHUNIT, "com/example/shared", "Holder.java")
+        val rules = fixtures.resolve("LayerRules.java").readText()
+            .replace("@AnalyzeClasses(packages = \"com.example\")\nclass LayerRules", "public abstract class SharedRules")
+        project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/rules/SharedRules.java", rules)
+        project.addModuleFile(FixtureModule.A, "com/example/rules/RunOfA.java", testClass("RunOfA"), test = true)
+        project.addModuleFile(FixtureModule.B, "com/example/rules/RunOfB.java", testClass("RunOfB", packages = ""), test = true)
+        val inA = addFile(FixtureModule.A, "com/example/domain", "CatchingService.java", "ServiceOfA")
+        val inB = addFile(FixtureModule.B, "com/example/domain", "CatchingService.java", "ServiceOfB")
+        val inBoth = addFile(FixtureModule.ARCHUNIT, "com/example/domain", "CatchingService.java", "ServiceOfBoth")
+        val service = project.service<ArchRuleProjectService>()
+        val unimportedOrigin = ArchUnitLensBundle.message("blindSpot.unimportedOrigin")
+        fun layerRule() = service.discoveries().single { it.id.name == "layers" }
+        fun overview() = ArchUnitLensRuleOverviewFormatter.render(listOf(RuleOverviewItem(layerRule(), "SharedRules.java")), service.scanMetrics())
+        fun withArchUnits(
+            ofA: String,
+            ofB: String,
+            action: () -> Unit,
+        ) = FixtureModule.A.module(project).withJarLibrary(testRootDisposable, "ArchUnit of a", archUnitLookalikeJar(ofA)) {
+            FixtureModule.B.module(project).withJarLibrary(testRootDisposable, "ArchUnit of b", archUnitLookalikeJar(ofB), action)
+        }
+        fun assertEvaluatedOn(file: VirtualFile) {
+            assertEquals(file.name, listOf("layers", "named_Service"), warnedRules(file))
+            assertEquals(EvaluationStatus(EvaluationStatusKind.COMPLIANT, applicableRules = 2), EvaluationStatusResolver.statusOf(project, file))
+            assertEquals(file.name, 1, ruleViolationsIn(project, file, selectionKey(layerRule()))?.violations?.size)
+        }
+        val older = SupportStatus.Unsupported(UnsupportedReason.DependenciesOfOlderArchUnit(ArchUnitVersion(1, 0, 0)))
+
+        withArchUnits(ofA = "1.0.0", ofB = "1.4.1") {
+            assertEquals(SupportStatus.Supported, layerRule().descriptor.supportStatus)
+            assertTrue(overview(), overview().contains(ArchUnitLensBundle.message("overview.baseline", "1.4.1", "")))
+            assertFalse(overview(), unimportedOrigin in overview())
+            assertEquals(listOf("named_Service"), warnedRules(inA))
+            assertEquals(1, applicability(inA).count { it == RuleApplicability.NotEvaluated(older) })
+            assertEquals(EvaluationStatus(EvaluationStatusKind.PARTLY_METADATA_ONLY, applicableRules = 2, notEvaluatedRules = 1), EvaluationStatusResolver.statusOf(project, inA))
+            assertNull(ruleViolationsIn(project, inA, selectionKey(layerRule())))
+            listOf(inB, inBoth).forEach(::assertEvaluatedOn)
+        }
+        withArchUnits(ofA = "1.0.1", ofB = "1.4.1") {
+            assertTrue(overview(), unimportedOrigin in overview())
+            listOf(inA, inB, inBoth).forEach(::assertEvaluatedOn)
+        }
+        withArchUnits(ofA = "1.0.0", ofB = "0.23.1") {
+            assertEquals(older, layerRule().descriptor.supportStatus)
+            listOf(inA, inB, inBoth).forEach { assertEquals(it.name, listOf("named_Service"), warnedRules(it)) }
+        }
+    }
+
+    /**
      * Modules a and b both run the rules on a file that both see. An array type is `public` only when the ArchUnit of
      * each of them is older than 1.3.0; one that reads the visibility of the element is enough to follow it.
      */
@@ -211,10 +270,15 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
         }
     }
 
-    private fun testClass(name: String): String = """
+    private fun selectionKey(rule: DiscoveredArchRule) = RuleOverviewSelectionKey(rule.descriptor.sourcePointer.virtualFile?.url, rule.id)
+
+    private fun testClass(
+        name: String,
+        packages: String = "com.example",
+    ): String = """
         package com.example.rules;
 
-        @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example")
+        @com.tngtech.archunit.junit.AnalyzeClasses(packages = "$packages")
         class $name extends SharedRules {
         }
     """.trimIndent()

@@ -214,12 +214,12 @@ internal object KnownBlindSpots {
 
     /**
      * The blind spots of the live rule of [discovery]; a metadata-only rule is not evaluated and has none. Each test class
-     * that runs the rule counts with its own scope: the scope of the rule itself is their [AnalyzeScope.union], which does not
-     * keep import options that differ between them.
+     * that runs the rule with an ArchUnit it is evaluated for counts with its own scope: the scope of the rule itself is the
+     * [AnalyzeScope.union] of all of them, which does not keep import options that differ between them.
      */
     fun of(discovery: DiscoveredArchRule): List<KnownBlindSpot> {
         val rule = discovery.liveRule ?: return emptyList()
-        return of(rule, discovery.executionPaths.map(ExecutionPath::scope).ifEmpty { listOf(rule.analyzeScope) })
+        return of(rule, discovery.executionPaths.filter { it.evaluates(rule) }.map(ExecutionPath::scope).ifEmpty { listOf(rule.analyzeScope) })
     }
 
     private fun generatedMember(
