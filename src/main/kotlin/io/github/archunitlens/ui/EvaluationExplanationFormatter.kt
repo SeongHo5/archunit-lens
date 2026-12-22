@@ -204,6 +204,7 @@ internal object EvaluationExplanationFormatter {
             outcome.suppressed,
         )
         is ExplanationOutcome.NoAnchor -> ArchUnitLensBundle.message("explain.outcome.noAnchor", outcome.violations)
+        ExplanationOutcome.RemovedCode -> ArchUnitLensBundle.message("explain.outcome.removedCode")
         ExplanationOutcome.NotEvaluable -> ArchUnitLensBundle.message("explain.outcome.notEvaluable")
     }
 
@@ -222,7 +223,9 @@ internal object EvaluationExplanationFormatter {
     }
 
     private fun subjectName(subject: MemberSubjectKind): String = when (subject) {
+        MemberSubjectKind.Members -> ArchUnitLensBundle.message("overview.subject.members")
         MemberSubjectKind.Fields -> ArchUnitLensBundle.message("overview.subject.fields")
+        MemberSubjectKind.CodeUnits -> ArchUnitLensBundle.message("overview.subject.codeUnits")
         MemberSubjectKind.Methods -> ArchUnitLensBundle.message("overview.subject.methods")
         MemberSubjectKind.Constructors -> ArchUnitLensBundle.message("overview.subject.constructors")
     }

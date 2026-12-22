@@ -566,8 +566,11 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                 import com.tngtech.archunit.junit.ArchTest;
                 import com.tngtech.archunit.lang.ArchRule;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
                 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
                 @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class BlindSpotRules {
+                    @ArchTest static final ArchRule methods_are_public = methods().should().bePublic();
+                    @ArchTest static final ArchRule methods_are_private = methods().should().bePrivate();
                     @ArchTest static final ArchRule no_boxing = noClasses().should()
                             .callMethod(java.lang.Integer.class, "valueOf", int.class);
                     @ArchTest static final ArchRule no_legacy_dependency = noClasses().that().resideInAPackage("..order..").should()
@@ -597,8 +600,15 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         }
         assertFalse(dependency, dependency.contains(ArchUnitLensBundle.message("blindSpot.boxing")))
 
-        assertNotNull(discoveries.getValue("services_end_with_Service").liveRule)
-        assertFalse(details("services_end_with_Service").contains(header))
+        val methods = details("methods_are_public")
+        assertTrue(methods, methods.contains(header))
+        assertTrue(methods, methods.contains(ArchUnitLensBundle.message("overview.blindSpot", ArchUnitLensBundle.message("blindSpot.enumValuesMethod"), "159")))
+        assertFalse(methods, methods.contains(ArchUnitLensBundle.message("blindSpot.enumValuesField")))
+
+        listOf("services_end_with_Service", "methods_are_private").forEach { rule ->
+            assertNotNull(rule, discoveries.getValue(rule).liveRule)
+            assertFalse(rule, details(rule).contains(header))
+        }
         assertNull(discoveries.getValue("method_rule").liveRule)
         assertFalse(details("method_rule").contains(header))
     }

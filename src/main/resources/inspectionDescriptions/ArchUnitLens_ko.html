@@ -10,16 +10,17 @@ ArchUnit과 판정이 다른 것으로 알려진 경우는
 canonical 지원 계약은 <code>docs/rule-support-matrix.md</code>에 있습니다. 현재 live warning family는
 dependency rule, class suffix rule, forbidden annotation,
 annotation exclusivity, annotation/meta-annotation/package/suffix/interface/enum/record/final modifier fact 기반 typed class convention, QueryMapper 형태 interface rule,
-literal class/method meta-annotation rule, private constructor/static method/resolved exact raw return type/method의 금지된 meta-annotation 기반 positive method/constructor declaration convention,
-정적으로 판정 가능한 negative <code>noFields()</code>/<code>noMethods()</code> annotation/name/modifier/declaring-class rule입니다. 부정 polarity는 지원되는 전체 condition tree에 한 번만 적용됩니다.
-이 member rule의 <code>that()</code> 뒤 selector는 생성자를 포함해 접근 수준, <code>areStatic()</code>/<code>areFinal()</code>, 이름, raw return type, raw parameter type(class literal), raw field type,
+literal class/member meta-annotation rule, 그리고 <code>members()</code>, <code>fields()</code>, <code>codeUnits()</code>, <code>methods()</code>, <code>constructors()</code>와 각각의 <code>no...()</code> member rule입니다.
+member rule은 접근 수준, <code>static</code>/<code>final</code>(field와 method), annotation, 이름, exact raw return type(code unit) condition을 <code>andShould()</code>/<code>orShould()</code>로 왼쪽부터 결합해 평가합니다. 부정 polarity는 지원되는 전체 condition tree에 한 번만 적용됩니다.
+이 member rule의 <code>that()</code> 뒤 selector는 접근 수준, <code>areStatic()</code>/<code>areFinal()</code>, 이름, raw return type, raw parameter type(class literal), raw field type,
 <code>areDeclaredIn</code>, annotation predicate와 그 부정형을 받으며, <code>areDeclaredInClassesThat()</code> predicate를 몇 번이든 함께 써서 <code>and()</code>/<code>or()</code>로 왼쪽부터 결합합니다.
 javac가 파라미터를 추가하는 inner, local, 익명, enum class의 생성자는 <code>haveRawParameterTypes</code>로 판정하지 않습니다.
 exact <code>noClasses()</code> field access, signature-aware method call, constructor access도 지원하며, <code>that()</code> 뒤에 지원되는 class selector가 있어도 됩니다.
 selector는 ArchUnit과 같이 접근이 들어 있는 코드를 가진 class에 대해 평가합니다. nested, local, 익명 class는 각각 별도의 class이므로 바깥 class의 애너테이션을 공유하지 않습니다.
 ArchUnit과 같이 class/member rule은 javac가 언어 명세에 따라 생성하는 암묵적 기본 생성자(로컬 클래스 포함), enum <code>values()</code>/<code>valueOf(String)</code>,
 record canonical 생성자, accessor, component field, <code>equals</code>/<code>hashCode</code>/<code>toString</code>, 익명 클래스와 그 생성자, 애너테이션이 붙은 패키지의 <code>package-info</code>와 그 애너테이션도 평가합니다.
-<code>$values()</code>, <code>$VALUES</code>, lambda 메서드처럼 컴파일러가 합성하는 멤버는 평가하지 않습니다. 모든 leaf가 exact하고 정적으로 지원·resolve될 때만 class predicate
+<code>codeUnits()</code> rule은 <code>static</code> 블록이 있는 클래스의 static initializer도 평가합니다.
+<code>$values()</code>, <code>$VALUES</code>, bridge method처럼 컴파일러가 합성하는 멤버는 평가하지 않습니다. 모든 leaf가 exact하고 정적으로 지원·resolve될 때만 class predicate
 <code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, code-access의 left-associative <code>andShould()</code>/<code>orShould()</code>를 live warning으로 평가합니다.
 </p>
 <p>
@@ -61,7 +62,8 @@ ArchUnit이 보지 않으므로 경고하지 않습니다. 상수 조건 때문�
 상수 <code>true</code> 뒤의 <code>||</code> 오른쪽 피연산자가 여기에 해당합니다. 상수식이 아닌 조건이라도 javac의 code generator가 상수 피연산자 뒤에서
 생성하지 않는 코드는 경고하지 않습니다. <code>if (call() &amp;&amp; DEBUG)</code>의 본문, <code>call() &amp;&amp; false</code> 뒤의 피연산자,
 그런 조건을 가진 <code>while</code>·<code>for</code> 반복문의 본문과 update가 여기에 해당하며, 상수 앞의 피연산자는 계속 경고합니다.
-그 밖의 상수식이 아닌 조건 아래의 코드도 계속 경고합니다.
+그 밖의 상수식이 아닌 조건 아래의 코드도 계속 경고합니다. member rule은 제거되는 branch나 피연산자에 선언한 local 또는 anonymous class의 member에도 경고하지 않습니다.
+javac가 그 class까지 제거하기 때문입니다.
 </p>
 <p>
 필드나 메서드에 실제 <code>com.tngtech.archunit.junit.ArchIgnore</code>가 직접 또는 meta-annotation으로 있으면 rule을 discovery, live warning, Rule Overview에서 제외합니다.
@@ -161,8 +163,8 @@ reason은 rule 이름과 함께 표시하며, rule마다 이동 action을 제공
 </p>
 <p>
 <code>classes()</code> rule의 금지된 annotation이나 meta-annotation, 조건이 <code>beAnnotatedWith(...)</code> 하나뿐인 <code>noClasses()</code> rule의 annotation,
-<code>methods()</code> rule의 금지된 meta-annotation, 그리고 조건이 그 annotation 하나뿐인 <code>noFields()</code>/<code>noMethods()</code> rule의 위반은 요소에 직접 쓴 annotation 가운데 그것을 지니는 annotation마다 warning을 표시하며, quick fix로 그 annotation을 제거할 수 있습니다.
-조건이 둘 이상인 <code>noFields()</code>/<code>noMethods()</code> rule 같은 다른 warning은 이름에 표시합니다.
+<code>methods()</code> rule 같은 positive member rule이 <code>orShould()</code> 밖에서 금지한 annotation이나 meta-annotation, 그리고 조건이 그 annotation 하나뿐인 <code>noFields()</code> rule 같은 negative member rule의 위반은 요소에 직접 쓴 annotation 가운데 그것을 지니는 annotation마다 warning을 표시하며, quick fix로 그 annotation을 제거할 수 있습니다.
+조건이 둘 이상인 negative member rule 같은 다른 warning은 이름에 표시합니다.
 이름 변경이나 제거는 적용해도 같은 rule의 다른 조건이 실패하지 않을 때만 제공하며, 여러 rule이 함께 쓰는 warning은 모든 rule이 제공하는 fix만 제공합니다.
 </p>
 <p>
@@ -170,7 +172,7 @@ reason은 rule 이름과 함께 표시하며, rule마다 이동 action을 제공
 컴파일 시 인라인되는 primitive/String 상수 읽기는 제외하며 enum 상수를 포함한 비상수 읽기와 명시적인 쓰기는 계속 검출합니다. 선언 initializer의 암시적 쓰기는 PSI에서 별도로 생성하지 않습니다.
 javac가 삽입하는 호출 중 생성자나 생성자가 없는 class의 암시적 <code>super()</code>, anonymous class의 상위 class 생성자 호출, try-with-resources resource의 <code>close()</code>는 평가하고, enum <code>switch</code>, enhanced <code>for</code>, boxing, <code>assert</code> 등의 그 밖의 컴파일러 생성 access는 평가하지 않습니다.
 지원하지 않거나 custom/helper 기반이거나 의미가 불확실한 rule은 가능한 경우 Rule Overview metadata로
-보존하지만 warning은 만들지 않습니다. 지원하지 않는 field/method/constructor declaration, literal schema가 아닌 method/constructor access,
+보존하지만 warning은 만들지 않습니다. 지원하지 않는 member condition, literal schema가 아닌 method/constructor access,
 access predicate, method reference, unsupported sibling은 metadata-only로 유지합니다. 지원/미지원 rule, scope, reason, unsupported reason,
 scan metrics는 ArchUnit Lens tool window에서 확인할 수 있습니다.
 </p>
@@ -198,7 +200,7 @@ warning이 없다고 해서 언제나 파일이 rule을 지킨 것은 아닙니�
 적용되는 rule이 모두 또는 일부 metadata-only인 경우, type이나 annotation이 해석되지 않아 이 inspection이 rule의 판정을 보류한 경우,
 파일이 Java source root 아래에 있지 않은 경우, inspection profile이나 highlighting level이 이 파일에서 inspection을 끈 경우, IDE가 인덱싱 중인 경우입니다.
 적용되는 rule을 모두 평가했거나 적용되는 rule이 없으면 아무것도 표시하지 않습니다. 배너에는 평가 설명, Rule Overview의 이 파일 rule, 배너를 끄는 설정으로 가는 링크가 있습니다.
-live rule의 Rule Overview 상세에는 알려진 사각지대도 나옵니다. enhanced <code>for</code>나 boxing의 호출처럼 javac가 생성해 ArchUnit은 검사하지만 이 inspection은 검사하지 않는 코드입니다.
+live rule의 Rule Overview 상세에는 알려진 사각지대도 나옵니다. enhanced <code>for</code>나 boxing의 호출, enum의 <code>$values()</code> 메서드처럼 javac가 생성해 ArchUnit은 검사하지만 이 inspection은 검사하지 않는 코드입니다.
 </p>
 <p>
 IDE의 억제는 ArchUnit 테스트 결과에 영향을 주지 않습니다. <code>@SuppressWarnings("ArchUnitLens")</code> 등으로

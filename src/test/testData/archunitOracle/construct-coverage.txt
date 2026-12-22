@@ -22,7 +22,7 @@
 
 column | className | Class names | \bhaveSimpleName
 column | classAnnotation | Class annotations | (?s)\b(?:classes|noClasses)\(\)(?:(?!@ArchTest).)*?[aA]nnotatedWith\(
-column | member | Members | \b(?:constructors|fields|methods|noConstructors|noFields|noMethods)\(\)
+column | member | Members | \b(?:members|fields|codeUnits|methods|constructors|noMembers|noFields|noCodeUnits|noMethods|noConstructors)\(\)
 column | codeAccess | Code access | \b(?:callMethod|callConstructor|accessField|getField|setField)\(
 column | dependency | Dependencies | \bdependOnClassesThat\(
 column | classAccess | Class accesses | \baccessClassesThat\(
@@ -42,7 +42,7 @@ row | packageInfo | package-info | // file: package-info\.java
 # Classes with type parameters. ArchUnit has no class for a type parameter (#132).
 cell | typeParameter | className | typeParameter/classTypeParameter, typeParameter/methodTypeParameter, fullName/binaryNames
 cell | typeParameter | classAnnotation | constructCoverage/typeParameterClassAnnotation
-cell | typeParameter | member | typeParameter/genericClassImplicitConstructor
+cell | typeParameter | member | typeParameter/genericClassImplicitConstructor, memberSubject/constructs
 cell | typeParameter | codeAccess | constructCoverage/typeParameterCodeAccess, codeAccessOwner/intersectionReceiver
 cell | typeParameter | dependency | typeParameter/upperBoundDependency, dependencyBan/methodSignatures
 cell | typeParameter | classAccess | constructCoverage/classAccess, accessRule/implicitSuperCall
@@ -51,7 +51,7 @@ cell | typeParameter | onlyClasses | constructCoverage/onlyClasses
 # Nested and inner classes share the memberClass* scenarios, which hold one class of each kind.
 cell | nestedClass | className | constructCoverage/memberClassName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, packageOutside/nestedPackages
 cell | nestedClass | classAnnotation | constructCoverage/memberClassAnnotation
-cell | nestedClass | member | constructCoverage/memberClassMember
+cell | nestedClass | member | constructCoverage/memberClassMember, memberSubject/constructs
 cell | nestedClass | codeAccess | constructCoverage/memberClassCodeAccess
 cell | nestedClass | dependency | constructCoverage/memberClassDependency, dependencyBan/nestedClassReference
 cell | nestedClass | classAccess | constructCoverage/classAccess, accessRule/selfAccess
@@ -59,7 +59,7 @@ cell | nestedClass | onlyClasses | constructCoverage/onlyClasses
 
 cell | innerClass | className | constructCoverage/memberClassName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames
 cell | innerClass | classAnnotation | constructCoverage/memberClassAnnotation
-cell | innerClass | member | constructCoverage/memberClassMember
+cell | innerClass | member | constructCoverage/memberClassMember, memberSubject/generatedMembers
 cell | innerClass | codeAccess | constructCoverage/memberClassCodeAccess, codeAccessOwner/inheritedStaticInInnerClass, codeAccessOwner/innerClassConstructor
 cell | innerClass | dependency | constructCoverage/memberClassDependency
 cell | innerClass | classAccess | constructCoverage/classAccess, accessRule/selfAccess, accessRule/implicitSuperCall
@@ -67,7 +67,7 @@ cell | innerClass | onlyClasses | constructCoverage/onlyClasses, onlyRule/layerR
 
 cell | localClass | className | nestedTypeName/localClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | localClass | classAnnotation | constructCoverage/localClassAnnotation
-cell | localClass | member | constructCoverage/localClassMember
+cell | localClass | member | constructCoverage/localClassMember, memberSubject/constructs, memberSubject/localConstructorAccess, memberSubject/removedCode
 cell | localClass | codeAccess | constructCoverage/localClassCodeAccess, exactHandler/codeAccessAndShouldPerClass
 cell | localClass | dependency | constructCoverage/localClassDependency
 cell | localClass | classAccess | constructCoverage/classAccess, accessRule/selfAccess, accessRule/implicitSuperCall
@@ -75,7 +75,7 @@ cell | localClass | onlyClasses | constructCoverage/onlyClasses, onlyRule/unname
 
 cell | anonymousClass | className | nestedTypeName/anonymousClassSimpleName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability, packageOutside/nestedPackages
 cell | anonymousClass | classAnnotation | constructCoverage/anonymousClassAnnotation
-cell | anonymousClass | member | constructCoverage/anonymousClassMember
+cell | anonymousClass | member | constructCoverage/anonymousClassMember, memberSubject/constructs, memberSubject/removedCode
 cell | anonymousClass | codeAccess | codeAccessOwner/anonymousClassReceiver, implicitMember/anonymousClassConstructorCall, exactHandler/codeAccessAndShouldPerClass
 cell | anonymousClass | dependency | dependencyBan/anonymousClassArgument, dependencyBan/anonymousClassBody, dependencyBan/capturedVariableType, dependencyBan/anonymousSuperConstructorParameter
 cell | anonymousClass | classAccess | constructCoverage/classAccess, accessRule/accessesOnly, accessRule/selfAccess, accessRule/implicitSuperCall
@@ -83,7 +83,7 @@ cell | anonymousClass | onlyClasses | constructCoverage/onlyClasses, onlyRule/la
 
 cell | record | className | constructCoverage/recordName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | record | classAnnotation | constructCoverage/recordClassAnnotation
-cell | record | member | implicitMember/recordCanonicalConstructor, implicitMember/recordComponentFields, constructCoverage/recordAccessorMember, constructCoverage/recordCompactConstructorMember
+cell | record | member | implicitMember/recordCanonicalConstructor, implicitMember/recordComponentFields, constructCoverage/recordAccessorMember, constructCoverage/recordCompactConstructorMember, memberSubject/constructs, memberSubject/recordComponentAnnotations
 cell | record | codeAccess | constructCoverage/recordCodeAccess
 cell | record | dependency | constructCoverage/recordDependency, dependencyBan/annotationTargets, dependencyBan/recordPatternSwitch
 cell | record | classAccess | constructCoverage/classAccess, accessRule/recordPatternCalls, accessRule/unnamedPatternCalls, accessRule/selfAccess, accessRule/implicitSuperCall
@@ -91,7 +91,7 @@ cell | record | onlyClasses | constructCoverage/onlyClasses, onlyRule/layerRules
 
 cell | enum | className | constructCoverage/enumName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | enum | classAnnotation | constructCoverage/enumClassAnnotation
-cell | enum | member | implicitMember/enumImplicitMethods, constructCoverage/enumConstantBodyMember
+cell | enum | member | implicitMember/enumImplicitMethods, constructCoverage/enumConstantBodyMember, memberSubject/constructs
 cell | enum | codeAccess | constantFieldAccess/enumConstantRead, constructCoverage/enumMandatedMethodCall, exactHandler/codeAccessAndShouldPerClass
 cell | enum | dependency | constructCoverage/enumDependency, dependencyBan/enumSwitch, dependencyBan/enumSwitchWithoutConstants, dependencyBan/enumSwitchTypeVariableSelector
 cell | enum | classAccess | constructCoverage/classAccess, accessRule/generatedCalls, accessRule/selfAccess, accessRule/implicitSuperCall
@@ -99,7 +99,7 @@ cell | enum | onlyClasses | constructCoverage/onlyClasses, onlyRule/layerRules, 
 
 cell | interface | className | constructCoverage/interfaceName, simpleName/nestedLocalAndAnonymousNames, fullName/binaryNames, typeKindInheritance/assignability
 cell | interface | classAnnotation | constructCoverage/interfaceClassAnnotation
-cell | interface | member | constructCoverage/interfaceMethodMember
+cell | interface | member | constructCoverage/interfaceMethodMember, memberSubject/constructs
 cell | interface | codeAccess | constructCoverage/interfaceMethodCodeAccess
 cell | interface | dependency | constructCoverage/interfaceDependency
 cell | interface | classAccess | constructCoverage/classAccess, accessRule/accessesOnly, accessRule/selfAccess

@@ -9,6 +9,7 @@ import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiAnnotationOwner
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiField
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
@@ -58,9 +59,10 @@ import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
  * - Constant condition evaluations ([ConstantConditionBranches]): conditions evaluated to tell whether javac removes a
  *   reported element. Only elements that a rule reports are walked, each condition is evaluated once per pass, and
  *   more dependency rules add none.
- * - `annotationResolves` (`countMethodAnnotationWork`): resolutions of the annotation types written on the methods of
- *   one file during one inspection pass, the first step of every annotation fact of a method. Each annotation is
- *   resolved once per pass, however many member rules read it and however many of them report it.
+ * - `annotationResolves` (`countMemberAnnotationWork`): resolutions of the annotation types written on the fields,
+ *   constructors, and methods of one file during one inspection pass, the first step of every annotation fact of a
+ *   member. Each annotation is resolved once per pass, however many member rules read it and however many of them
+ *   report it. A file outside the scope of the rules resolves none.
  *
  * A low reparse count is only correct if reuse was safe, so after each re-collection the tests also compare the cached
  * discoveries with those of a freshly constructed service (`assertCachedDiscoveriesMatchFreshCollection`).
@@ -930,9 +932,9 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         ) as PsiJavaFile
 
         addMethodMetaAnnotationRules("FirstMethodRules", listOf("a"))
-        val oneRule = countMethodAnnotationWork(work, liveRules = 1)
+        val oneRule = countMemberAnnotationWork(work, liveRules = 1)
         addMethodMetaAnnotationRules("MoreMethodRules", listOf("b", "c"))
-        val threeRules = countMethodAnnotationWork(work, liveRules = 3)
+        val threeRules = countMemberAnnotationWork(work, liveRules = 3)
 
         val violating = WORK_METHODS / 2
         // Every rule reports each @Legacy method; the rules share one warning on the annotation.
@@ -960,24 +962,94 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
     }
 
     /**
-     * Runs the inspection visitor over each method of [work] through wrappers of the method, its modifier list, and its
-     * annotations, whose parents lead back to the wrappers, and counts how often the annotation types are resolved.
+     * Issue #159: a rule of `members()` or `codeUnits()` judges members of several kinds, and rules of every subject share
+     * the annotations of a member, resolved once per pass. A file outside the scope of their test class resolves nothing.
      */
-    private fun countMethodAnnotationWork(work: PsiJavaFile, liveRules: Int): MethodAnnotationWork {
+    fun testMemberSubjectRulesResolveEachAnnotationOncePerPassAndNothingOutsideTheirScope() {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        myFixture.addFileToProject("com/example/meta/Internal.java", "package com.example.meta; public @interface Internal {}")
+        myFixture.addFileToProject("com/example/meta/Legacy.java", "package com.example.meta; @Internal public @interface Legacy {}")
+        fun members(packageName: String) = myFixture.addFileToProject(
+            "${packageName.replace('.', '/')}/Members.java",
+            "package $packageName;\nimport com.example.meta.Legacy;\n" + (1..WORK_CLASSES).joinToString("\n") {
+                "class Work$it { @Legacy int field; @Legacy Work$it() { run(); } @Legacy void run() { new Work$it().field = 1; } }"
+            },
+        ) as PsiJavaFile
+        val inScope = members("com.example.work")
+        val outOfScope = members("org.elsewhere")
+        val condition = "beMetaAnnotatedWith(com.example.meta.Internal.class)"
+        val negatedCondition = "notBeMetaAnnotatedWith(com.example.meta.Internal.class)"
+
+        addMemberSubjectRules("FirstMemberRules", listOf("members().should().$negatedCondition"))
+        val oneRule = countMemberAnnotationWork(inScope, liveRules = 1)
+        addMemberSubjectRules(
+            "MoreMemberRules",
+            listOf(
+                "noMembers().should().$condition",
+                "codeUnits().should().$negatedCondition",
+                "noFields().should().$condition",
+                "constructors().should().$negatedCondition",
+            ),
+        )
+        val fiveRules = countMemberAnnotationWork(inScope, liveRules = 5)
+
+        val annotations = 3 * WORK_CLASSES
+        assertEquals(annotations, oneRule.problems)
+        assertEquals("members, no members, code units, no fields, constructors", (3 + 3 + 2 + 1 + 1) * WORK_CLASSES, fiveRules.problems)
+        assertEquals(annotations, oneRule.annotationResolves)
+        assertEquals(annotations, fiveRules.annotationResolves)
+        val outside = countMemberAnnotationWork(outOfScope, liveRules = 5)
+        assertEquals(0, outside.problems)
+        assertEquals(0, outside.annotationResolves)
+        // A member rule reads declarations only, so the calls, constructions, and field reads resolve in neither file.
+        listOf(inScope, outOfScope).forEach { file ->
+            assertEquals(file.packageName, ResolutionCounts(0, 0, 0, 0, 0, 0), countInspectionResolutions(file))
+        }
+    }
+
+    private fun addMemberSubjectRules(className: String, rules: List<String>) {
+        myFixture.addFileToProject(
+            "com/example/rules/$className.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example.work") class $className {
+            """.trimIndent() + rules.withIndex().joinToString("") { (index, rule) -> "\n    @ArchTest static final ArchRule rule$index = $rule;" } + "\n}",
+        )
+    }
+
+    /**
+     * Runs the inspection visitor over each field, constructor, and method of [work] through wrappers of the member, its
+     * modifier list, and its annotations, whose parents lead back to the wrappers, and counts how often the annotation
+     * types are resolved.
+     */
+    private fun countMemberAnnotationWork(work: PsiJavaFile, liveRules: Int): MemberAnnotationWork {
         assertEquals(liveRules, project.service<ArchRuleProjectService>().discoveries().count { it.liveRule != null })
-        val counts = MethodAnnotationWork()
+        val counts = MemberAnnotationWork()
         val holder = ProblemsHolder(InspectionManager.getInstance(project), work, false)
         val visitor = ArchUnitLensInspection().buildVisitor(holder, false) as JavaElementVisitor
-        work.classes.flatMap { it.methods.asList() }.forEach { method ->
-            visitor.visitMethod(CountingMethod(method, counts))
+        work.classes.forEach { aClass ->
+            aClass.fields.forEach { visitor.visitField(CountingField(it, counts)) }
+            aClass.methods.forEach { visitor.visitMethod(CountingMethod(it, counts)) }
         }
         counts.problems = holder.results.sumOf { violatedRuleNames(it.descriptionTemplate).orEmpty().size }
         return counts
     }
 
-    private class MethodAnnotationWork(var problems: Int = 0, var annotationResolves: Int = 0)
+    private class MemberAnnotationWork(var problems: Int = 0, var annotationResolves: Int = 0)
 
-    private class CountingMethod(method: PsiMethod, counts: MethodAnnotationWork) : PsiMethod by method {
+    private class CountingField(field: PsiField, counts: MemberAnnotationWork) : PsiField by field {
+        private val modifiers = field.modifierList?.let { CountingModifierList(it, this, counts) }
+
+        override fun getModifierList(): PsiModifierList? = modifiers
+
+        override fun getAnnotations(): Array<PsiAnnotation> = modifiers?.annotations ?: PsiAnnotation.EMPTY_ARRAY
+    }
+
+    private class CountingMethod(method: PsiMethod, counts: MemberAnnotationWork) : PsiMethod by method {
         private val modifiers = CountingModifierList(method.modifierList, this, counts)
 
         override fun getModifierList(): PsiModifierList = modifiers
@@ -988,7 +1060,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
     private class CountingModifierList(
         modifierList: PsiModifierList,
         private val owner: PsiElement,
-        counts: MethodAnnotationWork,
+        counts: MemberAnnotationWork,
     ) : PsiModifierList by modifierList {
         private val wrapped: Array<PsiAnnotation> = modifierList.annotations
             .map<PsiAnnotation, PsiAnnotation> { CountingAnnotation(it, this, counts) }
@@ -1002,7 +1074,7 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
     private class CountingAnnotation(
         private val annotation: PsiAnnotation,
         private val modifierList: PsiModifierList,
-        private val counts: MethodAnnotationWork,
+        private val counts: MemberAnnotationWork,
     ) : PsiAnnotation by annotation {
         override fun resolveAnnotationType(): PsiClass? {
             counts.annotationResolves++

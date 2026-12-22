@@ -15,13 +15,16 @@ internal enum class BlindSpotLeaf {
     ACCESS_CLASSES_THAT,
 
     /**
-     * `onlyDependOnClassesThat()` with a target whose packages do not allow every class of [GENERATED_CODE_PACKAGES]:
+     * `onlyDependOnClassesThat()` with a target whose packages do not allow every class of the [KnownBlindSpot.packages]:
      * what javac writes there violates the rule in ArchUnit. [DEPEND_ON_CLASSES_THAT] concerns such a rule as well.
      */
     ONLY_DEPEND_ON_CLASSES_THAT,
 
     /** `onlyAccessClassesThat()` with such a target, as for [ONLY_DEPEND_ON_CLASSES_THAT]. */
     ONLY_ACCESS_CLASSES_THAT,
+
+    /** The selector and the condition of a member rule, which read the declaration of a member that javac generates. */
+    MEMBER_DECLARATION,
 }
 
 /**
@@ -42,21 +45,26 @@ internal data class BlindSpotTarget(
  * A documented case in which a live rule gives no warning where ArchUnit reports a violation, because ArchUnit Lens does
  * not synthesize what javac generates there. [descriptionKey] names the text that the Rule Overview shows, [targets] the
  * members of [leaf] that the case accesses (none for a dependency leaf), and [issue] the issue that tracks the row of the
- * "Known differences from ArchUnit" table of `docs/rule-support-matrix.md` that documents it.
+ * "Known differences from ArchUnit" table of `docs/rule-support-matrix.md` that documents it. A
+ * [BlindSpotLeaf.MEMBER_DECLARATION] blind spot has no target but the generated [members] that ArchUnit checks, and one
+ * of a rule that allows only some classes has the JDK [packages] of the classes that only javac names.
  */
 internal data class KnownBlindSpot(
     val descriptionKey: String,
     val leaf: BlindSpotLeaf,
     val targets: List<BlindSpotTarget>,
     val issue: Int,
+    val members: List<GeneratedMember> = emptyList(),
+    val packages: List<String> = emptyList(),
 )
 
 /**
  * The known blind spots of live rules, one entry per documented row and leaf, keyed by the leaf and its target so that
  * the DSL specification table of #277 can take them over. Only the rows of "Known differences from ArchUnit" whose
- * accesses or dependencies ArchUnit Lens does not evaluate at all are listed; a row whose verdict Lens decides, even
- * when it differs, is not a blind spot. An enum constant read in a `switch` label (`accessField(Color.class, "RED")`) is
- * not listed: the rule names the field, and only the PSI tells that its owner is an enum.
+ * accesses, dependencies, or members ArchUnit Lens does not evaluate at all are listed; a row whose verdict Lens
+ * decides, even when it differs, is not a blind spot. An enum constant read in a `switch` label
+ * (`accessField(Color.class, "RED")`) is not listed: the rule names the field, and only the PSI tells that its owner is
+ * an enum.
  *
  * The table holds no PSI, so it knows an owner by its name only. An entry that javac generates on an owner of a kind,
  * an `Iterable` for `iterator()` or an enum for `values()` and `ordinal()`, matches any owner except the JDK packages
@@ -140,19 +148,45 @@ internal object KnownBlindSpots {
         KnownBlindSpot("blindSpot.bridgeMethodCall", BlindSpotLeaf.ACCESS_CLASSES_THAT, emptyList(), issue = 167),
         // A rule that allows only some classes is violated by every other class, so also by those of the JDK that only the
         // code of javac names. A target that packages do not decide lists them too: the table looks up no class.
-        KnownBlindSpot("blindSpot.implicitJdkTypes", BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT, emptyList(), issue = 167),
-        KnownBlindSpot("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT, emptyList(), issue = 167),
-        KnownBlindSpot("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT, emptyList(), issue = 167),
+        generatedCode("blindSpot.implicitJdkTypes", BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT, IMPLICIT_TYPE_PACKAGES),
+        generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT, GENERATED_CALL_PACKAGES),
+        generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT, GENERATED_CALL_PACKAGES),
+        generatedMember("blindSpot.enumValuesField", GeneratedMember.ENUM_VALUES_FIELD),
+        generatedMember("blindSpot.enumValuesMethod", GeneratedMember.ENUM_VALUES_METHOD),
+        generatedMember("blindSpot.enumConstantBodyConstructor", GeneratedMember.ENUM_CONSTANT_BODY_CONSTRUCTOR, issue = 325),
+        generatedMember("blindSpot.staticInitializer", GeneratedMember.STATIC_INITIALIZER),
+        generatedMember("blindSpot.enclosingInstanceField", GeneratedMember.ENCLOSING_INSTANCE_FIELD),
+        generatedMember("blindSpot.capturedVariableField", GeneratedMember.CAPTURED_VARIABLE_FIELD),
+        generatedMember("blindSpot.assertField", GeneratedMember.ASSERTIONS_DISABLED_FIELD),
+        generatedMember("blindSpot.enumSwitchClass", GeneratedMember.SWITCH_MAP_FIELD, GeneratedMember.STATIC_INITIALIZER),
+        generatedMember("blindSpot.deserializeLambda", GeneratedMember.DESERIALIZE_LAMBDA_METHOD),
+        generatedMember("blindSpot.bridgeMethod", GeneratedMember.BRIDGE_METHOD),
     )
 
     /**
-     * The blind spots of the leaves of [rule], each once, in table order. A member rule has none: its leaves read
-     * declarations, which javac does not generate accesses for.
+     * The blind spots of [rule], each once, in table order: those of the condition leaves of a class rule, and for a
+     * member rule those of the generated members that its subject, selector, and condition do not rule out, so a
+     * `fields()` rule lists no method and a rule that a private member satisfies lists no private one.
      */
-    fun of(rule: LiveArchRule): List<KnownBlindSpot> {
-        val leaves = (rule as? ClassConventionRule)?.condition?.leaves() ?: return emptyList()
-        return TABLE.filter { spot -> leaves.any { spot.matches(it) } }.distinctBy { it.descriptionKey }
-    }
+    fun of(rule: LiveArchRule): List<KnownBlindSpot> = when (rule) {
+        is ClassConventionRule -> {
+            val leaves = rule.condition.leaves()
+            TABLE.filter { spot -> leaves.any { spot.matches(it) } }
+        }
+        is MemberConventionRule -> TABLE.filter { spot -> spot.members.any { it.mayViolate(rule) } }
+    }.distinctBy { it.descriptionKey }
+
+    private fun generatedMember(
+        descriptionKey: String,
+        vararg members: GeneratedMember,
+        issue: Int = 159,
+    ) = KnownBlindSpot(descriptionKey, BlindSpotLeaf.MEMBER_DECLARATION, emptyList(), issue, members.toList())
+
+    private fun generatedCode(
+        descriptionKey: String,
+        leaf: BlindSpotLeaf,
+        packages: List<String>,
+    ) = KnownBlindSpot(descriptionKey, leaf, emptyList(), issue = 167, packages = packages)
 
     private fun KnownBlindSpot.matches(leaf: ConditionExpr): Boolean = when (leaf) {
         is ConditionExpr.AccessField ->
@@ -167,16 +201,16 @@ internal object KnownBlindSpots {
         is ConditionExpr.Dependency -> when (this.leaf) {
             BlindSpotLeaf.DEPEND_ON_CLASSES_THAT -> leaf.kind == DependencyKind.DEPEND_ON
             BlindSpotLeaf.ACCESS_CLASSES_THAT -> leaf.kind == DependencyKind.ACCESS
-            BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> leaf.kind == DependencyKind.DEPEND_ON && leaf.mayForbidGeneratedCode()
-            BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT -> leaf.kind == DependencyKind.ACCESS && leaf.mayForbidGeneratedCode()
+            BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> leaf.kind == DependencyKind.DEPEND_ON && leaf.mayForbidAnyOf(packages)
+            BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT -> leaf.kind == DependencyKind.ACCESS && leaf.mayForbidAnyOf(packages)
             else -> false
         }
         else -> false
     }
 
-    /** Whether this condition allows only some classes, and its packages do not allow all of [GENERATED_CODE_PACKAGES]. */
-    private fun ConditionExpr.Dependency.mayForbidGeneratedCode(): Boolean = mode == DependencyMode.ONLY &&
-        GENERATED_CODE_PACKAGES.any { ClassSubjectEvaluator.packageValue(target, it) != true }
+    /** Whether this condition allows only some classes, and its packages do not allow every class of [packages]. */
+    private fun ConditionExpr.Dependency.mayForbidAnyOf(packages: List<String>): Boolean = mode == DependencyMode.ONLY &&
+        packages.any { ClassSubjectEvaluator.packageValue(target, it) != true }
 
     private fun BlindSpotTarget.matches(
         leafOwner: String,
@@ -192,10 +226,13 @@ internal object KnownBlindSpots {
 }
 
 /**
- * The packages of the JDK classes that javac names in a class file without a source element: the implicit supertypes and
- * the types of the members of enums and records, the wrapper classes, and `java.util.Objects`.
+ * The packages of the implicit supertypes, of which only the one of an annotation type is outside `java.lang`, and of the
+ * types of the members that javac adds to enums and records.
  */
-private val GENERATED_CODE_PACKAGES = listOf("java.lang", "java.util")
+private val IMPLICIT_TYPE_PACKAGES = listOf("java.lang", "java.lang.annotation")
+
+/** The packages of the JDK classes that generated code accesses: the wrapper classes, among others, and `java.util.Objects`. */
+private val GENERATED_CALL_PACKAGES = listOf("java.lang", "java.util")
 
 /** The JDK packages whose classes are not `Iterable`, by name: the streams, which declare `iterator()`. */
 private val NOT_ITERABLE_PACKAGES = setOf("java.util.stream")
