@@ -847,9 +847,9 @@ private fun DiscoveredArchRule.evaluatedOn(paths: Sequence<ExecutionPath>): Disc
     return copy(liveRule = null, descriptor = descriptor.copy(supportStatus = SupportStatus.Unsupported(reason)))
 }
 
-/** Whether the ArchUnit of this path reads the dependencies that [rule] is evaluated with; an unknown one is taken to do so. */
-private fun ExecutionPath.evaluates(rule: LiveArchRule): Boolean = !rule.readsDependencies ||
-    VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED.isPresentIn(baseline.archUnit) != false
+/** Whether the ArchUnit of this path reads the dependencies and accesses that [rule] is evaluated with; an unknown one is taken to do so. */
+internal fun ExecutionPath.evaluates(rule: LiveArchRule): Boolean = VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED.isPresentIn(baseline.archUnit) != false ||
+    !rule.readsDependencies
 
 private fun DiscoveredArchRule.appliesToPackage(packageName: String): Boolean = !executionPathUnconfirmed &&
     (liveRule?.appliesToPackage(packageName) ?: descriptor.scope.includes(packageName))

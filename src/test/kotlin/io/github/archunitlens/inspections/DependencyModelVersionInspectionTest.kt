@@ -24,14 +24,16 @@ import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.writeArchUnitLookalikeJar
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
+import io.github.archunitlens.ui.RuleOverviewSelectionKey
+import io.github.archunitlens.ui.ruleViolationsIn
 import java.io.File
 import java.nio.file.Path
 
 /**
- * A dependency or access rule is evaluated only for an ArchUnit release that reads the dependencies ArchUnit Lens
- * evaluates it with, 1.0.1 and later (#167): an older one is known to miss some, such as the type argument of a field or
- * a class literal in a lambda body, and the rule is listed with that reason. The class rule and the exact call rule next
- * to them are the controls.
+ * A dependency or access rule, also one with exact access conditions, is evaluated only for an ArchUnit release that
+ * reads the dependencies and accesses ArchUnit Lens evaluates it with, 1.0.1 and later (#167): an older one is known to
+ * read others, such as no type argument of a field or no class literal in a lambda body, and the rule is listed with that
+ * reason. The class rule and the method rule next to them are the controls.
  */
 class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
     override fun getProjectDescriptor(): LightProjectDescriptor = RealJdkProjectDescriptor
@@ -68,6 +70,73 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
         withArchUnit("1.0.0") { withArchUnit("1.4.1") { assertEveryRuleIsEvaluated("1.0.0 and 1.4.1", client) } }
         // Control: ArchUnit 1.0.0 alone is known.
         withArchUnit("1.0.0") { assertEquals(WARNINGS_OF_OTHER_RULES, warnings(client)) }
+    }
+
+    /** Whichever of two older JARs the class loader takes, ArchUnit reads other dependencies; the reason names the newer one. */
+    fun testTwoOlderArchUnitVersionsDoNotEvaluateDependencyAndAccessRules() {
+        val client = addClientFixture()
+
+        withArchUnit("0.23.1") {
+            withArchUnit("1.0.0") {
+                assertEquals(DEPENDENCY_RULES.associateWith { olderThanTheModel("1.0.0") } + OTHER_RULES.associateWith { SupportStatus.Supported }, statuses())
+                assertEquals(WARNINGS_OF_OTHER_RULES, warnings(client))
+                // Control: with a JAR that reads the dependencies next to them, the version is unknown.
+                withArchUnit("1.4.1") { assertEveryRuleIsEvaluated("0.23.1, 1.0.0, and 1.4.1", client) }
+            }
+        }
+    }
+
+    /**
+     * Below bytecode target 11, javac compiles an access to a private member of the enclosing class into a synthetic
+     * method of that class, and ArchUnit before 1.0.0 blames the enclosing class for it, not the class whose code has it.
+     */
+    fun testExactAccessRulesAreEvaluatedFromArchUnit101On() {
+        addFixture("ExactAccessRules.java")
+        val vault = addFixture("Vault.java")
+        val exactRules = listOf("no_field", "no_method", "no_constructor", "no_field_or_method")
+        val classRuleWarning = "top_level on Inner"
+
+        listOf("0.23.1", "1.0.0-rc1", "1.0.0").forEach { version ->
+            withArchUnit(version) {
+                assertEquals(version, exactRules.associateWith { olderThanTheModel(version) } + ("top_level" to SupportStatus.Supported), statuses())
+                assertEquals(version, listOf(classRuleWarning), warnings(vault))
+            }
+        }
+        val warned = listOf(
+            "no_constructor on create",
+            "no_field on readField",
+            "no_field_or_method on callMethod",
+            "no_field_or_method on readField",
+            "no_method on callMethod",
+            classRuleWarning,
+        )
+        listOf("1.0.1", "1.4.1").forEach { version ->
+            withArchUnit(version) {
+                assertEquals(version, (exactRules + "top_level").associateWith { SupportStatus.Supported }, statuses())
+                assertEquals(version, warned, warnings(vault))
+            }
+        }
+        assertEquals("no ArchUnit JAR", warned, warnings(vault))
+    }
+
+    /** The editor banner counts a rule that the ArchUnit does not let ArchUnit Lens evaluate as not evaluated, and the search finds nothing for it. */
+    fun testEditorStatusAndViolationSearchFollowTheArchUnitRelease() {
+        val client = addClientFixture()
+        val rules = DEPENDENCY_RULES.size + OTHER_RULES.size
+        fun violationCounts(): Map<String, Int?> = project.service<ArchRuleProjectService>().discoveries().associate { discovery ->
+            val key = RuleOverviewSelectionKey(discovery.descriptor.sourcePointer.virtualFile?.url, discovery.id)
+            discovery.ruleName to ruleViolationsIn(project, client, key)?.violations?.size
+        }
+
+        withArchUnit("1.0.0") {
+            assertEquals(EvaluationStatus(EvaluationStatusKind.PARTLY_METADATA_ONLY, rules, notEvaluatedRules = DEPENDENCY_RULES.size), EvaluationStatusResolver.statusOf(project, client))
+            assertEquals(DEPENDENCY_RULES.associateWith { null } + OTHER_RULES.associateWith { 1 }, violationCounts())
+        }
+        withArchUnit("1.0.1") {
+            assertEquals(EvaluationStatus(EvaluationStatusKind.COMPLIANT, rules), EvaluationStatusResolver.statusOf(project, client))
+            val found = mapOf("no_dependency" to 4, "no_access" to 1, "only_dependency" to 4, "only_access" to 1, "no_report" to 1)
+            assertEquals(found + OTHER_RULES.associateWith { 1 }, violationCounts())
+        }
     }
 
     fun testCachedRulesFollowTheArchUnitLibrary() {
@@ -110,13 +179,15 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
     fun testRuleOverviewNamesTheArchUnitReleaseAndTheFirstEvaluatedOne() {
         addClientFixture()
 
-        withArchUnit("1.0.0") {
-            val service = project.service<ArchRuleProjectService>()
-            val rule = service.discoveries().single { it.ruleName == "only_access" }
-            val overview = ArchUnitLensRuleOverviewFormatter.render(listOf(RuleOverviewItem(rule, "DependencyFormRules.java")), service.scanMetrics())
+        listOf("1.0.0", "1.0.0-rc1").forEach { version ->
+            withArchUnit(version) {
+                val service = project.service<ArchRuleProjectService>()
+                val rule = service.discoveries().single { it.ruleName == "only_access" }
+                val overview = ArchUnitLensRuleOverviewFormatter.render(listOf(RuleOverviewItem(rule, "DependencyFormRules.java")), service.scanMetrics())
 
-            val reason = ArchUnitLensBundle.message("overview.unsupported.dependenciesOfOlderArchUnit", "1.0.0", "1.0.1")
-            assertTrue(overview, overview.contains(reason))
+                val reason = ArchUnitLensBundle.message("overview.unsupported.dependenciesOfOlderArchUnit", version, "1.0.1")
+                assertTrue(overview, overview.contains(reason))
+            }
         }
     }
 
@@ -145,7 +216,7 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
         assertEquals(message, (DEPENDENCY_RULES + OTHER_RULES).associateWith { SupportStatus.Supported }, statuses())
         val expected = WARNINGS_OF_OTHER_RULES +
             listOf("no_dependency", "only_dependency").flatMap { rule -> listOf("gateways", "isGateway", "run", "type").map { "$rule on $it" } } +
-            listOf("no_access on run", "only_access on run")
+            listOf("no_access on run", "only_access on run", "no_report on run")
         assertEquals(message, expected.sorted(), warnings(client))
     }
 
@@ -186,9 +257,9 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
     }
 
     private companion object {
-        val DEPENDENCY_RULES = listOf("no_dependency", "no_access", "only_dependency", "only_access")
-        val OTHER_RULES = listOf("named_Service", "no_report")
-        val WARNINGS_OF_OTHER_RULES = listOf("named_Service on GatewayClient", "no_report on run")
+        val DEPENDENCY_RULES = listOf("no_dependency", "no_access", "only_dependency", "only_access", "no_report")
+        val OTHER_RULES = listOf("named_Service", "static_run")
+        val WARNINGS_OF_OTHER_RULES = listOf("named_Service on GatewayClient", "static_run on run")
         val fixtures: File = Path.of("src/test/testData/versionDependent").toFile()
         val support: File = Path.of("src/test/testData/archunitOracle/support/com/tngtech/archunit/junit").toFile()
     }

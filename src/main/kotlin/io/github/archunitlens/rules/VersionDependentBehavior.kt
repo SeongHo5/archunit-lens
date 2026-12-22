@@ -2,24 +2,27 @@ package io.github.archunitlens.rules
 
 /**
  * An ArchUnit version, such as `1.5.1`, as the `Implementation-Version` of the ArchUnit JAR manifest names it. A version
- * with a qualifier, such as `1.0.0-rc1` or `1.6.0-SNAPSHOT`, counts as the release that it precedes.
+ * with a [qualifier], such as `1.0.0-rc1` or `1.6.0-SNAPSHOT`, counts as the release that it precedes: it compares as
+ * equal to it, which decides every verdict, and differs from it only in [equals] and in the text that is shown.
  */
 data class ArchUnitVersion(
     val major: Int,
     val minor: Int,
     val patch: Int,
+    /** The text after the numbers with its hyphen, such as `-rc1`, or empty. */
+    val qualifier: String = "",
 ) : Comparable<ArchUnitVersion> {
     override fun compareTo(other: ArchUnitVersion): Int = compareValuesBy(this, other, ArchUnitVersion::major, ArchUnitVersion::minor, ArchUnitVersion::patch)
 
-    override fun toString(): String = "$major.$minor.$patch"
+    override fun toString(): String = "$major.$minor.$patch$qualifier"
 
     companion object {
-        private val VERSION = Regex("""(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-\S+)?""")
+        private val VERSION = Regex("""(\d{1,6})\.(\d{1,6})\.(\d{1,6})(-\S+)?""")
 
-        /** The version that [text] names, without its qualifier, or `null` when it has another form than `major.minor.patch[-qualifier]`. */
+        /** The version that [text] names, or `null` when it has another form than `major.minor.patch[-qualifier]`. */
         fun parse(text: String?): ArchUnitVersion? {
-            val (major, minor, patch) = text?.trim()?.let(VERSION::matchEntire)?.destructured ?: return null
-            return ArchUnitVersion(major.toInt(), minor.toInt(), patch.toInt())
+            val (major, minor, patch, qualifier) = text?.trim()?.let(VERSION::matchEntire)?.destructured ?: return null
+            return ArchUnitVersion(major.toInt(), minor.toInt(), patch.toInt(), qualifier)
         }
     }
 }
@@ -96,9 +99,10 @@ internal object VersionBehaviorTable {
         /**
          * ArchUnit reads every kind of dependency and access that ArchUnit Lens evaluates, and no other. An older release
          * reads a different set: before 0.23.0 some kinds are missing, such as type arguments or method references, before
-         * 1.0.0 the parameter types of the synthetic methods of lambdas count as well, and 1.0.0 loses the `instanceof`
-         * checks and class literals in a lambda body. A dependency or access rule is evaluated only from this release on
-         * ([readsDependencies]); the kind that a later release added is [CATCH_CLAUSE_DEPENDENCY].
+         * 1.0.0 the parameter types of the synthetic methods of lambdas count as well, and an access to a private member
+         * that javac compiles into a synthetic `access$000` method belongs to the class of that method, and 1.0.0 loses the
+         * `instanceof` checks and class literals in a lambda body. A rule that [readsDependencies] is evaluated only from
+         * this release on; the kind that a later release added is [CATCH_CLAUSE_DEPENDENCY].
          */
         DEPENDENCIES_AS_EVALUATED(since = ArchUnitVersion(1, 0, 1), reference = "https://github.com/TNG/ArchUnit/issues/992"),
 
@@ -123,4 +127,14 @@ internal object VersionBehaviorTable {
     fun isKnownJavac(feature: Int): Boolean = feature in OLDEST_KNOWN_JAVAC..NEWEST_KNOWN_JAVAC
 
     fun isKnownArchUnit(version: ArchUnitVersion): Boolean = version <= NEWEST_KNOWN_ARCHUNIT
+
+    /**
+     * The version that the ArchUnit JARs of one classpath, of [versions], count as: the newest one when the table answers
+     * the same for all of them ([ArchUnitBehavior.isPresentIn]), so that it does not matter which JAR the class loader
+     * takes, and `null` when they differ in a behavior, when a version cannot be read, or when there is none.
+     */
+    fun sharedVersion(versions: Collection<ArchUnitVersion?>): ArchUnitVersion? {
+        val sameBehaviors = null !in versions && ArchUnitBehavior.entries.all { behavior -> versions.distinctBy(behavior::isPresentIn).size <= 1 }
+        return if (sameBehaviors) versions.filterNotNull().maxOrNull() else null
+    }
 }

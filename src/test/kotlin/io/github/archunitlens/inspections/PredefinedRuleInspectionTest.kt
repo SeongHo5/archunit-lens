@@ -21,6 +21,7 @@ import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitPredefinedRuleDeclarations
 import io.github.archunitlens.testing.addJarLibrary
+import io.github.archunitlens.testing.archUnitLookalikeJar
 import io.github.archunitlens.testing.archUnitManifest
 import io.github.archunitlens.testing.removeCompiledLibrary
 import io.github.archunitlens.testing.withJarLibrary
@@ -158,6 +159,56 @@ class PredefinedRuleInspectionTest : BasePlatformTestCase() {
                 assertEquals(version, SupportStatus.Supported, service.statusOf("no_jodatime"))
                 assertEquals(version, listOf("no_jodatime on isTime", "no_jodatime on times"), warnings(references))
             }
+        }
+    }
+
+    /**
+     * The definition of a constant and the dependencies that ArchUnit reads for it can come from different releases: here
+     * the constants resolve into declarations of an unknown version, taken as 1.4.1, and the test class runs with an older
+     * JAR. The rules on dependencies are then not evaluated; the member rule on field injection reads none and stays live.
+     */
+    fun testArchUnitThatRunsAKnownDefinitionDecidesWhetherItsDependenciesAreEvaluated() {
+        myFixture.addArchUnitPredefinedRuleDeclarations()
+        addFixture("PredefinedRules.java")
+        addFixture("DateTime.java")
+        val references = addFixture("JodaTimeTypeReferences.java")
+        val service = project.service<ArchRuleProjectService>()
+        val rules = listOf("no_jodatime", "no_old_date_and_time", "no_field_injection")
+
+        listOf("0.23.1", "1.0.0-rc1", "1.0.0").forEach { version ->
+            module.withJarLibrary(testRootDisposable, "ArchUnit $version", archUnitLookalikeJar(version)) {
+                val older = SupportStatus.Unsupported(UnsupportedReason.DependenciesOfOlderArchUnit(checkNotNull(ArchUnitVersion.parse(version))))
+                assertEquals(version, listOf(older, older, SupportStatus.Supported), rules.map { service.statusOf(it) })
+                assertEquals(version, emptyList<String>(), warnings(references))
+            }
+        }
+        module.withJarLibrary(testRootDisposable, "ArchUnit 1.0.1", archUnitLookalikeJar("1.0.1")) {
+            assertEquals(List(3) { SupportStatus.Supported }, rules.map { service.statusOf(it) })
+            assertEquals(listOf("no_jodatime on isTime", "no_jodatime on times"), warnings(references))
+        }
+    }
+
+    /**
+     * The constant resolves into ArchUnit 1.4.1, and an older JAR is on the same classpath, as when a module of shared
+     * rules and the module that runs them declare different releases. Which of them runs the rule is unknown, so it is
+     * evaluated as for 1.4.1. The older JAR alone is the control.
+     */
+    fun testJodaTimeOfAKnownReleaseIsEvaluatedNextToAnOlderArchUnit() {
+        addFixture("PredefinedRules.java")
+        myFixture.addJavaFileAtPackagePath("GeneralCodingRules.java", fixtureText("ProjectGeneralCodingRules.java"))
+        addFixture("DateTime.java")
+        val references = addFixture("JodaTimeTypeReferences.java")
+        val service = project.service<ArchRuleProjectService>()
+
+        module.withJarLibrary(testRootDisposable, "ArchUnit 1.4.1", archUnitJarWithPredefinedRules("1.4.1")) {
+            module.withJarLibrary(testRootDisposable, "ArchUnit 1.0.0", archUnitLookalikeJar("1.0.0")) {
+                assertEquals(SupportStatus.Supported, service.statusOf("no_jodatime"))
+                assertEquals(listOf("no_jodatime on isTime", "no_jodatime on times"), warnings(references))
+            }
+        }
+        module.withJarLibrary(testRootDisposable, "ArchUnit 1.0.0", archUnitJarWithPredefinedRules("1.0.0")) {
+            assertEquals(SupportStatus.Unsupported(UnsupportedReason.PredefinedRule(JODATIME, ArchUnitVersion(1, 0, 0))), service.statusOf("no_jodatime"))
+            assertEquals(emptyList<String>(), warnings(references))
         }
     }
 

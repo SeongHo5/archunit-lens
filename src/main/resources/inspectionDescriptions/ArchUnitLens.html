@@ -85,7 +85,8 @@ such as its superclass <code>java.lang.Object</code>, and the JDK calls that jav
 when the rule does not allow them, except the constructor call of an implicit <code>super()</code>, which an
 <code>onlyAccessClassesThat()</code> rule reports. <code>classes()</code> with <code>dependOnClassesThat()</code> and
 <code>noClasses()</code> with <code>onlyDependOnClassesThat()</code> are not evaluated. Dependency, access, and <code>only...</code>
-rules are evaluated for ArchUnit 1.0.1 and later, or when the version is unknown; an older ArchUnit reads a different set of dependencies.
+rules, and rules with exact field, method, or constructor access conditions, are evaluated for ArchUnit 1.0.1 and later, or when the
+version is unknown; an older ArchUnit reads a different set of dependencies and accesses.
 </p>
 <p>
 Dependency rules warn where ArchUnit 1.4.1 reads a dependency from the class file: supertypes; field, return,

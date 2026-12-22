@@ -154,7 +154,7 @@ class VersionDependentVerdictInspectionTest : BasePlatformTestCase() {
 
         module.withJarLibrary(testRootDisposable, "ArchUnit", archUnitLookalikeJar("1.5.1-SNAPSHOT")) {
             assertEquals(listOf("InfraException: catch clause", "report: method call"), dependencyWarnings(service))
-            assertEquals(ArchUnitVersion(1, 5, 1), dependencyRuleBaseline().archUnit)
+            assertEquals("1.5.1-SNAPSHOT", dependencyRuleBaseline().archUnit.toString())
         }
         listOf("1.4.2-SNAPSHOT", "1.6.0-SNAPSHOT").forEach { version ->
             module.withJarLibrary(testRootDisposable, "ArchUnit", archUnitLookalikeJar(version)) {
@@ -179,13 +179,18 @@ class VersionDependentVerdictInspectionTest : BasePlatformTestCase() {
         }
     }
 
-    fun testTwoArchUnitVersionsCountNoCatchClause() {
+    /** Two JARs leave the version unknown only when it matters which of them runs the rule. */
+    fun testTwoArchUnitVersionsCountTheCatchClauseOnlyWhenBothReadIt() {
         val service = addCatchFixture()
 
         module.withJarLibrary(testRootDisposable, "ArchUnit", oracleArchUnitJar(COMPARED_ARCHUNIT_JAR_PROPERTY)) {
-            module.withJarLibrary(testRootDisposable, "Other ArchUnit", archUnitLookalikeJar("1.5.0")) {
+            module.withJarLibrary(testRootDisposable, "Other ArchUnit", archUnitLookalikeJar("1.4.2")) {
                 assertEquals(listOf("report: method call"), dependencyWarnings(service))
                 assertNull(dependencyRuleBaseline().archUnit)
+            }
+            module.withJarLibrary(testRootDisposable, "Other ArchUnit", archUnitLookalikeJar("1.5.0")) {
+                assertEquals(listOf("InfraException: catch clause", "report: method call"), dependencyWarnings(service))
+                assertEquals(ArchUnitVersion(1, 5, 1), dependencyRuleBaseline().archUnit)
             }
         }
     }

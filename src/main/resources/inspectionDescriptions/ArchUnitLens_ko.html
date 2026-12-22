@@ -50,8 +50,8 @@ enclosing instance, 캡처한 변수, <code>assert</code>를 위해 javac가 추
 dependency가 아니지만, class가 자기 member에 하는 access는 셉니다. superclass <code>java.lang.Object</code>처럼 소스에 적지 않아도 class가 갖는 JDK 타입과
 boxing처럼 javac가 추가하는 JDK 호출은 rule이 허용하지 않아도 보고하지 않습니다. 다만 암묵적 <code>super()</code>의 생성자 호출은
 <code>onlyAccessClassesThat()</code> rule이 보고합니다. <code>dependOnClassesThat()</code>을 쓴 <code>classes()</code>와
-<code>onlyDependOnClassesThat()</code>을 쓴 <code>noClasses()</code>는 평가하지 않습니다. dependency rule, access rule, 일부 class만 허용하는 rule은
-ArchUnit 1.0.1 이상이거나 버전을 알 수 없을 때 평가합니다. 그보다 오래된 ArchUnit은 읽는 dependency가 다릅니다.
+<code>onlyDependOnClassesThat()</code>을 쓴 <code>noClasses()</code>는 평가하지 않습니다. dependency rule, access rule, 일부 class만 허용하는 rule,
+exact field·method·constructor access rule은 ArchUnit 1.0.1 이상이거나 버전을 알 수 없을 때 평가합니다. 그보다 오래된 ArchUnit은 읽는 dependency와 access가 다릅니다.
 </p>
 <p>
 dependency rule은 ArchUnit 1.4.1이 class 파일에서 dependency를 읽는 위치에서 경고합니다. supertype, field·return·parameter·<code>throws</code>

@@ -77,15 +77,35 @@ class VersionBehaviorTableTest {
     fun aVersionWithAQualifierCountsAsTheReleaseItPrecedes() {
         assertEquals(ArchUnitVersion(1, 5, 1), ArchUnitVersion.parse("1.5.1"))
         assertEquals(ArchUnitVersion(1, 4, 1), ArchUnitVersion.parse(" 1.4.1 "))
-        assertEquals(ArchUnitVersion(1, 6, 0), ArchUnitVersion.parse("1.6.0-SNAPSHOT"))
-        assertEquals(ArchUnitVersion(1, 0, 0), ArchUnitVersion.parse("1.0.0-rc1"))
+        listOf("1.6.0-SNAPSHOT" to ArchUnitVersion(1, 6, 0), "1.0.0-rc1" to ArchUnitVersion(1, 0, 0)).forEach { (text, release) ->
+            val version = checkNotNull(ArchUnitVersion.parse(text))
+            assertEquals(text, 0, version.compareTo(release))
+            assertEquals(text, version.toString())
+        }
         assertEquals(false, DEPENDENCIES_AS_EVALUATED.isPresentIn(ArchUnitVersion.parse("1.0.0-rc1")))
+        assertTrue(VersionBehaviorTable.isKnownArchUnit(checkNotNull(ArchUnitVersion.parse("1.5.1-SNAPSHOT"))))
         assertNull(ArchUnitVersion.parse("1.5.1-"))
         assertNull(ArchUnitVersion.parse("1.5-SNAPSHOT"))
         assertNull(ArchUnitVersion.parse("1.5"))
         assertNull(ArchUnitVersion.parse("1.5.0.RC1"))
         assertNull(ArchUnitVersion.parse(""))
         assertNull(ArchUnitVersion.parse(null))
+    }
+
+    @Test
+    fun severalArchUnitVersionsCountAsTheNewestWhenNoBehaviorTellsThemApart() {
+        fun shared(vararg versions: String?) = VersionBehaviorTable.sharedVersion(versions.map(ArchUnitVersion::parse))?.toString()
+
+        assertEquals("1.0.0", shared("0.23.1", "1.0.0"))
+        assertEquals("1.4.1", shared("1.4.1", "1.3.0"))
+        assertEquals("1.5.1", shared("1.5.0", "1.5.1"))
+        assertEquals("1.6.0", shared("1.6.0"))
+        // The pairs differ in the dependencies, the visibility of an array, the catch clause, and what the table knows.
+        listOf("1.0.0" to "1.0.1", "1.2.2" to "1.3.0", "1.4.1" to "1.5.0", "1.5.1" to "1.6.0").forEach { (older, newer) ->
+            assertNull("$older and $newer", shared(older, newer))
+        }
+        assertNull(shared("1.0.0", null))
+        assertNull(shared())
     }
 
     @Test

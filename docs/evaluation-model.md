@@ -98,7 +98,7 @@ ArchUnit reads class files, and Lens reads the source they are compiled from. Le
 
 What javac generates and Lens does not evaluate is a **known blind spot**. The Rule Overview lists those that concern a rule in its details.
 
-Some verdicts also depend on the javac or ArchUnit release. For the behaviors listed in [Version-dependent verdicts](rule-support-matrix.md#version-dependent-verdicts), Lens follows the SDK of the checked file's module and the ArchUnit JAR of the module whose test class runs the rule. When a version cannot be read, only the verdicts that depend on it are unknown. A dependency or access rule that runs only with an ArchUnit older than 1.0.1 is not evaluated, because such a release reads a different set of dependencies. A javac newer than the ones Lens knows is treated like the newest known one and shown as not verified. The Rule Overview shows the versions as the rule's **Verdict baseline**.
+Some verdicts also depend on the javac or ArchUnit release. For the behaviors listed in [Version-dependent verdicts](rule-support-matrix.md#version-dependent-verdicts), Lens follows the SDK of the checked file's module and the ArchUnit JAR of the module whose test class runs the rule. When a version cannot be read, only the verdicts that depend on it are unknown. A dependency or access rule, also one with an exact access condition such as `callMethod(...)`, that runs only with an ArchUnit older than 1.0.1 is not evaluated, because such a release reads a different set of dependencies and accesses. A javac newer than the ones Lens knows is treated like the newest known one and shown as not verified. The Rule Overview shows the versions as the rule's **Verdict baseline**.
 
 ### How the differences are kept honest
 
