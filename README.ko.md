@@ -44,7 +44,7 @@ static final ArchRule mapperAnnotationMustBeExclusive =
 
 ## 0.5.0 지원 범위
 
-ArchUnit Lens는 정적으로 증명 가능한 Java rule field 패턴만 live warning으로 표시합니다. 지원하지 않거나 의미가 불확실한 DSL chain은 가능한 경우 Rule Overview metadata로만 보존하며 live warning을 만들지 않습니다. canonical 지원 범위는 [`docs/rule-support-matrix.md`](docs/rule-support-matrix.md)입니다. ArchUnit과 판정이 다른 것으로 알려진 경우는 [Known differences from ArchUnit](docs/rule-support-matrix.md#known-differences-from-archunit)에 정리되어 있습니다.
+ArchUnit Lens는 정적으로 증명 가능한 Java rule field 패턴만 live warning으로 표시합니다. 지원하지 않거나 의미가 불확실한 DSL chain은 가능한 경우 Rule Overview metadata로만 보존하며 live warning을 만들지 않습니다. canonical 지원 범위는 [`docs/rule-support-matrix.md`](docs/rule-support-matrix.md)입니다. ArchUnit과 판정이 다른 것으로 알려진 경우는 [Known differences from ArchUnit](docs/rule-support-matrix.md#known-differences-from-archunit)에 정리되어 있습니다. rule을 평가하는 방식과 warning이 있거나 없는 것의 의미는 [How ArchUnit Lens evaluates rules](docs/evaluation-model.md)(영문)에서 설명합니다.
 
 Live rule은 진입점 static method의 선언 소유자가 `com.tngtech.archunit.lang.syntax.ArchRuleDefinition`으로 유일하게 resolve될 때만 활성화됩니다. qualified call과 명시적·wildcard static import는 소유권이 확인되는 경우 지원합니다. `priority(Priority.HIGH).classes()`처럼 진입점 앞에 `priority(...)`를 붙인 rule은 붙이지 않은 rule과 같은 판정을 받습니다. 이름이 같은 프로젝트 helper(`priority(...)` helper 포함), 미해결 또는 모호한 root, field에 담아 둔 `Creator`는 metadata-only로 유지하며 helper body를 해석하지 않습니다.
 
@@ -135,7 +135,7 @@ rule을 선언한 Java 파일에서는 발견된 `@ArchTest` field와 method 이
 | inspection 꺼짐 | inspection profile 또는 highlighting level이 이 파일에서 inspection을 껐습니다. |
 | 인덱싱 중 | IDE가 인덱싱하는 동안 rule을 평가하지 않습니다(인덱싱 전에 inspection이 rule을 평가하던 파일에만 표시하며, 인덱싱 뒤에도 평가하지 않는 파일에는 아무것도 표시하지 않습니다). |
 
-파일에 적용되는 rule을 모두 평가했다면 경고 여부와 관계없이, 또 적용되는 rule이 없으면 배너를 표시하지 않습니다. 판정 보류는 에디터의 inspection 실행 결과를 그대로 쓰고 실행이 끝날 때 갱신하므로 배너가 평가를 더 하지 않습니다. selector나 condition을 판정할 수 없었던 class rule과 member rule, selector를 판정할 수 없었던 code access rule, access의 owner를 알 수 없었던 access rule을 셉니다. 대상이 해석되지 않는 접근은 세지 않습니다. 배너에는 캐럿 위치 클래스의 **평가 설명**, **Current file only**를 켠 Rule Overview를 여는 **이 파일의 rule 보기**, **다시 표시 안 함** 링크가 있습니다. 다시 켜려면 [설정](#설정)에서 **적용되는 rule을 평가하지 못한 Java 파일 위쪽에 배너 표시**를 켭니다.
+배너가 나오지 않는 경우까지 포함한 전체 목록은 [What "no warning" can mean](docs/evaluation-model.md#what-no-warning-can-mean)(영문)에 있습니다. 파일에 적용되는 rule을 모두 평가했다면 경고 여부와 관계없이, 또 적용되는 rule이 없으면 배너를 표시하지 않습니다. 판정 보류는 에디터의 inspection 실행 결과를 그대로 쓰고 실행이 끝날 때 갱신하므로 배너가 평가를 더 하지 않습니다. selector나 condition을 판정할 수 없었던 class rule과 member rule, selector를 판정할 수 없었던 code access rule, access의 owner를 알 수 없었던 access rule을 셉니다. 대상이 해석되지 않는 접근은 세지 않습니다. 배너에는 캐럿 위치 클래스의 **평가 설명**, **Current file only**를 켠 Rule Overview를 여는 **이 파일의 rule 보기**, **다시 표시 안 함** 링크가 있습니다. 다시 켜려면 [설정](#설정)에서 **적용되는 rule을 평가하지 못한 Java 파일 위쪽에 배너 표시**를 켭니다.
 
 Rule Overview에서 live rule의 상세에는 **알려진 사각지대**가 나옵니다. javac가 생성해 ArchUnit은 검사하지만 ArchUnit Lens는 평가하지 않는 코드입니다. 예를 들어 enhanced `for`의 `Iterable.iterator()`, `Iterator.hasNext()`, `Iterator.next()` 호출(그 호출을 지정한 rule에 한함), boxing과 unboxing의 `Integer.valueOf(int)`, `Integer.intValue()` 호출과 다른 wrapper class의 같은 호출, bound method reference의 `Objects.requireNonNull(Object)`, `int.class`의 `TYPE` field 읽기, `assert`의 `$assertionsDisabled` 읽기와 `AssertionError` 생성자, try-with-resources의 `Throwable.addSuppressed(Throwable)`, enum `switch`의 `values()`와 `ordinal()` 호출, 그리고 모든 `accessField` rule에서 선언에서 초기화한 field에 쓰는 코드가 있습니다. dependency rule에는 diamond anonymous class의 추론된 type argument, inner class의 enclosing instance(`this$0`), 합쳐진 record `switch` case의 nested pattern이 나옵니다. access rule에는 inner, local, anonymous class의 `this$0`과 `val$x` field 접근, `assert`의 `$assertionsDisabled` 읽기, bridge method가 하는 호출이 나옵니다. member rule에는 `methods().should().bePublic()`의 enum `$values()`처럼 javac가 source element 없이 생성하는 member가 나오며, subject가 선택하고 selector와 condition이 받아들이지 않을 수 있는 것만 나옵니다. 영향을 받는 호출, field, dependency, member 선언을 condition에 지정한 rule에만 나옵니다. class는 이름으로만 구분하므로, javac가 생성하지 않는 `java.util.Map`의 `values()`나 stream의 `iterator()`에는 나오지 않습니다. [ArchUnit과 알려진 차이](docs/rule-support-matrix.md#known-differences-from-archunit)를 참고하세요.
 
@@ -184,7 +184,7 @@ ArchUnit Lens는 ArchUnit rule이나 사용자/프로젝트 코드를 실행하�
 - exact code-access subset 밖의 class rule condition `orShould()`
 - custom, dynamic, lambda를 포함한 helper-backed, unresolved 또는 그 밖의 미지원 sibling이 하나라도 포함된 condition tree
 
-IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 rule을 평가하지 않고, rule 파일에 rule 상태를 표시하지 않으며, Rule Overview도 새로 고치지 않습니다. 이때 IDE는 Rule Overview 내용을 가립니다. 인덱싱 전에 표시된 warning은 인덱싱 중에는 갱신되지 않습니다. 인덱싱이 끝나면 IDE가 inspection을 다시 실행하고, 인덱싱 중에 요청된 Rule Overview 새로 고침도 그때 실행됩니다.
+IDE가 인덱싱하는 동안(dumb mode)에는 ArchUnit Lens가 아무것도 평가하지 않으며, 인덱싱 전에 표시된 warning은 인덱싱이 끝날 때까지 갱신되지 않습니다. 자세한 내용은 [Caching and indexing](docs/evaluation-model.md#caching-and-indexing)(영문)을 참고하세요.
 
 ## 설정
 
