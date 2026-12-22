@@ -17,7 +17,7 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Warnings of the rules of every member subject, of either polarity (#159). Each test asserts the warnings of whole
@@ -237,8 +237,6 @@ class MemberSubjectInspectionTest : BasePlatformTestCase() {
             }
             .sortedWith(compareBy({ it.first }, { it.second }))
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 
     private companion object {
         val TARGETS = listOf(

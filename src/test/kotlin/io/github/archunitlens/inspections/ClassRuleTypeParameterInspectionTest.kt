@@ -5,6 +5,7 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.checkHighlightingMarkup
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 
 class ClassRuleTypeParameterInspectionTest : BasePlatformTestCase() {
     override fun getTestDataPath(): String = "src/test/testData/javaSources/classRuleTypeParameters"
@@ -28,16 +29,7 @@ class ClassRuleTypeParameterInspectionTest : BasePlatformTestCase() {
     fun testSuffixRuleStillAcceptsCompliantGenericClass() {
         addRule("haveSimpleNameEndingWith(\"Service\")")
 
-        myFixture.configureByText(
-            "OrderService.java",
-            """
-                package com.example.svc;
-
-                public class OrderService<T extends Number> {
-                    <U> void m() {}
-                }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("OrderService.java", testData("javaSources/typeParameters/OrderService.java"))
 
         assertEquals(emptyList<String>(), warningTargets())
     }
@@ -49,16 +41,7 @@ class ClassRuleTypeParameterInspectionTest : BasePlatformTestCase() {
             "package com.example; public @interface Marker {}",
         )
 
-        myFixture.configureByText(
-            "Order.java",
-            """
-                package com.example.svc;
-
-                public class Order<T, B extends Number> {
-                    <U extends Comparable<U>> void m() {}
-                }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("Order.java", testData("javaSources/typeParameters/Order.java"))
 
         assertEquals(listOf("Order"), warningTargets())
     }

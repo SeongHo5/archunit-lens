@@ -19,6 +19,7 @@ import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.registerTestJdk
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.withSdk
 
 /**
@@ -85,19 +86,7 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
         assertEquals(emptyList<Pair<String, String>>(), warningsByRule())
         assertEquals(emptySet<Pair<String, String>>(), withheld(order))
 
-        val user = myFixture.configureByText(
-            "User.java",
-            """
-            package com.example.domain;
-            import com.example.infra.OldRepository;
-            class User {
-                OldRepository one;
-                OldRepository[] many;
-                Object create() { return OldRepository.create(); }
-            }
-            class Hidden { User user; }
-            """.trimIndent(),
-        )
+        val user = myFixture.configureByText("User.java", testData("javaSources/onlyRules/User.java"))
 
         val warnings = warningsByRule().groupBy({ it.first }, { it.second })
         listOf("rule0", "rule1", "rule2").forEach { rule -> assertEquals(rule, listOf("OldRepository", "OldRepository", "create"), warnings[rule]) }
@@ -112,18 +101,7 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
             """classes().that().haveSimpleName("Node").should().onlyDependOnClassesThat().resideInAPackage("java..")""",
             """classes().that().haveSimpleName("Node").should().onlyAccessClassesThat().resideInAPackage("java..")""",
         )
-        myFixture.configureByText(
-            "Node.java",
-            """
-            package com.example.app;
-            class Node {
-                Node next;
-                int depth = 1;
-                Node last() { return next == null ? this : next.last(); }
-                com.example.infra.Infra infra;
-            }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("Node.java", testData("javaSources/onlyRules/Node.java"))
 
         assertEquals(listOf("rule1" to "depth", "rule1" to "next", "rule1" to "next", "rule1" to "last", "rule0" to "Infra"), warningsByRule())
     }
@@ -138,17 +116,7 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
             """classes().that().resideInAPackage("..app..").should().onlyDependOnClassesThat().resideInAPackage("..app..")""",
             """classes().that().resideInAPackage("..app..").should().onlyAccessClassesThat().resideInAPackage("..app..")""",
         )
-        myFixture.configureByText(
-            "Plain.java",
-            """
-            package com.example.app;
-            class Plain { }
-            enum Mode { ON }
-            record Point(int x) { }
-            interface Port { Plain plain(int value); }
-            class Named { String name; }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("Plain.java", testData("javaSources/onlyRules/Plain.java"))
 
         assertEquals(
             listOf("rule1" to "Plain", "rule1" to "Mode", "rule1" to "Point", "rule1" to "Named", "rule0" to "String"),
@@ -175,17 +143,7 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
             """classes().should().onlyDependOnClassesThat().resideInAnyPackage("..app..", "java..")""",
             """classes().should().onlyDependOnClassesThat().haveSimpleNameNotEndingWith("Row")""",
         )
-        val file = myFixture.configureByText(
-            "Rows.java",
-            """
-            package com.example.app;
-            class Rows {
-                static Object anonymous() { return new Object() { }; }
-                static Object local() { class Row { } return new Row(); }
-                com.example.infra.Infra control;
-            }
-            """.trimIndent(),
-        )
+        val file = myFixture.configureByText("Rows.java", testData("javaSources/onlyRules/unnamedTarget/Rows.java"))
 
         assertEquals(listOf("rule0" to "Infra", "rule1" to "Infra"), warningsByRule())
         assertEquals(setOf("rule0" to "new", "rule0" to "Row", "rule2" to "Row"), withheld(file))
@@ -201,26 +159,7 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
             """classes().should().onlyAccessClassesThat().resideInAnyPackage("com.example..", "java..")""",
             """classes().should().onlyDependOnClassesThat().resideInAPackage("java..")""",
         )
-        val file = myFixture.configureByText(
-            "Hashes.java",
-            """
-            package com.example.app;
-            import com.example.infra.*;
-            import java.util.function.Consumer;
-            interface Hashes {
-                interface Api { void call(); }
-                interface SubApi extends Api { }
-                static int hash(Port port) { Infra.run(); return port.hashCode(); }
-                static Object cast(Object value) { return (Api & SubApi) value; }
-                static Consumer<SubApi> choose(int mode) {
-                    return switch (mode) {
-                        case 0 -> api -> api.call();
-                        default -> null;
-                    };
-                }
-            }
-            """.trimIndent(),
-        )
+        val file = myFixture.configureByText("Hashes.java", testData("javaSources/onlyRules/Hashes.java"))
 
         module.withSdk(registerTestJdk(testRootDisposable, "JDK unknown (test)", "unknown")) {
             assertEquals(listOf("run"), warningsByRule().filter { it.first == "rule0" }.map { it.second })
@@ -307,17 +246,7 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
             """classes().should().onlyDependOnClassesThat().haveNameNotMatching(".*\\$1(Row)?")""",
             """classes().should().onlyDependOnClassesThat().haveNameNotMatching(".*Row")""",
         )
-        val file = myFixture.configureByText(
-            "Rows.java",
-            """
-            package com.example.app;
-            class Rows {
-                static Object anonymous() { return new Object() { }; }
-                static Object local() { class Row { Object part() { return new Object() { }; } } return new Row(); }
-                com.example.infra.OldRepository control;
-            }
-            """.trimIndent(),
-        )
+        val file = myFixture.configureByText("Rows.java", testData("javaSources/onlyRules/namePattern/Rows.java"))
 
         assertEquals(setOf("rule0" to "OldRepository", "rule1" to "OldRepository", "rule2" to "OldRepository"), warningsByRule().toSet())
         assertEquals(setOf("rule3" to "new", "rule3" to "Row", "rule4" to "Row"), withheld(file))
@@ -368,13 +297,7 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
     private fun addRules(vararg initializers: String) {
         myFixture.addFileToProject(
             "src/test/java/com/example/rules/ArchitectureRules.java",
-            """
-            package com.example.rules;
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;
-            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
-            """.trimIndent() + initializers.withIndex().joinToString("") { (index, initializer) ->
+            testData("javaSources/onlyRules/ArchitectureRules.java") + initializers.withIndex().joinToString("") { (index, initializer) ->
                 "\n    @ArchTest static final ArchRule rule$index = $initializer;"
             } + "\n}",
         )
@@ -409,32 +332,6 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
         const val ALLOWED = "resideInPackages(..domain.., java..)"
 
         /** A plain domain class with a dependency on `Infra` and two accesses to it. */
-        val ORDER = """
-            package com.example.domain;
-            import com.example.infra.Infra;
-            import java.util.*;
-            import java.util.stream.Collectors;
-            public class Order implements Comparable<Order> {
-                private final long id;
-                private final List<Line> lines = new ArrayList<>();
-                private Status status = Status.OPEN;
-                private int[] codes = {1, 2};
-                private String[][] grid = new String[1][];
-                private Map<String, List<? extends Number>> notes = new HashMap<>();
-                Infra infra;
-                public Order(long id) { this.id = id; }
-                public Order copy() { Order other = new Order(id); other.lines.addAll(lines); return other; }
-                public int total() { int sum = 0; for (Line line : lines) sum += line.quantity(); return sum + codes.length; }
-                public String names() { return lines.stream().map(Line::toString).collect(Collectors.joining(",")); }
-                public Object[] rows() { return grid.clone(); }
-                public Class<?> type() { return int.class; }
-                public boolean open() { switch (status) { case OPEN: return true; default: return false; } }
-                public void close() { if (status == null) throw new IllegalStateException("closed"); infra.work(); Infra.run(); }
-                @Override public int compareTo(Order other) { return Long.compare(id, other.id); }
-                @Override public boolean equals(Object other) { return other instanceof Order order && order.id == id; }
-                @Override public int hashCode() { return Objects.hash(id, status); }
-                public enum Status { OPEN, CLOSED; Status next() { return values()[ordinal() + 1]; } }
-            }
-        """.trimIndent()
+        val ORDER = testData("javaSources/onlyRules/Order.java")
     }
 }

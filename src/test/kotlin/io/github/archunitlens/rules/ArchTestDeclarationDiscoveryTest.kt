@@ -4,12 +4,13 @@ import com.intellij.openapi.components.service
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.ArchUnitLensInspection
+import io.github.archunitlens.testing.addArchTestDeclaration
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
 import io.github.archunitlens.ui.hint
 import io.github.archunitlens.ui.label
-import java.nio.file.Path
 
 /**
  * Every `@ArchTest` field and method that ArchUnit runs is discovered, and the shapes that ArchUnit Lens does not
@@ -20,11 +21,11 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
         STUBS.forEach { (path, source) -> myFixture.addFileToProject("src/test/java/$path", source) }
-        myFixture.addFileToProject("src/test/java/com/example/rules/LibraryRules.java", testData("LibraryRules.java"))
+        myFixture.addFileToProject("src/test/java/com/example/rules/LibraryRules.java", fixture("LibraryRules.java"))
     }
 
     fun testEveryDeclarationShapeIsDiscoveredWithItsOwnReason() {
-        addArchTestAnnotation()
+        myFixture.addArchTestDeclaration()
         addRules("DeclarationShapeRules.java")
         val service = project.service<ArchRuleProjectService>()
 
@@ -56,7 +57,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
     }
 
     fun testShapesOfAReadableChainKeepItsMetadataAndOthersShowNoChain() {
-        addArchTestAnnotation()
+        myFixture.addArchTestDeclaration()
         addRules("DeclarationShapeRules.java")
         val discoveries = project.service<ArchRuleProjectService>().discoveries().associateBy { it.ruleName }
 
@@ -87,7 +88,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
             ),
             UnsupportedDeclarationShape.entries,
         )
-        addArchTestAnnotation()
+        myFixture.addArchTestDeclaration()
         addRules("SeveralShapesRules.java")
 
         val reasons = project.service<ArchRuleProjectService>().discoveries()
@@ -114,7 +115,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
     }
 
     fun testUnsupportedDeclarationsNeverReachLiveRulesOrEditorWarnings() {
-        addArchTestAnnotation()
+        myFixture.addArchTestDeclaration()
         addRules("DeclarationShapeRules.java")
         myFixture.enableInspections(ArchUnitLensInspection())
         myFixture.configureByText(
@@ -133,7 +134,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
     }
 
     fun testRuleLibraryInclusionIsDiscoveredInAFileThatNeverMentionsArchRule() {
-        addArchTestAnnotation()
+        myFixture.addArchTestDeclaration()
         val including = addRules("IncludingRules.java")
         assertFalse(including.text.contains("ArchRule"))
 
@@ -150,7 +151,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
     }
 
     fun testArchIgnoreExcludesMethodsAndFieldsAndTheMembersOfIgnoredClasses() {
-        addArchTestAnnotation()
+        myFixture.addArchTestDeclaration()
         myFixture.addFileToProject(
             "src/test/java/com/tngtech/archunit/junit/ArchIgnore.java",
             "package com.tngtech.archunit.junit; public @interface ArchIgnore { String reason() default \"\"; }",
@@ -166,7 +167,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
     }
 
     fun testArchIgnoredMembersAreCountedWhetherTheMemberOrEveryRunningClassIgnoresThem() {
-        addArchTestAnnotation()
+        myFixture.addArchTestDeclaration()
         myFixture.addFileToProject(
             "src/test/java/com/tngtech/archunit/junit/ArchIgnore.java",
             "package com.tngtech.archunit.junit; public @interface ArchIgnore { String reason() default \"\"; }",
@@ -196,7 +197,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
         assertEquals(11, service.scanMetrics().unresolvedAnnotationMembers)
         assertEquals(0, service.scanMetrics().archIgnoredMembers)
 
-        addArchTestAnnotation()
+        myFixture.addArchTestDeclaration()
 
         assertEquals(13, service.discoveries().size)
         assertEquals(0, service.scanMetrics().unresolvedAnnotationMembers)
@@ -204,7 +205,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
     }
 
     fun testOverviewListsTheShapesThatWereMissingWithTheirReasonAndHint() {
-        addArchTestAnnotation()
+        myFixture.addArchTestDeclaration()
         addRules("DeclarationShapeRules.java")
         val discoveries = project.service<ArchRuleProjectService>().discoveries()
         val text = ArchUnitLensRuleOverviewFormatter.render(
@@ -243,14 +244,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
         assertFalse(liveDetails, liveDetails.contains(ArchUnitLensBundle.message("overview.hint", "").trim()))
     }
 
-    private fun addArchTestAnnotation() {
-        myFixture.addFileToProject(
-            "src/test/java/com/tngtech/archunit/junit/ArchTest.java",
-            "package com.tngtech.archunit.junit; public @interface ArchTest {}",
-        )
-    }
-
-    private fun addRules(fileName: String) = myFixture.addFileToProject("src/test/java/com/example/rules/$fileName", testData(fileName))
+    private fun addRules(fileName: String) = myFixture.addFileToProject("src/test/java/com/example/rules/$fileName", fixture(fileName))
 
     private fun DiscoveredArchRule.declarationShape(): UnsupportedDeclarationShape? = when (val status = descriptor.supportStatus) {
         SupportStatus.Supported -> null
@@ -258,7 +252,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
             ?: error("$ruleName has an unexpected reason ${status.reason}")
     }
 
-    private fun testData(fileName: String): String = Path.of("src/test/testData/declarationShapes", fileName).toFile().readText()
+    private fun fixture(fileName: String): String = testData("declarationShapes/$fileName")
 
     private companion object {
         val STUBS = mapOf(

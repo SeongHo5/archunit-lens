@@ -9,7 +9,7 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Pins the interface naming rule on a class that is not an interface and whose assignability cannot be decided
@@ -101,8 +101,6 @@ class InterfaceNamingUnknownAssignabilityInspectionTest : BasePlatformTestCase()
             rules.map { rule -> "$rule: ${owner?.name}: $details" }
         }
         .sorted()
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 
     private companion object {
         val UNRESOLVED_SUPERCLASS = ExpectedErrors("a superclass that does not resolve", "com.example.gen.MissingBase")

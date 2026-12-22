@@ -12,7 +12,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Issue #156: rules whose arguments are compile-time constants warn like the same rules written with literals, follow an
@@ -27,8 +27,8 @@ class ConstantArgumentInspectionTest : BasePlatformTestCase() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
-        layers = myFixture.addFileToProject("com/example/shared/Layers.java", testData("Layers.java"))
-        myFixture.addFileToProject("com/example/architecture/InspectionRules.java", testData("InspectionRules.java"))
+        layers = myFixture.addFileToProject("com/example/shared/Layers.java", fixture("Layers.java"))
+        myFixture.addFileToProject("com/example/architecture/InspectionRules.java", fixture("InspectionRules.java"))
         listOf(
             "com/example/web/OrderHandler.java" to "package com.example.web; public class OrderHandler {}",
             "com/example/web/OrderController.java" to "package com.example.web; public class OrderController {}",
@@ -86,5 +86,5 @@ class ConstantArgumentInspectionTest : BasePlatformTestCase() {
             .map { (rule, warning) -> myFixture.file.text.substring(warning.startOffset, warning.endOffset) to rule }
     }
 
-    private fun testData(name: String): String = Path.of("src/test/testData/constantArguments", name).toFile().readText()
+    private fun fixture(name: String): String = testData("constantArguments/$name")
 }

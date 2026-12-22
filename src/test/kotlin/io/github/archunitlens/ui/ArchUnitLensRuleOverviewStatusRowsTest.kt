@@ -9,8 +9,8 @@ import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
-import java.nio.file.Path
 import javax.swing.JLabel
 import javax.swing.JPanel
 
@@ -260,6 +260,4 @@ class ArchUnitLensRuleOverviewStatusRowsTest : BasePlatformTestCase() {
         NonBlockingReadActionImpl.waitForAsyncTaskCompletion()
         UIUtil.dispatchAllInvocationEvents()
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

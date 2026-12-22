@@ -10,7 +10,7 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -122,8 +122,6 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
     }
 
     private fun removeAnnotationFixText(annotationName: String): String = ArchUnitLensBundle.message("quickfix.removeAnnotation.name", annotationName)
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }
 
 private val EXPECTED_ERRORS = mapOf(

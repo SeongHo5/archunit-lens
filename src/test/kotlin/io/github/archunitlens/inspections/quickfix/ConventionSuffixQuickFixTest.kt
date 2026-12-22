@@ -31,8 +31,8 @@ import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.unresolvedSourcePointer
-import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
 /**
@@ -289,11 +289,6 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
     private fun appendSuffixFixPrefix(): String = appendServiceSuffixFixText().substringBefore("'")
 
     private fun goToRuleFixText(ruleName: String): String = ArchUnitLensBundle.message("quickfix.goto.name", "ArchitectureRules.$ruleName")
-
-    private fun testData(path: String): String = Path
-        .of("src/test/testData", path)
-        .toFile()
-        .readText()
 
     private fun findClass(name: String): PsiClass? = JavaPsiFacade.getInstance(project)
         .findClass(name, GlobalSearchScope.allScope(project))

@@ -27,6 +27,7 @@ import io.github.archunitlens.testing.jdkStubPath
 import io.github.archunitlens.testing.jdkStubSource
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.renameModules
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.withSdk
@@ -34,8 +35,6 @@ import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
 import io.github.archunitlens.ui.RuleOverviewSelectionKey
 import io.github.archunitlens.ui.ruleViolationsIn
-import java.io.File
-import java.nio.file.Path
 
 /**
  * The version-dependent verdicts (#142) in the Gradle shape of one module per source set: the rules are in the test
@@ -145,7 +144,7 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
         addFile(FixtureModule.ARCHUNIT, "com/example/infrastructure", "InfraException.java")
         addFile(FixtureModule.ARCHUNIT, "com/example/infrastructure", "InfraGateway.java")
         addFile(FixtureModule.ARCHUNIT, "com/example/shared", "Holder.java")
-        val rules = fixtures.resolve("DependencyRules.java").readText()
+        val rules = testData("versionDependent/DependencyRules.java")
             .replace("@AnalyzeClasses(packages = \"com.example\")\nclass DependencyRules", "public abstract class SharedRules")
         project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/rules/SharedRules.java", rules)
         listOf(FixtureModule.A to "RunOfA", FixtureModule.B to "RunOfB").forEach { (module, name) ->
@@ -191,12 +190,12 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
         project.addModuleFile(
             FixtureModule.ARCHUNIT,
             "com/tngtech/archunit/library/Architectures.java",
-            Path.of("src/test/testData/archunitEntryPoints/library/Architectures.java").toFile().readText(),
+            testData("archunitEntryPoints/library/Architectures.java"),
         )
         addThrowableStubs()
         listOf("InfraException.java", "InfraGateway.java").forEach { addFile(FixtureModule.ARCHUNIT, "com/example/infrastructure", it) }
         addFile(FixtureModule.ARCHUNIT, "com/example/shared", "Holder.java")
-        val rules = fixtures.resolve("LayerRules.java").readText()
+        val rules = testData("versionDependent/LayerRules.java")
             .replace("@AnalyzeClasses(packages = \"com.example\")\nclass LayerRules", "public abstract class SharedRules")
         project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/rules/SharedRules.java", rules)
         project.addModuleFile(FixtureModule.A, "com/example/rules/RunOfA.java", testClass("RunOfA"), test = true)
@@ -247,7 +246,7 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
      * each of them is older than 1.3.0; one that reads the visibility of the element is enough to follow it.
      */
     fun testArrayTypeIsPublicOnlyWhenEveryArchUnitThatRunsTheRuleIsOlderThan130() {
-        val rules = fixtures.resolve("ArrayVisibilityRules.java").readText()
+        val rules = testData("versionDependent/ArrayVisibilityRules.java")
             .replace("@AnalyzeClasses(packages = \"com.example\")\nclass ArrayVisibilityRules", "public abstract class SharedRules")
         project.addModuleFile(FixtureModule.ARCHUNIT, "com/example/rules/SharedRules.java", rules)
         listOf(FixtureModule.A to "RunOfA", FixtureModule.B to "RunOfB").forEach { (module, name) ->
@@ -303,13 +302,13 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
     }
 
     private fun addRules(name: String) {
-        project.addModuleFile(FixtureModule.APP_TEST, "com/example/rules/$name", fixtures.resolve(name).readText(), test = true)
+        project.addModuleFile(FixtureModule.APP_TEST, "com/example/rules/$name", testData("versionDependent/$name"), test = true)
     }
 
     private fun addMainFile(
         directory: String,
         name: String,
-    ): VirtualFile = project.addModuleFile(FixtureModule.APP_MAIN, "$directory/$name", fixtures.resolve(name).readText())
+    ): VirtualFile = project.addModuleFile(FixtureModule.APP_MAIN, "$directory/$name", testData("versionDependent/$name"))
 
     /** Adds the fixture [name] to [directory] of [module], as class [className] when it is given. */
     private fun addFile(
@@ -319,7 +318,7 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
         className: String? = null,
         test: Boolean = false,
     ): VirtualFile {
-        val text = fixtures.resolve(name).readText()
+        val text = testData("versionDependent/$name")
         val originalClassName = name.removeSuffix(".java")
         val renamed = className?.let { text.replace("class $originalClassName ", "class $it ") } ?: text
         return project.addModuleFile(module, "$directory/${className ?: originalClassName}.java", renamed, test)
@@ -369,4 +368,3 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
 }
 
 private val DEPENDENCY_CATEGORY_LABELS = listOf("catch clause", "method call")
-private val fixtures: File = Path.of("src/test/testData/versionDependent").toFile()

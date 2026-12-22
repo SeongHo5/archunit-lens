@@ -21,9 +21,9 @@ import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.unresolvedSourcePointer
-import java.nio.file.Path
 
 class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
     override fun setUp() {
@@ -129,7 +129,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
     fun testFormatsUnknownAnalyzeClassesScopeAsUnsupportedMetadata() {
         myFixture.addFileToProject(
             "src/test/java/com/rules/ArchitectureRules.java",
-            Path.of("src/test/testData/archrules/analyzeScopeUnknownPackages.java").toFile().readText(),
+            testData("archrules/analyzeScopeUnknownPackages.java"),
         )
         val service = project.service<ArchRuleProjectService>()
         val output = ArchUnitLensRuleOverviewFormatter.render(
@@ -447,7 +447,7 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         listOf("AnalyzeClasses", "ArchTest", "ArchTests").forEach { name ->
             myFixture.addFileToProject(
                 "com/tngtech/archunit/junit/$name.java",
-                Path.of("src/test/testData/executionScope/stubs/$name.java").toFile().readText()
+                testData("executionScope/stubs/$name.java")
                     .replace("import java.lang.annotation.Retention;\nimport java.lang.annotation.RetentionPolicy;\n", "")
                     .replace("@Retention(RetentionPolicy.RUNTIME)\n", ""),
             )
@@ -1118,6 +1118,4 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
     private fun scanLabelPrefix(): String = ArchUnitLensBundle
         .message("overview.scan", "", "", "", "", "", "", "", "", "", "", "")
         .substringBefore(" ")
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

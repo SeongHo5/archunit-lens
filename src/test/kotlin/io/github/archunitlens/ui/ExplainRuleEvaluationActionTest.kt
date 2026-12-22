@@ -12,6 +12,7 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.EvaluationTrace
+import io.github.archunitlens.testing.testData
 
 /**
  * The "Explain ArchUnit Rule Evaluation" action (#181): it is registered in the Code menu and the editor popup menu,
@@ -36,18 +37,7 @@ class ExplainRuleEvaluationActionTest : BasePlatformTestCase() {
                 }
             """.trimIndent(),
         )
-        myFixture.configureByText(
-            "OrderService.java",
-            """
-                package com.example.order;
-
-                public class OrderService {
-                    class Inner<T> {
-                        void <caret>run() {}
-                    }
-                }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("OrderService.java", testData("explainEvaluation/OrderService.java"))
     }
 
     fun testActionIsRegisteredInTheCodeMenuAndTheEditorPopupMenu() {

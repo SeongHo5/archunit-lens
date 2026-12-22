@@ -34,7 +34,7 @@ class PackagePatternTest {
     )
 
     @Test
-    fun matchesIssue157EdgeCasesLikeArchUnit() = assertMatches(
+    fun matchesSegmentEdgeCasesLikeArchUnit() = assertMatches(
         // The first segment is two Hangul characters; ArchUnit 1.4.1 `\w` accepts ASCII only.
         MatchCase("..domain..", "한글.domain", false),
         MatchCase("..domain..", "a\$b.domain", false),

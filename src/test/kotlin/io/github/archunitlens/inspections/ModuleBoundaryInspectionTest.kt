@@ -37,6 +37,7 @@ import io.github.archunitlens.testing.addModuleFile
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.cleanMultiModuleFiles
 import io.github.archunitlens.testing.renameModules
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withExternalSystem
 import io.github.archunitlens.testing.withModuleDependency
@@ -392,7 +393,7 @@ class ModuleBoundaryInspectionTest : BasePlatformTestCase() {
      * classes of that name up in the project once.
      */
     fun testOneInspectionPassLooksUpTheSubclassOfAnotherModuleOnce() {
-        val base = addAssignableFromFixture(baseText = "package com.example.base; public class Base {}\nclass Other1 {}\nclass Other2 {}")
+        val base = addAssignableFromFixture(baseText = testData("javaSources/moduleBoundary/Base.java"))
 
         project.withModuleDependency(FixtureModule.A, FixtureModule.B) {
             assertTrue(liveRuleNames().contains(SHARED_RULE))

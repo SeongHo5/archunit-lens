@@ -6,7 +6,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Issue #160: a code access rule with a `that()` selector warns only for accesses in the code of a class that the
@@ -23,9 +23,9 @@ class CodeAccessSelectorInspectionTest : BasePlatformTestCase() {
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
         listOf("Base", "Aggregate", "Holder").forEach { name ->
-            myFixture.addFileToProject("src/main/java/com/example/acc/$name.java", testData("$name.java"))
+            myFixture.addFileToProject("src/main/java/com/example/acc/$name.java", fixture("$name.java"))
         }
-        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData("ArchitectureRules.java"))
+        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", fixture("ArchitectureRules.java"))
     }
 
     /**
@@ -95,7 +95,7 @@ class CodeAccessSelectorInspectionTest : BasePlatformTestCase() {
     }
 
     private fun configure(name: String) {
-        myFixture.configureByText(name, testData(name))
+        myFixture.configureByText(name, fixture(name))
     }
 
     /** The warnings in source order, each as its rule and the name in the comment at the end of its line. */
@@ -111,5 +111,5 @@ class CodeAccessSelectorInspectionTest : BasePlatformTestCase() {
             }
     }
 
-    private fun testData(name: String): String = Path.of("src/test/testData/codeAccess/selectors", name).toFile().readText()
+    private fun fixture(name: String): String = testData("codeAccess/selectors/$name")
 }

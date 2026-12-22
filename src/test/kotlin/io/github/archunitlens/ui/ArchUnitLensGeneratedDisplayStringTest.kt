@@ -25,6 +25,7 @@ import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberSubjectEvaluator
 import io.github.archunitlens.testing.CaseRandom
 import io.github.archunitlens.testing.GeneratedCases
+import io.github.archunitlens.testing.testData
 import java.nio.file.Path
 
 /**
@@ -381,15 +382,7 @@ class ArchUnitLensGeneratedDisplayStringTest : BasePlatformTestCase() {
 
         /** Members with every modifier, name, and annotation that a catalogue condition can be satisfied by. */
         val SUBJECT_MEMBERS = listOf("m", "n", "r", "p")
-        val SUBJECTS = """
-            package com.example;
-            public class Subjects {
-                public void m() {}
-                private static final void n() {}
-                @com.example.Marker protected com.example.Dto r() { return null; }
-                @com.example.Annot void p() {}
-            }
-        """.trimIndent()
+        val SUBJECTS = testData("displayStrings/generated/Subjects.java")
 
         fun ruleName(index: Int): String = "rule_%04d".format(index)
     }

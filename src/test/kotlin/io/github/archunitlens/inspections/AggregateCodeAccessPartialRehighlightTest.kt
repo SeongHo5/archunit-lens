@@ -22,6 +22,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.waitForDaemonFileStatusUpdate
 
@@ -38,32 +39,10 @@ class AggregateCodeAccessPartialRehighlightTest : BasePlatformTestCase() {
         useDefaultSettingsUntilDisposed(testRootDisposable)
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ObservingInspection(passes))
-        myFixture.addFileToProject(
-            "src/test/java/com/example/gateway/Gateway.java",
-            """
-                package com.example.gateway;
-                public class Gateway {
-                    public int open() { return 0; }
-                    public void close() {}
-                }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("src/test/java/com/example/gateway/Gateway.java", testData("codeAccess/partialRehighlight/Gateway.java"))
         myFixture.addFileToProject(
             "src/test/java/com/example/ArchitectureRules.java",
-            """
-                package com.example;
-                import com.tngtech.archunit.junit.AnalyzeClasses;
-                import com.tngtech.archunit.junit.ArchTest;
-                import com.tngtech.archunit.lang.ArchRule;
-                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-
-                @AnalyzeClasses(packages = "")
-                class ArchitectureRules {
-                    @ArchTest static final ArchRule no_open_and_close = noClasses().should()
-                            .callMethod(com.example.gateway.Gateway.class, "open")
-                            .andShould().callMethod(com.example.gateway.Gateway.class, "close");
-                }
-            """.trimIndent(),
+            testData("codeAccess/partialRehighlight/ArchitectureRules.java"),
         )
     }
 
@@ -89,24 +68,7 @@ class AggregateCodeAccessPartialRehighlightTest : BasePlatformTestCase() {
     }
 
     fun testCommentingOutMethodAccessRemovesWarningInLaterFieldInitializer() {
-        val result = editAndHighlight(
-            """
-                package com.example.app;
-
-                import com.example.gateway.Gateway;
-
-                public class Client {
-                    private static final Gateway GATEWAY = new Gateway();
-
-                    void first() {
-                        GATEWAY.close();
-                    }
-
-                    private final int opened = GATEWAY.open();
-                }
-            """.trimIndent(),
-            "        GATEWAY.close();",
-        )
+        val result = editAndHighlight(testData("codeAccess/partialRehighlight/fieldInitializer/Client.java"), "        GATEWAY.close();")
 
         assertEquals(listOf("Client.first:close", "Client.opened:open"), result.before)
         assertEquals("method first", result.dirty)
@@ -115,30 +77,7 @@ class AggregateCodeAccessPartialRehighlightTest : BasePlatformTestCase() {
 
     /** The partial pass over `second` must keep the warning in `first`, which `third` still pairs with. */
     fun testCommentingOutOneOfThreeAccessesKeepsWarningsThatStillHold() {
-        val result = editAndHighlight(
-            """
-                package com.example.app;
-
-                import com.example.gateway.Gateway;
-
-                public class Client {
-                    private final Gateway gateway = new Gateway();
-
-                    void first() {
-                        gateway.close();
-                    }
-
-                    void second() {
-                        gateway.open();
-                    }
-
-                    void third() {
-                        this.gateway.open();
-                    }
-                }
-            """.trimIndent(),
-            "        gateway.open();",
-        )
+        val result = editAndHighlight(testData("codeAccess/partialRehighlight/threeAccesses/Client.java"), "        gateway.open();")
 
         assertEquals(listOf("Client.first:close", "Client.second:open", "Client.third:open"), result.before)
         assertEquals("method second", result.dirty)
@@ -151,30 +90,7 @@ class AggregateCodeAccessPartialRehighlightTest : BasePlatformTestCase() {
      */
     fun testCommentingOutAccessKeepsPairOfAnonymousClassInAnotherMethod() {
         myFixture.addJdkStubs("java.lang.Runnable")
-        val result = editAndHighlight(
-            """
-                package com.example.app;
-
-                import com.example.gateway.Gateway;
-
-                public class Client {
-                    private final Gateway gateway = new Gateway();
-
-                    void first() {
-                        gateway.open();
-                    }
-
-                    void second() {
-                        gateway.close();
-                        Runnable task = new Runnable() {
-                            public void run() { gateway.open(); }
-                            void stop() { gateway.close(); }
-                        };
-                    }
-                }
-            """.trimIndent(),
-            "        gateway.open();",
-        )
+        val result = editAndHighlight(testData("codeAccess/partialRehighlight/anonymousClass/Client.java"), "        gateway.open();")
 
         assertEquals(
             listOf("Client.first:open", "Client.second:close", "anonymous.run:open", "anonymous.stop:close"),
@@ -287,23 +203,7 @@ class AggregateCodeAccessPartialRehighlightTest : BasePlatformTestCase() {
     )
 
     private companion object {
-        val TWO_METHODS = """
-            package com.example.app;
-
-            import com.example.gateway.Gateway;
-
-            public class Client {
-                private final Gateway gateway = new Gateway();
-
-                void first() {
-                    gateway.open();
-                }
-
-                void second() {
-                    gateway.close();
-                }
-            }
-        """.trimIndent()
+        val TWO_METHODS = testData("codeAccess/partialRehighlight/twoMethods/Client.java")
 
         fun owner(element: PsiElement?): String {
             val member = PsiTreeUtil.getParentOfType(element, PsiMethod::class.java, PsiField::class.java)

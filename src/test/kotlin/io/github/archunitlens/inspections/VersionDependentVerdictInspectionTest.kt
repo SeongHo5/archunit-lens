@@ -22,17 +22,17 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchUnitVersion
 import io.github.archunitlens.rules.VerdictBaseline
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.addArchUnitJUnitDeclarations
 import io.github.archunitlens.testing.archUnitLookalikeJar
 import io.github.archunitlens.testing.archUnitManifest
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.registerTestJdk
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.withSdk
 import io.github.archunitlens.testing.writeArchUnitLookalikeJar
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
-import java.io.File
-import java.nio.file.Path
 
 /**
  * The verdicts that follow the javac and ArchUnit versions of the project (#142): the javac of the module SDK decides
@@ -49,9 +49,7 @@ class VersionDependentVerdictInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
-        listOf("ArchTest.java", "AnalyzeClasses.java").forEach { name ->
-            myFixture.addFileToProject("com/tngtech/archunit/junit/$name", support.resolve(name).readText())
-        }
+        myFixture.addArchUnitJUnitDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
     }
 
@@ -273,7 +271,7 @@ class VersionDependentVerdictInspectionTest : BasePlatformTestCase() {
         return addFixture("CatchingService.java")
     }
 
-    private fun addFixture(name: String): VirtualFile = myFixture.addJavaFileAtPackagePath(name, fixtures.resolve(name).readText()).virtualFile
+    private fun addFixture(name: String): VirtualFile = myFixture.addJavaFileAtPackagePath(name, testData("versionDependent/$name")).virtualFile
 
     private fun warnedRules(file: VirtualFile): List<String> = highlights(file).flatMap { violatedRuleNames(it.description).orEmpty() }.distinct().sorted()
 
@@ -317,5 +315,3 @@ class VersionDependentVerdictInspectionTest : BasePlatformTestCase() {
 }
 
 private val DEPENDENCY_CATEGORY_LABELS = listOf("catch clause", "method call")
-private val fixtures: File = Path.of("src/test/testData/versionDependent").toFile()
-private val support: File = Path.of("src/test/testData/archunitOracle/support/com/tngtech/archunit/junit").toFile()

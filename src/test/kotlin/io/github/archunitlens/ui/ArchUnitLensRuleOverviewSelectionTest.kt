@@ -8,8 +8,8 @@ import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
-import java.nio.file.Path
 
 class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
     private lateinit var ruleFile: VirtualFile
@@ -118,8 +118,6 @@ class ArchUnitLensRuleOverviewSelectionTest : BasePlatformTestCase() {
         NonBlockingReadActionImpl.waitForAsyncTaskCompletion()
         UIUtil.dispatchAllInvocationEvents()
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }
 
 private const val RULE_CLASS = "ArchitectureRules"

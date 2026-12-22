@@ -9,7 +9,7 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 class ArchRuleEntryPointOwnershipInspectionTest : BasePlatformTestCase() {
     fun testRootDeclarationAppearingAndDisappearingInvalidatesCachedPackageSupport() {
@@ -66,8 +66,6 @@ class ArchRuleEntryPointOwnershipInspectionTest : BasePlatformTestCase() {
         val names = discoveries.map { it.ruleName }
         assertTrue(myFixture.checkedHighlighting().none { info -> names.any { info.description?.contains(it) == true } })
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData/$path").toFile().readText()
 
     private fun addResolvableRule() {
         myFixture.addFileToProject(

@@ -5,7 +5,6 @@ import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.util.PsiTreeUtil
-import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
@@ -13,13 +12,15 @@ import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.testing.addTestDataSources
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.unresolvedSourcePointer
 
 /**
  * `@Marker` does not resolve but may be `com.example.Marker`, so whether a method is annotated with it is unknown. A
  * definite side of `andShould`/`orShould` still decides the rule when it alone decides the combination.
  */
-class MemberSubjectEvaluatorTest : BasePlatformTestCase() {
+class MemberSubjectEvaluatorTest : RuleEvaluatorTestCase() {
     private val marker = MemberConditionExpr.BeAnnotatedWith("com.example.Marker", metaAnnotated = false, required = true)
 
     fun testNegativeOrIsViolatedByADefiniteSideNextToAnUnknownOne() {
@@ -122,24 +123,7 @@ class MemberSubjectEvaluatorTest : BasePlatformTestCase() {
     fun testPrivateConstructorOfALocalClassMayNotStayPrivate() {
         val file = myFixture.addFileToProject(
             "com/example/api/Locals.java",
-            """
-                package com.example.api;
-
-                class Locals {
-                    private Locals() {}
-                    private static class Member {}
-                    void run() {
-                        class Local {
-                            private Local() {}
-                            private class DefaultStep {}
-                            class ExplicitStep { private ExplicitStep() {} }
-                            class OpenStep {}
-                        }
-                        Object anonymous = new Object() { class AnonymousStep { private AnonymousStep() {} } };
-                        enum Level { LOW; private Level() {} }
-                    }
-                }
-            """.trimIndent(),
+            testData("javaSources/subjectEvaluators/localClassConstructors/Locals.java"),
         )
         val constructors = PsiTreeUtil.findChildrenOfType(file, PsiClass::class.java)
             .filterNot { it is PsiAnonymousClass }
@@ -157,19 +141,71 @@ class MemberSubjectEvaluatorTest : BasePlatformTestCase() {
         assertEquals(setOf("Locals", "Member", "OpenStep", "Level") + undecided, constructors.keys)
     }
 
-    private fun addMethods(): Map<String, PsiMethod> {
-        val file = myFixture.addFileToProject(
-            "com/example/api/Api.java",
+    fun testEvaluatesMethodMetaAnnotationConditionRecursively() {
+        myFixture.addTestDataSources("stubs/proxyAnnotations")
+        val rule = parseRule<MemberConventionRule>(
             """
-                package com.example.api;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 
-                class Api {
-                    @Marker static void unknownStatic() {}
-                    @Marker void unknownInstance() {}
-                    static void plainStatic() {}
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
+                    @ArchTest
+                    static final ArchRule interface_method_proxy_annotations_are_forbidden =
+                            methods().that().areDeclaredInClassesThat().areInterfaces()
+                                    .should().notBeMetaAnnotatedWith("com.example.Proxy");
                 }
             """.trimIndent(),
-        ) as PsiJavaFile
+        )
+        val gateway = addJavaClass(
+            "src/test/java/com/example/RemoteGateway.java",
+            testData("javaSources/subjectEvaluators/annotatedMethod/RemoteGateway.java"),
+        )
+
+        assertEquals(MemberConditionExpr.BeAnnotatedWith("com.example.Proxy", metaAnnotated = true, required = false), rule.condition)
+        assertEquals(
+            listOf(MemberConditionViolation.ForbiddenMetaAnnotation("com.example.Proxy")),
+            MemberSubjectEvaluator.violations(rule, gateway.methods.single()),
+        )
+        // The convention reporter anchors the warning on each annotation that this fact proves.
+        assertMetaAnnotationResults(gateway.methods.single().modifierList.annotations) { annotation ->
+            MetaAnnotationFacts.matches(annotation, "com.example.Proxy") == true
+        }
+    }
+
+    fun testMemberCountDoesNotMultiplyDeclaringClassHierarchyEvaluation() {
+        myFixture.addFileToProject(
+            "src/test/java/com/example/QueryModel.java",
+            "package com.example; public interface QueryModel {}",
+        )
+        val rule = parseRule<MemberConventionRule>(
+            """
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
+                    @ArchTest static final ArchRule no_query_methods = noMethods().that()
+                            .areDeclaredInClassesThat().implement(com.example.QueryModel.class)
+                            .should().bePublic();
+                }
+            """.trimIndent(),
+        )
+        val candidate = addJavaClass("src/test/java/com/example/Query.java", testData("javaSources/subjectEvaluators/memberCount/Query.java"))
+        var hierarchyEvaluationCount = 0
+        val cache = ClassPredicateEvaluationCache { aClass, packageName, predicate ->
+            hierarchyEvaluationCount += 1
+            ClassSubjectEvaluator.matchesPredicate(aClass, packageName, predicate)
+        }
+
+        val matches = candidate.methods.map {
+            it.name to MemberSubjectEvaluator.matches(rule, it, "com.example", cache::evaluate)
+        }
+        assertTrue("rule=$rule matches=$matches", matches.all { it.second })
+        assertEquals(1, hierarchyEvaluationCount)
+    }
+
+    private fun addMethods(): Map<String, PsiMethod> {
+        val file = myFixture.addFileToProject("com/example/api/Api.java", testData("javaSources/subjectEvaluators/joinedMemberConditions/Api.java")) as PsiJavaFile
         return file.classes.single().methods.associateBy { it.name }
     }
 

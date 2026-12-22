@@ -14,8 +14,8 @@ import io.github.archunitlens.rules.MemberSubjectKind
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RulePolarity
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.unresolvedSourcePointer
-import java.nio.file.Path
 
 /**
  * Each member predicate of #166 selects a member that has its fact and leaves out one that has not, with both values of
@@ -158,9 +158,9 @@ class MemberSelectorEvaluatorTest : BasePlatformTestCase() {
 
     /** The members of `Members`, its nested classes, and `Mode`, by name or, for a constructor or an overload, signature. */
     private fun members(): Map<String, PsiMember> {
-        listOf("Marker.java", "Traced.java").forEach { myFixture.addFileToProject("com/example/sel/$it", testData(it)) }
-        val mode = (myFixture.addFileToProject("com/example/sel/Mode.java", testData("Mode.java")) as PsiJavaFile).classes.single()
-        val members = (myFixture.addFileToProject("com/example/sel/Members.java", testData("Members.java")) as PsiJavaFile).classes.single()
+        listOf("Marker.java", "Traced.java").forEach { myFixture.addFileToProject("com/example/sel/$it", fixture(it)) }
+        val mode = (myFixture.addFileToProject("com/example/sel/Mode.java", fixture("Mode.java")) as PsiJavaFile).classes.single()
+        val members = (myFixture.addFileToProject("com/example/sel/Members.java", fixture("Members.java")) as PsiJavaFile).classes.single()
         val declared = (listOf(members) + members.innerClasses).flatMap { aClass ->
             aClass.fields.map { it.name to it } + aClass.methods.map { label(it) to it }
         }
@@ -189,7 +189,7 @@ class MemberSelectorEvaluatorTest : BasePlatformTestCase() {
         sourcePointer = unresolvedSourcePointer(),
     )
 
-    private fun testData(name: String): String = Path.of("src/test/testData/memberSelectors", name).toFile().readText()
+    private fun fixture(name: String): String = testData("memberSelectors/$name")
 
     private companion object {
         const val PACKAGE = "com.example.sel"

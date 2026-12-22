@@ -27,8 +27,8 @@ import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.withContentRoot
-import java.nio.file.Path
 
 /**
  * Pins which suppression forms the platform honors for the two inspections of this plugin, and that the
@@ -328,22 +328,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         return checkNotNull(widgetClass.modifierList).annotations.single().text
     }
 
-    private fun addHolder(): PsiFile = myFixture.addJavaFileAtPackagePath(
-        "Holder.java",
-        """
-        package com.example.suppression.holder;
-
-        public class Holder {
-            private int count;
-
-            public Holder() {
-            }
-
-            void run() {
-            }
-        }
-        """.trimIndent(),
-    )
+    private fun addHolder(): PsiFile = myFixture.addJavaFileAtPackagePath("Holder.java", testData("suppression/Holder.java"))
 
     private fun availableNames(
         actions: Array<SuppressQuickFix>,
@@ -473,7 +458,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
     }
 
     fun testNoticeOnlyInJavaSourceRoots() {
-        val suppressed = "package com.example.suppression;\n\n@SuppressWarnings(\"ArchUnitLens\")\nclass Elsewhere {\n}\n"
+        val suppressed = testData("suppression/Elsewhere.java")
         assertEquals(1, noticeCount(myFixture.addFileToProject("com/example/suppression/Elsewhere.java", suppressed).virtualFile))
 
         myFixture.withContentRoot(module, "suppression-test-source", ContentRootKind.TEST_SOURCE) { root ->
@@ -532,7 +517,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
 
     private fun addFile(path: String): PsiFile = myFixture.addJavaFileAtPackagePath(
         path.substringAfterLast('/'),
-        Path.of("src/test/testData", path).toFile().readText(),
+        testData(path),
     )
 }
 

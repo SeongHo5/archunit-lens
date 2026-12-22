@@ -13,7 +13,7 @@ import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Warnings of the class predicate and condition leaves. Each no-warning assertion has a positive control: a warning of
@@ -273,8 +273,6 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
     /** ClassUtil numbers a member of a local or anonymous class like a local class, which javac does not. */
     private fun PsiClass.binaryName(): String = containingClass?.takeUnless { this is PsiAnonymousClass }?.let { "${it.binaryName()}$$name" }
         ?: checkNotNull(ClassUtil.getBinaryClassName(this))
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 
     private companion object {
         val EXPECTED_ERRORS = mapOf(

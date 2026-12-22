@@ -10,7 +10,7 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Warnings of member rules whose selector uses the member predicates of #166. Each test asserts the warnings of whole
@@ -102,8 +102,6 @@ class MemberSelectorInspectionTest : BasePlatformTestCase() {
             }
             .sortedWith(compareBy({ it.first }, { it.second }, { it.third }))
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 
     private companion object {
         val SOURCES = listOf(

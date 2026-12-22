@@ -20,8 +20,8 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
-import java.nio.file.Path
 import javax.swing.JComponent
 import javax.swing.JTree
 import javax.swing.tree.DefaultMutableTreeNode
@@ -44,29 +44,9 @@ class ArchUnitLensRuleOverviewViolationsTest : BasePlatformTestCase() {
         myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", testData("realLibrary/junit/ArchTest.java"))
         myFixture.addFileToProject("com/tngtech/archunit/junit/AnalyzeClasses.java", testData("executionScope/stubs/AnalyzeClasses.java"))
         myFixture.enableInspections(ArchUnitLensInspection())
-        myFixture.addFileToProject(
-            "com/example/rules/ServiceRules.java",
-            """
-            package com.example.rules;
-
-            import com.tngtech.archunit.junit.AnalyzeClasses;
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-            @AnalyzeClasses(packages = "com.example.app")
-            public class ServiceRules {
-                @ArchTest
-                static final ArchRule services_end_with_service =
-                        classes().that().resideInAPackage("..service..").should().haveSimpleNameEndingWith("Service");
-
-                @ArchTest
-                static final ArchRule helper_one = classes().should().notBeMetaAnnotatedWith(proxyAnnotations());
-            }
-            """.trimIndent(),
-        )
+        myFixture.addFileToProject("com/example/rules/ServiceRules.java", testData("javaSources/ruleOverviewViolations/ServiceRules.java"))
         myFixture.addFileToProject("com/example/app/service/OrderManager.java", "package com.example.app.service;\n\npublic class OrderManager {}\n")
-        myFixture.addFileToProject("com/example/app/service/Helpers.java", "package com.example.app.service;\n\npublic class Helpers {}\n\nclass Util {}\n")
+        myFixture.addFileToProject("com/example/app/service/Helpers.java", testData("javaSources/ruleOverviewViolations/Helpers.java"))
         myFixture.addFileToProject("com/example/app/service/PaymentService.java", "package com.example.app.service;\n\npublic class PaymentService {}\n")
     }
 
@@ -399,8 +379,6 @@ class ArchUnitLensRuleOverviewViolationsTest : BasePlatformTestCase() {
             PsiDocumentManager.getInstance(project).commitDocument(document)
         }
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 
     private companion object {
         const val ASYNC_TASKS_IN_HEADLESS_PROPERTY = "intellij.progress.task.ignoreHeadless"

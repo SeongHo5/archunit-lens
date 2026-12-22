@@ -1,7 +1,7 @@
 package io.github.archunitlens.rules
 
 import com.intellij.testFramework.fixtures.CodeInsightTestFixture
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Installs only the declarations needed to resolve genuine ArchUnit roots in PSI fixtures. These are minimal stubs
@@ -40,6 +40,6 @@ fun CodeInsightTestFixture.addArchUnitArchitecturesDeclaration() {
 private fun CodeInsightTestFixture.addArchUnitStub(relativePath: String) {
     addFileToProject(
         "com/tngtech/archunit/$relativePath",
-        Path.of("src/test/testData/archunitEntryPoints/$relativePath").toFile().readText(),
+        testData("archunitEntryPoints/$relativePath"),
     )
 }

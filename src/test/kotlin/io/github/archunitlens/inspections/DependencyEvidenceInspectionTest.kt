@@ -14,7 +14,7 @@ import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Package dependency bans warn where ArchUnit 1.4.1 reads a dependency from the class file: accesses on the accessed
@@ -33,7 +33,7 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
             "com/example/infrastructure/Infra.java" to "Infra.java",
             "com/example/infrastructure/InfraSupport.java" to "InfraSupport.java",
             "com/example/shared/Holder.java" to "Holder.java",
-        ).forEach { (path, name) -> myFixture.addFileToProject("src/test/java/$path", testData(name)) }
+        ).forEach { (path, name) -> myFixture.addFileToProject("src/test/java/$path", fixture(name)) }
     }
 
     fun testAccessesWarnOnTheAccessedNameAndOtherDependenciesOnTheirType() {
@@ -261,7 +261,7 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
      * does.
      */
     fun testConstructorCallsWarnOnlyWhenTheyCompile() {
-        myFixture.addFileToProject("src/test/java/com/example/infrastructure/InfraConstructed.java", testData("InfraConstructed.java"))
+        myFixture.addFileToProject("src/test/java/com/example/infrastructure/InfraConstructed.java", fixture("InfraConstructed.java"))
         configure("ConstructorCalls.java")
         val constructed = "com.example.infrastructure.InfraConstructed"
 
@@ -333,11 +333,11 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
     }
 
     private fun configure(name: String) {
-        myFixture.configureByText(name, testData(name))
+        myFixture.configureByText(name, fixture(name))
     }
 
     private fun addShared(name: String) {
-        myFixture.addFileToProject("src/test/java/com/example/shared/$name", testData(name))
+        myFixture.addFileToProject("src/test/java/com/example/shared/$name", fixture(name))
     }
 
     /** Warnings of the file in document order, as the highlighted range and the message. */
@@ -391,7 +391,7 @@ class DependencyEvidenceInspectionTest : BasePlatformTestCase() {
         }
     }
 
-    private fun testData(name: String): String = Path.of("src/test/testData/javaSources/dependencyEvidence", name).toFile().readText()
+    private fun fixture(name: String): String = testData("javaSources/dependencyEvidence/$name")
 
     private companion object {
         const val DOMAIN_RULE = "domain_must_not_depend_on_infrastructure"

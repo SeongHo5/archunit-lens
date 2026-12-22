@@ -4,8 +4,8 @@ import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
-import java.nio.file.Path
 
 /**
  * Every discovered rule is identified by the binary name of its declaring class, the kind of its member, and the
@@ -52,26 +52,7 @@ class RuleIdTest : BasePlatformTestCase() {
     }
 
     fun testFieldAndMethodOfOneNameInOneClassGiveTwoIds() {
-        addRules(
-            "com/example/rules/Rules.java",
-            """
-            package com.example.rules;
-
-            import com.tngtech.archunit.core.domain.JavaClasses;
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") public class Rules {
-                @ArchTest
-                static final ArchRule rule = classes().should().beEnums();
-
-                @ArchTest
-                static void rule(JavaClasses classes) {
-                }
-            }
-            """.trimIndent(),
-        )
+        addRules("com/example/rules/Rules.java", testData("javaSources/ruleIds/Rules.java"))
 
         val discoveries = project.service<ArchRuleProjectService>().discoveries()
 
@@ -85,25 +66,7 @@ class RuleIdTest : BasePlatformTestCase() {
     }
 
     fun testRuleOfANestedClassIsIdentifiedByTheBinaryName() {
-        addRules(
-            "com/example/rules/Outer.java",
-            """
-            package com.example.rules;
-
-            import com.tngtech.archunit.junit.AnalyzeClasses;
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-            public class Outer {
-                @AnalyzeClasses(packages = "")
-                public static class Inner {
-                    @ArchTest
-                    static final ArchRule nested_rule = classes().should().beEnums();
-                }
-            }
-            """.trimIndent(),
-        )
+        addRules("com/example/rules/Outer.java", testData("javaSources/ruleIds/Outer.java"))
 
         val id = project.service<ArchRuleProjectService>().discoveries().single().id
 
@@ -133,8 +96,6 @@ class RuleIdTest : BasePlatformTestCase() {
         assertEquals(before.id, after.id)
         assertEquals(RuleId("com.example.rules.ZetaRules", RuleMemberKind.FIELD, "services_are_enums"), after.id)
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 
     private fun addRules(
         path: String,

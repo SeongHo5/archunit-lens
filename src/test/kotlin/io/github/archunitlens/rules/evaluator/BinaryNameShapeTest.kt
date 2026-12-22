@@ -4,6 +4,7 @@ import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.archunitlens.testing.testData
 
 /**
  * A leaf on the full name of a local or anonymous class is decided only when its verdict does not depend on the numbers
@@ -12,18 +13,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
  */
 class BinaryNameShapeTest : BasePlatformTestCase() {
     fun testShapeFollowsTheNameThatJavacWrites() {
-        val file = myFixture.configureByText(
-            "Outer.java",
-            """
-            package com.example;
-            class Outer<T> {
-                static class Member {}
-                Object field = new Object() { class Part {} };
-                void run() { class Local { Object nested = new Object() {}; } }
-                Thread thread = new Thread(new Runnable() { public void run() {} }) {};
-            }
-            """.trimIndent(),
-        )
+        val file = myFixture.configureByText("Outer.java", testData("javaSources/binaryNameShape/Outer.java"))
         val names = PsiTreeUtil.findChildrenOfType(file, PsiClass::class.java)
             .filter { it !is PsiTypeParameter }
             .map { aClass -> checkNotNull(ClassDeclarationFacts.binaryNameShape(aClass)) { "no shape for ${aClass.text}" } }

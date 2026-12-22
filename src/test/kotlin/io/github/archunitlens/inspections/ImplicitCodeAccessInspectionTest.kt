@@ -7,7 +7,7 @@ import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Issue #139: exact code access rules evaluate the calls that javac generates in a form that does not depend on its
@@ -25,7 +25,7 @@ class ImplicitCodeAccessInspectionTest : BasePlatformTestCase() {
         myFixture.enableInspections(ArchUnitLensInspection())
         listOf("Base", "Parent", "Guarded", "Hidden", "Varargs", "Res", "SubRes", "Color", "Util", "Task").forEach { name ->
             // The path matches the package, so that a class resolves the classes of its own package.
-            myFixture.addFileToProject("com/example/lib/$name.java", testData("lib/$name.java"))
+            myFixture.addFileToProject("com/example/lib/$name.java", fixture("lib/$name.java"))
         }
     }
 
@@ -209,11 +209,11 @@ class ImplicitCodeAccessInspectionTest : BasePlatformTestCase() {
     }
 
     private fun addRules(name: String) {
-        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", testData(name))
+        myFixture.addFileToProject("src/test/java/com/example/ArchitectureRules.java", fixture(name))
     }
 
     private fun configure(name: String) {
-        myFixture.configureByText(name, testData(name))
+        myFixture.configureByText(name, fixture(name))
     }
 
     /**
@@ -232,7 +232,7 @@ class ImplicitCodeAccessInspectionTest : BasePlatformTestCase() {
             }
     }
 
-    private fun testData(name: String): String = Path.of("src/test/testData/codeAccess/implicitCalls", name).toFile().readText()
+    private fun fixture(name: String): String = testData("codeAccess/implicitCalls/$name")
 }
 
 private val EXPECTED_ERRORS = mapOf(

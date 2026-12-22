@@ -13,6 +13,7 @@ import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.registerTestJdk
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.withSdk
 
 /**
@@ -92,22 +93,7 @@ class AccessRuleInspectionTest : BasePlatformTestCase() {
             """noClasses().that().haveSimpleNameEndingWith("Service").should().accessClassesThat().haveSimpleNameEndingWith("Service")""",
             """noClasses().that().haveSimpleNameEndingWith("Service").should().dependOnClassesThat().haveSimpleNameEndingWith("Service")""",
         )
-        myFixture.configureByText(
-            "OrderService.java",
-            """
-            package com.example.app;
-            class OrderService {
-                int count;
-                OrderService() { this(1); }
-                OrderService(int count) { }
-                int read() { return count; }
-                void run() { helper(); }
-                private void helper() { }
-                static OrderService create() { return new OrderService(); }
-                Runnable reference() { return this::helper; }
-            }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("OrderService.java", testData("javaSources/accessRules/OrderService.java"))
 
         assertEquals(
             listOf("rule0" to "this", "rule0" to "count", "rule0" to "helper", "rule0" to "OrderService", "rule0" to "helper"),
@@ -129,27 +115,7 @@ class AccessRuleInspectionTest : BasePlatformTestCase() {
             """noClasses().should().accessClassesThat().haveSimpleName("Modes")""",
             """noClasses().should().accessClassesThat().haveFullyQualifiedName("java.lang.Object")""",
         )
-        myFixture.configureByText(
-            "Children.java",
-            """
-            package com.example.app;
-            import com.example.infra.*;
-            class Generated extends Base { }
-            class Written extends Base {
-                Written() { }
-                Written(int value) { this(); }
-                Written(long value) { super(); }
-            }
-            class Varargs extends VarargsBase { }
-            class Anonymous extends Base {
-                Anonymous() { super(); }
-                Object base() { return new Base() { }; }
-                Object port() { return new Port() { }; }
-            }
-            enum Modes { PLAIN, BODY { } }
-            interface Untouched { }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("Children.java", testData("javaSources/accessRules/Children.java"))
 
         val warnings = warningsByRule().groupBy({ it.first }, { it.second })
         assertEquals(listOf("Generated", "Written", "super", "Varargs", "super", "Base"), warnings["rule0"])
@@ -186,25 +152,7 @@ class AccessRuleInspectionTest : BasePlatformTestCase() {
             """noClasses().should().accessClassesThat().haveSimpleNameEndingWith("Service")""",
             """noClasses().should().dependOnClassesThat().haveSimpleNameEndingWith("Service")""",
         )
-        myFixture.configureByText(
-            "Services.java",
-            """
-            package com.example.app;
-            enum ModeService { PLAIN }
-            record PointService(int x, int y) { }
-            record CompactService(int z) { CompactService { } public int z() { return 0; } }
-            record WrittenService(int unread) { WrittenService(int unread) { this.unread = unread; } public int unread() { return 0; } }
-            class FieldService {
-                static final int MAX = 1;
-                static final String NAME = "name";
-                static final Object LOCK = new Object();
-                static int next = 1;
-                final int first = 1;
-                int plain;
-            }
-            interface ConstantService { int MIN = 1; Object MONITOR = new Object(); }
-            """.trimIndent(),
-        )
+        myFixture.configureByText("Services.java", testData("javaSources/accessRules/Services.java"))
 
         assertEquals(
             listOf("ModeService", "PLAIN", "x", "y", "z", "unread", "LOCK", "next", "first", "MONITOR").map { "rule0" to it },
@@ -232,19 +180,7 @@ class AccessRuleInspectionTest : BasePlatformTestCase() {
             """noClasses().should().accessClassesThat().haveSimpleName("Object")""",
             """noClasses().should().accessClassesThat().haveSimpleName("Missing")""",
         )
-        val file = myFixture.configureByText(
-            "Hashes.java",
-            """
-            package com.example.app;
-            import com.example.infra.*;
-            interface Hashes {
-                static int hash(Port port) {
-                    Infra.run();
-                    return port.hashCode();
-                }
-            }
-            """.trimIndent(),
-        )
+        val file = myFixture.configureByText("Hashes.java", testData("javaSources/accessRules/Hashes.java"))
 
         assertEquals(listOf("rule0" to "run", "rule0" to "hashCode"), warningsByRule())
         assertEquals(emptySet<Pair<String, String>>(), withheld(file))
@@ -264,25 +200,7 @@ class AccessRuleInspectionTest : BasePlatformTestCase() {
             """noClasses().should().accessClassesThat().haveSimpleName("Missing")""",
             """noClasses().should().dependOnClassesThat().haveSimpleName("Missing")""",
         )
-        val file = myFixture.configureByText(
-            "Lambdas.java",
-            """
-            package com.example.app;
-            import java.util.function.Consumer;
-            interface Lambdas {
-                interface Api { void call(); }
-                interface SubApi extends Api { }
-                static Object cast(Object value) { return (Api & SubApi) value; }
-                static Consumer<SubApi> choose(int mode) {
-                    return switch (mode) {
-                        case 0 -> api -> api.call();
-                        default -> null;
-                    };
-                }
-                static void unresolved() { missing.call(); Runnable reference = Missing::call; }
-            }
-            """.trimIndent(),
-        )
+        val file = myFixture.configureByText("Lambdas.java", testData("javaSources/accessRules/Lambdas.java"))
 
         assertEquals(emptyList<Pair<String, String>>(), warningsByRule(ExpectedErrors("accesses without a known owner", "missing", "Missing")))
         assertEquals(setOf("rule0" to "call"), withheld(file))
@@ -318,25 +236,7 @@ class AccessRuleInspectionTest : BasePlatformTestCase() {
             """noClasses().should().accessClassesThat().haveSimpleName("Row[][]")""",
             """noClasses().should().dependOnClassesThat().haveSimpleName("Row[]")""",
         )
-        val file = myFixture.configureByText(
-            "Rows.java",
-            """
-            package com.example.app;
-            import com.example.infra.*;
-            class Rows {
-                void enums() { enum State { ON } }
-                Object rows() {
-                    record Row(int x) { }
-                    Row[] rows = { };
-                    rows.clone();
-                    Row[][] grid = { };
-                    java.util.function.IntFunction<Row[]> create = Row[]::new;
-                    return grid.clone();
-                }
-                void control() { Infra.run(); }
-            }
-            """.trimIndent(),
-        )
+        val file = myFixture.configureByText("Rows.java", testData("javaSources/accessRules/Rows.java"))
 
         assertEquals(listOf("rule1" to "run"), warningsByRule())
         assertEquals(setOf("rule2" to "State", "rule3" to "clone", "rule4" to "clone", "rule5" to "clone"), withheld(file))
@@ -346,13 +246,7 @@ class AccessRuleInspectionTest : BasePlatformTestCase() {
     private fun addRules(vararg initializers: String) {
         myFixture.addFileToProject(
             "src/test/java/com/example/rules/ArchitectureRules.java",
-            """
-            package com.example.rules;
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-            @com.tngtech.archunit.junit.AnalyzeClasses(packages = "") class ArchitectureRules {
-            """.trimIndent() + initializers.withIndex().joinToString("") { (index, initializer) ->
+            testData("javaSources/accessRules/ArchitectureRules.java") + initializers.withIndex().joinToString("") { (index, initializer) ->
                 "\n    @ArchTest static final ArchRule rule$index = $initializer;"
             } + "\n}",
         )

@@ -37,6 +37,7 @@ import io.github.archunitlens.testing.ContentRootKind
 import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
 import org.jetbrains.org.objectweb.asm.ClassWriter
@@ -172,7 +173,7 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
 
     fun testProjectOwnerHintFollowsAddedAndDeletedSubtypes() {
         myFixture.enableInspections(ArchUnitLensRuleLintInspection())
-        myFixture.addJavaFileAtPackagePath("Leaf.java", "package com.example.lint;\npublic class Leaf {\n    public void grow() {\n    }\n}\n")
+        myFixture.addJavaFileAtPackagePath("Leaf.java", testData("ruleLint/editedProject/Leaf.java"))
         val rules = myFixture.addJavaFileAtPackagePath(
             "LeafRules.java",
             """
@@ -248,7 +249,7 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
     }
 
     fun testExcludedGeneratedAndLibraryRuleFilesGetTheEmptyVisitor() {
-        val text = Path.of("src/test/testData/ruleLint/ArchitectureRules.java").toFile().readText()
+        val text = testData("ruleLint/ArchitectureRules.java")
         assertNotSame(PsiElementVisitor.EMPTY_VISITOR, buildVisitor(addFile("ruleLint/ArchitectureRules.java")))
 
         // `generated` is a default scan exclusion fragment.
@@ -473,21 +474,7 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
             "com/tngtech/archunit/junit/ArchIgnore.java",
             "package com.tngtech.archunit.junit; public @interface ArchIgnore { String reason() default \"\"; }",
         )
-        addFileText(
-            "com/example/lint/SkipRule.java",
-            """
-            package com.example.lint;
-
-            import com.tngtech.archunit.junit.ArchIgnore;
-            import java.lang.annotation.Retention;
-            import java.lang.annotation.RetentionPolicy;
-
-            @Retention(RetentionPolicy.RUNTIME)
-            @ArchIgnore
-            public @interface SkipRule {
-            }
-            """.trimIndent(),
-        )
+        addFileText("com/example/lint/SkipRule.java", testData("ruleLint/editedProject/SkipRule.java"))
         val rules = addFileText(
             "com/example/lint/MetaIgnoredRules.java",
             """
@@ -534,7 +521,7 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
 
     private fun addFile(path: String): PsiFile = myFixture.addJavaFileAtPackagePath(
         path.substringAfterLast('/'),
-        Path.of("src/test/testData", path).toFile().readText(),
+        testData(path),
     )
 
     private fun addFileText(

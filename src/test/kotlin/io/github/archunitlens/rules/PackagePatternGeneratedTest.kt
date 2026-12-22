@@ -61,10 +61,10 @@ class PackagePatternGeneratedTest {
      * matcher supported.
      */
     @Test
-    fun generatedCasesFindTheIssue157DifferenceOfThePreviousMatcher() {
-        val differences = patterns.filter { it.rejection == null && Issue157SegmentMatcher.isSupported(it.identifier) }.flatMap { pattern ->
+    fun generatedCasesFindTheDifferenceOfThePreviousMatcher() {
+        val differences = patterns.filter { it.rejection == null && PreviousSegmentMatcher.isSupported(it.identifier) }.flatMap { pattern ->
             pattern.matches.filter { (packageName, archUnitMatches) ->
-                Issue157SegmentMatcher.matches(pattern.identifier, packageName) != archUnitMatches
+                PreviousSegmentMatcher.matches(pattern.identifier, packageName) != archUnitMatches
             }.keys.map { pattern.identifier to it }
         }
         val nonAscii = differences.filter { (identifier, packageName) ->
@@ -139,7 +139,7 @@ class PackagePatternGeneratedTest {
  * The package matcher of ArchUnit Lens before #157 (commit 1880b5f replaced it), kept to show that the generated cases
  * find the difference it had: it compared segments as strings, so `..domain..` matched `한글.domain` and `a$b.domain`.
  */
-private object Issue157SegmentMatcher {
+private object PreviousSegmentMatcher {
     fun isSupported(pattern: String): Boolean {
         val exactSegments = pattern.removePrefix("..").removeSuffix("..")
         return exactSegments.isNotEmpty() &&

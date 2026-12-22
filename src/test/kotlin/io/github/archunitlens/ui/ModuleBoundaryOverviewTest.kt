@@ -18,6 +18,7 @@ import io.github.archunitlens.testing.addArchUnitStubs
 import io.github.archunitlens.testing.addModuleFile
 import io.github.archunitlens.testing.cleanMultiModuleFiles
 import io.github.archunitlens.testing.renameModules
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withModuleDependency
@@ -141,20 +142,6 @@ class ModuleBoundaryOverviewTest : BasePlatformTestCase() {
     private companion object {
         const val ROW = "ArchitectureTest.must_be_interfaces"
 
-        val RULE_CLASS = """
-            package com.example.arch;
-
-            import com.tngtech.archunit.junit.AnalyzeClasses;
-            import com.tngtech.archunit.junit.ArchTest;
-            import com.tngtech.archunit.lang.ArchRule;
-
-            import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-
-            @AnalyzeClasses(packages = "com.example.target")
-            public class ArchitectureTest {
-                @ArchTest
-                static final ArchRule must_be_interfaces = classes().should().beInterfaces();
-            }
-        """.trimIndent()
+        val RULE_CLASS = testData("javaSources/moduleBoundary/ArchitectureTest.java")
     }
 }

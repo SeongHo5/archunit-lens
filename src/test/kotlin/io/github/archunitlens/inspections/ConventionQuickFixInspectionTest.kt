@@ -15,8 +15,8 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.testing.addJdkStubs
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.unresolvedSourcePointer
-import java.nio.file.Path
 
 /**
  * Pins where convention rules report a forbidden annotation and which quick fixes their warnings offer: a warning is
@@ -179,6 +179,4 @@ class ConventionQuickFixInspectionTest : BasePlatformTestCase() {
     private fun append(suffix: String) = ArchUnitLensBundle.message("quickfix.appendSuffix.name", suffix)
 
     private fun goTo(rule: String) = ArchUnitLensBundle.message("quickfix.goto.name", "ArchitectureRules.$rule")
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }

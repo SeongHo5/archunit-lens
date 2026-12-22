@@ -5,6 +5,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.xml.util.XmlStringUtil
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.util.Locale
 
@@ -70,7 +71,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
     fun testMemberConventionsNameTheRequirementAndTheViolation() {
         assertWarnings(
             "com/example/factory/Widgets.java",
-            "package com.example.factory;\n\npublic class Widgets {\n    int legacyCount;\n\n    public Widgets() {}\n}\n",
+            testData("javaSources/warningMessages/Widgets.java"),
             Warning(
                 "legacyCount",
                 "ArchUnit rule 'MessageRules.no_legacy_fields': no fields should have name matching 'legacy.*'",
@@ -120,7 +121,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
     fun testRuleLineStatesTheAsDescriptionOrTheLensRequirementWithoutArchUnitWording() {
         assertWarnings(
             "com/example/client/Finder.java",
-            "package com.example.client;\n\nclass Finder {\n    void run() {\n        com.example.util.Util.find(null);\n    }\n}\n",
+            testData("javaSources/warningMessages/Finder.java"),
             Warning(
                 "find",
                 "ArchUnit rule 'MessageRules.no_Util_find': no classes should 'callMethod(com.example.util.Util.find(int[]))'",
@@ -158,7 +159,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
     fun testDependencyBansNameTheRequirementAndTheDependency() {
         assertWarnings(
             "com/example/domain/Account.java",
-            "package com.example.domain;\n\npublic class Account {\n    private com.example.infrastructure.Infra infra;\n}\n",
+            testData("javaSources/warningMessages/Account.java"),
             Warning(
                 "com.example.infrastructure.Infra",
                 "ArchUnit rule 'MessageRules.domain_must_not_depend_on_infrastructure': " +
@@ -172,7 +173,7 @@ class WarningMessageSnapshotTest : BasePlatformTestCase() {
     fun testMetaAnnotationRulesNameTheRequirementAndTheMetaAnnotation() {
         assertWarnings(
             "com/example/api/OldApi.java",
-            "package com.example.api;\n\nimport com.example.annotations.Legacy;\n\n@Legacy\npublic class OldApi {}\n",
+            testData("javaSources/warningMessages/OldApi.java"),
             Warning(
                 "@Legacy",
                 "ArchUnit rule 'MessageRules.api_is_not_Internal': " +

@@ -15,7 +15,7 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.SymbolicAccessOwner
 import io.github.archunitlens.rules.evaluator.SymbolicOwner
 import io.github.archunitlens.testing.checkedHighlighting
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /** Issue #136: exact access owners follow the symbolic owner javac records, which ArchUnit compares with the rule owner. */
 class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
@@ -26,9 +26,9 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
         myFixture.addArchUnitEntryPointDeclarations()
         myFixture.enableInspections(ArchUnitLensInspection())
         listOf("Base", "Sub", "Plain", "Overriding", "Hidden", "Exposed", "Holder").forEach { name ->
-            myFixture.addFileToProject("com/example/owners/$name.java", testData("$name.java"))
+            myFixture.addFileToProject("com/example/owners/$name.java", fixture("$name.java"))
         }
-        exampleSources.forEach { name -> myFixture.addFileToProject("com/example/$name.java", testData("$name.java")) }
+        exampleSources.forEach { name -> myFixture.addFileToProject("com/example/$name.java", fixture("$name.java")) }
     }
 
     fun testObjectMethodsRecordObjectForClassReceiversAndUnqualifiedCalls() {
@@ -110,7 +110,7 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
     }
 
     fun testMethodReferencesArraysAndConstructorReferencesExposeJavacOwners() {
-        val file = myFixture.addFileToProject("com/example/MethodReferences.java", testData("MethodReferences.java"))
+        val file = myFixture.addFileToProject("com/example/MethodReferences.java", fixture("MethodReferences.java"))
         val references = PsiTreeUtil.findChildrenOfType(file, PsiMethodReferenceExpression::class.java)
             .map { reference -> reference.text to SymbolicAccessOwner.of(reference, reference.resolve() as? PsiMember) }
         val string = "java.lang.String"
@@ -142,7 +142,7 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
     }
 
     fun testIntersectionReceiversRecordTheDeclaringClassUnlessTheFirstBoundIsASubtype() {
-        val file = myFixture.addFileToProject("com/example/IntersectionReceivers.java", testData("IntersectionReceivers.java"))
+        val file = myFixture.addFileToProject("com/example/IntersectionReceivers.java", fixture("IntersectionReceivers.java"))
         val port = SymbolicOwner.Type("com.example.IntersectionReceivers\$Port")
         val calls = PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java)
             .filter { it.methodExpression.referenceName == "ping" }
@@ -161,7 +161,7 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
     }
 
     fun testCapturedWildcardReceiversRecordTheBoundJavacErasesTo() {
-        val file = myFixture.addFileToProject("com/example/CapturedReceivers.java", testData("CapturedReceivers.java"))
+        val file = myFixture.addFileToProject("com/example/CapturedReceivers.java", fixture("CapturedReceivers.java"))
         fun owner(name: String) = SymbolicOwner.Type("com.example.CapturedReceivers\$$name")
         val accesses = PsiTreeUtil.findChildrenOfType(file, PsiReferenceExpression::class.java)
             .filter { it.qualifierExpression?.text == "box.get()" }
@@ -198,7 +198,7 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
      * the owner of its `clone()` is unknown.
      */
     fun testIntersectionReceiversFollowTheOrderOfTheirSource() {
-        val file = myFixture.addFileToProject("com/example/IntersectionSources.java", testData("IntersectionSources.java"))
+        val file = myFixture.addFileToProject("com/example/IntersectionSources.java", fixture("IntersectionSources.java"))
         fun owner(name: String) = SymbolicOwner.Type("com.example.IntersectionSources\$$name")
         val apiOrSubApi = SymbolicOwner.OneOf(setOf(owner("Api"), owner("SubApi")))
         val calls = PsiTreeUtil.findChildrenOfType(file, PsiMethodCallExpression::class.java)
@@ -274,10 +274,7 @@ class SymbolicAccessOwnerInspectionTest : BasePlatformTestCase() {
             }
     }
 
-    private fun testData(name: String): String = Path
-        .of("src/test/testData/codeAccess/symbolicOwners", name)
-        .toFile()
-        .readText()
+    private fun fixture(name: String): String = testData("codeAccess/symbolicOwners/$name")
 }
 
 private val exampleSources = listOf(

@@ -2,7 +2,7 @@ package io.github.archunitlens.rules
 
 import com.intellij.openapi.components.service
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import java.nio.file.Path
+import io.github.archunitlens.testing.testData
 
 /**
  * Pins, through discovery, whether each chain is live and otherwise its unsupported reason by value: chains with the
@@ -130,8 +130,6 @@ class ExactHandlerShapeReasonTest : BasePlatformTestCase() {
         0,
         "invalid package identifier '$identifier': ${PackagePattern.invalidReason(identifier)}",
     )
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 
     private companion object {
         val LIVE: UnsupportedReason? = null

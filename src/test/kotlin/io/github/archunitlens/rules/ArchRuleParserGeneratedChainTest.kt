@@ -18,10 +18,9 @@ import com.intellij.psi.util.TypeConversionUtil
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
-import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.testing.CaseRandom
 import io.github.archunitlens.testing.GeneratedCases
-import java.nio.file.Path
+import io.github.archunitlens.testing.addArchUnitJUnitDeclarations
 
 /**
  * Feeds generated rule chains to [ArchRuleSourceFinder] and [ArchRuleParser.discover] and checks what the parser
@@ -48,9 +47,7 @@ class ArchRuleParserGeneratedChainTest : BasePlatformTestCase() {
 
     override fun setUp() {
         super.setUp()
-        listOf("ArchTest.java", "AnalyzeClasses.java").forEach { name ->
-            myFixture.addJavaFileAtPackagePath(name, Path.of("src/test/testData/realLibrary/junit", name).toFile().readText())
-        }
+        myFixture.addArchUnitJUnitDeclarations()
         myFixture.addFileToProject("com/example/Marker.java", "package com.example; public @interface Marker {}")
         myFixture.addFileToProject("com/example/Base.java", "package com.example; public class Base { public void run() {} }")
         myFixture.addFileToProject("com/example/Iface.java", "package com.example; public interface Iface {}")

@@ -12,6 +12,7 @@ import io.github.archunitlens.settings.ArchUnitLensProjectSettings
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.settings.ArchUnitLensSettingsState
 import io.github.archunitlens.testing.checkedHighlighting
+import io.github.archunitlens.testing.testData
 import io.github.archunitlens.testing.useDefaultProjectSettingsUntilDisposed
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.io.File
@@ -98,8 +99,6 @@ class RuleFamilySettingsInspectionTest : BasePlatformTestCase() {
             .packageName
         return myFixture.addFileToProject("${packageName.replace('.', '/')}/${source.name}", text).virtualFile
     }
-
-    private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 
     private enum class RuleFamilySetting(val disable: (ArchUnitLensSettingsState) -> Unit) {
         CLASS_NAMING({ it.classNamingRulesEnabled = false }),
