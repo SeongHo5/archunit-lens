@@ -116,6 +116,36 @@ class RuleDslTextTest {
         assertEquals("consideringOnlyDependenciesInLayers", LayerDependencyScope.InLayers.dslText())
     }
 
+    /** The notation of an onion rule has the calls of its parts and the constraints that a warning names; ArchUnit describes the parts. */
+    @Test
+    fun anOnionRuleIsItsPartsAndTheConstraintsOnThem() {
+        val parts = OnionParts(listOf("..model..", "..shared.."), applicationServices = emptyList(), adapters = mapOf("rest" to listOf("..rest..")))
+        val rule = LayerRule.ofOnion(parts, listOf(IgnoredLayerDependency("a.A", "b.B")), optionalLayers = true)
+        assertEquals(
+            listOf(
+                "domainModels(..model.., ..shared..)",
+                "applicationServices",
+                "adapter(rest, ..rest..)",
+                "whereLayer(domain model).mayOnlyBeAccessedByLayers(domain service, application service, adapter)",
+                "whereLayer(rest adapter).mayNotBeAccessedByAnyLayer",
+                "ignoreDependency(a.A, b.B)",
+                "withOptionalLayers(true)",
+            ),
+            rule.dslLines(),
+        )
+        assertEquals(
+            """
+                Onion architecture consisting of (optional)
+                domain models ('..model..', '..shared..')
+                application services ()
+                adapter 'rest' ('..rest..')
+            """.trimIndent(),
+            rule.archUnitDescription(),
+        )
+        assertEquals("Onion architecture consisting of", LayerRule.ofOnion(OnionParts(), emptyList(), optionalLayers = false).archUnitDescription())
+        assertEquals("domainServices(..service..)", OnionParts(domainServices = listOf("..service..")).dslLines().single())
+    }
+
     @Test
     fun aRawCallIsItsNameWithTheArgumentsItHas() {
         assertEquals("areInterfaces", dslCall("areInterfaces", emptyList()))

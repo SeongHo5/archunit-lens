@@ -133,14 +133,29 @@ internal fun MemberConditionExpr.dslText(): String = when (this) {
     is MemberConditionExpr.Or -> joined(left.dslText(), DSL_OR, right.dslText())
 }
 
-/** The DSL notation of this layer rule: the considered dependencies, the layers, the constraints, then the other settings. */
+/**
+ * The DSL notation of this layer rule: the considered dependencies, the layers, the constraints, then the other settings. An
+ * onion rule has the calls that define its parts, and then the constraints that ArchUnit derives from them, as if the rule
+ * wrote them, because a warning names them.
+ */
 internal fun LayerRule.dslLines(): List<String> = buildList {
-    add(dependencies.dslText())
-    layers.mapTo(this) { it.dslText() }
+    if (onionParts == null) {
+        add(dependencies.dslText())
+        layers.mapTo(this) { it.dslText() }
+    } else {
+        addAll(onionParts.dslLines())
+    }
     constraints.mapTo(this) { it.dslText() }
     ignoredDependencies.mapTo(this) { dslCall("ignoreDependency", listOf(it.origin, it.target)) }
     if (optionalLayers) add(dslCall("withOptionalLayers", "true"))
 }
+
+/** The DSL notation of the calls that define these onion parts, in ArchUnit's order. */
+internal fun OnionParts.dslLines(): List<String> = listOfNotNull(
+    domainModels?.let { dslCall("domainModels", it) },
+    domainServices?.let { dslCall("domainServices", it) },
+    applicationServices?.let { dslCall("applicationServices", it) },
+) + adapters.map { (name, patterns) -> dslCall("adapter", listOf(name) + patterns) }
 
 /** The DSL notation of the call that selects the dependencies a layer rule considers. */
 internal fun LayerDependencyScope.dslText(): String = when (this) {
@@ -238,13 +253,33 @@ private fun archUnitDescription(
  * by `\n`, where ArchUnit writes the line separator of the platform that runs it.
  */
 internal fun LayerRule.archUnitDescription(): String = buildList {
-    add("${archUnitHeadline()}, consisting of${if (describedAsOptional) " (optional)" else ""}")
-    layers.mapTo(this) { it.archUnitText() }
-    constraints.mapTo(this) { it.archUnitText() }
+    val optional = if (describedAsOptional) " (optional)" else ""
+    if (onionParts == null) {
+        add("${archUnitHeadline()}, consisting of$optional")
+        layers.mapTo(this) { it.archUnitText() }
+        constraints.mapTo(this) { it.archUnitText() }
+    } else {
+        add("${archUnitHeadline()} consisting of$optional")
+        addAll(onionParts.archUnitLines())
+    }
 }.joinToString("\n")
 
-/** The start of [LayerRule.archUnitDescription], which names the rule without its layers and constraints. */
-internal fun LayerRule.archUnitHeadline(): String = "Layered architecture ${dependencies.archUnitText()}"
+/** The start of [LayerRule.archUnitDescription], which names the rule without its layers, parts, and constraints. */
+internal fun LayerRule.archUnitHeadline(): String = if (onionParts == null) "Layered architecture ${dependencies.archUnitText()}" else "Onion architecture"
+
+/** ArchUnit's wording of these onion parts, one line of the rule description for each part that a call defines. */
+private fun OnionParts.archUnitLines(): List<String> {
+    fun line(
+        part: String,
+        patterns: List<String>,
+    ) = "$part (${patterns.joinToString { quoted(it) }})"
+
+    return listOfNotNull(
+        domainModels?.let { line("domain models", it) },
+        domainServices?.let { line("domain services", it) },
+        applicationServices?.let { line("application services", it) },
+    ) + adapters.map { (name, patterns) -> line("adapter ${quoted(name)}", patterns) }
+}
 
 /** ArchUnit's wording of the dependencies that a layer rule considers, as it follows `Layered architecture`. */
 internal fun LayerDependencyScope.archUnitText(): String = when (this) {

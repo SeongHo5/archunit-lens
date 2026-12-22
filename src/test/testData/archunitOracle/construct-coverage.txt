@@ -27,7 +27,7 @@ column | codeAccess | Code access | \b(?:callMethod|callConstructor|accessField|
 column | dependency | Dependencies | \bdependOnClassesThat\(
 column | classAccess | Class accesses | \baccessClassesThat\(
 column | onlyClasses | Allowed classes of dependencies and accesses | \bonly(?:DependOn|Access)ClassesThat\(
-column | layer | Layers | \blayeredArchitecture\(
+column | layer | Layers | \b(?:layered|onion)Architecture\(
 
 row | typeParameter | Classes with type parameters | (?:class|interface|record)\s+\w+<[A-Z]|\s<[A-Z]\w*(?:\s+extends\s+[^>]+)?>\s+\w
 row | nestedClass | Static nested classes | \bstatic\s+(?:final\s+|abstract\s+)?class\s+\w+
