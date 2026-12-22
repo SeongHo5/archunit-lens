@@ -22,7 +22,7 @@ The oracle also reports the declaration initializers of `Constants` as SET acces
 ## Regression commands
 
 ```sh
-./gradlew test --tests '*ArchUnitLensInspectionTest.testExactFieldAccess*' --no-daemon --max-workers=2
+./gradlew test --tests '*ConstantFieldAccessInspectionTest.testExactFieldAccess*' --no-daemon --max-workers=2
 ./gradlew ktlintCheck test check --no-daemon --max-workers=2
 ```
 

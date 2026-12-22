@@ -19,5 +19,5 @@ The registered inspection remains a Kotlin class with no companion object or ext
 Run the representative measurement with:
 
 ```sh
-./gradlew test --tests '*ArchUnitLensInspectionTest.testCodeAccessPrefilterRepresentativeJavaBodyTiming' --info
+./gradlew test --tests '*CodeAccessResolveCountTest.testCodeAccessPrefilterRepresentativeJavaBodyTiming' --info
 ```

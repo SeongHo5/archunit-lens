@@ -8,6 +8,8 @@
 - Add package tests for rule interpretation changes.
 - Add inspection fixture tests for editor behavior changes.
 - Put Java fixture inputs in `src/test/testData`.
+- Read a fixture with `testData` from `src/test/kotlin/io/github/archunitlens/testing/TestData.kt`.
+- Cover one rule family or one feature in each test class.
 - Name test scenarios after the rule or quick fix.
 - Pair every no-warning assertion with a positive control in the same fixture that asserts at least one warning when the condition holds.
 - Highlight the file of an inspection test with `checkedHighlighting` from `src/test/kotlin/io/github/archunitlens/testing/InspectionHighlighting.kt`.
