@@ -3,8 +3,8 @@ package io.github.archunitlens.rules
 /*
  * The grammar of a `layeredArchitecture()` chain: one row per method that ArchUnit Lens reads, with the type it is called
  * on, its arguments, the type it returns, and what it adds to the rule. LayerRuleParser follows the rows from the type that
- * the entry point returns, so a method without a row keeps the rule metadata-only. DslReferenceNameTest checks every row
- * against the ArchUnit reference version.
+ * the entry point returns, so a method without a row keeps the rule metadata-only. LayerRuleSpecReferenceTest checks
+ * every row against the ArchUnit reference version.
  */
 
 /** A type of ArchUnit's `Architectures` whose methods continue a layer rule chain, by its [qualifiedName]. */

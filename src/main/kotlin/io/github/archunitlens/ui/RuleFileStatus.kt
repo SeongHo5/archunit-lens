@@ -119,9 +119,10 @@ internal object RuleFileStatus {
      *
      * An [UnsupportedReason.UnsupportedCall], and an argument reason with a `callIndex`, names the call by its index in the
      * chain, which must still have that name. For the other argument reasons, candidates are the chain calls whose method
-     * name is the reason's method name. A candidate that reproduces the reason by itself ([ArchRuleParser.callOwnReasons]) is preferred, so an earlier
-     * valid call with the same name is never chosen. Reasons that the parser derives from resolved constants are matched by the argument they name
-     * instead: a non-literal argument, or an argument that spells the unresolved symbol.
+     * name is the reason's method name. A candidate that reproduces the reason by itself ([ArchRuleParser.callOwnReasons])
+     * is preferred, so an earlier valid call with the same name is never chosen. Reasons that the parser derives from
+     * resolved constants are matched by the argument they name instead: a non-literal argument, or an argument that spells
+     * the unresolved symbol.
      * When more than one candidate matches, nothing is returned.
      */
     @RequiresReadLock
