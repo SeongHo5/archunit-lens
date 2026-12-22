@@ -5,6 +5,8 @@ Reports violations for the conservative ArchUnit rule subset that ArchUnit Lens 
 ArchUnit tests remain the final authority; this inspection is early editor feedback only.
 Verdicts that are known to differ from ArchUnit are listed in
 <a href="https://github.com/SeongHo5/archunit-lens/blob/main/docs/rule-support-matrix.md#known-differences-from-archunit">Known differences from ArchUnit</a>.
+How a rule is evaluated, and what a missing warning can mean, is explained in
+<a href="https://github.com/SeongHo5/archunit-lens/blob/main/docs/evaluation-model.md">How ArchUnit Lens evaluates rules</a>.
 Rules with the resolved ArchUnit <code>@ArchIgnore</code> annotation, directly or as a meta-annotation, on their field or method
 are excluded from live warnings and Rule Overview. On the test class that runs a rule, on an <code>ArchTests</code> inclusion field,
 or on an included class, it skips only that way of running the rule. A test class or included class is also skipped when one of its interfaces carries it,
