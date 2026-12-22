@@ -184,14 +184,14 @@ internal object MemberSubjectEvaluator {
             rawParameterTypesEqual(member, predicate.qualifiedNames).holds(predicate.required)
         is MemberPredicateExpr.HaveRawType ->
             MemberDeclarationFacts.rawFieldType(member)?.let { it == predicate.qualifiedName }.holds(predicate.required)
-        is MemberPredicateExpr.And -> combineBoolean(
+        is MemberPredicateExpr.And -> conjunction(
             evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator, annotations, trace),
             evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator, annotations, trace),
-        ) { left, right -> left && right }
-        is MemberPredicateExpr.Or -> combineBoolean(
+        )
+        is MemberPredicateExpr.Or -> disjunction(
             evaluatePredicate(member, packageName, predicate.left, classPredicateEvaluator, annotations, trace),
             evaluatePredicate(member, packageName, predicate.right, classPredicateEvaluator, annotations, trace),
-        ) { left, right -> left || right }
+        )
     }
 
     /** Without a [trace] this is [conditionValue] itself; with one, it also records the result as a step. */
@@ -311,8 +311,6 @@ internal object MemberSubjectEvaluator {
         left == null || right == null -> null
         else -> ConditionResult(false, left.violations + right.violations)
     }
-
-    private fun combineBoolean(left: Boolean?, right: Boolean?, combine: (Boolean, Boolean) -> Boolean): Boolean? = if (left == null || right == null) null else combine(left, right)
 
     private data class ConditionResult(val satisfied: Boolean, val violations: List<MemberConditionViolation>)
 }

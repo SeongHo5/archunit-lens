@@ -228,6 +228,7 @@ class ArchUnitLensInspection : LocalInspectionTool() {
             DependencyEvidenceCollector(
                 dependencyReporter::report,
                 removedCode::isRemoved,
+                isOriginSelected = { origin -> rules.any { dependencySelection(it, origin) != false } },
                 typeReferences = rules.any { it.dependencyKind?.countsTypeReferences == true },
                 generatedAccesses = rules.any { it.dependencyKind?.countsGeneratedAccesses == true },
             )
@@ -599,7 +600,8 @@ class ArchUnitLensInspection : LocalInspectionTool() {
  * scope of the element, looked up once per name through [session], with the classes that the rule imports together with
  * this file ([imports]), which decide `areAssignableFrom`; a target whose class is not found leaves such a leaf
  * undecided. An array type is evaluated on the facts that ArchUnit stubs for it ([ArrayTypeFacts]), where only a leaf
- * on the visibility looks up its element class. Each target is decided once per rule. A selector or a target leaf that
+ * on the visibility looks up its element class. Each target is decided once per rule, and its class is looked up only for
+ * a rule that selects the class holding the dependency. A selector or a target leaf that
  * is not decided reports nothing and is collected in [withheld], and so is a target without a name that the leaf forbids:
  * a warning names the class, and javac numbers a local or anonymous class. An access whose owner is not proven
  * ([DependencyEvidence.isOwnerProven]) is withheld when the leaf does not permit each of the classes that may be the
@@ -619,49 +621,69 @@ private class DependencyReporter(
 ) {
     private val conditions = rules.mapNotNull { rule -> (rule.condition as? ConditionExpr.Dependency)?.let { rule to it } }
 
-    /** One condition per kind and mode, which decide what evidence a condition counts. */
-    private val countingConditions = conditions.map { (_, condition) -> condition }.distinctBy { it.kind to it.mode }
-
-    /** The rules that forbid each target, each with the reason, or with `null` when the target leaf is undecided. */
-    private val matchesByTarget = HashMap<DependencyTarget, List<TargetMatch>>()
+    private val verdictsByTarget = HashMap<DependencyTarget, TargetVerdicts>()
     private val reported = HashSet<Pair<PsiElement, ClassConventionRule>>()
 
-    /** Every rule, undecided: the matches of an access whose owner is unknown. */
-    private val matchesOfUnknownTarget by lazy(LazyThreadSafetyMode.NONE) { conditions.map { (rule, condition) -> TargetMatch(rule, condition, null) } }
-
     fun report(evidence: DependencyEvidence) {
-        // Evidence that no rule counts, such as an access of a class to itself for dependency rules, looks up no target.
-        if (countingConditions.none(evidence::isCountedBy)) return
-        val matches = evidence.target?.let { target -> matchesByTarget.getOrPut(target) { targetMatches(target, evidence.anchor) } } ?: matchesOfUnknownTarget
-        if (matches.isEmpty()) return
+        val verdicts = evidence.target?.let { target -> verdictsByTarget.getOrPut(target) { TargetVerdicts(target, evidence.anchor) } }
         val removed by lazy(LazyThreadSafetyMode.NONE) { removedCode.isRemoved(evidence.anchor) }
-        matches.forEach { (rule, condition, match) ->
+        conditions.forEach { (rule, condition) ->
             if (!evidence.isCountedBy(condition)) return@forEach
             if (evidence.category == DependencyCategory.CATCH_CLAUSE && rule !in catchCountingRules) return@forEach
-            // The selection of a class is kept, so the code of a class that no rule selects reads no condition.
+            // From the cheapest question to the dearest: a class that the rule does not select looks up no target, and an
+            // element that the rule permits reads no condition.
+            if (verdicts?.isPermittedByPackage(rule) == true) return@forEach
             val selected = selection(rule, evidence.origin)
-            if (selected == false || removed) return@forEach
+            if (selected == false) return@forEach
+            val verdict = verdicts?.verdict(rule, condition) ?: TargetVerdict.Undecided
+            if (verdict == TargetVerdict.Permitted || removed) return@forEach
             val site = evidence.anchor to rule
             val targetName = evidence.target?.name?.takeIf { evidence.isOwnerProven }
-            if (selected == null || match == null || targetName == null) {
+            if (selected == null || verdict !is TargetVerdict.Forbidden || targetName == null) {
                 // An element that already warns for the rule, such as the element class of an array, has its verdict.
                 if (site !in reported) withheld?.withhold(rule, evidence.anchor)
                 return@forEach
             }
             if (!reported.add(site)) return@forEach
-            reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, targetName, match, evidence.category, condition.kind))
+            reporter.report(evidence.anchor, ArchUnitViolation.ForbiddenDependency(rule, targetName, verdict.match, evidence.category, condition.kind))
         }
     }
 
-    private fun targetMatches(
-        target: DependencyTarget,
-        context: PsiElement,
-    ): List<TargetMatch> {
-        // The class of the target, or the element class of an array.
-        val targetClass by lazy(LazyThreadSafetyMode.NONE) { target.declaration ?: ArrayTypeFacts.elementName(target)?.let { session.target(context, it) } }
-        val elementVisibility by lazy(LazyThreadSafetyMode.NONE) { targetClass?.let(ArrayTypeFacts::visibilityOf) }
+    /** What the rules say about [target], decided at most once per rule, with [context] as the element that names it. */
+    private inner class TargetVerdicts(
+        private val target: DependencyTarget,
+        private val context: PsiElement,
+    ) {
+        /** The verdict that the package of the target decides, without its class, or `null`. */
+        private val packageVerdicts = conditions.associateTo(IdentityHashMap()) { (rule, condition) ->
+            rule to ClassSubjectEvaluator.packageValue(condition.target, target.packageName)?.let { verdictOf(condition, it) }
+        }
+        private val classVerdicts = IdentityHashMap<ClassConventionRule, TargetVerdict>()
 
-        fun classValue(
+        /** The class of the target, or the element class of an array. */
+        private val targetClass by lazy(LazyThreadSafetyMode.NONE) {
+            target.declaration ?: ArrayTypeFacts.elementName(target)?.let { session.target(context, it) }
+        }
+        private val elementVisibility by lazy(LazyThreadSafetyMode.NONE) { targetClass?.let(ArrayTypeFacts::visibilityOf) }
+
+        fun isPermittedByPackage(rule: ClassConventionRule): Boolean = packageVerdicts[rule] == TargetVerdict.Permitted
+
+        fun verdict(
+            rule: ClassConventionRule,
+            condition: ConditionExpr.Dependency,
+        ): TargetVerdict = packageVerdicts[rule] ?: classVerdicts.getOrPut(rule) {
+            classValue(rule, condition.target)?.let { verdictOf(condition, it) } ?: TargetVerdict.Undecided
+        }
+
+        private fun verdictOf(
+            condition: ConditionExpr.Dependency,
+            selects: Boolean,
+        ): TargetVerdict = when (condition.mode) {
+            DependencyMode.ANY -> if (selects) TargetVerdict.Forbidden(condition.target.matchOf(target.packageName)) else TargetVerdict.Permitted
+            DependencyMode.ONLY -> if (selects) TargetVerdict.Permitted else TargetVerdict.Forbidden(DependencyTargetMatch.NotAllowed(condition.target))
+        }
+
+        private fun classValue(
             rule: ClassConventionRule,
             predicate: PredicateExpr,
         ): Boolean? = if (target.arrayDimensions > 0) {
@@ -669,23 +691,17 @@ private class DependencyReporter(
         } else {
             targetClass?.let { ClassSubjectEvaluator.matchesPredicate(it, target.packageName, predicate, session, imports = imports(rule), typeContext = context) }
         }
-        return conditions.mapNotNull { (rule, condition) ->
-            val selects = ClassSubjectEvaluator.packageValue(condition.target, target.packageName)
-                ?: classValue(rule, condition.target)
-                ?: return@mapNotNull TargetMatch(rule, condition, null)
-            when (condition.mode) {
-                DependencyMode.ANY -> if (selects) TargetMatch(rule, condition, condition.target.matchOf(target.packageName)) else null
-                DependencyMode.ONLY -> if (selects) null else TargetMatch(rule, condition, DependencyTargetMatch.NotAllowed(condition.target))
-            }
-        }
     }
 
-    /** A [rule] whose [condition] forbids a target, with the reason, or `null` when undecided. */
-    private data class TargetMatch(
-        val rule: ClassConventionRule,
-        val condition: ConditionExpr.Dependency,
-        val match: DependencyTargetMatch?,
-    )
+    /** Whether a rule lets a class depend on a target. */
+    private sealed interface TargetVerdict {
+        data object Permitted : TargetVerdict
+
+        /** The target leaf cannot be decided on the target. */
+        data object Undecided : TargetVerdict
+
+        data class Forbidden(val match: DependencyTargetMatch) : TargetVerdict
+    }
 }
 
 /** The kind of the dependency condition of this rule, or `null` for a rule without one. */

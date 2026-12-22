@@ -3,15 +3,22 @@ package io.github.archunitlens.rules.evaluator
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.JavaTokenType
 import com.intellij.psi.PsiAssertStatement
+import com.intellij.psi.PsiBlockStatement
+import com.intellij.psi.PsiCatchSection
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiConditionalExpression
+import com.intellij.psi.PsiDeclarationStatement
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiEmptyStatement
 import com.intellij.psi.PsiExpression
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiForStatement
 import com.intellij.psi.PsiIfStatement
+import com.intellij.psi.PsiLocalVariable
 import com.intellij.psi.PsiPolyadicExpression
 import com.intellij.psi.PsiPrefixExpression
+import com.intellij.psi.PsiStatement
+import com.intellij.psi.PsiTryStatement
 import com.intellij.psi.PsiTypeParameter
 import com.intellij.psi.PsiWhileStatement
 import com.intellij.psi.util.PsiUtil
@@ -38,6 +45,12 @@ import com.intellij.psi.util.PsiUtil
  *   it is still written to the class file, with its code (oracle `dependencyBan/generatorFoldedCondition`). `Lower`
  *   compiles `assert condition : detail` into an `if` that throws, so its detail is skipped when the condition is always
  *   true.
+ *
+ * Both also drop the `catch` clauses of a `try` statement without resources whose block does nothing, since nothing in it
+ * can throw: `Lower` (`visitTry`) replaces the statement by its `finally` block when the `try` block holds no statement at
+ * all, and the code generator (`genTry`) writes no handler for a block that it generates no code for, such as one of only
+ * `;`, nested blocks, local class declarations, and variables without an initializer ([isCodeless]). A `finally` block
+ * stays (oracle `dependencyBan/tryWithoutCode`).
  *
  * A condition that neither phase decides, such as a local variable that is only effectively final, keeps the code. The
  * Gen rule is applied only to what is certain: an operand that is not a constant, `&&`, `||`, or `!` expression, such
@@ -97,6 +110,7 @@ internal class ConstantConditionBranches(
             shortCircuit != null && index > 0 && reducedPrefix(parent, index, shortCircuit) == shortCircuit
         }
         is PsiAssertStatement -> child == parent.assertDescription && reduced(parent.assertCondition) == true
+        is PsiTryStatement -> child is PsiCatchSection && parent.resourceList == null && parent.tryBlock?.statements?.isEmpty() == true
         else -> false
     }
 
@@ -120,6 +134,29 @@ internal class ConstantConditionBranches(
             shortCircuit != null && index > 0 && parent.operands.take(index).any { generated(it) == GeneratedCondition.of(shortCircuit) }
         }
         is PsiAssertStatement -> child == parent.assertDescription && generated(parent.assertCondition) == GeneratedCondition.ALWAYS_TRUE
+        is PsiTryStatement ->
+            child is PsiCatchSection && parent.resourceList == null && parent.tryBlock?.statements?.all { it.isCodeless() } == true
+        else -> false
+    }
+
+    /**
+     * True when javac certainly generates no code for this statement. An `if` statement whose condition `Lower` reduces to
+     * a constant leaves only the selected branch. A variable with an initializer counts as code, although javac may write
+     * none for a constant one, which depends on its debug options.
+     */
+    private fun PsiStatement.isCodeless(): Boolean = when (this) {
+        is PsiEmptyStatement -> true
+        is PsiBlockStatement -> codeBlock.statements.all { it.isCodeless() }
+        is PsiDeclarationStatement -> declaredElements.all { it is PsiClass || (it is PsiLocalVariable && it.initializer == null) }
+        is PsiIfStatement -> when (reduced(condition)) {
+            true -> thenBranch?.isCodeless() == true
+            false -> elseBranch?.isCodeless() != false
+            null -> false
+        }
+        is PsiTryStatement ->
+            resourceList == null &&
+                tryBlock?.statements?.all { it.isCodeless() } == true &&
+                finallyBlock?.statements.orEmpty().all { it.isCodeless() }
         else -> false
     }
 

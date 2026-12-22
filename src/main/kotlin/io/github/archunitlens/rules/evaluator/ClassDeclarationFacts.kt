@@ -68,6 +68,22 @@ internal object ClassDeclarationFacts {
      */
     fun binaryName(aClass: PsiClass): String? = aClass.jvmBinaryName
 
+    /**
+     * The JVM binary name of a class of a Java source or a class file, with a gap for each number that javac puts into the
+     * name of a local or anonymous class: `Outer$` and the number, followed by the name of a local class
+     * (`Check.localClassName`), where `Outer` is the class whose code declares it. A class nested in one continues that name.
+     */
+    fun binaryNameShape(aClass: PsiClass): BinaryNameShape? {
+        binaryName(aClass)?.let { return BinaryNameShape(listOf(it)) }
+        if (aClass is PsiTypeParameter || ClassFactSource.of(aClass) != ClassFactSource.JAVA_SOURCE) return null
+        val outer = aClass.codeOrigin()?.let(::binaryNameShape) ?: return null
+        return when {
+            aClass is PsiAnonymousClass -> outer.followedBy("$").followedByNumber()
+            aClass.isLocal -> aClass.name?.let { outer.followedBy("$").followedByNumber().followedBy(it) }
+            else -> aClass.name?.let { outer.followedBy("$$it") }
+        }
+    }
+
     /** `null` only for a type parameter, which ArchUnit does not see as a class. */
     fun hasPosition(
         aClass: PsiClass,

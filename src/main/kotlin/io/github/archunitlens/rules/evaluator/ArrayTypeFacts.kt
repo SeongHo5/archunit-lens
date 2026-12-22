@@ -28,7 +28,7 @@ internal object ArrayTypeFacts {
     /**
      * Whether [predicate] selects the array type [array], or `null` when it does not decide that: the element of an
      * array without a [DependencyTarget.name] is a local or anonymous class, or a class nested in one, whose full name
-     * is not known. [elementVisibility] gives the visibility of a class element, `null` when its class does not decide
+     * is known but for a number ([BinaryNameShape]). [elementVisibility] gives the visibility of a class element, `null` when its class does not decide
      * it; it is read only by a leaf on the visibility.
      */
     fun matches(
@@ -83,8 +83,8 @@ internal object ArrayTypeFacts {
         is PredicateExpr.HaveSimpleName -> (array.simpleName == predicate.name) == predicate.expected
         is PredicateExpr.HaveSimpleNameStartingWith -> array.simpleName.startsWith(predicate.prefix) == predicate.expected
         is PredicateExpr.HaveSimpleNameContaining -> array.simpleName.contains(predicate.infix) == predicate.expected
-        is PredicateExpr.HaveFullyQualifiedName -> array.descriptorName?.let { (it == predicate.name) == predicate.expected }
-        is PredicateExpr.HaveNameMatching -> array.descriptorName?.let { predicate.compiledPattern.matches(it) == predicate.expected }
+        is PredicateExpr.HaveFullyQualifiedName -> array.descriptorName?.isNamed(predicate.name)?.let { it == predicate.expected }
+        is PredicateExpr.HaveNameMatching -> array.descriptorName?.matches(predicate.compiledPattern)?.let { it == predicate.expected }
         is PredicateExpr.HavePosition -> (predicate.position == ClassPosition.TOP_LEVEL) == predicate.expected
         is PredicateExpr.HaveVisibility -> visibility()?.let { (it == predicate.visibility) == predicate.expected }
         is PredicateExpr.HaveModifier -> modifier(predicate.modifier, visibility)?.let { it == predicate.expected }
@@ -125,6 +125,10 @@ internal object ArrayTypeFacts {
         }
 
     /** The name of the array class, as `Class.getName()` gives it with `.` separators: `[Lpkg.Outer$Inner;`, `[[I`. */
-    private val DependencyTarget.descriptorName: String?
-        get() = elementName(this)?.let { "[".repeat(arrayDimensions) + (PRIMITIVE_DESCRIPTORS[it] ?: "L$it;") }
+    private val DependencyTarget.descriptorName: BinaryNameShape?
+        get() {
+            val brackets = "[".repeat(arrayDimensions)
+            val element = elementName(this) ?: return declaration?.let(ClassDeclarationFacts::binaryNameShape)?.surroundedBy("${brackets}L", ";")
+            return BinaryNameShape(listOf(brackets + (PRIMITIVE_DESCRIPTORS[element] ?: "L$element;")))
+        }
 }

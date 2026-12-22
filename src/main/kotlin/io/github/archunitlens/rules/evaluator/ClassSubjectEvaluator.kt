@@ -56,6 +56,26 @@ internal sealed interface ClassConditionViolation {
     data class MissingAssignableType(val qualifiedName: String) : ClassConditionViolation
 }
 
+/** Three-valued `and` of two facts, each `null` when undecided: a side that is `false` decides it, whatever the other is. */
+internal fun conjunction(
+    left: Boolean?,
+    right: Boolean?,
+): Boolean? = when {
+    left == false || right == false -> false
+    left == null || right == null -> null
+    else -> true
+}
+
+/** Three-valued `or` of two facts, each `null` when undecided: a side that is `true` decides it, whatever the other is. */
+internal fun disjunction(
+    left: Boolean?,
+    right: Boolean?,
+): Boolean? = when {
+    left == true || right == true -> true
+    left == null || right == null -> null
+    else -> false
+}
+
 /**
  * Three-valued `and` of two condition results, each `null` when unknown, empty when satisfied, and otherwise the
  * violations: every conjunct that is definitely violated is reported, whatever the other one is.
@@ -177,24 +197,8 @@ object ClassSubjectEvaluator {
         PredicateExpr.All -> true
         is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
         is PredicateExpr.ResideOutsideOfPackages -> predicate.compiledPatterns.none { it.matches(packageName) }
-        is PredicateExpr.And -> {
-            val left = packageValue(predicate.left, packageName)
-            val right = packageValue(predicate.right, packageName)
-            when {
-                left == false || right == false -> false
-                left == true && right == true -> true
-                else -> null
-            }
-        }
-        is PredicateExpr.Or -> {
-            val left = packageValue(predicate.left, packageName)
-            val right = packageValue(predicate.right, packageName)
-            when {
-                left == true || right == true -> true
-                left == false && right == false -> false
-                else -> null
-            }
-        }
+        is PredicateExpr.And -> conjunction(packageValue(predicate.left, packageName), packageValue(predicate.right, packageName))
+        is PredicateExpr.Or -> disjunction(packageValue(predicate.left, packageName), packageValue(predicate.right, packageName))
         else -> null
     }
 
@@ -363,17 +367,8 @@ object ClassSubjectEvaluator {
             is PredicateExpr.Leaf -> null
             is PredicateExpr.AreAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)
             is PredicateExpr.AreNotAnnotatedWith -> aClass.annotationMatch(predicate.qualifiedName)?.not()
-            is PredicateExpr.AreAssignableTo -> if (predicate.expected) {
-                val target = ruleType(aClass, predicate.qualifiedName, session, typeContext) ?: return null
-                aClass == target || aClass.inherits(target)
-            } else {
-                assignableTo(aClass, predicate.qualifiedName, session, typeContext)?.not()
-            }
-            is PredicateExpr.Implement -> if (predicate.expected) {
-                implementsInterface(aClass, predicate.qualifiedName, session, typeContext)
-            } else {
-                implement(aClass, predicate.qualifiedName, session, typeContext)?.not()
-            }
+            is PredicateExpr.AreAssignableTo -> assignableTo(aClass, predicate.qualifiedName, session, typeContext)?.let { it == predicate.expected }
+            is PredicateExpr.Implement -> implement(aClass, predicate.qualifiedName, session, typeContext)?.let { it == predicate.expected }
             is PredicateExpr.AreAssignableFrom -> assignableFrom(aClass, predicate.qualifiedName, imports, session)?.let { it == predicate.expected }
             is PredicateExpr.AreAnnotations -> aClass.isAnnotationType == predicate.expected
             is PredicateExpr.ResideInPackages -> predicate.compiledPatterns.any { it.matches(packageName) }
@@ -386,10 +381,10 @@ object ClassSubjectEvaluator {
                 ?.let { it.startsWith(predicate.prefix) == predicate.expected }
             is PredicateExpr.HaveSimpleNameContaining -> ClassDeclarationFacts.simpleName(aClass)
                 ?.let { it.contains(predicate.infix) == predicate.expected }
-            is PredicateExpr.HaveFullyQualifiedName -> ClassDeclarationFacts.binaryName(aClass)
-                ?.let { (it == predicate.name) == predicate.expected }
-            is PredicateExpr.HaveNameMatching -> ClassDeclarationFacts.binaryName(aClass)
-                ?.let { predicate.compiledPattern.matches(it) == predicate.expected }
+            is PredicateExpr.HaveFullyQualifiedName -> ClassDeclarationFacts.binaryNameShape(aClass)?.isNamed(predicate.name)
+                ?.let { it == predicate.expected }
+            is PredicateExpr.HaveNameMatching -> ClassDeclarationFacts.binaryNameShape(aClass)?.matches(predicate.compiledPattern)
+                ?.let { it == predicate.expected }
             is PredicateExpr.HavePosition -> ClassDeclarationFacts.hasPosition(aClass, predicate.position)
                 ?.let { it == predicate.expected }
             is PredicateExpr.HaveVisibility -> ClassDeclarationFacts.hasVisibility(aClass, predicate.visibility)
@@ -401,16 +396,14 @@ object ClassSubjectEvaluator {
             is PredicateExpr.AreRecords -> aClass.isRecord == predicate.expected
             is PredicateExpr.AreMetaAnnotatedWith -> aClass.metaAnnotationState(predicate.qualifiedName)
                 ?.let { isMetaAnnotated -> isMetaAnnotated == predicate.expected }
-            is PredicateExpr.And -> {
-                val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session, trace, typeContext) ?: return null
-                val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session, trace, typeContext) ?: return null
-                left && right
-            }
-            is PredicateExpr.Or -> {
-                val left = evaluatePredicate(aClass, packageName, predicate.left, imports, session, trace, typeContext) ?: return null
-                val right = evaluatePredicate(aClass, packageName, predicate.right, imports, session, trace, typeContext) ?: return null
-                left || right
-            }
+            is PredicateExpr.And -> conjunction(
+                evaluatePredicate(aClass, packageName, predicate.left, imports, session, trace, typeContext),
+                evaluatePredicate(aClass, packageName, predicate.right, imports, session, trace, typeContext),
+            )
+            is PredicateExpr.Or -> disjunction(
+                evaluatePredicate(aClass, packageName, predicate.left, imports, session, trace, typeContext),
+                evaluatePredicate(aClass, packageName, predicate.right, imports, session, trace, typeContext),
+            )
         }
     }
 
@@ -491,13 +484,13 @@ object ClassSubjectEvaluator {
             ClassConditionViolation.ForbiddenInfix(condition.infix),
         )
         is ConditionExpr.HaveFullyQualifiedName -> requirement(
-            ClassDeclarationFacts.binaryName(aClass)?.let { it == condition.name },
+            ClassDeclarationFacts.binaryNameShape(aClass)?.isNamed(condition.name),
             condition.required,
             ClassConditionViolation.MissingFullyQualifiedName(condition.name),
             ClassConditionViolation.ForbiddenFullyQualifiedName(condition.name),
         )
         is ConditionExpr.HaveNameMatching -> requirement(
-            ClassDeclarationFacts.binaryName(aClass)?.let(condition.compiledPattern::matches),
+            ClassDeclarationFacts.binaryNameShape(aClass)?.matches(condition.compiledPattern),
             condition.required,
             ClassConditionViolation.MissingNamePattern(condition.pattern),
             ClassConditionViolation.ForbiddenNamePattern(condition.pattern),
