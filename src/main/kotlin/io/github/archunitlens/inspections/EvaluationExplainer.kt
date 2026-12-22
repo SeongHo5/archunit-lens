@@ -194,7 +194,7 @@ internal class MemberExplanation(
  * One rule in an explanation: [classRule], [layerRule], or [subject] and [members], are set when the inspection evaluates
  * the rule.
  * [negativeMembers] tells that the member rule is a negative rule, such as a `noFields()` rule, whose condition is
- * violated when it holds.
+ * violated when it holds. [predefinedRule] is the predefined rule of ArchUnit that the rule field is assigned, if any.
  */
 internal class RuleExplanation(
     val id: RuleId,
@@ -204,6 +204,7 @@ internal class RuleExplanation(
     val subject: MemberSubjectKind? = null,
     val members: List<MemberExplanation> = emptyList(),
     val negativeMembers: Boolean = false,
+    val predefinedRule: String? = null,
 )
 
 /** Why the inspection reports or does not report each rule on the class [className] of [packageName]. Holds no PSI. */
@@ -236,19 +237,26 @@ internal object EvaluationExplainer {
         val context = ClassContext(project, javaFile, aClass, packageName, fileRules)
         val rules = applicability.rules.map { entry ->
             ProgressManager.checkCanceled()
+            val predefinedRule = entry.discovery.descriptor.predefinedRule
             when (val applies = entry.applicability) {
                 is RuleApplicability.Evaluated -> when (val rule = applies.rule) {
-                    is ClassConventionRule -> RuleExplanation(entry.discovery.id, applies, classRule = context.explain(rule))
+                    is ClassConventionRule -> RuleExplanation(
+                        entry.discovery.id,
+                        applies,
+                        classRule = context.explain(rule),
+                        predefinedRule = predefinedRule,
+                    )
                     is MemberConventionRule -> RuleExplanation(
                         entry.discovery.id,
                         applies,
                         subject = rule.subject,
                         members = context.explain(rule),
                         negativeMembers = rule.polarity == RulePolarity.NEGATIVE,
+                        predefinedRule = predefinedRule,
                     )
                     is LayerConventionRule -> RuleExplanation(entry.discovery.id, applies, layerRule = context.explain(rule))
                 }
-                else -> RuleExplanation(entry.discovery.id, applies)
+                else -> RuleExplanation(entry.discovery.id, applies, predefinedRule = predefinedRule)
             }
         }
         return ClassEvaluationExplanation(className, packageName, applicability.status, rules)
@@ -267,7 +275,8 @@ internal object EvaluationExplainer {
         // The rules that apply to the file, the instances that FileRules.importedClasses identifies, come from one
         // snapshot; the other rules of the project are read after it only to list them with the reason they are skipped.
         val fileRules = service.fileRules(virtualFile, packageName)
-        val imported = fileRules.discoveries.toHashSet()
+        // The same declaration can differ between them: a file that only an older ArchUnit checks does not evaluate the rule.
+        val imported = fileRules.discoveries.mapTo(HashSet()) { it.descriptor.sourcePointer }
         val settings = archUnitLensSettingsFor(project)
 
         fun applicabilityOf(discovery: DiscoveredArchRule): RuleApplicability {
@@ -281,13 +290,13 @@ internal object EvaluationExplainer {
                     RuleApplicability.SelectorExcludesPackage(rule.predicate)
                 rule is LayerConventionRule && !rule.appliesToPackage(packageName) ->
                     RuleApplicability.NoLayerConstraint(LayerRuleEvaluator.placeOf(rule.layerRule, packageName).layers)
-                discovery !in imported -> RuleApplicability.NotImported
+                discovery.descriptor.sourcePointer !in imported -> RuleApplicability.NotImported
                 !rule.isEnabledBy(settings) -> RuleApplicability.FamilyDisabled
                 else -> RuleApplicability.Evaluated(rule)
             }
         }
-        val entries = (fileRules.discoveries + service.discoveries().filterNot { it in imported })
-            .map { RuleApplicabilityEntry(it, applicabilityOf(it), importedWithFile = it in imported) }
+        val entries = (fileRules.discoveries + service.discoveries().filterNot { it.descriptor.sourcePointer in imported })
+            .map { RuleApplicabilityEntry(it, applicabilityOf(it), importedWithFile = it.descriptor.sourcePointer in imported) }
         val (evaluated, skipped) = entries.partition { it.applicability is RuleApplicability.Evaluated }
         return FileRuleApplicability(packageName, FileEvaluationStatus.EVALUATED, evaluated + skipped) to fileRules
     }

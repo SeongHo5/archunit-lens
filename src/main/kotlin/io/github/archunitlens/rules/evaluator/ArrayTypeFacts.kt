@@ -96,16 +96,8 @@ internal object ArrayTypeFacts {
         is PredicateExpr.HavePosition -> (predicate.position == ClassPosition.TOP_LEVEL) == predicate.expected
         is PredicateExpr.HaveVisibility -> visibility()?.let { (it == predicate.visibility) == predicate.expected }
         is PredicateExpr.HaveModifier -> modifier(predicate.modifier, visibility)?.let { it == predicate.expected }
-        is PredicateExpr.And -> {
-            val left = value(array, predicate.left, visibility) ?: return null
-            val right = value(array, predicate.right, visibility) ?: return null
-            left && right
-        }
-        is PredicateExpr.Or -> {
-            val left = value(array, predicate.left, visibility) ?: return null
-            val right = value(array, predicate.right, visibility) ?: return null
-            left || right
-        }
+        is PredicateExpr.And -> conjunction(value(array, predicate.left, visibility), value(array, predicate.right, visibility))
+        is PredicateExpr.Or -> disjunction(value(array, predicate.left, visibility), value(array, predicate.right, visibility))
     }
 
     private fun modifier(

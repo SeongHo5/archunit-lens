@@ -128,3 +128,16 @@ data class LayerConventionRule(
     override val reason: String? = null,
     override val describedAs: RuleModifier.As? = null,
 ) : LiveArchRule
+
+/**
+ * Whether the verdicts of this rule come from the dependencies or the accesses that ArchUnit reads for a class: a rule
+ * with a dependency or access condition, such as `dependOnClassesThat()`, or with exact `accessField`, `callMethod`, and
+ * `callConstructor` conditions, and every layer rule. Such a rule is evaluated only for an ArchUnit release that reads
+ * those that ArchUnit Lens evaluates it with ([VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED]).
+ */
+internal val LiveArchRule.readsDependencies: Boolean
+    get() = when (this) {
+        is ClassConventionRule -> conditionEvidence != ConditionEvidence.DECLARATION
+        is MemberConventionRule -> false
+        is LayerConventionRule -> true
+    }

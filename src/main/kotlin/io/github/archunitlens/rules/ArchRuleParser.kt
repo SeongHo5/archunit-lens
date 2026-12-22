@@ -97,7 +97,8 @@ object ArchRuleParser {
 
     fun discover(source: ArchRuleSource): DiscoveredArchRule? {
         val callsWithSource = RawCallExtractor.callsWithSource(source.initializer)
-        if (callsWithSource.isEmpty()) return discoverPredefinedRule(source)
+        source.initializer.predefinedRule(callsWithSource)?.let { return discoverPredefinedRule(source, it, callsWithSource) }
+        if (callsWithSource.isEmpty()) return null
         val chain = callsWithSource.splitTrailingRuleModifiers()
         if (source.analyzeScope == AnalyzeScope.Unknown) {
             return DiscoveredArchRule(
@@ -115,12 +116,28 @@ object ArchRuleParser {
     }
 
     /**
-     * The entry of a field whose initializer refers to a predefined rule of ArchUnit: live with the definition of
-     * [PredefinedRuleCatalog] for the ArchUnit release the reference resolves into, otherwise metadata-only with
-     * [UnsupportedReason.PredefinedRule]; `null` when the initializer is no such reference.
+     * The predefined rule of ArchUnit that this initializer, whose calls are [calls], refers to: by itself, or as the
+     * constant that a run of [RULE_MODIFIER_NAMES] calls begins with, as in `NO_CLASSES_SHOULD_USE_JODATIME.because("...")`.
+     * `null` for any other initializer.
      */
-    private fun discoverPredefinedRule(source: ArchRuleSource): DiscoveredArchRule? {
-        val reference = PredefinedRuleCatalog.referenceOf(source.initializer) ?: return null
+    private fun PsiExpression.predefinedRule(calls: List<Pair<RawCall, PsiMethodCallExpression>>): PredefinedRuleReference? {
+        if (calls.any { (call, _) -> call.name !in RULE_MODIFIER_NAMES }) return null
+        val constant = if (calls.isEmpty()) this else calls.first().second.methodExpression.qualifierExpression
+        return constant?.let(PredefinedRuleCatalog::referenceOf)
+    }
+
+    /**
+     * The entry of a field whose initializer refers to the predefined rule [reference] of ArchUnit: live with the
+     * definition of [PredefinedRuleCatalog] for the ArchUnit release the reference resolves into, otherwise metadata-only
+     * with [UnsupportedReason.PredefinedRule]. The [modifierCalls] of the initializer follow the modifiers of the
+     * definition, so a written `because(...)` adds to its reason and a written `as(...)` replaces its description.
+     */
+    private fun discoverPredefinedRule(
+        source: ArchRuleSource,
+        reference: PredefinedRuleReference,
+        modifierCalls: List<Pair<RawCall, PsiMethodCallExpression>>,
+    ): DiscoveredArchRule {
+        val writtenModifiers = modifierCalls.map { (call, sourceCall) -> ruleModifier(call, sourceCall) }
         val definition = when (val lookup = PredefinedRuleCatalog.lookup(reference)) {
             is PredefinedRuleLookup.Evaluated -> lookup.definition
             is PredefinedRuleLookup.NotEvaluated -> return DiscoveredArchRule(
@@ -131,19 +148,45 @@ object ArchRuleParser {
                     scope = source.analyzeScope,
                     predicate = PredicateExpr.Leaf("unknown"),
                     condition = ConditionExpr.Leaf("unknown"),
-                    reason = null,
+                    reason = writtenModifiers.reasonText(),
                     supportStatus = SupportStatus.Unsupported(lookup.reason),
+                    ruleModifiers = writtenModifiers,
+                    predefinedRule = reference.constant,
                 ),
                 liveRule = null,
             )
         }
-        val rule = definition.liveRule(source).withModifiers(definition.reason, RuleModifier.As(definition.description))
-        val descriptor = rule.toDescriptor().copy(ruleModifiers = definition.modifiers)
-        if (source.analyzeScope == AnalyzeScope.Unknown) {
-            val reason = UnsupportedReason.UnsupportedArgument("AnalyzeClasses", 0, "unresolved or unsupported import scope")
-            return DiscoveredArchRule(id = source.id, descriptor = descriptor.copy(supportStatus = SupportStatus.Unsupported(reason)), liveRule = null)
+        val modifiers = definition.modifiers + writtenModifiers
+        val rule = definition.liveRule(source).withModifiers(modifiers.reasonText(), modifiers.lastAs())
+        val descriptor = rule.toDescriptor().copy(ruleModifiers = modifiers, predefinedRule = reference.constant)
+        val failure = if (source.analyzeScope == AnalyzeScope.Unknown) {
+            UnsupportedReason.UnsupportedArgument("AnalyzeClasses", 0, "unresolved or unsupported import scope")
+        } else {
+            modifierCalls.modifierArityFailure()
+        }
+        if (failure != null) {
+            return DiscoveredArchRule(id = source.id, descriptor = descriptor.copy(supportStatus = SupportStatus.Unsupported(failure)), liveRule = null)
         }
         return DiscoveredArchRule(id = source.id, descriptor = descriptor, liveRule = rule)
+    }
+
+    /**
+     * Reason that ends ArchUnit's final rule text. `because(r)` appends `", because " + r` to the
+     * description and `as(...)` replaces the whole description, so only `because` calls after the
+     * last `as(...)` contribute, joined with `", because "`. `null` when there is no such call or
+     * one of them is not statically known.
+     */
+    private fun List<RuleModifier>.reasonText(): String? = takeLastWhile { it !is RuleModifier.As }
+        .filterIsInstance<RuleModifier.Because>()
+        .takeIf { becauses -> becauses.isNotEmpty() && becauses.all { it.reason != null } }
+        ?.joinToString(separator = ", because ") { it.reason.orEmpty() }
+
+    /** The last `as(...)`, whose text replaces ArchUnit's rule description, or `null` when there is none. */
+    private fun List<RuleModifier>.lastAs(): RuleModifier.As? = filterIsInstance<RuleModifier.As>().lastOrNull()
+
+    /** The first of these rule modifier calls that does not take its one argument, or `null`. */
+    private fun List<Pair<RawCall, PsiMethodCallExpression>>.modifierArityFailure(): UnsupportedReason? = firstNotNullOfOrNull { (call, _) ->
+        UnsupportedReason.InvalidArity(call.name, "1", call.arguments.size).takeIf { call.arguments.size != 1 }
     }
 
     private object RuleNormalizer {
@@ -266,19 +309,11 @@ object ArchRuleParser {
             else -> 1
         }
 
-        /**
-         * Reason that ends ArchUnit's final rule text. `because(r)` appends `", because " + r` to the
-         * description and `as(...)` replaces the whole description, so only `because` calls after the
-         * last `as(...)` contribute, joined with `", because "`. `null` when there is no such call or
-         * one of them is not statically known; every call still stays in [modifiers].
-         */
-        val reason: String? = modifiers.takeLastWhile { it !is RuleModifier.As }
-            .filterIsInstance<RuleModifier.Because>()
-            .takeIf { becauses -> becauses.isNotEmpty() && becauses.all { it.reason != null } }
-            ?.joinToString(separator = ", because ") { it.reason.orEmpty() }
+        /** The [reasonText] of the [modifiers]; a call that it leaves out still stays in [modifiers]. */
+        val reason: String? = modifiers.reasonText()
 
-        /** The last `as(...)`, whose text replaces ArchUnit's rule description, or `null` when there is none. */
-        val describedAs: RuleModifier.As? = modifiers.filterIsInstance<RuleModifier.As>().lastOrNull()
+        /** The [lastAs] of the [modifiers]. */
+        val describedAs: RuleModifier.As? = modifiers.lastAs()
 
         /**
          * The layers and constraints of a chain that begins with ArchUnit's own `layeredArchitecture()`, or the call that
@@ -305,16 +340,13 @@ object ArchRuleParser {
         }
         val verdictCalls = take(modifierStart)
         val modifierCalls = drop(modifierStart)
-        val arityFailure = modifierCalls.firstNotNullOfOrNull { (call, _) ->
-            UnsupportedReason.InvalidArity(call.name, "1", call.arguments.size).takeIf { call.arguments.size != 1 }
-        }
         val embeddedModifierFailure = verdictCalls.indexOfFirst { (call, _) -> call.name in RULE_MODIFIER_NAMES }
             .takeIf { it >= 0 }
             ?.let { index -> UnsupportedReason.UnsupportedCall(verdictCalls[index].first.name, index, UnsupportedCallKind.MISPLACED_RULE_MODIFIER) }
         return RuleChain(
             callsWithSource = verdictCalls,
             modifiers = modifierCalls.map { (call, sourceCall) -> ruleModifier(call, sourceCall) },
-            modifierFailure = arityFailure ?: embeddedModifierFailure,
+            modifierFailure = modifierCalls.modifierArityFailure() ?: embeddedModifierFailure,
         )
     }
 
@@ -1325,8 +1357,9 @@ object ArchRuleParser {
     }
 
     /**
-     * The rule call chain of a declaration that is not evaluated still shows its subject, predicate, and condition;
-     * a method, an `ArchTests` inclusion, or an initializer without a call chain shows only the reason.
+     * The rule call chain of a declaration that is not evaluated still shows its subject, predicate, and condition, and an
+     * initializer that refers to a predefined rule of ArchUnit names it; a method, an `ArchTests` inclusion, or any other
+     * initializer without a call chain shows only the reason.
      */
     private fun discoverUnsupportedDeclaration(source: UnsupportedArchTestSource): DiscoveredArchRule {
         val reason = UnsupportedReason.UnsupportedDeclaration(source.shape)
@@ -1336,17 +1369,21 @@ object ArchRuleParser {
                     source.shape != UnsupportedDeclarationShape.UNRESOLVED_RULE_LIBRARY_INCLUSION
             }
         val callsWithSource = initializer?.let(RawCallExtractor::callsWithSource).orEmpty()
-        val descriptor = if (initializer != null && callsWithSource.isNotEmpty()) {
+        val predefinedRule = initializer?.predefinedRule(callsWithSource)
+        val descriptor = if (initializer != null && callsWithSource.isNotEmpty() && predefinedRule == null) {
             unsupportedDescriptor(source, initializer, callsWithSource.splitTrailingRuleModifiers(), reason)
         } else {
+            val modifiers = callsWithSource.map { (call, sourceCall) -> ruleModifier(call, sourceCall) }
             RuleDescriptor(
                 subject = SubjectKind.NotDetermined,
                 sourcePointer = source.memberPointer,
                 scope = source.analyzeScope,
                 predicate = PredicateExpr.Leaf("unknown"),
                 condition = ConditionExpr.Leaf("unknown"),
-                reason = null,
+                reason = modifiers.reasonText(),
                 supportStatus = SupportStatus.Unsupported(reason),
+                ruleModifiers = modifiers,
+                predefinedRule = predefinedRule?.constant,
             )
         }
         return DiscoveredArchRule(id = source.id, descriptor = descriptor, liveRule = null)

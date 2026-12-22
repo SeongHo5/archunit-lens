@@ -21,6 +21,8 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.ArchRuleSource
 import io.github.archunitlens.rules.ArchRuleSourceFinder
 import io.github.archunitlens.rules.ArchUnitVersion
+import io.github.archunitlens.rules.PredefinedRuleCatalog
+import io.github.archunitlens.rules.PredefinedRuleGap
 import io.github.archunitlens.rules.ProjectToolVersions
 import io.github.archunitlens.rules.RawCallExtractor
 import io.github.archunitlens.rules.RulePriority
@@ -252,10 +254,23 @@ class RealLibraryInspectionTest : BasePlatformTestCase() {
         assertTrue(constant is PsiCompiledElement)
         assertEquals(ArchUnitVersion(1, 4, 1), runReadAction { ProjectToolVersions.archUnitHolding(constant) })
         assertEquals(SupportStatus.Supported, discoveries.getValue("no_field_injection").descriptor.supportStatus)
+        listOf("no_jodatime", "no_old_date_and_time").forEach { name ->
+            assertEquals(name, SupportStatus.Supported, discoveries.getValue(name).descriptor.supportStatus)
+        }
         assertEquals(
-            SupportStatus.Unsupported(UnsupportedReason.PredefinedRule("com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_USE_JODATIME")),
-            discoveries.getValue("no_jodatime").descriptor.supportStatus,
+            SupportStatus.Unsupported(
+                UnsupportedReason.PredefinedRule(
+                    "com.tngtech.archunit.library.DependencyRules.NO_CLASSES_SHOULD_DEPEND_UPPER_PACKAGES",
+                    gap = PredefinedRuleGap.PACKAGE_OF_DEPENDENT_CLASS,
+                ),
+            ),
+            discoveries.getValue("no_upper_packages").descriptor.supportStatus,
         )
+        // The table holds every predefined rule of the release.
+        val constants = listOf("GeneralCodingRules", "DependencyRules").flatMap { name ->
+            findClass("com.tngtech.archunit.library.$name").fields.filter { it.type.canonicalText == "com.tngtech.archunit.lang.ArchRule" }.map { it.name }
+        }
+        assertEquals((PredefinedRuleCatalog.definitions.map { it.fieldName } + PredefinedRuleCatalog.gaps.keys.map { it.second }).sorted(), constants.sorted())
         myFixture.configureFromExistingVirtualFile(targets.virtualFile)
         // The injected fields are the positive control for the plain field, the constructor, and the setter.
         assertEquals(

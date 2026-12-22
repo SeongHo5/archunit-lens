@@ -44,8 +44,9 @@ internal sealed interface LibraryRootContent {
  * The javac of a module is the JDK of its module SDK; the build tool may compile with another JDK, such as a Gradle
  * toolchain, which the project model does not show. An SDK of another type that runs Java, such as an Android SDK, is no
  * JDK, so its javac is unknown. The ArchUnit of a module is the ArchUnit JAR among the libraries on its test runtime
- * classpath, identified by its manifest. Anything else, such as ArchUnit sources in the project, two different ArchUnit
- * JARs, or a JDK whose version string does not parse, is unknown.
+ * classpath, identified by its manifest; several JARs count as the version that [VersionBehaviorTable.sharedVersion] takes
+ * for them. Anything else, such as ArchUnit sources in the project or a JDK whose version string does not parse, is
+ * unknown.
  */
 internal object ProjectToolVersions {
     /** The javac feature version of the module that compiles [element], or `null` when it is unknown. */
@@ -151,7 +152,7 @@ internal class VerdictBaselines(private val project: Project) {
                 LibraryRootContent.UnreadableArchUnit -> versions += null
             }
         }
-        return VerdictBaseline(versions.singleOrNull(), ProjectToolVersions.javacOfClasspath(module))
+        return VerdictBaseline(VersionBehaviorTable.sharedVersion(versions), ProjectToolVersions.javacOfClasspath(module))
     }
 
     private fun contentOf(root: VirtualFile): LibraryRootContent {

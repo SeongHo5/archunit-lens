@@ -12,6 +12,7 @@ import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.VersionBehaviorTable
 import io.github.archunitlens.rules.dslLines
 import io.github.archunitlens.rules.dslText
+import io.github.archunitlens.rules.evaluates
 import io.github.archunitlens.rules.shownRuleNames
 
 /**
@@ -380,6 +381,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
         appendLine(ArchUnitLensBundle.message("overview.rule.index", index, item.shownName))
         appendLine(indented("overview.status", discovery.statusLabel()))
         discovery.statusHint()?.let { appendLine(indented("overview.hint", it)) }
+        descriptor.predefinedRule?.let { appendLine(indented("overview.predefinedRule", it)) }
         appendLine(indented("overview.subject", descriptor.subject.label()))
         if (discovery.hasSelectorAndCondition()) {
             appendLine(indented("overview.polarity", descriptor.polarity.label()))
@@ -451,6 +453,7 @@ internal object ArchUnitLensRuleOverviewFormatter {
             // An unconfirmed rule shows no scope, so its scope is not searched either.
             descriptor.scope.label().takeUnless { discovery.executionPathUnconfirmed },
             descriptor.reason,
+            descriptor.predefinedRule,
             discovery.statusLabel(),
             discovery.unsupportedReasonLabel(),
             discovery.statusHint(),
@@ -464,13 +467,15 @@ internal object ArchUnitLensRuleOverviewFormatter {
 
     /**
      * The ArchUnit and javac versions that the version-dependent verdicts of a live rule follow, over all test classes
-     * that run it; a version outside [VersionBehaviorTable] is marked as not verified.
+     * that run it with an ArchUnit the rule is evaluated for; a version outside [VersionBehaviorTable] is marked as not
+     * verified.
      */
     private fun DiscoveredArchRule.verdictBaselineLine(): String? {
-        if (liveRule == null || executionPaths.isEmpty()) return null
-        val archUnit = executionPaths.map { it.baseline.archUnit }.distinct().sortedWith(nullsLast(naturalOrder()))
+        val rule = liveRule ?: return null
+        val judgedPaths = executionPaths.filter { it.evaluates(rule) }.ifEmpty { return null }
+        val archUnit = judgedPaths.map { it.baseline.archUnit }.distinct().sortedWith(nullsLast(naturalOrder()))
             .map { version -> version?.let { baselineLabel(it.toString(), VersionBehaviorTable.isKnownArchUnit(it)) } ?: unknownBaseline() }
-        val javac = executionPaths.flatMap { it.baseline.javac.ifEmpty { listOf(null) } }.distinct().sortedWith(nullsLast(naturalOrder()))
+        val javac = judgedPaths.flatMap { it.baseline.javac.ifEmpty { listOf(null) } }.distinct().sortedWith(nullsLast(naturalOrder()))
             .map { feature -> feature?.let { baselineLabel(it.toString(), VersionBehaviorTable.isKnownJavac(it)) } ?: unknownBaseline() }
         return indented("overview.baseline", archUnit.distinct().joinToString(", "), javac.distinct().joinToString(", "))
     }

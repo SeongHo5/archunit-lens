@@ -13,6 +13,7 @@ import io.github.archunitlens.rules.ConditionExpr
 import io.github.archunitlens.rules.DependencyKind
 import io.github.archunitlens.rules.DependencyMode
 import io.github.archunitlens.rules.DiscoveredArchRule
+import io.github.archunitlens.rules.PredefinedRuleGap
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleDescriptor
 import io.github.archunitlens.rules.RuleId
@@ -58,9 +59,11 @@ class ArchUnitLensRuleIrDisplayContractTest : BasePlatformTestCase() {
             UnsupportedReason.UnsupportedArgument("method", 0, "kind"),
             UnsupportedReason.UnresolvedSymbol("method", "symbol"),
             UnsupportedReason.UnsupportedOrAmbiguousRuleChain,
+            UnsupportedReason.DependenciesOfOlderArchUnit(ArchUnitVersion(1, 0, 0)),
             UnsupportedReason.PredefinedRule("com.example.Rules.RULE"),
             UnsupportedReason.PredefinedRule("com.example.Rules.RULE", ArchUnitVersion(1, 2, 0)),
-        ) + UnsupportedDeclarationShape.entries.map(UnsupportedReason::UnsupportedDeclaration) +
+        ) + PredefinedRuleGap.entries.map { UnsupportedReason.PredefinedRule("com.example.Rules.RULE", gap = it) } +
+            UnsupportedDeclarationShape.entries.map(UnsupportedReason::UnsupportedDeclaration) +
             UnsupportedCallKind.entries.map { UnsupportedReason.UnsupportedCall("method", 1, it) }
         assertSamplesCoverSealedLeaves(UnsupportedReason::class.java, reasons)
 

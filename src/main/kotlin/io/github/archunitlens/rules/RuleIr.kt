@@ -177,9 +177,12 @@ sealed interface ConditionExpr {
 
     /**
      * A dependency condition, such as `dependOnClassesThat().resideInAnyPackage(...)`: which of the dependencies of
-     * [kind] of a class, by [mode], must have a target class that [target] selects. [target] is the single class
-     * predicate leaf that follows the DSL method, the same leaf a selector after `that()` would be. The inspection
-     * decides this leaf dependency by dependency, so it has no negation as a class fact.
+     * [kind] of a class, by [mode], must have a target class that [target] selects. In a rule that is written with the
+     * DSL, [target] is the single class predicate leaf that follows the DSL method, the same leaf a selector after
+     * `that()` would be. A predefined rule of [PredefinedRuleCatalog] may join several leaves with [PredicateExpr.Or], for
+     * conditions of [DependencyMode.ANY] that `orShould()` joins: a class depends on a class of one of the targets exactly
+     * when it depends on a class of their union. The inspection decides this leaf dependency by dependency, so it has no
+     * negation as a class fact.
      */
     data class Dependency(
         val kind: DependencyKind,
@@ -510,18 +513,51 @@ sealed interface UnsupportedReason {
 
     data object UnsupportedOrAmbiguousRuleChain : UnsupportedReason
 
+    /**
+     * The dependency, access, or layer rule is readable, but the test classes that run it, or for one checked file those that
+     * import it, all use an ArchUnit older than [VersionBehaviorTable.ArchUnitBehavior.DEPENDENCIES_AS_EVALUATED];
+     * [archUnit] is the newest of these releases.
+     */
+    data class DependenciesOfOlderArchUnit(val archUnit: ArchUnitVersion) : UnsupportedReason
+
     /** The `@ArchTest` member itself has a [shape] that ArchUnit runs but ArchUnit Lens does not evaluate. */
     data class UnsupportedDeclaration(val shape: UnsupportedDeclarationShape) : UnsupportedReason
 
     /**
      * The initializer refers to [constant] (`pkg.Class.FIELD`), a predefined rule of ArchUnit that [PredefinedRuleCatalog]
-     * does not evaluate: it is not in the table, or [unknownDefinitionIn] is the ArchUnit release it resolves into, whose
-     * definition of it the table does not know.
+     * does not evaluate: [unknownDefinitionIn] is the ArchUnit release it resolves into, whose verdicts of it the table
+     * does not know, or [gap] is what the rule model lacks for its definition. Both are `null` for a constant that is not in
+     * the table.
      */
     data class PredefinedRule(
         val constant: String,
         val unknownDefinitionIn: ArchUnitVersion? = null,
+        val gap: PredefinedRuleGap? = null,
     ) : UnsupportedReason
+}
+
+/**
+ * What a predefined rule of ArchUnit reads that the rule model cannot express, so that [PredefinedRuleCatalog] lists the
+ * rule as not evaluated instead of evaluating an approximation of it.
+ */
+enum class PredefinedRuleGap {
+    /** The called method is selected by a supertype of the class that it is called on, not by that class. */
+    SUPERTYPE_OF_CALLED_CLASS,
+
+    /** Whether a constructor call is allowed depends on the supertypes of the class that calls it. */
+    SUPERTYPE_OF_CALLING_CLASS,
+
+    /** A field write is selected by the type of the field. */
+    TYPE_OF_WRITTEN_FIELD,
+
+    /** An access is selected by the annotations of the accessed member. */
+    ANNOTATION_OF_ACCESSED_MEMBER,
+
+    /** The forbidden targets depend on the package of the class that depends on them. */
+    PACKAGE_OF_DEPENDENT_CLASS,
+
+    /** The rule is about the `AssertionError` that javac creates for an `assert` statement without a message (#139). */
+    GENERATED_ASSERTION_ERROR,
 }
 
 /**
@@ -635,7 +671,9 @@ sealed interface RuleModifier {
  * `priority(...)` call before the entry point names another constant, and `null` when the argument of that call is no
  * `Priority` constant; it never affects [supportStatus]. [layerRule] is the content of a `layeredArchitecture()` rule whose
  * every call is read, whatever keeps it from being evaluated; [predicate], [condition], and [polarity] say nothing about a
- * rule of [SubjectKind.Layers].
+ * rule of [SubjectKind.Layers]. [predefinedRule] is the predefined rule of ArchUnit (`pkg.Class.FIELD`) that the
+ * initializer refers to, whether [PredefinedRuleCatalog] evaluates it or not: for an evaluated one, [predicate] and
+ * [condition] are those of the rule it stands for.
  */
 data class RuleDescriptor(
     val subject: SubjectKind,
@@ -649,6 +687,7 @@ data class RuleDescriptor(
     val ruleModifiers: List<RuleModifier> = emptyList(),
     val priority: RulePriority? = RulePriority.MEDIUM,
     val layerRule: LayerRule? = null,
+    val predefinedRule: String? = null,
 )
 
 /**
