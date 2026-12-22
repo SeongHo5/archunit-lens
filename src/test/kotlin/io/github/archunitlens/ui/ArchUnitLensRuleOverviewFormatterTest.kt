@@ -579,6 +579,8 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
                             .dependOnClassesThat().resideInAPackage("..legacy..");
                     @ArchTest static final ArchRule services_end_with_Service = classes().that().resideInAPackage("..service..")
                             .should().haveSimpleNameEndingWith("Service");
+                    @ArchTest static final ArchRule repositories_are_interfaces = classes().that().haveSimpleNameEndingWith("Repository")
+                            .should().beInterfaces();
                     @ArchTest static void method_rule(Object classes) {}
                 }
             """.trimIndent(),
@@ -607,7 +609,11 @@ class ArchUnitLensRuleOverviewFormatterTest : BasePlatformTestCase() {
         assertTrue(methods, methods.contains(ArchUnitLensBundle.message("overview.blindSpot", ArchUnitLensBundle.message("blindSpot.enumValuesMethod"), "159")))
         assertFalse(methods, methods.contains(ArchUnitLensBundle.message("blindSpot.enumValuesField")))
 
-        listOf("services_end_with_Service", "methods_are_private").forEach { rule ->
+        // The class Outer$1 of an enum switch has no simple name, so it ends with no suffix and no selector of a suffix takes it.
+        val services = details("services_end_with_Service")
+        assertTrue(services, services.contains(ArchUnitLensBundle.message("overview.blindSpot", ArchUnitLensBundle.message("blindSpot.generatedClass"), "159")))
+
+        listOf("repositories_are_interfaces", "methods_are_private").forEach { rule ->
             assertNotNull(rule, discoveries.getValue(rule).liveRule)
             assertFalse(rule, details(rule).contains(header))
         }

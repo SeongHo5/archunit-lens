@@ -568,6 +568,103 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
     }
 
     /**
+     * Issue #159: a joined class condition is evaluated until one side decides the verdict, in both polarities, so the
+     * type of a side that cannot change the verdict is never looked up. A type that is needed is looked up once per pass,
+     * and nothing is looked up for a class outside the scope of the rules.
+     */
+    fun testJoinedClassConditionsLookUpOnlyTheTypesThatDecideTheirVerdict() {
+        listOf("AfterFalseAnd", "AfterTrueOr", "AfterSatisfiedAlternative").forEach { name ->
+            myFixture.addFileToProject("com/example/targets/$name.java", "package com.example.targets; public interface $name {}")
+        }
+        addClassPolarityRules(
+            "JoinedRules",
+            packages = "com.example.work",
+            rules = listOf(
+                "noClasses().should().beInterfaces().andShould().beAssignableTo(\"com.example.targets.AfterFalseAnd\")",
+                "noClasses().should().haveSimpleNameStartingWith(\"Work\").orShould().beAssignableTo(\"com.example.targets.AfterTrueOr\")",
+                "classes().should().notBeInterfaces().orShould().beAssignableTo(\"com.example.targets.AfterSatisfiedAlternative\")",
+                "noClasses().should().beAssignableTo(\"com.example.targets.T1\").orShould().haveSimpleNameStartingWith(\"Work\")",
+                "classes().should().beInterfaces().orShould().beAssignableTo(\"com.example.targets.T2\")",
+                "noClasses().should().beAssignableTo(\"com.example.targets.T3\")",
+            ),
+        )
+        val inScope = addWorkClasses("com.example.work")
+        val outOfScope = addWorkClasses("org.elsewhere")
+
+        val work = countClassLookups(inScope, liveRules = 6)
+        assertEquals(listOf("com.example.targets.T1", "com.example.targets.T2", "com.example.targets.T3"), work.lookups.sorted())
+        assertEquals(
+            "each violated rule warns once per class",
+            listOf("rule1", "rule3", "rule4").associateWith { WORK_CLASSES },
+            work.problems.groupingBy { it }.eachCount(),
+        )
+        val outside = countClassLookups(outOfScope, liveRules = 6)
+        assertEquals(emptyList<String>(), outside.lookups + outside.problems)
+    }
+
+    /**
+     * Issue #159: a rule of `theClass(...)` or `noClass(...)` is evaluated for the class it names only, and a file of
+     * another package in the scope of its test class looks nothing up for it.
+     */
+    fun testSingleClassRulesLookUpNothingForOtherClassesAndPackages() {
+        addClassPolarityRules(
+            "SingleClassRules",
+            packages = "com.example",
+            rules = listOf(
+                "theClass(\"com.example.work.Work1\").should().beAssignableTo(\"com.example.targets.T1\")",
+                "noClass(\"com.example.work.Work2\").should().notBeAssignableTo(\"com.example.targets.T2\")",
+            ),
+        )
+        val namedPackage = addWorkClasses("com.example.work")
+        val otherPackage = addWorkClasses("com.example.other")
+
+        val work = countClassLookups(namedPackage, liveRules = 2)
+        assertEquals(listOf("com.example.targets.T1", "com.example.targets.T2"), work.lookups.sorted())
+        assertEquals(listOf("rule0", "rule1"), work.problems.sorted())
+        val other = countClassLookups(otherPackage, liveRules = 2)
+        assertEquals(emptyList<String>(), other.lookups + other.problems)
+    }
+
+    private fun addClassPolarityRules(className: String, packages: String, rules: List<String>) {
+        myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addFileToProject("com/tngtech/archunit/junit/ArchTest.java", "package com.tngtech.archunit.junit; public @interface ArchTest {}")
+        INHERITANCE_TARGETS.forEach { name ->
+            myFixture.addFileToProject("com/example/targets/$name.java", "package com.example.targets; public interface $name {}")
+        }
+        myFixture.addFileToProject(
+            "com/example/rules/$className.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.*;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "$packages") class $className {
+            """.trimIndent() + rules.withIndex().joinToString("") { (index, rule) -> "\n    @ArchTest static final ArchRule rule$index = $rule;" } + "\n}",
+        )
+    }
+
+    private fun addWorkClasses(packageName: String): PsiJavaFile = myFixture.addFileToProject(
+        "${packageName.replace('.', '/')}/Work.java",
+        "package $packageName;\n" + (1..WORK_CLASSES).joinToString("\n") { "class Work$it {}" },
+    ) as PsiJavaFile
+
+    /** Runs the inspection visitor over each class of [file] and records the type names it looks up and the rules it reports. */
+    private fun countClassLookups(file: PsiJavaFile, liveRules: Int): ClassLookups {
+        assertEquals(liveRules, project.service<ArchRuleProjectService>().discoveries().count { it.liveRule != null })
+        val lookups = mutableListOf<String>()
+        val session = ClassHierarchySession { project, binaryName, scope ->
+            lookups += binaryName
+            findClassByBinaryName(project, binaryName, scope)
+        }
+        val holder = ProblemsHolder(InspectionManager.getInstance(project), file, false)
+        val visitor = ArchUnitLensInspection().buildVisitor(holder, session) as JavaElementVisitor
+        file.classes.forEach(visitor::visitClass)
+        return ClassLookups(lookups, holder.results.flatMap { violatedRuleNames(it.descriptionTemplate).orEmpty() })
+    }
+
+    private class ClassLookups(val lookups: List<String>, val problems: List<String>)
+
+    /**
      * Issue #167: a dependency rule whose target is a class leaf looks up the class of each target name that a dependency
      * gives without its class once per pass, however many classes and references name it, and looks up nothing in a
      * file that the rule does not apply to.

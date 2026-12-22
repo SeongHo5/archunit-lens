@@ -28,6 +28,9 @@ internal enum class BlindSpotLeaf {
     /** `onlyAccessClassesThat()` with such a target, as for [ONLY_DEPEND_ON_CLASSES_THAT]. */
     ONLY_ACCESS_CLASSES_THAT,
 
+    /** The selector and the condition of a class rule, which read the declaration of a [GeneratedClass]. */
+    CLASS_DECLARATION,
+
     /** The selector and the condition of a member rule, which read the declaration of a member that javac generates. */
     MEMBER_DECLARATION,
 
@@ -54,9 +57,9 @@ internal data class BlindSpotTarget(
  * not synthesize what javac generates there, or because no single file shows the violation. [descriptionKey] names the text
  * that the Rule Overview shows, [targets] the members of [leaf] that the case accesses (none for a dependency leaf), and
  * [issue] the issue that tracks the row of the "Known differences from ArchUnit" table of `docs/rule-support-matrix.md` that
- * documents it. A
- * [BlindSpotLeaf.MEMBER_DECLARATION] blind spot has no target but the generated [members] that ArchUnit checks, and one
- * of a rule that allows only some classes has the JDK [packages] of the classes that only javac names.
+ * documents it. A [BlindSpotLeaf.MEMBER_DECLARATION] blind spot has no target but the generated [members] that ArchUnit
+ * checks, a [BlindSpotLeaf.CLASS_DECLARATION] one has none at all, because every [GeneratedClass] has the same facts, and
+ * one of a rule that allows only some classes has the JDK [packages] of the classes that only javac names.
  */
 internal data class KnownBlindSpot(
     val descriptionKey: String,
@@ -70,7 +73,7 @@ internal data class KnownBlindSpot(
 /**
  * The known blind spots of live rules, one entry per documented row and leaf, keyed by the leaf and its target so that
  * the DSL specification table of #277 can take them over. Only the rows of "Known differences from ArchUnit" whose
- * accesses, dependencies, or members ArchUnit Lens does not evaluate at all are listed; a row whose verdict Lens
+ * accesses, dependencies, members, or classes ArchUnit Lens does not evaluate at all are listed; a row whose verdict Lens
  * decides, even when it differs, is not a blind spot. An enum constant read in a `switch` label
  * (`accessField(Color.class, "RED")`) is not listed: the rule names the field, and only the PSI tells that its owner is
  * an enum.
@@ -162,6 +165,8 @@ internal object KnownBlindSpots {
         generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT, GENERATED_CALL_PACKAGES),
         // Whether a layer has a class is a question about every imported class, which no inspected file answers.
         KnownBlindSpot("blindSpot.emptyLayer", BlindSpotLeaf.LAYER, emptyList(), issue = 168),
+        KnownBlindSpot("blindSpot.generatedClass", BlindSpotLeaf.CLASS_DECLARATION, emptyList(), issue = 159),
+        KnownBlindSpot("blindSpot.generatedConstructorClass", BlindSpotLeaf.CLASS_DECLARATION, emptyList(), issue = 325),
         generatedMember("blindSpot.enumValuesField", GeneratedMember.ENUM_VALUES_FIELD),
         generatedMember("blindSpot.enumValuesMethod", GeneratedMember.ENUM_VALUES_METHOD),
         generatedMember("blindSpot.enumConstantBodyConstructor", GeneratedMember.ENUM_CONSTANT_BODY_CONSTRUCTOR, issue = 325),
@@ -175,15 +180,17 @@ internal object KnownBlindSpots {
     )
 
     /**
-     * The blind spots of [rule], each once, in table order: those of the condition leaves of a class rule, and for a
-     * member rule those of the generated members that its subject, selector, and condition do not rule out, so a
-     * `fields()` rule lists no method and a rule that a private member satisfies lists no private one. A layer rule has those
-     * of the dependencies that its constraints judge, and the empty layer.
+     * The blind spots of [rule], each once, in table order: those of the condition leaves of a class rule, or the
+     * generated class when its selector and its declaration conditions do not rule it out; and for a member rule those of
+     * the generated members that its subject, selector, and condition do not rule out, so a `fields()` rule lists no
+     * method and a rule that a private member satisfies lists no private one. A layer rule has those of the dependencies
+     * that its constraints judge, and the empty layer.
      */
     fun of(rule: LiveArchRule): List<KnownBlindSpot> = when (rule) {
         is ClassConventionRule -> {
             val leaves = rule.condition.leaves()
-            TABLE.filter { spot -> leaves.any { spot.matches(it) } }
+            val generatedClass = rule.conditionEvidence == ConditionEvidence.DECLARATION && GeneratedClass.mayViolate(rule)
+            TABLE.filter { spot -> if (spot.leaf == BlindSpotLeaf.CLASS_DECLARATION) generatedClass else leaves.any { spot.matches(it) } }
         }
         is MemberConventionRule -> TABLE.filter { spot -> spot.members.any { it.mayViolate(rule) } }
         is LayerConventionRule -> TABLE.filter { it.concerns(rule.layerRule) }

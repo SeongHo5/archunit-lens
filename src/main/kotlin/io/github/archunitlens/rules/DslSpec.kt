@@ -323,11 +323,12 @@ internal val CLASS_PREDICATE_LEAVES: List<DslLeaf<*, PredicateExpr>> = dslTable(
 }
 
 /**
- * Class conditions after `should()` that the class convention path evaluates, one row per DSL method. Only a positive
- * rule takes them, except a single `beAnnotatedWith(...)` as the whole condition of a `noClasses()` rule.
+ * Class conditions after `should()` that the class convention path evaluates, one row per DSL method. Rules of both
+ * polarities take them, joined by `andShould()` and `orShould()`: each reads the declaration of the class alone, so its
+ * negation is decided wherever it is.
  */
-internal val CLASS_CONDITION_LEAVES: List<DslLeaf<*, ConditionExpr>> = dslTable(POSITIVE_ONLY) {
-    leaf("beAnnotatedWith", QUALIFIED_NAME, ANY_POLARITY) { ConditionExpr.BeAnnotatedWith(it, required = true) }
+internal val CLASS_CONDITION_LEAVES: List<DslLeaf<*, ConditionExpr>> = dslTable(ANY_POLARITY) {
+    leaf("beAnnotatedWith", QUALIFIED_NAME) { ConditionExpr.BeAnnotatedWith(it, required = true) }
     leaf("notBeAnnotatedWith", QUALIFIED_NAME) { ConditionExpr.BeAnnotatedWith(it, required = false) }
     leaf("beMetaAnnotatedWith", RESOLVED_CLASS) { ConditionExpr.BeMetaAnnotatedWith(it, required = true) }
     leaf("notBeMetaAnnotatedWith", RESOLVED_CLASS) { ConditionExpr.BeMetaAnnotatedWith(it, required = false) }
@@ -373,7 +374,10 @@ internal val CLASS_CONDITION_LEAVES: List<DslLeaf<*, ConditionExpr>> = dslTable(
 
 /**
  * Class conditions after `should()` that the inspection matches access by access, one row per DSL method. Only a
- * `noClasses()` rule takes them, joined by `andShould()` and `orShould()`, and never with other class conditions.
+ * negative rule takes them, joined by `andShould()` and `orShould()`: an access that matches proves that the class
+ * violates it, while a positive rule needs the proof that a class has no such access, which Lens cannot give because it
+ * does not see every access that javac writes. They are never joined with other class conditions, whose verdict belongs
+ * to the class and not to an access.
  */
 internal val CODE_ACCESS_CONDITION_LEAVES: List<DslLeaf<*, ConditionExpr>> = dslTable(NEGATIVE_ONLY) {
     leaf("accessField", DslArguments.OwnerAndName) { ConditionExpr.AccessField(it.owner, it.name) }
@@ -391,8 +395,8 @@ internal data class DependencyRelation(
 
 /**
  * Class conditions after `should()` that select the target classes of a dependency for the next call, one row per DSL
- * method. The next call is one [CLASS_PREDICATE_LEAVES] row, the target. A class rule never mixes them with other
- * conditions.
+ * method. The next call is one [CLASS_PREDICATE_LEAVES] row, the target. A class rule never joins them with other
+ * conditions, in either polarity.
  *
  * A row takes the polarity in which one dependency alone violates the rule ([DependencyMode]). In the other one,
  * `classes().should().dependOnClassesThat()` and `noClasses().should().onlyDependOnClassesThat()`, a class violates the
@@ -513,7 +517,10 @@ internal val MEMBER_CONDITION_LEAVES: List<DslLeaf<*, MemberConditionExpr>> = me
 
 /** The parser path that evaluates the rules of a [SubjectEntryPoint]. */
 internal enum class EntryPointPath {
-    /** The class rule paths: a code access rule, a package dependency ban, or a class convention. */
+    /**
+     * The class rule paths: a code access rule, a dependency rule, or a class convention. The entry point selects every
+     * class, or with an [EntryPointArgument.CLASS] argument the class that it names.
+     */
     CLASS_RULE,
 
     /** The member convention path, for the [SubjectEntryPoint.memberSubject] of the entry point. */
@@ -627,8 +634,8 @@ internal val ARCHUNIT_ENTRY_POINTS: List<DslEntryPoint> = listOf(
     PrefixEntryPoint("priority", EntryPointArgument.PRIORITY),
     SubjectEntryPoint("classes", SubjectKind.Classes, RulePolarity.POSITIVE, EntryPointPath.CLASS_RULE),
     SubjectEntryPoint("noClasses", SubjectKind.Classes, RulePolarity.NEGATIVE, EntryPointPath.CLASS_RULE),
-    SubjectEntryPoint("theClass", SubjectKind.SingleClass, RulePolarity.POSITIVE, EntryPointPath.METADATA_ONLY, EntryPointArgument.CLASS),
-    SubjectEntryPoint("noClass", SubjectKind.SingleClass, RulePolarity.NEGATIVE, EntryPointPath.METADATA_ONLY, EntryPointArgument.CLASS),
+    SubjectEntryPoint("theClass", SubjectKind.SingleClass, RulePolarity.POSITIVE, EntryPointPath.CLASS_RULE, EntryPointArgument.CLASS),
+    SubjectEntryPoint("noClass", SubjectKind.SingleClass, RulePolarity.NEGATIVE, EntryPointPath.CLASS_RULE, EntryPointArgument.CLASS),
     SubjectEntryPoint("members", SubjectKind.Members, RulePolarity.POSITIVE, EntryPointPath.MEMBER_RULE),
     SubjectEntryPoint("noMembers", SubjectKind.Members, RulePolarity.NEGATIVE, EntryPointPath.MEMBER_RULE),
     SubjectEntryPoint("fields", SubjectKind.Fields, RulePolarity.POSITIVE, EntryPointPath.MEMBER_RULE),

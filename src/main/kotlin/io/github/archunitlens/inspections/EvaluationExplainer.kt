@@ -154,8 +154,9 @@ internal sealed interface ExplanationOutcome {
     data class NoAnchor(val violations: Int) : ExplanationOutcome
 
     /**
-     * The member would be reported or withheld, but javac writes no class file for its class, which is declared in code
-     * that a constant condition removes, so the inspection shows no warning.
+     * The class or member would be reported or withheld, but javac writes no class file for the class, which is declared
+     * in code that a constant condition removes or in the `catch` clause of an empty `try` block, so the inspection shows
+     * no warning.
      */
     data object RemovedCode : ExplanationOutcome
 
@@ -324,7 +325,7 @@ internal object EvaluationExplainer {
                 }
                 else -> perAccessOutcome(rule, evidence)
             }
-            return ClassRuleExplanation(trace.steps, evidence, rule.polarity == RulePolarity.NEGATIVE, outcome)
+            return ClassRuleExplanation(trace.steps, evidence, rule.polarity == RulePolarity.NEGATIVE, outcome.unlessRemoved())
         }
 
         fun explain(rule: LayerConventionRule): LayerRuleExplanation {
@@ -355,14 +356,17 @@ internal object EvaluationExplainer {
             } else {
                 unselectedOutcome(trace.steps)
             }
-            val outcome = if (evaluated.isDroppedInRemovedCode() && classRemoved) ExplanationOutcome.RemovedCode else evaluated
-            MemberExplanation(member.label, member.implicit, trace.steps, outcome)
+            MemberExplanation(member.label, member.implicit, trace.steps, evaluated.unlessRemoved())
         }
 
-        /** Whether the inspection drops this outcome of a member whose class javac removes. */
-        private fun ExplanationOutcome.isDroppedInRemovedCode(): Boolean = this is ExplanationOutcome.Reported ||
-            this == ExplanationOutcome.SelectorUndecided ||
-            this == ExplanationOutcome.ConditionUndecided
+        /** This outcome of the class or of a member of it, which the inspection drops when javac removes the class. */
+        private fun ExplanationOutcome.unlessRemoved(): ExplanationOutcome {
+            val dropped = this is ExplanationOutcome.Reported ||
+                this is ExplanationOutcome.NoAnchor ||
+                this == ExplanationOutcome.SelectorUndecided ||
+                this == ExplanationOutcome.ConditionUndecided
+            return if (dropped && classRemoved) ExplanationOutcome.RemovedCode else this
+        }
 
         private fun unselectedOutcome(steps: List<EvaluationStep>): ExplanationOutcome = when {
             steps.any { it.kind is EvaluationStepKind.Scope && it.verdict != StepVerdict.TRUE } -> ExplanationOutcome.OutOfScope

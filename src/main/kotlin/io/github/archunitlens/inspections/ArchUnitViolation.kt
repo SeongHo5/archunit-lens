@@ -25,7 +25,6 @@ import io.github.archunitlens.rules.archUnitHeadline
 import io.github.archunitlens.rules.declaringModuleName
 import io.github.archunitlens.rules.dslTarget
 import io.github.archunitlens.rules.dslText
-import io.github.archunitlens.rules.effectiveCondition
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
@@ -204,10 +203,13 @@ private fun ArchUnitViolation.correctiveFixes(): List<LocalQuickFix> = when (thi
 }
 
 private fun ArchUnitViolation.ClassConvention.classConventionFixes(): List<LocalQuickFix> {
-    val leaves = (rule as? ClassConventionRule)?.effectiveCondition?.leaves() ?: return emptyList()
+    val classRule = rule as? ClassConventionRule ?: return emptyList()
+    val leaves = classRule.effectiveCondition?.leaves() ?: return emptyList()
     return when (detail) {
         is ClassConditionViolation.MissingSuffix -> listOfNotNull(
-            AppendClassSuffixQuickFix(detail.suffix).takeIf { canAppendSuffix && leaves.none { it.readsNameOtherThan(detail.suffix) } },
+            AppendClassSuffixQuickFix(detail.suffix).takeIf {
+                canAppendSuffix && !classRule.isSingleClassNamedByString && leaves.none { it.readsNameOtherThan(detail.suffix) }
+            },
         )
         is ClassConditionViolation.ForbiddenAnnotation,
         is ClassConditionViolation.ForbiddenMetaAnnotation,
@@ -304,16 +306,23 @@ internal fun LiveArchRule.requirementMessage(): String = when {
 /**
  * What [this] rule requires in the words of the bundle, in the frame of ArchUnit's rule description, `classes that
  * <predicate> should <condition>` or `no classes ...` for a [RulePolarity.NEGATIVE] rule, without `that` when the rule
- * selects every class or member. The predicate and the condition are written in the DSL notation of `RuleDslText.kt`,
- * as the Rule Overview shows them. A layer rule is named by the dependencies that it considers.
+ * selects every class or member, or `the class <name> should <condition>` when it names one class. The predicate and the
+ * condition are written in the DSL notation of `RuleDslText.kt`, as the Rule Overview shows them. A layer rule is named by
+ * the dependencies that it considers.
  */
 internal fun LiveArchRule.lensRequirementMessage(): String = when (this) {
-    is ClassConventionRule -> requirementMessage(
-        subjectKey = "inspection.problem.requirement.subject.classes",
-        polarity = polarity,
-        predicate = predicate.takeUnless { it == PredicateExpr.All }?.dslText(),
-        condition = condition.dslText(),
-    )
+    is ClassConventionRule -> when (singleClassName) {
+        null -> requirementMessage(
+            subjectKey = "inspection.problem.requirement.subject.classes",
+            polarity = polarity,
+            predicate = predicate.takeUnless { it == PredicateExpr.All }?.dslText(),
+            condition = condition.dslText(),
+        )
+        else -> when (polarity) {
+            RulePolarity.POSITIVE -> ArchUnitLensBundle.message("inspection.problem.requirement.theClass", singleClassName, condition.dslText())
+            RulePolarity.NEGATIVE -> ArchUnitLensBundle.message("inspection.problem.requirement.noClass", singleClassName, condition.dslText())
+        }
+    }
     is MemberConventionRule -> requirementMessage(
         subjectKey = when (subject) {
             MemberSubjectKind.Members -> "inspection.problem.requirement.subject.members"
@@ -557,6 +566,8 @@ private fun ClassConditionViolation.message(): String = when (this) {
         qualifiedName,
     )
     is ClassConditionViolation.MissingAssignableType -> ArchUnitLensBundle.message("inspection.problem.class.assignableTo", qualifiedName)
+    is ClassConditionViolation.UnmetAlternatives -> ArchUnitLensBundle.message("inspection.problem.class.unmetAlternatives", condition.dslText())
+    is ClassConditionViolation.ForbiddenCondition -> ArchUnitLensBundle.message("inspection.problem.class.forbiddenCondition", condition.dslText())
 }
 
 private fun DependencyCategory.label(): String = when (this) {

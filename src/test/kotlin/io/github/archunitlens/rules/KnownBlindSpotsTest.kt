@@ -269,6 +269,55 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         assertFalse(BRIDGE in keysOf(MemberSubjectKind.Methods, MemberConditionExpr.HaveName("compareTo", required = true)))
     }
 
+    /**
+     * Issue #159: a class rule lists the class that javac generates for an enum `switch`, or below bytecode target 11 for
+     * the call of a private constructor (#325), when its selector may select that class and its condition may be violated
+     * by it: an anonymous class without a simple name, an annotation, or an interface. The oracle confirms the facts of
+     * the class (`classPolarity/generatedClasses`).
+     */
+    fun testClassRuleListsTheGeneratedClassThatMayViolateIt() {
+        fun listed(
+            condition: ConditionExpr,
+            polarity: RulePolarity,
+            predicate: PredicateExpr = PredicateExpr.All,
+        ): Boolean {
+            val keys = keysOf(condition, polarity, predicate)
+            assertEquals("Both generated classes have the same facts", GENERATED_CLASS in keys, GENERATED_CONSTRUCTOR_CLASS in keys)
+            return GENERATED_CLASS in keys
+        }
+
+        val service = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true)
+        val annotated = ConditionExpr.BeAnnotatedWith("com.example.Marker", required = true)
+        val nested = ConditionExpr.HavePosition(ClassPosition.NESTED, required = true)
+        listOf(service, annotated, ConditionExpr.BeInterfaces(true), ConditionExpr.HaveVisibility(ClassVisibility.PUBLIC, true)).forEach { condition ->
+            assertTrue("$condition", listed(condition, RulePolarity.POSITIVE))
+            assertFalse("$condition", listed(condition, RulePolarity.NEGATIVE))
+        }
+        listOf(nested, ConditionExpr.BeAssignableTo("java.lang.Object", true), ConditionExpr.HaveModifier(ClassModifier.SYNTHETIC, true)).forEach { condition ->
+            assertFalse("$condition", listed(condition, RulePolarity.POSITIVE))
+            assertTrue("$condition", listed(condition, RulePolarity.NEGATIVE))
+        }
+        // The package and the number of the class depend on the code.
+        RulePolarity.entries.forEach { polarity ->
+            assertTrue(listed(ConditionExpr.ResideInPackages(listOf("..domain..")), polarity))
+            assertTrue(listed(ConditionExpr.HaveNameMatching(".*1", required = true), polarity))
+        }
+
+        assertTrue(listed(ConditionExpr.And(nested, ConditionExpr.HaveNameMatching(".*1", required = true)), RulePolarity.NEGATIVE))
+        assertFalse(listed(ConditionExpr.And(nested, annotated), RulePolarity.NEGATIVE))
+        assertTrue(listed(ConditionExpr.Or(nested, annotated), RulePolarity.NEGATIVE))
+        assertFalse(listed(ConditionExpr.Or(nested, annotated), RulePolarity.POSITIVE))
+
+        assertTrue(listed(service, RulePolarity.POSITIVE, PredicateExpr.ResideInPackages(listOf("..service.."))))
+        listOf(
+            PredicateExpr.AreAnnotatedWith("com.example.Marker"),
+            PredicateExpr.HaveSimpleNameEndingWith("Port"),
+            PredicateExpr.HavePosition(ClassPosition.ANONYMOUS, expected = false),
+            PredicateExpr.HaveFullyQualifiedName("com.example.Order", expected = true),
+        ).forEach { assertFalse("$it", listed(service, RulePolarity.POSITIVE, it)) }
+        assertTrue(listed(service, RulePolarity.POSITIVE, PredicateExpr.HaveFullyQualifiedName("com.example.Order\$1", expected = true)))
+    }
+
     fun testEveryBlindSpotHasAText() {
         KnownBlindSpots.TABLE.forEach { spot ->
             assertFalse(spot.descriptionKey, ArchUnitLensBundle.message(spot.descriptionKey).isBlank())
@@ -276,13 +325,17 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
         }
     }
 
-    private fun keysOf(condition: ConditionExpr): List<String> = KnownBlindSpots.of(
+    private fun keysOf(
+        condition: ConditionExpr,
+        polarity: RulePolarity = RulePolarity.NEGATIVE,
+        predicate: PredicateExpr = PredicateExpr.All,
+    ): List<String> = KnownBlindSpots.of(
         ClassConventionRule(
             RuleId("com.example.Rules", RuleMemberKind.FIELD, "rule"),
-            PredicateExpr.All,
+            predicate,
             condition,
             unresolvedSourcePointer(),
-            polarity = RulePolarity.NEGATIVE,
+            polarity = polarity,
         ),
     ).map { it.descriptionKey }
 
@@ -307,6 +360,8 @@ class KnownBlindSpotsTest : BasePlatformTestCase() {
     ).map { it.descriptionKey }
 
     private companion object {
+        const val GENERATED_CLASS = "blindSpot.generatedClass"
+        const val GENERATED_CONSTRUCTOR_CLASS = "blindSpot.generatedConstructorClass"
         const val ENUM_VALUES_FIELD = "blindSpot.enumValuesField"
         const val ENUM_VALUES_METHOD = "blindSpot.enumValuesMethod"
         const val ENUM_CONSTANT_BODY = "blindSpot.enumConstantBodyConstructor"

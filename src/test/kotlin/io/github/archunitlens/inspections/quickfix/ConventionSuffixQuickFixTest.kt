@@ -94,6 +94,8 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
             ClassConditionViolation.MissingMetaAnnotation("com.example.A"),
             ClassConditionViolation.ForbiddenMetaAnnotation("com.example.A"),
             ClassConditionViolation.MissingAssignableType("com.example.A"),
+            ClassConditionViolation.UnmetAlternatives(ConditionExpr.Or(ConditionExpr.BeInterfaces(true), ConditionExpr.BeEnums(true))),
+            ClassConditionViolation.ForbiddenCondition(ConditionExpr.Or(ConditionExpr.BeInterfaces(true), ConditionExpr.BeEnums(true))),
         )
         assertSamplesCoverSealedLeaves(ClassConditionViolation::class.java, details)
 
