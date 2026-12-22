@@ -924,6 +924,25 @@ class ArchRuleWorkloadInvariantTest : BasePlatformTestCase() {
         assertEachElementIsResolvedOnce(inNoLayer, problems = 3 * WORK_CLASSES)
         assertEquals("only the class of the restricted layer is looked up", 1, targetLookups(inNoLayer))
         assertEquals(ResolutionCounts(0, 0, 0, 0, 0, 0), countInspectionResolutions(outOfScope))
+
+        // An onion rule restricts who accesses a part and considers every dependency, so it concerns the files of no part.
+        // The only adapter may access every other part, so no constraint concerns its files.
+        myFixture.addFileToProject(
+            "com/example/rules/Onion.java",
+            """
+                package com.example.rules;
+                import com.tngtech.archunit.junit.ArchTest;
+                import com.tngtech.archunit.lang.ArchRule;
+                import static com.tngtech.archunit.library.Architectures.onionArchitecture;
+                @com.tngtech.archunit.junit.AnalyzeClasses(packages = "com.example") class Onion {
+                    @ArchTest static final ArchRule onion = onionArchitecture().domainModels("..infra..").adapter("app", "..app..");
+                }
+            """.trimIndent(),
+        )
+        assertEquals(listOf(4, 2, 0), listOf(inLayer, inNoLayer, outOfScope).map(::rulesOf))
+        assertEachElementIsResolvedOnce(inNoLayer, problems = 2 * 3 * WORK_CLASSES)
+        assertEquals("the class of the restricted part is looked up once for both rules", 1, targetLookups(inNoLayer))
+        assertEquals(ResolutionCounts(0, 0, 0, 0, 0, 0), countInspectionResolutions(outOfScope))
     }
 
     /**

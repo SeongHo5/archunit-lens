@@ -10,6 +10,7 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
+import com.intellij.psi.PsiMethodCallExpression
 import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiTypeCastExpression
@@ -38,11 +39,11 @@ object ArchRuleSourceFinder {
      * [ArchTestSource.declaringClassIgnored], because a test class that inherits or includes it still runs it.
      *
      * Only a `static final` field declared as `ArchRule` whose initializer is a method call chain or a reference to a
-     * predefined rule of ArchUnit ([PredefinedRuleCatalog]) becomes an [ArchRuleSource], and so does one declared as the
-     * rule type of the entry point of `Architectures` that its chain begins with ([ArchitectureEntryPoint.ruleType]); every
-     * other shape becomes an [UnsupportedArchTestSource]. Those are reported only when the annotation resolves to
-     * ArchUnit's `@ArchTest`, so an unresolved or unrelated annotation adds nothing beyond the evaluable fields it was
-     * always read from. [scanFile] also counts the members that this leaves out.
+     * predefined rule of ArchUnit ([PredefinedRuleCatalog]) becomes an [ArchRuleSource], and so does a `private` one declared
+     * as the rule type of the entry point of `Architectures` that its chain begins with ([ArchitectureEntryPoint.ruleType])
+     * when no other code uses it; every other shape becomes an [UnsupportedArchTestSource]. Those are reported only when the
+     * annotation resolves to ArchUnit's `@ArchTest`, so an unresolved or unrelated annotation adds nothing beyond the
+     * evaluable fields it was always read from. [scanFile] also counts the members that this leaves out.
      */
     fun findInFile(file: PsiFile): List<ArchTestSource> = scanFile(file).sources
 
@@ -115,9 +116,40 @@ object ArchRuleSourceFinder {
             !hasModifierProperty(PsiModifier.STATIC) -> UnsupportedDeclarationShape.NOT_STATIC
             !hasModifierProperty(PsiModifier.FINAL) -> UnsupportedDeclarationShape.NOT_FINAL
             declaredType == DeclaredRuleType.ARCH_RULE_SUBTYPE -> UnsupportedDeclarationShape.ARCH_RULE_SUBTYPE
+            declaredType == DeclaredRuleType.ARCHITECTURE && mayBeUsedByOtherCode() -> UnsupportedDeclarationShape.SHARED_ARCHITECTURE
             else -> initializerShape(initializer)
         }
     }
+
+    /**
+     * Whether code outside the declaration of this field may use it. The calls of an `Architectures` rule change the object
+     * they are called on, or one that shares its layers, and the class initialization runs all of them before ArchUnit
+     * evaluates a rule. The initializer therefore tells the whole rule only when no other code can call them, and any use
+     * counts, because the code that gets the object can do so.
+     *
+     * A field that is not `private` counts as used: only a search through the other files, in every language and repeated after
+     * every change, could tell. Every use of a `private` field is in its top-level class, or in a method that an annotation
+     * processor adds to it, such as the getter of Lombok's `@Getter`, which no reference in the file shows. A reference with
+     * its name that does not resolve may be one.
+     */
+    private fun PsiField.mayBeUsedByOtherCode(): Boolean {
+        if (!hasModifierProperty(PsiModifier.PRIVATE)) return true
+        if (modifierList?.annotations.orEmpty().any { !it.isKnownToGenerateNoCode() }) return true
+        val topLevelClass = PsiTreeUtil.getTopmostParentOfType(this, PsiClass::class.java) ?: return true
+        return !PsiTreeUtil.processElements(topLevelClass, PsiReferenceExpression::class.java) { !it.mayReferTo(this) }
+    }
+
+    /**
+     * Whether this annotation of a field is one of ArchUnit's JUnit support or of `java.lang`. Any other one may make an
+     * annotation processor write code that uses the field, and so may one that does not resolve. The annotations of the class
+     * do not matter: Lombok writes accessors for them only for fields that are not `static`, which are not evaluated.
+     */
+    private fun PsiAnnotation.isKnownToGenerateNoCode(): Boolean = isArchTestAnnotation() ||
+        (nameReferenceElement?.resolve() as? PsiClass)?.let(PsiUtil::getPackageName) in PACKAGES_OF_INERT_ANNOTATIONS
+
+    private fun PsiReferenceExpression.mayReferTo(field: PsiField): Boolean = referenceName == field.name &&
+        parent !is PsiMethodCallExpression &&
+        resolve().let { it == null || it == field }
 
     private fun initializerShape(initializer: PsiExpression?): UnsupportedDeclarationShape? {
         if (initializer == null) return UnsupportedDeclarationShape.NO_INITIALIZER
@@ -131,15 +163,16 @@ object ArchRuleSourceFinder {
 
     /**
      * Classifies the declared type by its resolved class hierarchy, as ArchUnit assigns the field value to `ArchRule`
-     * or `ArchTests`. A rule type of `Architectures` counts as `ArchRule` when the initializer is a chain of that type from the
-     * entry point that builds such a rule, because the chain then says the same whichever of the two types the field names. A
-     * type that does not resolve counts as `ArchRule` only when it is written as ArchUnit's `ArchRule`, as it always did.
+     * or `ArchTests`. A rule type of `Architectures` is told apart from the other subtypes of `ArchRule` when the initializer
+     * is a chain of that type from the entry point that builds such a rule. A type that does not resolve counts as `ArchRule`
+     * only when it is written as ArchUnit's `ArchRule`, as it always did.
      */
     private fun PsiField.declaredRuleType(): DeclaredRuleType {
         val declaredClass = (type as? PsiClassType)?.resolve()
             ?: return if (isWrittenAsArchRule()) DeclaredRuleType.ARCH_RULE else DeclaredRuleType.OTHER
         return when {
-            declaredClass.qualifiedName == ARCH_RULE_FQN || isInitializedWithEntryPointOf(declaredClass) -> DeclaredRuleType.ARCH_RULE
+            declaredClass.qualifiedName == ARCH_RULE_FQN -> DeclaredRuleType.ARCH_RULE
+            isInitializedWithEntryPointOf(declaredClass) -> DeclaredRuleType.ARCHITECTURE
             declaredClass.qualifiedName == ARCH_TESTS_FQN -> DeclaredRuleType.ARCH_TESTS
             InheritanceUtil.isInheritor(declaredClass, ARCH_RULE_FQN) -> DeclaredRuleType.ARCH_RULE_SUBTYPE
             else -> DeclaredRuleType.OTHER
@@ -148,8 +181,9 @@ object ArchRuleSourceFinder {
 
     /**
      * Whether [ruleType] is a rule type of `Architectures` and the initializer begins with its entry point, by name, and has
-     * that type. A chain that ends with `because(...)` or `allowEmptyShould(...)` has the type `ArchRule`, so a field of
-     * [ruleType] with such an initializer does not compile.
+     * that type. A chain that ends with `allowEmptyShould(...)` has the type `ArchRule`, and so has one that ends with
+     * `because(...)`, except for an onion rule since ArchUnit 1.3.0; a field of [ruleType] with such an initializer does not
+     * compile.
      */
     private fun PsiField.isInitializedWithEntryPointOf(ruleType: PsiClass): Boolean {
         val entryPoint = ARCHITECTURE_ENTRY_POINTS_BY_RULE_TYPE[ruleType.qualifiedName] ?: return false
@@ -160,6 +194,9 @@ object ArchRuleSourceFinder {
 
     private enum class DeclaredRuleType {
         ARCH_RULE,
+
+        /** The rule type of the entry point of `Architectures` that the initializer begins with. */
+        ARCHITECTURE,
         ARCH_RULE_SUBTYPE,
         ARCH_TESTS,
         OTHER,
@@ -190,8 +227,9 @@ object ArchRuleSourceFinder {
     private fun PsiField.containingJavaFile(): PsiJavaFile? = containingFile as? PsiJavaFile
 
     private const val ARCH_RULE_FQN = "com.tngtech.archunit.lang.ArchRule"
+    private val PACKAGES_OF_INERT_ANNOTATIONS = setOf("com.tngtech.archunit.junit", "java.lang")
 
-    private val ARCHITECTURE_ENTRY_POINTS_BY_RULE_TYPE: Map<String, ArchitectureEntryPoint> =
+    internal val ARCHITECTURE_ENTRY_POINTS_BY_RULE_TYPE: Map<String, ArchitectureEntryPoint> =
         ARCHUNIT_ENTRY_POINTS.filterIsInstance<ArchitectureEntryPoint>().associateBy { it.ruleType }
 }
 

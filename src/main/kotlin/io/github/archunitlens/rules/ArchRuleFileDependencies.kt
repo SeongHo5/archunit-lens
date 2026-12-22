@@ -23,6 +23,7 @@ import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiMethodCallExpression
+import com.intellij.psi.PsiModifier
 import com.intellij.psi.PsiPackage
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiTypeCastExpression
@@ -279,7 +280,8 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
 
     /**
      * `@ArchIgnore` counts on an `@ArchTest` member and on every enclosing class, directly or as a meta-annotation, so
-     * every annotation type there and the meta-annotations followed from it are inputs.
+     * every annotation type there and the meta-annotations followed from it are inputs. [ArchRuleSourceFinder] also reads the
+     * annotation types of a field to tell whether they may generate code.
      */
     private fun trackArchIgnoreLookups() {
         val consulted = ArrayList<PsiElement>()
@@ -316,12 +318,17 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
 
     /**
      * [ArchRuleSourceFinder] tells `ArchRule`, its subtypes, `ArchTests`, and other types apart by the resolved class
-     * hierarchy of an `@ArchTest` field's declared type.
+     * hierarchy of an `@ArchTest` field's declared type. Whether other code uses a `private` field of a rule type of
+     * `Architectures` depends on what the references with its name resolve to, and on its annotations, which
+     * [trackArchIgnoreLookups] tracks.
      */
     private fun trackDeclaredType(field: PsiField) {
         val reference = field.typeElement?.innermostComponentReferenceElement ?: return
         trackTypeReference(reference)
-        (reference.resolve() as? PsiClass)?.let(::trackHierarchy)
+        val declaredClass = reference.resolve() as? PsiClass ?: return
+        trackHierarchy(declaredClass)
+        val isArchitecture = declaredClass.qualifiedName in ArchRuleSourceFinder.ARCHITECTURE_ENTRY_POINTS_BY_RULE_TYPE
+        if (isArchitecture && field.hasModifierProperty(PsiModifier.PRIVATE)) trackSameNameReferencesInNest(field)
     }
 
     /** `@ArchTest`, `@ArchIgnore`, and `@AnalyzeClasses` are recognized by resolved identity; other names cannot match. */
@@ -415,8 +422,7 @@ private class DependencyCollector(private val ruleFile: PsiJavaFile?) {
      * decides whether such a reference is the rule's field.
      */
     private fun trackSameNameReferencesInNest(field: PsiField) {
-        var nestHost = field.containingClass ?: return
-        while (true) nestHost = nestHost.containingClass ?: break
+        val nestHost = PsiTreeUtil.getTopmostParentOfType(field, PsiClass::class.java) ?: return
         nestHost.selfAndDescendants<PsiReferenceExpression>()
             .filter { it.referenceName == field.name }
             .forEach(::trackValueReference)

@@ -316,8 +316,8 @@ object ArchRuleParser {
         val describedAs: RuleModifier.As? = modifiers.lastAs()
 
         /**
-         * The layers and constraints of a chain that begins with ArchUnit's own `layeredArchitecture()`, or the call that
-         * cannot be read; `null` for a chain that begins with another call.
+         * The layers and constraints of a chain that begins with ArchUnit's own `layeredArchitecture()` or
+         * `onionArchitecture()`, or the call that cannot be read; `null` for a chain that begins with another call.
          */
         val layerRule: DslRead<LayerRule>? by lazy(LazyThreadSafetyMode.NONE) {
             (ARCHUNIT_ENTRY_POINTS_BY_NAME[calls.first().name] as? ArchitectureEntryPoint)?.chainType

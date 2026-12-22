@@ -77,9 +77,9 @@ A leaf is one supported ArchUnit DSL method, such as `haveSimpleNameEndingWith` 
 
 ### Layer rules
 
-A `layeredArchitecture()` chain has its own grammar, `LAYER_CHAIN_METHODS` in `rules/LayerRuleSpec.kt`: one row per method with the ArchUnit type it is called on, its argument kind (`LayerArguments`), the type it returns, and its effect on the `LayerRule` that `LayerRuleParser` builds. To read another method of such a chain, add its row; do not add a name list to a parser. `LayerRuleSpecReferenceTest` compares the rows with `Architectures` of the ArchUnit reference version and fails for a public method or overload that is neither a row nor on its `NOT_READ` list. An argument reason of a layer rule carries the index of its call, because a chain repeats `layer(...)`, `definedBy(...)`, and `whereLayer(...)`.
+A `layeredArchitecture()` or `onionArchitecture()` chain has its own grammar, `LAYER_CHAIN_METHODS` in `rules/LayerRuleSpec.kt`: one row per method with the ArchUnit type it is called on, its argument kind (`LayerArguments`), the type it returns, and its effect on the `LayerRule` that `LayerRuleParser` builds. To read another method of such a chain, add its row; do not add a name list to a parser. `LayerRuleSpecReferenceTest` compares the rows with `Architectures` of the ArchUnit reference version and fails for a public method or overload that is neither a row nor on its `NOT_READ` list. An argument reason of a layer rule carries the index of its call, because a chain repeats `layer(...)`, `definedBy(...)`, and `whereLayer(...)`. An onion chain defines `OnionParts`, which `LayerRule.ofOnion` translates into the layers and constraints that ArchUnit builds from them, so after the parser only the texts and the known blind spot of an empty layer tell the two apart.
 
-A rule that is read completely is a `LayerConventionRule`. `LayerRuleEvaluator` decides from the packages of the two classes which constraints a dependency violates, and `LayerDependencyReporter` applies it to the same `DependencyEvidence` that the dependency rules read, so a new kind of dependency reaches layer rules as well. Cover a change with a `layerRule/` oracle scenario.
+A rule that is read completely is a `LayerConventionRule`. `LayerRuleEvaluator` decides from the packages of the two classes which constraints a dependency violates, and `LayerDependencyReporter` applies it to the same `DependencyEvidence` that the dependency rules read, so a new kind of dependency reaches layer rules as well. Cover a change with a `layerRule/` or `onionRule/` oracle scenario.
 
 ## Test and fixture conventions
 
@@ -106,12 +106,12 @@ The same file records ArchUnit's wording, which the requirement line of a warnin
 
 To add a scenario, create a directory `scenarios/<family>/<scenario>/` that holds:
 
-- `ArchitectureRules.java` with the `@ArchTest static final ArchRule` fields. Use only rule forms that ArchUnit accepts and that ArchUnit Lens reports as supported.
+- `ArchitectureRules.java` with the `@ArchTest static final` fields, declared as `ArchRule`, `LayeredArchitecture`, or `OnionArchitecture`. Use only rule forms that ArchUnit accepts and that ArchUnit Lens reports as supported. A rule that Lens must not evaluate, because its initializer does not tell what ArchUnit evaluates, belongs on `METADATA_ONLY_RULES` of `ArchUnitOracleDifferentialTest`, with a test that compares its reason and shows the difference (`sharedArchitecture/fields`).
 - The Java sources the rules are evaluated on. Every file is placed by its `package` declaration, so the directory can stay flat. Use `com.example` packages.
 
 Both sides evaluate the rules on every class of the scenario, unless the `@AnalyzeClasses` annotation of a rule class names packages: then the oracle imports these packages as ArchUnit does, with the other classes of the scenario on the class path, and still writes a verdict for every class (`layerRule/restrictedScope`).
 
-No test code changes are needed. Run the comparison alone with `./gradlew test --tests '*ArchUnitOracle*'`.
+Otherwise no test code changes are needed. Run the comparison alone with `./gradlew test --tests '*ArchUnitOracle*'`.
 
 When the two disagree, the test prints the line to add to `src/test/testData/archunitOracle/known-differences.txt`. List a difference there with a one-line reason and its tracking issue, or with `#<issue> policy` when that issue decided that the difference stays, instead of bending a verdict to make the scenario pass. A listed difference that no longer occurs fails the test too, so remove the entry in the change that fixes the verdict.
 

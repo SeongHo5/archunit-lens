@@ -602,13 +602,12 @@ internal class PrefixEntryPoint(
 /**
  * An entry point of `Architectures`, which begins a rule about the layers of an architecture instead of a subject with a
  * selector and a condition. A field may declare the rule by its type [ruleType], a subtype of `ArchRule`, as well as by
- * `ArchRule`. [chainType] is the type that the entry point returns and [LAYER_CHAIN_METHODS] reads the next call on, or
- * `null` when ArchUnit Lens does not read the chain.
+ * `ArchRule`. [chainType] is the type that the entry point returns and [LAYER_CHAIN_METHODS] reads the next call on.
  */
 internal class ArchitectureEntryPoint(
     name: String,
     val ruleType: String,
-    val chainType: LayerChainType?,
+    val chainType: LayerChainType,
 ) : DslEntryPoint(name, EntryPointOwner.ARCHITECTURES, EntryPointArgument.NONE, onCreator = false)
 
 /**
@@ -654,7 +653,7 @@ internal val ARCHUNIT_ENTRY_POINTS: List<DslEntryPoint> = listOf(
     ArchitectureEntryPoint(
         "onionArchitecture",
         ruleType = "com.tngtech.archunit.library.Architectures.OnionArchitecture",
-        chainType = null,
+        chainType = LayerChainType.ONION_ARCHITECTURE,
     ),
 )
 

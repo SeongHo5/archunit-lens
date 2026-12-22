@@ -41,6 +41,18 @@ internal enum class BlindSpotLeaf {
     LAYER,
 
     /**
+     * A part of an onion rule, as for [LAYER], that no call defines or whose call has no package identifier. No class can be in
+     * it, so ArchUnit reports it as empty in every project.
+     */
+    PART_WITHOUT_PACKAGES,
+
+    /**
+     * Such a part of a rule that lets every layer be empty, but whose setting an ArchUnit before 1.3.0 loses
+     * ([LayerRule.optionalLayersIfNotCopied]): only such a release reports the part.
+     */
+    PART_WITHOUT_PACKAGES_BEFORE_1_3,
+
+    /**
      * A constraint of a layer rule on who may access a layer, in a rule that a test class runs without importing every class:
      * ArchUnit finds the dependencies on the layer also among the classes that it only resolves.
      */
@@ -174,6 +186,9 @@ internal object KnownBlindSpots {
         generatedCode("blindSpot.generatedJdkCalls", BlindSpotLeaf.ONLY_ACCESS_CLASSES_THAT, GENERATED_CALL_PACKAGES),
         // Whether a layer has a class is a question about every imported class, which no inspected file answers.
         KnownBlindSpot("blindSpot.emptyLayer", BlindSpotLeaf.LAYER, emptyList(), issue = 168),
+        // The rule alone shows these two, but their violation blames no class, so no inspected file has a place for a warning.
+        KnownBlindSpot("blindSpot.partWithoutPackages", BlindSpotLeaf.PART_WITHOUT_PACKAGES, emptyList(), issue = 168),
+        KnownBlindSpot("blindSpot.partWithoutPackagesBefore13", BlindSpotLeaf.PART_WITHOUT_PACKAGES_BEFORE_1_3, emptyList(), issue = 168),
         // Which classes ArchUnit resolves depends on every imported class, and on the archunit.properties of the project.
         KnownBlindSpot("blindSpot.unimportedOrigin", BlindSpotLeaf.LAYER_ACCESS, emptyList(), issue = 168),
         KnownBlindSpot("blindSpot.generatedClass", BlindSpotLeaf.CLASS_DECLARATION, emptyList(), issue = 159),
@@ -196,12 +211,14 @@ internal object KnownBlindSpots {
      * the generated members that its subject, selector, and condition do not rule out, so a `fields()` rule lists no
      * method and a rule that a private member satisfies lists no private one. A layer rule has those of the dependencies
      * that its constraints judge, the generated class when it may not access `java.lang.Object`, and what no single file
-     * shows: an empty layer, and a class that accesses a layer and that one of the test classes, whose scopes are [scopes],
-     * does not import.
+     * shows: an empty layer, unless every ArchUnit of [archUnits], those that run the rule, lets the layers be empty
+     * ([LayerRule.isOptionalWith]); and a class that accesses a layer and that one of the test classes, whose scopes are
+     * [scopes], does not import.
      */
     fun of(
         rule: LiveArchRule,
         scopes: Collection<AnalyzeScope> = listOf(rule.analyzeScope),
+        archUnits: Collection<ArchUnitVersion?> = listOf(null),
     ): List<KnownBlindSpot> = when (rule) {
         is ClassConventionRule -> {
             val leaves = rule.condition.leaves()
@@ -209,7 +226,7 @@ internal object KnownBlindSpots {
             TABLE.filter { spot -> if (spot.leaf == BlindSpotLeaf.CLASS_DECLARATION) generatedClass else leaves.any { spot.matches(it) } }
         }
         is MemberConventionRule -> TABLE.filter { spot -> spot.members.any { it.mayViolate(rule) } }
-        is LayerConventionRule -> TABLE.filter { it.concerns(rule.layerRule, scopes) }
+        is LayerConventionRule -> TABLE.filter { it.concerns(rule.layerRule, scopes, archUnits) }
     }.distinctBy { it.descriptionKey }
 
     /**
@@ -219,7 +236,8 @@ internal object KnownBlindSpots {
      */
     fun of(discovery: DiscoveredArchRule): List<KnownBlindSpot> {
         val rule = discovery.liveRule ?: return emptyList()
-        return of(rule, discovery.executionPaths.filter { it.evaluates(rule) }.map(ExecutionPath::scope).ifEmpty { listOf(rule.analyzeScope) })
+        val paths = discovery.executionPaths.filter { it.evaluates(rule) }.ifEmpty { return of(rule) }
+        return of(rule, paths.map(ExecutionPath::scope), paths.map { it.baseline.archUnit })
     }
 
     private fun generatedMember(
@@ -257,14 +275,20 @@ internal object KnownBlindSpots {
     private fun KnownBlindSpot.concerns(
         rule: LayerRule,
         scopes: Collection<AnalyzeScope>,
+        archUnits: Collection<ArchUnitVersion?>,
     ): Boolean = when (leaf) {
         BlindSpotLeaf.DEPEND_ON_CLASSES_THAT -> rule.constraints.isNotEmpty()
         BlindSpotLeaf.ONLY_DEPEND_ON_CLASSES_THAT -> packages.any { LayerRuleEvaluator.mayForbidTargetsIn(rule, it) }
         BlindSpotLeaf.CLASS_DECLARATION -> LayerRuleEvaluator.mayForbidTargetsIn(rule, "java.lang")
-        BlindSpotLeaf.LAYER -> !rule.optionalLayers && rule.layers.any { !it.optional }
+        BlindSpotLeaf.LAYER -> rule.layers.any { !it.optional && it.patterns.isNotEmpty() } && !archUnits.all(rule::isOptionalWith)
+        BlindSpotLeaf.PART_WITHOUT_PACKAGES -> !rule.optionalLayers && rule.hasLayerWithoutPackages()
+        BlindSpotLeaf.PART_WITHOUT_PACKAGES_BEFORE_1_3 ->
+            rule.optionalLayers && rule.hasLayerWithoutPackages() && !archUnits.all(rule::isOptionalWith)
         BlindSpotLeaf.LAYER_ACCESS -> rule.constraints.any { it.restrictedEnd == DependencyEnd.ORIGIN } && !scopes.all { it.importsEveryClass() }
         else -> false
     }
+
+    private fun LayerRule.hasLayerWithoutPackages(): Boolean = layers.any { !it.optional && it.patterns.isEmpty() }
 
     /** Whether a test class with this scope imports every class of its class path. Only a scope of all packages includes the root package. */
     private fun AnalyzeScope.importsEveryClass(): Boolean = includes("") && (this as? AnalyzeScope.Packages)?.importOptions.isNullOrEmpty()

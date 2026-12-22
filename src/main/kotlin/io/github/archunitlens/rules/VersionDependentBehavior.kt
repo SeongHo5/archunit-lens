@@ -113,6 +113,13 @@ internal object VersionBehaviorTable {
         ),
 
         /**
+         * The copy that `as(...)` of an `onionArchitecture()` rule returns, and with it `because(...)`, has the
+         * `withOptionalLayers(...)` of the rule; in an older release no layer of the copy is optional
+         * ([LayerRule.isOptionalWith]). It never changes which dependencies violate the rule.
+         */
+        ONION_COPY_KEEPS_OPTIONAL_LAYERS(since = ArchUnitVersion(1, 3, 0), reference = "https://github.com/TNG/ArchUnit/pull/1226"),
+
+        /**
          * `ImportOption.DoNotIncludeTests` and `OnlyIncludeTests` also count the Gradle source sets named `tests`,
          * `<name>Test`, and `<name>Tests` as test locations, see [TestLocationPatterns.ARCHUNIT_1_5].
          */

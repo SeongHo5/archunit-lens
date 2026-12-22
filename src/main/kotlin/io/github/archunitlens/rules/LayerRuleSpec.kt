@@ -1,25 +1,33 @@
 package io.github.archunitlens.rules
 
 /*
- * The grammar of a `layeredArchitecture()` chain: one row per method that ArchUnit Lens reads, with the type it is called
- * on, its arguments, the type it returns, and what it adds to the rule. LayerRuleParser follows the rows from the type that
- * the entry point returns, so a method without a row keeps the rule metadata-only. LayerRuleSpecReferenceTest checks
- * every row against the ArchUnit reference version.
+ * The grammar of a `layeredArchitecture()` or `onionArchitecture()` chain: one row per method that ArchUnit Lens reads, with
+ * the type it is called on, its arguments, the type it returns, and what it adds to the rule. LayerRuleParser follows the
+ * rows from the type that the entry point returns, so a method without a row keeps the rule metadata-only.
+ * LayerRuleSpecReferenceTest checks every row against the ArchUnit reference version.
  */
 
-/** A type of ArchUnit's `Architectures` whose methods continue a layer rule chain, by its [qualifiedName]. */
-internal enum class LayerChainType(val qualifiedName: String) {
+/**
+ * A type of ArchUnit's `Architectures` whose methods continue a layer rule chain, by its [qualifiedName]. Only a chain that
+ * ends with a type that [isRule] is complete.
+ */
+internal enum class LayerChainType(
+    val qualifiedName: String,
+    val isRule: Boolean = false,
+) {
     /** What `layeredArchitecture()` returns; it is no rule until one of its methods is called. */
     DEPENDENCY_SETTINGS("com.tngtech.archunit.library.Architectures.LayeredArchitecture.DependencySettings"),
 
-    /** The rule itself, the only type a complete chain can end with. */
-    LAYERED_ARCHITECTURE("com.tngtech.archunit.library.Architectures.LayeredArchitecture"),
+    LAYERED_ARCHITECTURE("com.tngtech.archunit.library.Architectures.LayeredArchitecture", isRule = true),
 
     /** What `layer(...)` returns, until `definedBy(...)`. */
     LAYER_DEFINITION("com.tngtech.archunit.library.Architectures.LayeredArchitecture.LayerDefinition"),
 
     /** What `whereLayer(...)` returns, until a constraint. */
     LAYER_DEPENDENCY_SPECIFICATION("com.tngtech.archunit.library.Architectures.LayeredArchitecture.LayerDependencySpecification"),
+
+    /** What `onionArchitecture()` and each of its methods return; it is a rule from the start. */
+    ONION_ARCHITECTURE("com.tngtech.archunit.library.Architectures.OnionArchitecture", isRule = true),
 }
 
 /** The argument kinds of the methods of a layer rule chain; [read] takes the arguments of one call from a reader. */
@@ -37,6 +45,12 @@ internal sealed class LayerArguments<out A>(val read: (LayerArgumentReader) -> D
 
     /** One or more package identifiers that ArchUnit accepts. */
     data object PackageIdentifiers : LayerArguments<List<String>>(LayerArgumentReader::packageIdentifiers)
+
+    /** Any number of package identifiers that ArchUnit accepts, also none: an onion part may have no class. */
+    data object PartIdentifiers : LayerArguments<List<String>>(LayerArgumentReader::partIdentifiers)
+
+    /** The name of an adapter, which may be empty, and its [PartIdentifiers]. */
+    data object NamedPart : LayerArguments<Pair<String, List<String>>>(LayerArgumentReader::namedPart)
 
     data object Flag : LayerArguments<Boolean>(LayerArgumentReader::flag)
 
@@ -58,6 +72,10 @@ internal interface LayerArgumentReader {
     fun definedLayers(): DslRead<List<String>>
 
     fun packageIdentifiers(): DslRead<List<String>>
+
+    fun partIdentifiers(): DslRead<List<String>>
+
+    fun namedPart(): DslRead<Pair<String, List<String>>>
 
     fun flag(): DslRead<Boolean>
 
@@ -114,12 +132,27 @@ internal val LAYER_CHAIN_METHODS: List<LayerChainMethod<*>> = buildList {
 
     row(architecture, "ignoreDependency", LayerArguments.OriginAndTarget, architecture) { ignoredDependencies += it }
     row(architecture, "withOptionalLayers", LayerArguments.Flag, architecture) { optionalLayers = it }
+
+    val onion = LayerChainType.ONION_ARCHITECTURE
+
+    row(onion, "domainModels", LayerArguments.PartIdentifiers, onion) { onionParts = onionParts.copy(domainModels = it) }
+    row(onion, "domainServices", LayerArguments.PartIdentifiers, onion) { onionParts = onionParts.copy(domainServices = it) }
+    row(onion, "applicationServices", LayerArguments.PartIdentifiers, onion) { onionParts = onionParts.copy(applicationServices = it) }
+    // An adapter that is defined again keeps its first place, as in ArchUnit's `LinkedHashMap`.
+    row(onion, "adapter", LayerArguments.NamedPart, onion) { onionParts = onionParts.copy(adapters = onionParts.adapters + it) }
+
+    row(onion, "ignoreDependency", LayerArguments.OriginAndTarget, onion) { ignoredDependencies += it }
+    row(onion, "withOptionalLayers", LayerArguments.Flag, onion) { optionalLayers = it }
 }
 
-/** The state that the calls of a chain build up, in the way ArchUnit's `LayeredArchitecture` does. */
+/**
+ * The state that the calls of a chain build up, in the way ArchUnit's `LayeredArchitecture` and `OnionArchitecture` do. The
+ * rows of the one type never change what [toRule] reads for the other.
+ */
 internal class LayerRuleDraft {
     var dependencies: LayerDependencyScope = LayerDependencyScope.All
     var optionalLayers: Boolean = false
+    var onionParts: OnionParts = OnionParts()
     val ignoredDependencies = mutableListOf<IgnoredLayerDependency>()
     private val layers = LinkedHashMap<String, LayerDefinition>()
     private val constraints = mutableListOf<LayerConstraint>()
@@ -153,5 +186,9 @@ internal class LayerRuleDraft {
         constraints += LayerConstraint(constrainedLayer, restrictedEnd, allowedLayers)
     }
 
-    fun toRule(): LayerRule = LayerRule(dependencies, layers.values.toList(), constraints.toList(), ignoredDependencies.toList(), optionalLayers)
+    /** The rule of a complete chain, which ends with [type]. */
+    fun toRule(type: LayerChainType): LayerRule = when (type) {
+        LayerChainType.ONION_ARCHITECTURE -> LayerRule.ofOnion(onionParts, ignoredDependencies.toList(), optionalLayers)
+        else -> LayerRule(dependencies, layers.values.toList(), constraints.toList(), ignoredDependencies.toList(), optionalLayers)
+    }
 }

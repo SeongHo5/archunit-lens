@@ -26,6 +26,7 @@ import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
 import io.github.archunitlens.rules.MemberSubjectKind
+import io.github.archunitlens.rules.OnionParts
 import io.github.archunitlens.rules.PredicateExpr
 import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
@@ -492,6 +493,13 @@ class ArchUnitViolationMessageContractTest : BasePlatformTestCase() {
         val lensRequirement = ArchUnitLensBundle.message("inspection.problem.requirement.layers", "consideringOnlyDependenciesInLayers")
         assertEquals(lensRequirement, rule.copy(describedAs = RuleModifier.As(null)).requirementMessage())
         assertEquals(listOf(lensRequirement), rule.ruleLines("rule", localizedLine = true).drop(1))
+
+        val onion = rule.copy(layerRule = LayerRule.ofOnion(OnionParts(domainModels = listOf("..model..")), emptyList(), optionalLayers = false))
+        assertEquals("Onion architecture", onion.requirementMessage())
+        assertTrue(checkNotNull(onion.archUnitDescription()).startsWith("Onion architecture"))
+        val onionRequirement = ArchUnitLensBundle.message("inspection.problem.requirement.onion")
+        assertEquals(onionRequirement, onion.copy(describedAs = RuleModifier.As(null)).requirementMessage())
+        assertEquals(listOf(onionRequirement), onion.ruleLines("rule", localizedLine = true).drop(1))
     }
 
     private fun assertDistinctResolvedMessages(violations: List<Pair<Any, ArchUnitViolation>>) {

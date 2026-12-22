@@ -4,8 +4,9 @@ import com.intellij.psi.PsiLiteralExpression
 import com.intellij.psi.PsiMethodCallExpression
 
 /**
- * Reads the chain of a `layeredArchitecture()` rule into a [LayerRule] by the rows of [LAYER_CHAIN_METHODS], apart from the
- * paths of the `classes()`, member, and dependency rules in [ArchRuleParser], which decides the entry point and its owner.
+ * Reads the chain of a `layeredArchitecture()` or `onionArchitecture()` rule into a [LayerRule] by the rows of
+ * [LAYER_CHAIN_METHODS], apart from the paths of the `classes()`, member, and dependency rules in [ArchRuleParser], which
+ * decides the entry point and its owner.
  */
 internal object LayerRuleParser {
     private val METHODS: Map<Pair<LayerChainType, String>, LayerChainMethod<*>> = LAYER_CHAIN_METHODS.associateBy { it.on to it.name }
@@ -31,7 +32,7 @@ internal object LayerRuleParser {
             if (applied is DslRead.Rejected) return applied
             type = method.returns
         }
-        if (type != LayerChainType.LAYERED_ARCHITECTURE) {
+        if (!type.isRule) {
             return blocked(callsWithSource.last().first, callsWithSource.lastIndex, UnsupportedCallKind.INCOMPLETE_CHAIN)
         }
         val unknownFlag = modifiers.indexOfFirst { it is RuleModifier.AllowEmptyShould && it.allowed == null }
@@ -40,11 +41,15 @@ internal object LayerRuleParser {
                 UnsupportedReason.UnsupportedArgument("allowEmptyShould", 0, "value not statically known", callsWithSource.size + unknownFlag),
             )
         }
-        val rule = draft.toRule()
+        val rule = draft.toRule(type)
+        val optionalLayers = modifiers.lastEmptyShould() ?: rule.optionalLayers
+        val lastCopy = modifiers.indexOfLast { it !is RuleModifier.AllowEmptyShould }
+        val isCopiedOnion = rule.onionParts != null && lastCopy >= 0
         return DslRead.Value(
             rule.copy(
-                optionalLayers = modifiers.lastEmptyShould() ?: rule.optionalLayers,
+                optionalLayers = optionalLayers,
                 describedAsOptional = modifiers.takeWhile { it !is RuleModifier.Because }.lastEmptyShould() ?: rule.optionalLayers,
+                optionalLayersIfNotCopied = if (isCopiedOnion) modifiers.drop(lastCopy + 1).lastEmptyShould() ?: false else optionalLayers,
             ),
         )
     }
@@ -81,7 +86,17 @@ internal object LayerRuleParser {
 
         override fun definedLayers(): DslRead<List<String>> = texts(::undefinedLayer)
 
-        override fun packageIdentifiers(): DslRead<List<String>> = texts { identifier -> invalidPackageIdentifierDetail(identifier) }
+        override fun packageIdentifiers(): DslRead<List<String>> = texts(::invalidPackageIdentifierDetail)
+
+        override fun partIdentifiers(): DslRead<List<String>> = values(call.arguments, ::invalidPackageIdentifierDetail)
+
+        override fun namedPart(): DslRead<Pair<String, List<String>>> {
+            if (call.arguments.isEmpty()) return invalidArity("at least 1")
+            return when (val name = values(call.arguments.take(1)) { null }) {
+                is DslRead.Rejected -> name
+                is DslRead.Value -> values(call.arguments.drop(1), ::invalidPackageIdentifierDetail).map { name.value.single() to it }
+            }
+        }
 
         override fun flag(): DslRead<Boolean> {
             val argument = call.arguments.singleOrNull() ?: return invalidArity("1")
@@ -110,10 +125,15 @@ internal object LayerRuleParser {
 
         private fun singleText(rejection: (String) -> String?): DslRead<String> = if (call.arguments.size == 1) texts(rejection).map { it.single() } else invalidArity("1")
 
-        /** At least one String; [rejection] says why ArchUnit rejects a value while it builds the rule, or `null`. */
-        private fun texts(rejection: (String) -> String?): DslRead<List<String>> {
-            if (call.arguments.isEmpty()) return invalidArity("at least 1")
-            val values = call.arguments.map { argument ->
+        /** At least one String, read as [values] does. */
+        private fun texts(rejection: (String) -> String?): DslRead<List<String>> = if (call.arguments.isEmpty()) invalidArity("at least 1") else values(call.arguments, rejection)
+
+        /** The Strings of [arguments]; [rejection] says why ArchUnit rejects a value while it builds the rule, or `null`. */
+        private fun values(
+            arguments: List<RawArgument>,
+            rejection: (String) -> String?,
+        ): DslRead<List<String>> {
+            val values = arguments.map { argument ->
                 val value = (argument as? RawArgument.StringLiteral)?.value ?: return unsupported(argument, argument.kindName())
                 rejection(value)?.let { return unsupported(argument, it) }
                 value

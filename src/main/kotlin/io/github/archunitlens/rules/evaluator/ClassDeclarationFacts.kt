@@ -28,7 +28,8 @@ internal enum class ClassFactSource {
 
     /**
      * A class that neither holds, such as a Kotlin light class: its modifiers and kind follow the other language, not the
-     * class file that its compiler writes, so only its name and package are known.
+     * class file that its compiler writes, so only its name and package are known. The Kotlin plugin provides a light class
+     * for a Kotlin class of a library as well.
      */
     FOREIGN,
     ;

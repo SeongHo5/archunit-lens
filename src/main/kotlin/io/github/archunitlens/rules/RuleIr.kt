@@ -477,8 +477,8 @@ sealed interface UnsupportedReason {
     data object HelperBackedCustomCondition : UnsupportedReason
 
     /**
-     * The first call [entryPoint] is not an ArchUnit entry point, or one whose rules ArchUnit Lens does not evaluate, such
-     * as `onionArchitecture()`; after a `priority(...)` prefix, [entryPoint] is the call that follows it.
+     * The first call [entryPoint] is not an ArchUnit entry point, such as a project method that has the name of one; after
+     * a `priority(...)` prefix, [entryPoint] is the call that follows it.
      */
     data class UnsupportedEntryPoint(val entryPoint: String) : UnsupportedReason
     data class InvalidArity(
@@ -596,7 +596,8 @@ enum class UnsupportedCallKind {
 /**
  * Shapes of `@ArchTest` declarations that ArchUnit runs but ArchUnit Lens only lists. ArchUnit Lens evaluates only
  * `static final` fields declared as `ArchRule` whose initializer is a rule call chain or a predefined rule of ArchUnit. A
- * `LayeredArchitecture` or `OnionArchitecture` field counts as one when its chain begins with the entry point of that type.
+ * `LayeredArchitecture` or `OnionArchitecture` field counts as one when its chain begins with the entry point of that type
+ * and no other code can change the rule through the field ([SHARED_ARCHITECTURE]).
  *
  * The declaration order is the reporting priority: a declaration with several of these shapes is reported with the
  * first one, so the shape that decides what the member is (a method, a rule library, a field of another type) comes
@@ -629,6 +630,14 @@ enum class UnsupportedDeclarationShape {
      * `Architectures` ([ArchitectureEntryPoint.ruleType]) that is not the type of its initializer.
      */
     ARCH_RULE_SUBTYPE,
+
+    /**
+     * Field declared as the rule type of `Architectures` that its initializer has, which is not `private`, which other code of
+     * its file uses, or which has an annotation that may generate such code, such as Lombok's `@Getter`. The calls of that
+     * type, such as `ignoreDependency(...)` and `layer(...)`, change the rule of the field, also when another field makes them,
+     * so the initializer does not tell the rule that ArchUnit evaluates.
+     */
+    SHARED_ARCHITECTURE,
 
     /** Field without an initializer. */
     NO_INITIALIZER,
@@ -669,11 +678,11 @@ sealed interface RuleModifier {
  * [ruleModifiers] keeps the trailing modifier run in source order; it never affects [supportStatus]
  * beyond requiring a well-formed run. [priority] is the priority of the rule: [RulePriority.MEDIUM] unless a
  * `priority(...)` call before the entry point names another constant, and `null` when the argument of that call is no
- * `Priority` constant; it never affects [supportStatus]. [layerRule] is the content of a `layeredArchitecture()` rule whose
- * every call is read, whatever keeps it from being evaluated; [predicate], [condition], and [polarity] say nothing about a
- * rule of [SubjectKind.Layers]. [predefinedRule] is the predefined rule of ArchUnit (`pkg.Class.FIELD`) that the
- * initializer refers to, whether [PredefinedRuleCatalog] evaluates it or not: for an evaluated one, [predicate] and
- * [condition] are those of the rule it stands for.
+ * `Priority` constant; it never affects [supportStatus]. [layerRule] is the content of a `layeredArchitecture()` or
+ * `onionArchitecture()` rule whose every call is read, whatever keeps it from being evaluated; [predicate], [condition], and
+ * [polarity] say nothing about a rule of [SubjectKind.Layers]. [predefinedRule] is the predefined rule of ArchUnit
+ * (`pkg.Class.FIELD`) that the initializer refers to, whether [PredefinedRuleCatalog] evaluates it or not: for an evaluated
+ * one, [predicate] and [condition] are those of the rule it stands for.
  */
 data class RuleDescriptor(
     val subject: SubjectKind,

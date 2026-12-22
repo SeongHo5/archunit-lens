@@ -309,8 +309,8 @@ internal fun LiveArchRule.requirementMessage(): String = when {
  * What [this] rule requires in the words of the bundle, in the frame of ArchUnit's rule description, `classes that
  * <predicate> should <condition>` or `no classes ...` for a [RulePolarity.NEGATIVE] rule, without `that` when the rule
  * selects every class or member, or `the class <name> should <condition>` when it names one class. The predicate and the
- * condition are written in the DSL notation of `RuleDslText.kt`, as the Rule Overview shows them. A layer rule is named by
- * the dependencies that it considers.
+ * condition are written in the DSL notation of `RuleDslText.kt`, as the Rule Overview shows them. A layered architecture is
+ * named by the dependencies that it considers, and an onion architecture always considers all of them.
  */
 internal fun LiveArchRule.lensRequirementMessage(): String = when (this) {
     is ClassConventionRule -> when (singleClassName) {
@@ -337,7 +337,10 @@ internal fun LiveArchRule.lensRequirementMessage(): String = when (this) {
         predicate = predicate.takeUnless { it == MemberPredicateExpr.All }?.dslText(),
         condition = condition.dslText(),
     )
-    is LayerConventionRule -> ArchUnitLensBundle.message("inspection.problem.requirement.layers", layerRule.dependencies.dslText())
+    is LayerConventionRule -> when (layerRule.onionParts) {
+        null -> ArchUnitLensBundle.message("inspection.problem.requirement.layers", layerRule.dependencies.dslText())
+        else -> ArchUnitLensBundle.message("inspection.problem.requirement.onion")
+    }
 }
 
 private fun requirementMessage(
