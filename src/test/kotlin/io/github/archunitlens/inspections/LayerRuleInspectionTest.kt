@@ -22,6 +22,7 @@ import io.github.archunitlens.rules.addArchUnitArchitecturesDeclaration
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withSdk
@@ -226,7 +227,7 @@ class LayerRuleInspectionTest : BasePlatformTestCase() {
         assertEquals(setOf("rule2" to "outer"), withheld(myFixture.file))
 
         val generatedClassLine = ArchUnitLensBundle.message("inspection.problem.layerDependency.switchMapClass", "Dispatcher")
-        fun rulesWarningForTheGeneratedClass(selector: String) = myFixture.doHighlighting().archUnitLensWarningsByRule()
+        fun rulesWarningForTheGeneratedClass(selector: String) = myFixture.checkedHighlighting().archUnitLensWarningsByRule()
             .filter { (_, info) -> info.text == selector && generatedClassLine in info.description.lines() }
             .mapTo(sortedSetOf()) { (rule, _) -> rule }
         assertEquals(setOf("rule1", "rule4"), rulesWarningForTheGeneratedClass("outer"))
@@ -616,12 +617,12 @@ class LayerRuleInspectionTest : BasePlatformTestCase() {
     }
 
     /** The warnings of the configured file in document order, as the rule and the last name of the highlighted text. */
-    private fun warningsByRule(): List<Pair<String, String>> = myFixture.doHighlighting().archUnitLensWarningsByRule()
+    private fun warningsByRule(): List<Pair<String, String>> = myFixture.checkedHighlighting().archUnitLensWarningsByRule()
         .sortedWith(compareBy({ (_, info) -> info.startOffset }, { (rule, _) -> rule }))
         .map { (rule, info) -> rule to myFixture.file.text.substring(info.startOffset, info.endOffset).substringAfterLast('.') }
 
     /** The lines of the first warning in document order that names [rule], which it may share with other rules. */
-    private fun warningLines(rule: String): List<String> = myFixture.doHighlighting().archUnitLensWarnings()
+    private fun warningLines(rule: String): List<String> = myFixture.checkedHighlighting().archUnitLensWarnings()
         .filter { rule in violatedRuleNames(it.description).orEmpty() }
         .minBy { it.startOffset }
         .description.lines()

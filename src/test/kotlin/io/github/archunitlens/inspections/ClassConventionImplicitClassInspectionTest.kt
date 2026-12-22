@@ -2,6 +2,7 @@ package io.github.archunitlens.inspections
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 
 /**
  * The suffix, annotation exclusivity, interface naming, and class meta-annotation rules also evaluate anonymous classes
@@ -108,7 +109,7 @@ class ClassConventionImplicitClassInspectionTest : BasePlatformTestCase() {
 
     private fun warnings(path: String): List<Pair<String, String>> {
         myFixture.configureFromTempProjectFile(path)
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarningsByRule()
             .map { (rule, warning) -> myFixture.file.text.substring(warning.startOffset, warning.endOffset) to rule }
             .sortedWith(compareBy({ it.first }, { it.second }))

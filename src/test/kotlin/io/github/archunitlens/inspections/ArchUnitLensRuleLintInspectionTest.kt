@@ -34,7 +34,9 @@ import io.github.archunitlens.rules.PackagePattern
 import io.github.archunitlens.rules.findClassByBinaryName
 import io.github.archunitlens.rules.isInJavaSourceRoot
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
 import org.jetbrains.org.objectweb.asm.ClassWriter
@@ -54,6 +56,7 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
         useDefaultSettingsUntilDisposed(testRootDisposable)
         module.assertRootsRestoredWhenDisposed(testRootDisposable)
         addFile("realLibrary/junit/ArchTest.java")
+        addFile("realLibrary/junit/AnalyzeClasses.java")
         listOf(
             "SourceOnly.java", "ClassRetained.java", "UnresolvedRetention.java", "Outer.java", "Base.java", "Sub.java",
             "Helpers.java", "Api.java", "ApiImpl.java", "clash/Holder.java", "clash/Inner.java",
@@ -515,14 +518,14 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
 
     private fun problemsByTool(file: PsiFile): Map<String, List<String>> {
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting(EXPECTED_ERRORS[myFixture.file.name])
             .filter { it.inspectionToolId != null }
             .sortedBy { it.startOffset }
             .groupBy({ it.inspectionToolId!! }, { "${it.severity.name} ${it.text}: ${it.description}" })
     }
 
     /** Problems of the rule lint in the current file with the field they are in, in source order. */
-    private fun lintProblems(): List<Pair<HighlightInfo, PsiField>> = myFixture.doHighlighting()
+    private fun lintProblems(): List<Pair<HighlightInfo, PsiField>> = myFixture.checkedHighlighting(EXPECTED_ERRORS[myFixture.file.name])
         .filter { it.inspectionToolId == "ArchUnitLensRuleLint" }
         .sortedBy { it.startOffset }
         .map { info -> info to PsiTreeUtil.getParentOfType(elementAt(info), PsiField::class.java, false)!! }
@@ -551,3 +554,7 @@ class ArchUnitLensRuleLintInspectionTest : BasePlatformTestCase() {
 }
 
 private val RULE_LINT_SUGGESTIONS: Path = Path.of("src/oracle/java/io/github/archunitlens/oracle/RuleLintSuggestions.java")
+
+private val EXPECTED_ERRORS = mapOf(
+    "ArchitectureRules.java" to ExpectedErrors("rules that name a class that does not exist", "MissingAnnotation.class", "MissingOwner.class"),
+)

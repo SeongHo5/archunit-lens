@@ -9,6 +9,7 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -88,7 +89,7 @@ class MemberSelectorInspectionTest : BasePlatformTestCase() {
         val targetPattern = Regex(
             Regex.escape(ArchUnitLensBundle.message("inspection.problem.target.implicitMember", "\u0000")).replace("\u0000", "\\E(.+)\\Q"),
         )
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting()
         assertOneWarningPerElementAndRequirement(highlights)
         return highlights
             .archUnitLensWarningsByRule()

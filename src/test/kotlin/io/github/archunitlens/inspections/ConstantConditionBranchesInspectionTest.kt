@@ -5,6 +5,7 @@ import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -109,7 +110,7 @@ class ConstantConditionBranchesInspectionTest : BasePlatformTestCase() {
     private fun warningsIn(className: String): List<Pair<String, String>> {
         myFixture.configureFromTempProjectFile("com/example/$className.java")
         val document = myFixture.editor.document
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarningsByRule()
             .map { (rule, warning) ->
                 val line = document.getLineNumber(warning.startOffset)

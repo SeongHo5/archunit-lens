@@ -8,6 +8,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 class ArchRuleEntryPointOwnershipInspectionTest : BasePlatformTestCase() {
@@ -63,7 +64,7 @@ class ArchRuleEntryPointOwnershipInspectionTest : BasePlatformTestCase() {
         assertTrue(discoveries.all { it.liveRule == null && it.descriptor.supportStatus is SupportStatus.Unsupported })
         assertTrue(service.rulesForPackage("com.example").isEmpty())
         val names = discoveries.map { it.ruleName }
-        assertTrue(myFixture.doHighlighting().none { info -> names.any { info.description?.contains(it) == true } })
+        assertTrue(myFixture.checkedHighlighting().none { info -> names.any { info.description?.contains(it) == true } })
     }
 
     private fun testData(path: String): String = Path.of("src/test/testData/$path").toFile().readText()

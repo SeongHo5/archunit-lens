@@ -15,6 +15,8 @@ import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -86,7 +88,7 @@ class MemberSubjectInspectionTest : BasePlatformTestCase() {
             ),
             warnings("com/example/member/implicit/Implicit.java"),
         )
-        val initializer = myFixture.doHighlighting().archUnitLensWarnings().single { it.text == "static" }
+        val initializer = myFixture.checkedHighlighting().archUnitLensWarnings().single { it.text == "static" }
         assertEquals("the first static block", myFixture.file.text.indexOf("static {"), initializer.startOffset)
         assertTrue(
             initializer.description,
@@ -141,7 +143,7 @@ class MemberSubjectInspectionTest : BasePlatformTestCase() {
             ),
             warnings("com/example/member/annotated/Annotated.java"),
         )
-        val offsets = myFixture.doHighlighting().archUnitLensWarnings().filter { it.text == "@Audited" }.map { it.startOffset }
+        val offsets = myFixture.checkedHighlighting().archUnitLensWarnings().filter { it.text == "@Audited" }.map { it.startOffset }
         myFixture.editor.caretModel.moveToOffset(offsets.min() + 1)
         myFixture.launchAction(removalFixes().single())
         assertTrue(myFixture.file.text, "\n    int audited;" in myFixture.file.text)
@@ -153,7 +155,8 @@ class MemberSubjectInspectionTest : BasePlatformTestCase() {
      * have it, and the editor pass withholds both verdicts of each. The member without an annotation is decided.
      */
     fun testAnUndecidedAnnotationWithholdsTheVerdictOfBothPolarities() {
-        assertEquals(listOf("stop" to "members_are_audited"), warnings("com/example/member/annotated/Undecided.java"))
+        val unresolved = ExpectedErrors("an annotation that does not resolve", "@Audited")
+        assertEquals(listOf("stop" to "members_are_audited"), warnings("com/example/member/annotated/Undecided.java", expected = unresolved))
         val file = myFixture.file as PsiJavaFile
         val undecided = file.classes.single().let { it.fields.toList() + it.methods.filter { method -> method.name != "stop" } }
         assertEquals(
@@ -195,7 +198,7 @@ class MemberSubjectInspectionTest : BasePlatformTestCase() {
             "package com.example.removal$expected;\n\nimport com.example.member.Audited;\n\nclass Removal {\n    @Audited int audited;\n}\n",
         )
         assertEquals(condition, listOf("@Audited" to "fields_are_not_audited"), warnings(target))
-        val warning = myFixture.doHighlighting().archUnitLensWarnings().single()
+        val warning = myFixture.checkedHighlighting().archUnitLensWarnings().single()
         myFixture.editor.caretModel.moveToOffset(warning.startOffset + 1)
         assertEquals(condition, expected, removalFixes().size)
     }
@@ -220,9 +223,10 @@ class MemberSubjectInspectionTest : BasePlatformTestCase() {
     private fun warnings(
         path: String,
         withParameters: Boolean = false,
+        expected: ExpectedErrors? = null,
     ): List<Pair<String, String>> {
         myFixture.configureFromTempProjectFile(path)
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting(expected)
         assertOneWarningPerElementAndRequirement(highlights)
         val text = myFixture.file.text
         return highlights

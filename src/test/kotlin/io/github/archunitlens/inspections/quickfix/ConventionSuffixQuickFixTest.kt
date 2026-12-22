@@ -30,6 +30,7 @@ import io.github.archunitlens.rules.RuleId
 import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.unresolvedSourcePointer
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
@@ -277,7 +278,7 @@ class ConventionSuffixQuickFixTest : BasePlatformTestCase() {
     }
 
     /** Detail lines of the warnings in the configured file, without the rule line and the reason line. */
-    private fun targetWarningDetails(): List<String> = myFixture.doHighlighting()
+    private fun targetWarningDetails(): List<String> = myFixture.checkedHighlighting()
         .filter { it.severity == HighlightSeverity.WARNING }
         .mapNotNull { violationLine(it.description) }
 

@@ -15,8 +15,10 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.CompiledClass
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.addCompiledLibrary
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withContentRoot
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
@@ -262,7 +264,7 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
     fun testGutterShowsTheUnconfirmedStatusNeverEvaluated() {
         addCase("C10NoPathTests")
         myFixture.configureFromTempProjectFile("ev/tests/C10NoPathTests.java")
-        myFixture.doHighlighting()
+        myFixture.checkedHighlighting(ExpectedErrors("the entry-point stubs declare no that()", "classes().that()", "noClasses().that()"))
         val markers = DocumentMarkupModel.forDocument(myFixture.editor.document, project, true).allHighlighters
             .mapNotNull { (it.gutterIconRenderer as? LineMarkerInfo.LineMarkerGutterIconRenderer<*>)?.lineMarkerInfo }
             .filter { it.navigationHandler is ShowRuleInOverviewNavigationHandler }
@@ -458,7 +460,7 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
         // The gutter of each file, highlighted first, before anything else reads the scan.
         val markers = ruleFiles.associateWith { path ->
             myFixture.configureFromTempProjectFile(path)
-            myFixture.doHighlighting()
+            myFixture.checkedHighlighting()
             DocumentMarkupModel.forDocument(myFixture.editor.document, project, true).allHighlighters
                 .mapNotNull { (it.gutterIconRenderer as? LineMarkerInfo.LineMarkerGutterIconRenderer<*>)?.lineMarkerInfo }
                 .filter { it.navigationHandler is ShowRuleInOverviewNavigationHandler }
@@ -507,7 +509,7 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
     ) {
         val simpleName = packageName.substringAfterLast('.').uppercase() + "1"
         myFixture.configureFromTempProjectFile("${packageName.replace('.', '/')}/$simpleName.java")
-        myFixture.doHighlighting()
+        myFixture.checkedHighlighting()
         val fix = myFixture.getAllQuickFixes().single {
             it.text == ArchUnitLensBundle.message("quickfix.goto.name", "ArchitectureTest.dup_rule")
         }
@@ -558,7 +560,7 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
     ): Set<String> = TARGET_PACKAGES.filter { packageName ->
         val simpleName = packageName.substringAfterLast('.').uppercase() + "1"
         myFixture.configureFromTempProjectFile("${packageName.replace('.', '/')}/$simpleName.java")
-        myFixture.doHighlighting().archUnitLensWarningsByRule().any { (rule, warning) ->
+        myFixture.checkedHighlighting().archUnitLensWarningsByRule().any { (rule, warning) ->
             rule == ruleName && (detail == null || warning.description.orEmpty().contains(detail))
         }
     }.toSet()
@@ -622,6 +624,7 @@ class ExecutionScopeInspectionTest : BasePlatformTestCase() {
             "com/tngtech/archunit/junit/ArchIgnore.java" to "ArchIgnore.java",
             "com/tngtech/archunit/junit/ArchUnitRunner.java" to "ArchUnitRunner.java",
             "org/junit/runner/RunWith.java" to "RunWith.java",
+            "java/lang/Class.java" to "Class.java",
             "java/lang/annotation/Retention.java" to "Retention.java",
             "java/lang/annotation/RetentionPolicy.java" to "RetentionPolicy.java",
             "java/lang/annotation/Inherited.java" to "Inherited.java",

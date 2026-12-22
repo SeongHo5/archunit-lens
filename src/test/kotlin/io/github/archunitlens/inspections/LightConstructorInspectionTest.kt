@@ -9,6 +9,8 @@ import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.checkedHighlighting
 
 /**
  * Issue #167: a compiler plugin such as Lombok adds constructors that have no source, which the IDE shows as light
@@ -76,7 +78,7 @@ class LightConstructorInspectionTest : BasePlatformTestCase() {
             ),
         )
         val written = myFixture.file.text.indexOf("Written(int value)")
-        assertEquals(setOf(written), myFixture.doHighlighting().archUnitLensWarnings().filter { it.text == "Written" }.mapTo(HashSet()) { it.startOffset })
+        assertEquals(setOf(written), myFixture.checkedHighlighting().archUnitLensWarnings().filter { it.text == "Written" }.mapTo(HashSet()) { it.startOffset })
     }
 
     /** A class whose only constructor delegates to a missing one does not compile, so nothing proves a call of the superclass. */
@@ -88,13 +90,14 @@ class LightConstructorInspectionTest : BasePlatformTestCase() {
                 class Broken extends Base { Broken() { this(1); } }
                 class Control extends Base { }
                 """.trimIndent(),
+                ExpectedErrors("a delegation to a constructor that does not exist", "this(1)"),
             ),
         )
     }
 
-    private fun warningsIn(classes: String): List<Pair<String, String>> {
+    private fun warningsIn(classes: String, expected: ExpectedErrors? = null): List<Pair<String, String>> {
         myFixture.configureByText("Classes.java", "package com.example.app;\nimport com.example.lib.*;\n$classes")
-        return myFixture.doHighlighting().archUnitLensWarningsByRule()
+        return myFixture.checkedHighlighting(expected).archUnitLensWarningsByRule()
             .sortedWith(compareBy({ (_, info) -> info.startOffset }, { (rule, _) -> rule }))
             .map { (rule, info) -> rule to info.text }
     }

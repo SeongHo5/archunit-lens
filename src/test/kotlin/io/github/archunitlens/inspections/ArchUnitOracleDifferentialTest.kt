@@ -36,6 +36,7 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.archUnitDescription
 import io.github.archunitlens.rules.dslLines
 import io.github.archunitlens.rules.evaluator.LayerRuleEvaluator
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.withSdk
@@ -415,7 +416,7 @@ class ArchUnitOracleDifferentialTest : BasePlatformTestCase() {
         myFixture.configureFromExistingVirtualFile(target)
         val file = myFixture.file as PsiJavaFile
         val violations = mutableSetOf<RuleClass>()
-        myFixture.doHighlighting().forEach { info ->
+        myFixture.checkedHighlighting().forEach { info ->
             val description = info.description.orEmpty()
             if (info.severity == HighlightSeverity.ERROR) {
                 harnessProblems += "${target.name} does not compile in the fixture although javac accepted it: $description"

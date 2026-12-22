@@ -27,6 +27,7 @@ import io.github.archunitlens.rules.RuleMemberKind
 import io.github.archunitlens.rules.RuleModifier
 import io.github.archunitlens.settings.ArchUnitLensSettings
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.unresolvedSourcePointer
 import java.nio.file.Path
@@ -279,7 +280,7 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
         var sharedWarnings = 0
         TARGETS.keys.forEach { path ->
             myFixture.configureFromTempProjectFile(path)
-            myFixture.doHighlighting().archUnitLensWarnings().forEach { info ->
+            myFixture.checkedHighlighting().archUnitLensWarnings().forEach { info ->
                 val targets = info.goToRuleTargets()
                 if (targets.size > 1) sharedWarnings++
                 targets.forEach { target ->
@@ -294,7 +295,7 @@ class RuleViolationLookupTest : BasePlatformTestCase() {
 
     private fun editorWarningsIn(path: String): List<String?> {
         myFixture.configureFromTempProjectFile(path)
-        return myFixture.doHighlighting().archUnitLensWarnings().map { it.description }
+        return myFixture.checkedHighlighting().archUnitLensWarnings().map { it.description }
     }
 
     private fun path(url: String): String = VirtualFileManager.extractPath(url)

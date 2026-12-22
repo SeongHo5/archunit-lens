@@ -24,6 +24,7 @@ import io.github.archunitlens.rules.VerdictBaseline
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.archUnitLookalikeJar
 import io.github.archunitlens.testing.archUnitManifest
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.withSdk
@@ -287,7 +288,7 @@ class VersionDependentVerdictInspectionTest : BasePlatformTestCase() {
 
     private fun highlights(file: VirtualFile): List<HighlightInfo> {
         myFixture.configureFromExistingVirtualFile(file)
-        return myFixture.doHighlighting().filter { violatedRuleNames(it.description) != null }
+        return myFixture.checkedHighlighting().filter { violatedRuleNames(it.description) != null }
     }
 
     private fun ownerRulesBaseline(): VerdictBaseline = baselineOf("OwnerRules")

@@ -5,6 +5,8 @@ import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -55,11 +57,11 @@ class ImplicitCodeAccessInspectionTest : BasePlatformTestCase() {
             ),
             warnings(),
         )
-        assertOneWarningPerElementAndRequirement(myFixture.doHighlighting())
+        assertOneWarningPerElementAndRequirement(myFixture.checkedHighlighting(EXPECTED_ERRORS[myFixture.file.name]))
         assertEquals(
             "Rules that report the same call on the same name share one warning",
             listOf("Child", "ConstructorWithoutSuper", "Delegating", "super"),
-            myFixture.doHighlighting().archUnitLensWarnings()
+            myFixture.checkedHighlighting(EXPECTED_ERRORS[myFixture.file.name]).archUnitLensWarnings()
                 .filter { violatedRuleNames(it.description) == listOf("no_Base_constructor", "no_Base_constructor_again") }
                 .map { myFixture.editor.document.getText(TextRange(it.startOffset, it.endOffset)) },
         )
@@ -134,7 +136,7 @@ class ImplicitCodeAccessInspectionTest : BasePlatformTestCase() {
         assertEquals(
             "The warning of an anonymous class is on its base type reference",
             setOf("Thread", "Base", "Task", "Runnable", "Inner"),
-            myFixture.doHighlighting().archUnitLensWarnings()
+            myFixture.checkedHighlighting(EXPECTED_ERRORS[myFixture.file.name]).archUnitLensWarnings()
                 .mapTo(HashSet()) { myFixture.editor.document.getText(TextRange(it.startOffset, it.endOffset)) } - "Worker",
         )
     }
@@ -220,7 +222,7 @@ class ImplicitCodeAccessInspectionTest : BasePlatformTestCase() {
      */
     private fun warnings(): List<Pair<String, String>> {
         val document = myFixture.editor.document
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting(EXPECTED_ERRORS[myFixture.file.name])
             .archUnitLensWarningsByRule()
             .sortedWith(compareBy({ (_, info) -> info.startOffset }, { (rule, _) -> rule }))
             .map { (rule, info) ->
@@ -232,3 +234,8 @@ class ImplicitCodeAccessInspectionTest : BasePlatformTestCase() {
 
     private fun testData(name: String): String = Path.of("src/test/testData/codeAccess/implicitCalls", name).toFile().readText()
 }
+
+private val EXPECTED_ERRORS = mapOf(
+    "Anonymous.java" to ExpectedErrors("constructor calls that javac rejects", "new Inner(3)", "new Base(1)"),
+    "ImplicitSuper.java" to ExpectedErrors("superclass constructors that a subclass cannot call", "StaticInnerChild extends Inner", "HiddenChild extends Hidden"),
+)

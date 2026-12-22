@@ -19,6 +19,8 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
 import io.github.archunitlens.rules.suffixConventionRule
+import io.github.archunitlens.testing.addJdkStubs
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.unresolvedSourcePointer
 import java.nio.file.Path
 
@@ -30,6 +32,7 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addJdkStubs("java.lang.String")
         myFixture.enableInspections(ArchUnitLensInspection())
     }
 
@@ -182,7 +185,7 @@ class ProblemMessageTemplateTest : BasePlatformTestCase() {
         return file.classes.single().nameIdentifier!!
     }
 
-    private fun archUnitHighlights(): List<HighlightInfo> = myFixture.doHighlighting().archUnitLensWarnings()
+    private fun archUnitHighlights(): List<HighlightInfo> = myFixture.checkedHighlighting().archUnitLensWarnings()
 
     private fun highlightedText(highlight: HighlightInfo): String = myFixture.file.text.substring(highlight.startOffset, highlight.endOffset)
 
