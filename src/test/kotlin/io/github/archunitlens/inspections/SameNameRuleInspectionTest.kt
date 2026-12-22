@@ -7,6 +7,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.ui.UIUtil
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 
 /**
@@ -27,7 +28,7 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
         val target = myFixture.addFileToProject("com/example/service/OrderHandler.java", "package com.example.service;\n\npublic class OrderHandler {}\n")
         myFixture.configureFromExistingVirtualFile(target.virtualFile)
 
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting()
         val warning = highlights.archUnitLensWarnings().single()
         val labels = listOf("AlphaRules.services_are_enums", "ZetaRules.alpha", "ZetaRules.services_are_enums")
         // One line per rule states its requirement, then the violation follows once.
@@ -54,7 +55,7 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
         val target = myFixture.addFileToProject("com/example/billing/Invoice.java", "package com.example.billing;\n\npublic class Invoice {}\n")
         myFixture.configureFromExistingVirtualFile(target.virtualFile)
 
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting()
         val warning = highlights.archUnitLensWarnings().single()
         assertEquals(listOf("DuplicateRules.invoices_are_enums", "DuplicateRules.invoices_are_enums"), violatedRuleLabels(warning.description))
         assertOneWarningPerElementAndRequirement(highlights)
@@ -73,7 +74,7 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
         val target = myFixture.addFileToProject("com/example/invoicing/Ledger.java", "package com.example.invoicing;\n\npublic class Ledger {}\n")
         myFixture.configureFromExistingVirtualFile(target.virtualFile)
 
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting()
         val warning = highlights.archUnitLensWarnings().single()
         val names = listOf("com.a.ArchitectureTest.invoices_are_enums", "com.b.ArchitectureTest.invoices_are_enums")
         assertEquals(names, violatedRuleLabels(warning.description))
@@ -92,11 +93,11 @@ class SameNameRuleInspectionTest : BasePlatformTestCase() {
     fun testClassOutsideTheSelectedPackageGetsNoWarning() {
         val control = myFixture.addFileToProject("com/example/web/OrderHandler.java", "package com.example.web;\n\npublic class OrderHandler {}\n")
         myFixture.configureFromExistingVirtualFile(control.virtualFile)
-        assertEmpty(myFixture.doHighlighting().archUnitLensWarnings())
+        assertEmpty(myFixture.checkedHighlighting().archUnitLensWarnings())
 
         val target = myFixture.addFileToProject("com/example/service/OrderHandler.java", "package com.example.service;\n\npublic class OrderHandler {}\n")
         myFixture.configureFromExistingVirtualFile(target.virtualFile)
-        assertSize(1, myFixture.doHighlighting().archUnitLensWarnings())
+        assertSize(1, myFixture.checkedHighlighting().archUnitLensWarnings())
     }
 
     private fun goToRuleFixes() = myFixture.getAllQuickFixes().filter { it.familyName == ArchUnitLensBundle.message("quickfix.goto.family") }

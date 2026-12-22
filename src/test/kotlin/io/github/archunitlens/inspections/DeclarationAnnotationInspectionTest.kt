@@ -7,20 +7,24 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addJdkStubs
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addJdkStubs("java.lang.String")
         myFixture.enableInspections(ArchUnitLensInspection())
         listOf("Retention", "RetentionPolicy").forEach {
-            myFixture.addFileToProject("src/test/java/java/lang/annotation/$it.java", testData("javaSources/annotationRetention/$it.java"))
+            myFixture.addFileToProject("java/lang/annotation/$it.java", testData("javaSources/annotationRetention/$it.java"))
         }
         listOf("Target", "ElementType", "Repeatable").forEach {
-            myFixture.addFileToProject("src/test/java/java/lang/annotation/$it.java", testData("javaSources/declarationAnnotations/$it.java"))
+            myFixture.addFileToProject("java/lang/annotation/$it.java", testData("javaSources/declarationAnnotations/$it.java"))
         }
-        myFixture.addFileToProject("src/test/java/com/example/decl/Annotations.java", testData("javaSources/declarationAnnotations/Annotations.java"))
+        myFixture.addFileToProject("com/example/decl/Annotations.java", testData("javaSources/declarationAnnotations/Annotations.java"))
     }
 
     fun testSourceRetainedAndRepeatedClassAnnotationsProduceNoWarningOrRemovalFix() {
@@ -63,7 +67,7 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
             ruleLinePrefix("ArchitectureRules.no_foos"),
             ArchUnitLensBundle.message("inspection.problem.class.forbiddenAnnotation", "com.example.decl.Foos"),
         ).joinToString(separator = "\n")
-        val descriptions = myFixture.doHighlighting().archUnitLensWarnings().mapNotNull { withoutRequirements(it.description) }
+        val descriptions = myFixture.checkedHighlighting(EXPECTED_ERRORS.getValue(myFixture.file.name)).archUnitLensWarnings().mapNotNull { withoutRequirements(it.description) }
         assertEquals(listOf(expected, expected), descriptions)
     }
 
@@ -105,7 +109,7 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
 
     /** Each warning as `rule: highlighted text on enclosing member or class`, sorted, keeping duplicates. */
     private fun warningList(): List<String> {
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting(EXPECTED_ERRORS.getValue(myFixture.file.name))
         assertOneWarningPerElementAndRequirement(highlights)
         return highlights
             .archUnitLensWarningsByRule()
@@ -120,4 +124,15 @@ class DeclarationAnnotationInspectionTest : BasePlatformTestCase() {
     private fun removeAnnotationFixText(annotationName: String): String = ArchUnitLensBundle.message("quickfix.removeAnnotation.name", annotationName)
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
+}
+
+private val EXPECTED_ERRORS = mapOf(
+    "DomainClasses.java" to listOf("SourceOnly", "RuntimeKept", "Foo"),
+    "RequiredClasses.java" to listOf("SourceOnly", "RuntimeKept"),
+    "MemberCandidates.java" to listOf("SourceOnly", "RuntimeKept", "TypeUseOnly", "FieldAndTypeUse", "DeclarationAndTypeUse"),
+).mapValues { (_, annotations) ->
+    ExpectedErrors(
+        "Annotations.java declares every annotation of the fixture, so none of them can be public",
+        *annotations.map { "com.example.decl.$it" }.toTypedArray(),
+    )
 }

@@ -11,6 +11,7 @@ import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -79,7 +80,7 @@ class ConstantArgumentInspectionTest : BasePlatformTestCase() {
 
     private fun warningsIn(path: String): List<Pair<String, String>> {
         myFixture.configureFromTempProjectFile(path)
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarningsByRule()
             .sortedWith(compareBy({ (_, warning) -> warning.startOffset }, { (rule, _) -> rule }))
             .map { (rule, warning) -> myFixture.file.text.substring(warning.startOffset, warning.endOffset) to rule }

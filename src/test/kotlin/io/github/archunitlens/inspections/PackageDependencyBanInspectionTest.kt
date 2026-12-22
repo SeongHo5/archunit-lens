@@ -17,6 +17,8 @@ import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.asDependencyRule
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
@@ -40,7 +42,7 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
 
         myFixture.configureByText("ExactTarget.java", testData("javaSources/dependencyPackageMatching/exactTarget.java"))
 
-        val warnings = archUnitWarnings()
+        val warnings = archUnitWarnings(ExpectedErrors("an unresolved import of the forbidden package is no dependency", "com.forbidden.Missing"))
         assertEquals(3, warnings.size)
         assertTrue(warnings.any { it.contains("com.forbidden.Api") && it.contains(FIELD_TYPE) })
         assertTrue(warnings.any { it.contains("com.forbidden.Outer${'$'}Inner") && it.contains(FIELD_TYPE) })
@@ -147,7 +149,7 @@ class PackageDependencyBanInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    private fun archUnitWarnings(): List<String> = myFixture.doHighlighting().orEmpty().archUnitLensWarnings().mapNotNull { it.description }
+    private fun archUnitWarnings(expected: ExpectedErrors? = null): List<String> = myFixture.checkedHighlighting(expected).archUnitLensWarnings().mapNotNull { it.description }
 
     private fun testData(path: String): String = Path
         .of("src/test/testData", path)

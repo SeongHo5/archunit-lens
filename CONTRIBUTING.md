@@ -89,6 +89,7 @@ A rule that is read completely is a `LayerConventionRule`. `LayerRuleEvaluator` 
 - Java fixture inputs belong in `src/test/testData`; move high-value inline snippets there when changing a scenario.
 - Name tests after the rule or quick fix behavior they protect.
 - Add parser/package tests for rule interpretation changes and inspection fixture tests for editor behavior.
+- Inspection tests highlight through `checkedHighlighting` (`src/test/kotlin/io/github/archunitlens/testing/InspectionHighlighting.kt`), which fails when the highlighted file has an error that ArchUnit Lens does not report, such as an unresolved name. A scenario about code that does not compile passes `ExpectedErrors` with the reason and the code that has the errors. A scenario that pins every highlight of a file marks them with `<warning descr="...">` in the fixture and calls `checkHighlightingMarkup`, as `ClassRuleTypeParameterInspectionTest` does. The JDK types that a fixture without an SDK names come from `addJdkStubs`.
 - Most fixtures use minimal source stubs (`addArchUnitEntryPointDeclarations`, `addArchUnitJavaModifierDeclaration`) that mirror ArchUnit 1.4.1 only as far as a test needs. Add stub files at the path their package declaration implies (`addJavaFileAtPackagePath`, or `com/tngtech/...` relative to the light fixture's `src` root), not under `src/test/java/...`.
 
 ### Real-library fixtures

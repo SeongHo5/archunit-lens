@@ -6,6 +6,8 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 class UnresolvedFactsInspectionTest : BasePlatformTestCase() {
@@ -61,7 +63,7 @@ class UnresolvedFactsInspectionTest : BasePlatformTestCase() {
     /** Each warning as `rule: enclosing class`. */
     private fun warnings(fileName: String): Set<String> {
         myFixture.configureByText(fileName, testData("javaSources/unresolvedFacts/$fileName"))
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting(EXPECTED_ERRORS.getValue(fileName))
             .archUnitLensWarningsByRule()
             .mapTo(mutableSetOf()) { (rule, info) ->
                 val owner = PsiTreeUtil.getParentOfType(myFixture.file.findElementAt(info.startOffset), PsiClass::class.java)
@@ -71,3 +73,21 @@ class UnresolvedFactsInspectionTest : BasePlatformTestCase() {
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }
+
+/** Every file is about a name that does not resolve or a hierarchy that is a cycle. */
+private val EXPECTED_ERRORS = mapOf(
+    "RequiredAnnotation.java" to ExpectedErrors("annotations that do not resolve", "@Marker", "@Missing"),
+    "RepeatedAnnotation.java" to ExpectedErrors("an annotation that does not resolve", "@Tag"),
+    "ForbiddenAnnotation.java" to ExpectedErrors("an annotation that does not resolve", "@Marker"),
+    "Assignable.java" to ExpectedErrors(
+        "supertypes and a type argument that do not resolve, and cyclic inheritance",
+        "com.example.gen.MissingBase",
+        "com.example.gen.Missing",
+        "com.example.gen.MissingApi",
+        "CycleA extends CycleB",
+        "CycleB extends CycleA",
+    ),
+    "Ports.java" to ExpectedErrors("a superinterface that does not resolve", "com.example.gen.MissingPort"),
+    "Selected.java" to ExpectedErrors("a superclass that does not resolve", "com.example.gen.MissingBase"),
+    "Implementing.java" to ExpectedErrors("an interface that does not resolve", "com.example.gen.MissingApi"),
+)

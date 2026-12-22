@@ -7,6 +7,7 @@ import com.intellij.psi.PsiDocumentManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import java.nio.file.Files
 import java.nio.file.Path
@@ -91,7 +92,7 @@ class IdeScenarioExpectationTest : BasePlatformTestCase() {
     }
 
     /** The warnings that the scenarios read: those of the inspection with the short name that they look for. */
-    private fun lensWarnings(): List<HighlightInfo> = myFixture.doHighlighting().filter { it.inspectionToolId == SCENARIO_INSPECTION }
+    private fun lensWarnings(): List<HighlightInfo> = myFixture.checkedHighlighting().filter { it.inspectionToolId == SCENARIO_INSPECTION }
 
     private fun projectFile(relativePath: String) = requireNotNull(myFixture.findFileInTempDir(relativePath)) { "No file $relativePath" }
 

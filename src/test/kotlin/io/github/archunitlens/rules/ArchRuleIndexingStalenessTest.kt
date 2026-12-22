@@ -29,6 +29,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.indexing.UnindexedFilesScanner
 import io.github.archunitlens.inspections.ArchUnitLensInspection
 import io.github.archunitlens.settings.ArchUnitLensSettings
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import org.jetbrains.org.objectweb.asm.ClassWriter
 import org.jetbrains.org.objectweb.asm.Opcodes
@@ -575,7 +576,7 @@ class ArchRuleIndexingStalenessTest : BasePlatformTestCase() {
         return this
     }
 
-    private fun warnings() = myFixture.doHighlighting().filter { it.severity == HighlightSeverity.WARNING }
+    private fun warnings() = myFixture.checkedHighlighting().filter { it.severity == HighlightSeverity.WARNING }
 
     /**
      * Adds a library whose classes stay unindexed while [whileUnindexed] collects in smart mode, then lets a

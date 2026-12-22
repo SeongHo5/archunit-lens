@@ -10,6 +10,9 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.addJdkStubs
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -20,6 +23,7 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         myFixture.addArchUnitEntryPointDeclarations()
+        myFixture.addJdkStubs("java.lang.Object", "java.lang.Override", "java.lang.Runnable")
         myFixture.addArchUnitJavaModifierDeclaration()
         myFixture.enableInspections(ArchUnitLensInspection())
     }
@@ -173,7 +177,6 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
      * class gets no warning from an inheritance condition; a resolvable anonymous class that violates still warns.
      */
     fun testAnonymousClassesWithAnUnprovableBaseTypeGetNoInheritanceWarning() {
-        myFixture.addFileToProject("java/lang/Object.java", "package java.lang; public class Object {}")
         addSource("Port.java")
         addRules("anonymousHierarchyRules.java", supported = 2)
         assertEquals(
@@ -202,7 +205,6 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
 
     /** ArchUnit drops the superclass of an interface or annotation type, so neither is assignable to `Object`. */
     fun testInterfacesAreNotAssignableToObject() {
-        myFixture.addFileToProject("java/lang/Object.java", "package java.lang; public class Object {}")
         addRules("objectRules.java", supported = 2)
         assertEquals(
             setOf(
@@ -255,7 +257,7 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
     /** Each rule of each warning as `rule: binary name of the class it is reported on`. */
     private fun warningsIn(file: VirtualFile): Set<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting(EXPECTED_ERRORS[file.name])
         assertOneWarningPerElementAndRequirement(highlights)
         return highlights
             .flatMapTo(mutableSetOf()) { info ->
@@ -273,4 +275,12 @@ class ClassLeafInspectionTest : BasePlatformTestCase() {
         ?: checkNotNull(ClassUtil.getBinaryClassName(this))
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
+
+    private companion object {
+        val EXPECTED_ERRORS = mapOf(
+            "Anonymous.java" to ExpectedErrors("base types that do not resolve", "com.example.missing.Unresolved", "com.example.missing.Missing"),
+            "Inherit.java" to ExpectedErrors("a superclass that does not resolve", "com.example.missing.Missing"),
+            "Same.java" to ExpectedErrors("a class name declared in two source roots", "Same"),
+        )
+    }
 }

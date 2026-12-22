@@ -21,6 +21,7 @@ import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.addJarLibrary
 import io.github.archunitlens.testing.archUnitLookalikeJar
 import io.github.archunitlens.testing.archUnitManifest
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.removeCompiledLibrary
 import io.github.archunitlens.testing.withJarLibrary
 import io.github.archunitlens.testing.writeArchUnitLookalikeJar
@@ -300,7 +301,7 @@ class DependencyModelVersionInspectionTest : BasePlatformTestCase() {
     /** Each warning as `rule on field, method, or class`, sorted. */
     private fun warnings(file: VirtualFile): List<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarningsByRule()
             .map { (rule, info) -> "$rule on ${PsiTreeUtil.getParentOfType(myFixture.file.findElementAt(info.startOffset), PsiMember::class.java)?.name}" }
             .sorted()

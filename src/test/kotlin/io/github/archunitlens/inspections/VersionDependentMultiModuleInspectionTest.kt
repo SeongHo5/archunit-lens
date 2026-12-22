@@ -21,7 +21,10 @@ import io.github.archunitlens.testing.MultiModuleProjectDescriptor
 import io.github.archunitlens.testing.addArchUnitStubs
 import io.github.archunitlens.testing.addModuleFile
 import io.github.archunitlens.testing.archUnitLookalikeJar
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.cleanMultiModuleFiles
+import io.github.archunitlens.testing.jdkStubPath
+import io.github.archunitlens.testing.jdkStubSource
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.renameModules
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
@@ -99,6 +102,7 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
      * module instead.
      */
     fun testSwappingModuleNamesKeepsTheArchUnitOfEachModule() {
+        addThrowableStubs()
         addFile(FixtureModule.ARCHUNIT, "com/example/infrastructure", "InfraException.java")
         addFile(FixtureModule.ARCHUNIT, "com/example/infrastructure", "InfraGateway.java")
         addFile(FixtureModule.ARCHUNIT, "com/example/shared", "Holder.java")
@@ -137,6 +141,7 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
      * it as not evaluated, and the search for its violations skips the file. The verdict baseline names 1.4.1 only.
      */
     fun testDependencyRuleIsEvaluatedOnlyOnTheFilesOfAnArchUnitThatReadsItsDependencies() {
+        addThrowableStubs()
         addFile(FixtureModule.ARCHUNIT, "com/example/infrastructure", "InfraException.java")
         addFile(FixtureModule.ARCHUNIT, "com/example/infrastructure", "InfraGateway.java")
         addFile(FixtureModule.ARCHUNIT, "com/example/shared", "Holder.java")
@@ -188,6 +193,7 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
             "com/tngtech/archunit/library/Architectures.java",
             Path.of("src/test/testData/archunitEntryPoints/library/Architectures.java").toFile().readText(),
         )
+        addThrowableStubs()
         listOf("InfraException.java", "InfraGateway.java").forEach { addFile(FixtureModule.ARCHUNIT, "com/example/infrastructure", it) }
         addFile(FixtureModule.ARCHUNIT, "com/example/shared", "Holder.java")
         val rules = fixtures.resolve("LayerRules.java").readText()
@@ -255,7 +261,7 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
         ): List<String> = FixtureModule.A.module(project).withJarLibrary(testRootDisposable, "ArchUnit of a", archUnitLookalikeJar(archUnitOfA)) {
             FixtureModule.B.module(project).withJarLibrary(testRootDisposable, "ArchUnit of b", archUnitLookalikeJar(archUnitOfB)) {
                 myFixture.configureFromExistingVirtualFile(client)
-                myFixture.doHighlighting().archUnitLensWarningsByRule()
+                myFixture.checkedHighlighting().archUnitLensWarningsByRule()
                     .map { (rule, info) -> "$rule on ${PsiTreeUtil.getParentOfType(myFixture.file.findElementAt(info.startOffset), PsiMethod::class.java)?.name}" }
                     .sorted()
             }
@@ -288,6 +294,13 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
         .fileApplicability(project, checkNotNull(psiManager.findFile(file)) as PsiJavaFile)
         .rules
         .map { it.applicability }
+
+    /** The modules a and b have no SDK, and a `catch` clause compiles only for a type that extends `Throwable`. */
+    private fun addThrowableStubs() {
+        listOf("java.lang.Throwable", "java.lang.Exception", "java.lang.RuntimeException").forEach {
+            project.addModuleFile(FixtureModule.ARCHUNIT, jdkStubPath(it), jdkStubSource(it))
+        }
+    }
 
     private fun addRules(name: String) {
         project.addModuleFile(FixtureModule.APP_TEST, "com/example/rules/$name", fixtures.resolve(name).readText(), test = true)
@@ -342,13 +355,13 @@ class VersionDependentMultiModuleInspectionTest : BasePlatformTestCase() {
 
     private fun warnedRules(file: VirtualFile): List<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        return myFixture.doHighlighting().flatMap { violatedRuleNames(it.description).orEmpty() }.distinct().sorted()
+        return myFixture.checkedHighlighting().flatMap { violatedRuleNames(it.description).orEmpty() }.distinct().sorted()
     }
 
     /** The dependency category of each warning of the dependency rule, sorted. */
     private fun dependencyCategories(file: VirtualFile): List<String> {
         myFixture.configureFromExistingVirtualFile(file)
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .filter { violatedRuleNames(it.description)?.contains("domain_must_not_depend_on_infrastructure") == true }
             .map { info -> DEPENDENCY_CATEGORY_LABELS.single { it in info.description.orEmpty() } }
             .sorted()

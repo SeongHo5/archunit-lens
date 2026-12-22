@@ -8,6 +8,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ExactCodeAccessEvaluator
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /** Issue #137: enum constants are never inlined, so exact `accessField` rules must still see their reads. */
@@ -57,7 +58,7 @@ class EnumConstantFieldAccessInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("counter", "counter"), names.filter { it == "counter" })
     }
 
-    private fun warnings(): List<Pair<Int, String>> = myFixture.doHighlighting()
+    private fun warnings(): List<Pair<Int, String>> = myFixture.checkedHighlighting()
         .archUnitLensWarnings()
         .sortedBy { it.startOffset }
         .map {

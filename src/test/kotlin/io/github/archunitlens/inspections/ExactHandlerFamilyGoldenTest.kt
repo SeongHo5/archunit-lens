@@ -10,6 +10,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import java.io.File
 import java.nio.file.Path
 import java.util.Locale
@@ -103,7 +104,7 @@ class ExactHandlerFamilyGoldenTest : BasePlatformTestCase() {
                 myFixture.configureFromExistingVirtualFile(target)
                 val text = myFixture.file.text
                 val document = myFixture.editor.document
-                myFixture.doHighlighting()
+                myFixture.checkedHighlighting()
                     .archUnitLensWarnings()
                     .sortedWith(compareBy({ it.startOffset }, { it.endOffset }, { it.description }))
                     .map { info ->

@@ -24,7 +24,9 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkAndArchUnitProjectDescriptor
 import io.github.archunitlens.addJavaFileAtPackagePath
 import io.github.archunitlens.testing.ContentRootKind
+import io.github.archunitlens.testing.ExpectedErrors
 import io.github.archunitlens.testing.assertRootsRestoredWhenDisposed
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.withContentRoot
 import java.nio.file.Path
 
@@ -42,6 +44,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         module.assertRootsRestoredWhenDisposed(testRootDisposable)
         listOf(
             "realLibrary/junit/ArchTest.java",
+            "realLibrary/junit/AnalyzeClasses.java",
             "suppression/ArchitectureRules.java",
             "suppression/Api.java",
             "suppression/Ids.java",
@@ -105,7 +108,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
     fun testAnImportGetsNoWarningNextToASuppressedClass() {
         val target = addFile("suppression/imported/ImportTarget.java")
         myFixture.configureFromExistingVirtualFile(target.virtualFile)
-        val warnings = myFixture.doHighlighting().filter { it.inspectionToolId == MAIN_ID }
+        val warnings = myFixture.checkedHighlighting().filter { it.inspectionToolId == MAIN_ID }
         val control = (target as PsiJavaFile).classes.single { it.name == "ImportControl" }.textRange
 
         assertEquals(listOf("Api"), warnings.map { it.text })
@@ -120,7 +123,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         assertEquals(mapOf("Widget" to 1, "Gadget" to 0), highlightsPerClass(classes, MAIN_ID).mapValues { it.value.size })
         assertEquals(listOf("Gadget: \"ArchUnitLens\" inspection"), notices(classes))
         myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting()
         assertEquals(listOf("com.example.suppression.convention"), highlights.filter { it.inspectionToolId == MAIN_ID }.map { it.text })
         assertEmpty(highlights.filter { it.inspectionToolId == NOTICE_ID })
     }
@@ -137,7 +140,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         assertEquals(listOf("ArchUnitLens"), packageWarnings(NOTICE_ID))
         assertEquals(
             listOf(ArchUnitLensBundle.message("suppression.notice.inspection")),
-            myFixture.doHighlighting().filter { it.inspectionToolId == NOTICE_ID }.map { it.description },
+            myFixture.checkedHighlighting().filter { it.inspectionToolId == NOTICE_ID }.map { it.description },
         )
 
         assertEquals(listOf(PACKAGE), packageWarningsOf("@Deprecated\npackage $PACKAGE;\n", MAIN_ID))
@@ -177,7 +180,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
     fun testSuppressActionOfThePackageStatementWritesTheCommentAheadOfTheAnnotation() {
         val plain = "@Deprecated\npackage $PACKAGE;\n"
         val packageInfo = packageInfoWith(plain)
-        val warning = myFixture.doHighlighting().single { it.inspectionToolId == MAIN_ID }
+        val warning = myFixture.checkedHighlighting().single { it.inspectionToolId == MAIN_ID }
         assertEquals(listOf("Suppress for package statement"), offeredSuppressActions(warning.startOffset))
 
         myFixture.editor.caretModel.moveToOffset(warning.startOffset)
@@ -192,7 +195,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
     fun testSuppressActionOfThePackageStatementMergesIntoAnExistingNoinspectionComment() {
         val plain = "@Deprecated\npackage $PACKAGE;\n"
         val packageInfo = packageInfoWith("//noinspection Foo\n$plain")
-        val warning = myFixture.doHighlighting().single { it.inspectionToolId == MAIN_ID }
+        val warning = myFixture.checkedHighlighting().single { it.inspectionToolId == MAIN_ID }
 
         myFixture.editor.caretModel.moveToOffset(warning.startOffset)
         myFixture.launchAction(myFixture.filterAvailableIntentions("Suppress for package statement").single())
@@ -260,7 +263,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         }
     }
 
-    private fun packageWarnings(toolId: String): List<String> = myFixture.doHighlighting().filter { it.inspectionToolId == toolId }.map { it.text }
+    private fun packageWarnings(toolId: String): List<String> = myFixture.checkedHighlighting().filter { it.inspectionToolId == toolId }.map { it.text }
 
     /** The texts that the tool [toolId] highlights in `package-info.java` of [PACKAGE] when it reads [text]. */
     private fun packageWarningsOf(
@@ -370,7 +373,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         assertEquals(mapOf("GeneratedPackageTarget" to 0), highlightsPerClass(target, MAIN_ID).mapValues { it.value.size })
         assertEquals(1, highlightsPerClass(control, MAIN_ID).getValue("Unsuppressed").size)
         myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
-        assertEmpty(myFixture.doHighlighting().filter { it.inspectionToolId == NOTICE_ID })
+        assertEmpty(myFixture.checkedHighlighting().filter { it.inspectionToolId == NOTICE_ID })
     }
 
     fun testSuppressWarningsInPackageInfoSuppressesNothingAndGetsNoNotice() {
@@ -383,7 +386,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         )
         assertEquals(listOf("PackagedSuppressed: \"ArchUnitLens\" inspection"), notices(target))
         myFixture.configureFromExistingVirtualFile(packageInfo.virtualFile)
-        assertEmpty(myFixture.doHighlighting().filter { it.inspectionToolId == NOTICE_ID })
+        assertEmpty(myFixture.checkedHighlighting().filter { it.inspectionToolId == NOTICE_ID })
     }
 
     fun testPlatformSuppressesTheRuleLintWarningOnlyInTheseForms() {
@@ -460,7 +463,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
 
     fun testNoticeIsAWeakWarningWithTheMessageOfTheSuppressedInspection() {
         myFixture.configureFromExistingVirtualFile(addFile("suppression/LintRules.java").virtualFile)
-        val notices = myFixture.doHighlighting().filter { it.inspectionToolId == NOTICE_ID }
+        val notices = myFixture.checkedHighlighting().filter { it.inspectionToolId == NOTICE_ID }
 
         assertEquals(setOf(HighlightSeverity.WEAK_WARNING), notices.mapTo(HashSet()) { it.severity })
         assertEquals(
@@ -521,7 +524,7 @@ class ArchUnitLensSuppressionInspectionTest : BasePlatformTestCase() {
         toolId: String,
     ): Map<String, List<HighlightInfo>> {
         myFixture.configureFromExistingVirtualFile(file.virtualFile)
-        val infos = myFixture.doHighlighting().filter { it.inspectionToolId == toolId }.sortedBy { it.startOffset }
+        val infos = myFixture.checkedHighlighting(EXPECTED_ERRORS[file.name]).filter { it.inspectionToolId == toolId }.sortedBy { it.startOffset }
         return (file as PsiJavaFile).classes.associate { psiClass ->
             psiClass.name!! to infos.filter { psiClass.textRange.containsOffset(it.startOffset) }
         }
@@ -538,3 +541,6 @@ private const val PACKAGE = "com.example.suppression.commented"
 private val HOLDER_DECLARATIONS = listOf("Holder {", "count", "Holder()", "run")
 private const val RULE_LINT_ID = "ArchUnitLensRuleLint"
 private const val NOTICE_ID = "ArchUnitLensSuppression"
+private val EXPECTED_ERRORS = mapOf(
+    "Targets.java" to ExpectedErrors("annotation forms that javac rejects and the platform reads", "other = \"ArchUnitLens\"", "@SuppressWarnings(\"ArchUnitLens\") T"),
+)

@@ -17,6 +17,8 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.addArchUnitJavaModifierDeclaration
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -51,7 +53,7 @@ class ClassPolarityInspectionTest : BasePlatformTestCase() {
             listOf("OrderKey" to "services_are_interfaces_or_enums", "OrderWorker" to "services_are_interfaces_or_enums"),
             warnings("polarity/svc/Services.java"),
         )
-        val violations = myFixture.doHighlighting().archUnitLensWarnings().map { violationLines(it.description) }.distinct().single()
+        val violations = myFixture.checkedHighlighting().archUnitLensWarnings().map { violationLines(it.description) }.distinct().single()
         assertEquals(listOf(ArchUnitLensBundle.message("inspection.problem.class.unmetAlternatives", "(beInterfaces OR beEnums)")), violations)
     }
 
@@ -76,7 +78,7 @@ class ClassPolarityInspectionTest : BasePlatformTestCase() {
             ),
             warnings("polarity/joined/Joined.java"),
         )
-        val forbidden = myFixture.doHighlighting().archUnitLensWarningsByRule()
+        val forbidden = myFixture.checkedHighlighting().archUnitLensWarningsByRule()
             .single { (rule, warning) -> rule == "no_joined_class_is_public_and_final" && warning.text == "Both" }.second
         assertTrue(
             forbidden.description,
@@ -163,7 +165,7 @@ class ClassPolarityInspectionTest : BasePlatformTestCase() {
         val member = (myFixture.file as PsiJavaFile).classes.single().innerClasses.single()
         assertTrue(
             "The dependency of the member class, not of the class around it or of the local class of the same name",
-            myFixture.doHighlighting().archUnitLensWarnings().single { it.text == "OrderRepository" }.startOffset in
+            myFixture.checkedHighlighting().archUnitLensWarnings().single { it.text == "OrderRepository" }.startOffset in
                 member.textRange.startOffset..member.textRange.endOffset,
         )
         assertEmpty(withheldVerdicts())
@@ -210,7 +212,7 @@ class ClassPolarityInspectionTest : BasePlatformTestCase() {
     }
 
     private fun fixesAt(text: String): List<String> {
-        myFixture.editor.caretModel.moveToOffset(myFixture.doHighlighting().archUnitLensWarnings().first { it.text == text }.startOffset + 1)
+        myFixture.editor.caretModel.moveToOffset(myFixture.checkedHighlighting(EXPECTED_ERRORS[myFixture.file.name]).archUnitLensWarnings().first { it.text == text }.startOffset + 1)
         return myFixture.availableIntentions.map { it.text }
     }
 
@@ -256,10 +258,13 @@ class ClassPolarityInspectionTest : BasePlatformTestCase() {
             myFixture.addFileToProject(target, testData("javaSources/classPolarity/${path.substringAfterLast('/')}"))
         }
         myFixture.configureFromTempProjectFile(target)
-        val highlights = myFixture.doHighlighting()
+        val highlights = myFixture.checkedHighlighting(EXPECTED_ERRORS[myFixture.file.name])
         assertOneWarningPerElementAndRequirement(highlights)
         return highlights.archUnitLensWarningsByRule().map { (rule, warning) -> warning.text to rule }.sortedWith(compareBy({ it.first }, { it.second }))
     }
 
     private fun testData(path: String): String = Path.of("src/test/testData", path).toFile().readText()
 }
+
+private val EXPECTED_ERRORS = listOf("Undecided.java", "Removed.java")
+    .associateWith { ExpectedErrors("an annotation that does not resolve leaves the rule undecided", "@Internal") }

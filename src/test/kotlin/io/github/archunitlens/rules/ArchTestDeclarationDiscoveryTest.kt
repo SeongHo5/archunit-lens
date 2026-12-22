@@ -4,6 +4,7 @@ import com.intellij.openapi.components.service
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.inspections.ArchUnitLensInspection
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
 import io.github.archunitlens.ui.hint
@@ -126,7 +127,7 @@ class ArchTestDeclarationDiscoveryTest : BasePlatformTestCase() {
         assertEquals(12, service.discoveriesForPackage("com.example.service").size)
         // Positive control: the live rule with the same selector and condition warns exactly once.
         val ruleNames = service.discoveries().map { it.ruleName }
-        val warnings = myFixture.doHighlighting().filter { info -> ruleNames.any { info.description?.contains(it) == true } }
+        val warnings = myFixture.checkedHighlighting().filter { info -> ruleNames.any { info.description?.contains(it) == true } }
         assertEquals(warnings.map { it.description }.toString(), 1, warnings.size)
         assertTrue(warnings.single().description.orEmpty().contains("live_rule"))
     }

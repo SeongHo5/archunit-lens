@@ -13,6 +13,7 @@ import io.github.archunitlens.testing.FixtureModule
 import io.github.archunitlens.testing.MultiModuleProjectDescriptor
 import io.github.archunitlens.testing.addArchUnitStubs
 import io.github.archunitlens.testing.addModuleFile
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.cleanMultiModuleFiles
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
 import io.github.archunitlens.testing.withExternalSystem
@@ -169,6 +170,6 @@ class LayerRuleModuleBoundaryInspectionTest : BasePlatformTestCase() {
         )
     }
 
-    private fun warnings(): Set<Pair<String, String>> = myFixture.doHighlighting().archUnitLensWarningsByRule()
+    private fun warnings(): Set<Pair<String, String>> = myFixture.checkedHighlighting().archUnitLensWarningsByRule()
         .mapTo(HashSet()) { (rule, info) -> rule to info.text.substringAfterLast('.') }
 }

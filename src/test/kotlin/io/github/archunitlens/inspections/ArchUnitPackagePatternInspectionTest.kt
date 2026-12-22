@@ -7,6 +7,7 @@ import io.github.archunitlens.rules.ArchRuleProjectService
 import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.ui.ArchUnitLensRuleOverviewFormatter
 import io.github.archunitlens.ui.RuleOverviewItem
 import java.nio.file.Files
@@ -161,7 +162,7 @@ class ArchUnitPackagePatternInspectionTest : BasePlatformTestCase() {
     ) {
         val file = myFixture.findFileInTempDir("src/test/java/$path") ?: error("Missing Java fixture $path")
         myFixture.configureFromExistingVirtualFile(file)
-        val warnings = myFixture.doHighlighting().archUnitLensWarnings().mapNotNull { it.description }
+        val warnings = myFixture.checkedHighlighting().archUnitLensWarnings().mapNotNull { it.description }
         assertEquals("$path: $warnings", expected.size, warnings.size)
         expected.forEach { fragments ->
             assertTrue("$path: $warnings must contain $fragments", warnings.any { warning -> fragments.all { warning.contains(it) } })

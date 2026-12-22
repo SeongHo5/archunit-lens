@@ -10,6 +10,7 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedCallKind
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 class TrailingRuleModifierInspectionTest : BasePlatformTestCase() {
@@ -82,7 +83,7 @@ class TrailingRuleModifierInspectionTest : BasePlatformTestCase() {
 
     private fun warningsByRule(): Map<String, List<RuleWarning>> {
         val reasonPrefix = ArchUnitLensBundle.message("inspection.problem.reason", "")
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarningsByRule()
             .sortedBy { (_, highlight) -> highlight.startOffset }
             .groupBy(

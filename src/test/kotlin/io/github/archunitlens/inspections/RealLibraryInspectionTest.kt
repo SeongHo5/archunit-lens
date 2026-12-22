@@ -30,6 +30,7 @@ import io.github.archunitlens.rules.SupportStatus
 import io.github.archunitlens.rules.UnsupportedReason
 import io.github.archunitlens.rules.evaluator.DeclarationAnnotationFacts
 import io.github.archunitlens.rules.evaluator.MetaAnnotationFacts
+import io.github.archunitlens.testing.checkedHighlighting
 import java.nio.file.Path
 
 /**
@@ -305,7 +306,7 @@ class RealLibraryInspectionTest : BasePlatformTestCase() {
     /** Each warning as `rule on enclosing member or class`, sorted, keeping duplicates. */
     private fun warnings(): List<String> {
         val file = myFixture.file
-        return myFixture.doHighlighting()
+        return myFixture.checkedHighlighting()
             .archUnitLensWarningsByRule()
             .map { (rule, info) ->
                 val owner = PsiTreeUtil.getParentOfType(file.findElementAt(info.startOffset), PsiMember::class.java)

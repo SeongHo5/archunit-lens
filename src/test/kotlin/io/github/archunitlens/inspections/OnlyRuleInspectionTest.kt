@@ -16,6 +16,8 @@ import io.github.archunitlens.ArchUnitLensBundle
 import io.github.archunitlens.RealJdkProjectDescriptor
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.rules.evaluator.ClassHierarchySession
+import io.github.archunitlens.testing.ExpectedErrors
+import io.github.archunitlens.testing.checkedHighlighting
 import io.github.archunitlens.testing.registerTestJdk
 import io.github.archunitlens.testing.withSdk
 
@@ -275,19 +277,20 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
             """methods().that().areDeclaredInClassesThat().implement(com.example.infra.Port.class).should().bePublic()""",
             """methods().that().haveName("start").or().areDeclaredInClassesThat().implement(com.example.infra.Port.class).should().bePublic()""",
         )
+        val unresolved = ExpectedErrors("a superclass that does not resolve", "GeneratedBase")
         val adapter = myFixture.configureByText(
             "Adapter.java",
             "package com.example.app; class Adapter extends GeneratedBase { void start() { com.example.infra.Infra.run(); } }",
         )
 
-        assertEquals(listOf("rule4" to "Adapter", "rule7" to "start", "rule1" to "run"), warningsByRule())
+        assertEquals(listOf("rule4" to "Adapter", "rule7" to "start", "rule1" to "run"), warningsByRule(unresolved))
         assertEquals(setOf("rule0", "rule3", "rule5", "rule6"), withheld(adapter).mapTo(HashSet()) { it.first })
 
         val control = myFixture.configureByText(
             "PortAdapter.java",
             "package com.example.app; class PortAdapter extends GeneratedBase implements com.example.infra.Port { void start() { com.example.infra.Infra.run(); } }",
         )
-        assertEquals(setOf("rule0", "rule1", "rule3", "rule4", "rule5", "rule6", "rule7"), warningsByRule().mapTo(HashSet()) { it.first })
+        assertEquals(setOf("rule0", "rule1", "rule3", "rule4", "rule5", "rule6", "rule7"), warningsByRule(unresolved).mapTo(HashSet()) { it.first })
         assertEquals(emptySet<Pair<String, String>>(), withheld(control))
     }
 
@@ -378,12 +381,12 @@ class OnlyRuleInspectionTest : BasePlatformTestCase() {
     }
 
     /** The warnings of the configured file in document order, as the rule and the last name of the highlighted text. */
-    private fun warningsByRule(): List<Pair<String, String>> = myFixture.doHighlighting().archUnitLensWarningsByRule()
+    private fun warningsByRule(expected: ExpectedErrors? = null): List<Pair<String, String>> = myFixture.checkedHighlighting(expected).archUnitLensWarningsByRule()
         .sortedBy { (_, info) -> info.startOffset }
         .map { (rule, info) -> rule to myFixture.file.text.substring(info.startOffset, info.endOffset).substringAfterLast('.') }
 
     /** The violations of [rule] in document order. */
-    private fun violations(rule: String): List<String> = myFixture.doHighlighting().archUnitLensWarnings()
+    private fun violations(rule: String): List<String> = myFixture.checkedHighlighting().archUnitLensWarnings()
         .filter { violatedRuleNames(it.description) == listOf(rule) }
         .sortedBy { it.startOffset }
         .map { violationLine(it.description).orEmpty() }
