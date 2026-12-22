@@ -18,7 +18,7 @@ private const val RULE_NAME = "handlers_should_end_with_handler"
 private const val OLD_REQUIREMENT = "haveSimpleNameEndingWith(\"Handler\")"
 private const val NEW_REQUIREMENT = "haveSimpleNameEndingWith(\"Command\")"
 private const val NEW_SUFFIX = "Command"
-private const val NEW_SUFFIX_WARNING = "Class name must end with Command"
+private const val NEW_SUFFIX_WARNING = "Class name does not end with 'Command'"
 private const val REFRESH_TIMEOUT_SECONDS = 60L
 
 /**
