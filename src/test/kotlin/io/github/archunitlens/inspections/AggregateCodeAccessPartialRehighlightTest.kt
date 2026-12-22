@@ -21,6 +21,7 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.addArchUnitEntryPointDeclarations
 import io.github.archunitlens.testing.useDefaultSettingsUntilDisposed
+import io.github.archunitlens.testing.waitForDaemonFileStatusUpdate
 
 /**
  * An edit that leaves a method body without references and named declarations makes the daemon re-inspect only
@@ -196,13 +197,12 @@ class AggregateCodeAccessPartialRehighlightTest : BasePlatformTestCase() {
         check(offset >= 0 && document.text.indexOf(line, offset + 1) < 0) { "Line must occur once: $line" }
         WriteCommandAction.runWriteCommandAction(project) { document.insertString(offset, "// ") }
         PsiDocumentManager.getInstance(project).commitAllDocuments()
-        val daemon = DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl
-        daemon.waitForUpdateFileStatusBackgroundQueueInTests()
+        waitForDaemonFileStatusUpdate(project)
         val dirty = describe(FileStatusMap.getDirtyTextRange(myFixture.editor, Pass.LOCAL_INSPECTIONS))
 
         val afterPartialPass = warnings()
         val partialPasses = passes.toList()
-        daemon.restart("whole-file pass for comparison")
+        (DaemonCodeAnalyzer.getInstance(project) as DaemonCodeAnalyzerImpl).restart("whole-file pass for comparison")
         val afterFullPass = warnings()
 
         return EditResult(

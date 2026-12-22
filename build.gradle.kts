@@ -343,6 +343,11 @@ tasks.test {
         "src/main/resources/inspectionDescriptions/ArchUnitLens.html",
         "src/main/resources/inspectionDescriptions/ArchUnitLens_ko.html",
     ).withPropertyName("citedDslDocuments").withPathSensitivity(PathSensitivity.RELATIVE)
+    // IdeScenarioExpectationTest reads the scenario classes, their script, and the files of their project.
+    inputs.files(
+        fileTree("src/performanceSmoke/kotlin/io/github/archunitlens/performance/scenarios"),
+        fileTree("src/test/ide-scenarios") { exclude("README.md") },
+    ).withPropertyName("ideScenarioExpectations").withPathSensitivity(PathSensitivity.RELATIVE)
     val verdictFiles = archUnitOracleVerdictTasks.mapValues { (_, task) -> task.map { it.outputs.files.singleFile } }
     jvmArgumentProviders.add(
         ArchUnitOracleVerdicts(verdictFiles, archUnitOracleBaselineJavacVersion, objects.fileCollection().from(verdictFiles.values)),
