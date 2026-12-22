@@ -57,6 +57,14 @@ class ArchitectureRules {
             .should().haveName("load");
 
     @ArchTest
+    static final ArchRule no_loader_is_package_private_and_top_level = noClasses().that().haveSimpleNameEndingWith("Loader")
+            .should().bePackagePrivate().andShould().beTopLevelClasses();
+
+    @ArchTest
+    static final ArchRule loaders_are_interfaces_or_enums = classes().that().haveSimpleNameEndingWith("Loader")
+            .should().beInterfaces().orShould().beEnums();
+
+    @ArchTest
     static void method_rule(Object classes) {
     }
 }

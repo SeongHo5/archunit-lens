@@ -832,12 +832,13 @@ private fun LiveArchRule.appliesToPackage(packageName: String): Boolean = analyz
     }
 
 /**
- * Whether the selector can select a class of [packageName], judged only by what its package leaves prove: a
- * conjunction restricts by each conjunct, a disjunction only when both sides restrict, and every other leaf, including
- * `resideOutsideOfPackage(s)`, selects any package.
+ * Whether the selector can select a class of [packageName], judged only by what its package leaves and the package of a
+ * required full name, as `theClass(...)` has it, prove: a conjunction restricts by each conjunct, a disjunction only when
+ * both sides restrict, and every other leaf, including `resideOutsideOfPackage(s)`, selects any package.
  */
 internal fun PredicateExpr.mayMatchPackage(packageName: String): Boolean = when (this) {
     is PredicateExpr.ResideInPackages -> compiledPatterns.any { it.matches(packageName) }
+    is PredicateExpr.HaveFullyQualifiedName -> !expected || name.substringBeforeLast('.', "") == packageName
     is PredicateExpr.And -> left.mayMatchPackage(packageName) && right.mayMatchPackage(packageName)
     is PredicateExpr.Or -> left.mayMatchPackage(packageName) || right.mayMatchPackage(packageName)
     else -> true

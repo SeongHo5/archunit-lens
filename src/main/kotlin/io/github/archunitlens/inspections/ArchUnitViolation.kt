@@ -22,7 +22,6 @@ import io.github.archunitlens.rules.archUnitDescription
 import io.github.archunitlens.rules.declaringModuleName
 import io.github.archunitlens.rules.dslTarget
 import io.github.archunitlens.rules.dslText
-import io.github.archunitlens.rules.effectiveCondition
 import io.github.archunitlens.rules.evaluator.ClassConditionViolation
 import io.github.archunitlens.rules.evaluator.DependencyCategory
 import io.github.archunitlens.rules.evaluator.MemberConditionViolation
@@ -279,16 +278,22 @@ internal fun LiveArchRule.requirementMessage(): String = archUnitDescription() ?
 /**
  * What [this] rule requires in the words of the bundle, in the frame of ArchUnit's rule description, `classes that
  * <predicate> should <condition>` or `no classes ...` for a [RulePolarity.NEGATIVE] rule, without `that` when the rule
- * selects every class or member. The predicate and the condition are written in the DSL notation of `RuleDslText.kt`,
- * as the Rule Overview shows them.
+ * selects every class or member, or `the class <name> should <condition>` when it names one class. The predicate and the
+ * condition are written in the DSL notation of `RuleDslText.kt`, as the Rule Overview shows them.
  */
 internal fun LiveArchRule.lensRequirementMessage(): String = when (this) {
-    is ClassConventionRule -> requirementMessage(
-        subjectKey = "inspection.problem.requirement.subject.classes",
-        polarity = polarity,
-        predicate = predicate.takeUnless { it == PredicateExpr.All }?.dslText(),
-        condition = condition.dslText(),
-    )
+    is ClassConventionRule -> when (singleClassName) {
+        null -> requirementMessage(
+            subjectKey = "inspection.problem.requirement.subject.classes",
+            polarity = polarity,
+            predicate = predicate.takeUnless { it == PredicateExpr.All }?.dslText(),
+            condition = condition.dslText(),
+        )
+        else -> when (polarity) {
+            RulePolarity.POSITIVE -> ArchUnitLensBundle.message("inspection.problem.requirement.theClass", singleClassName, condition.dslText())
+            RulePolarity.NEGATIVE -> ArchUnitLensBundle.message("inspection.problem.requirement.noClass", singleClassName, condition.dslText())
+        }
+    }
     is MemberConventionRule -> requirementMessage(
         subjectKey = when (subject) {
             MemberSubjectKind.Members -> "inspection.problem.requirement.subject.members"
@@ -510,6 +515,8 @@ private fun ClassConditionViolation.message(): String = when (this) {
         qualifiedName,
     )
     is ClassConditionViolation.MissingAssignableType -> ArchUnitLensBundle.message("inspection.problem.class.assignableTo", qualifiedName)
+    is ClassConditionViolation.UnmetAlternatives -> ArchUnitLensBundle.message("inspection.problem.class.unmetAlternatives", condition.dslText())
+    is ClassConditionViolation.ForbiddenCondition -> ArchUnitLensBundle.message("inspection.problem.class.forbiddenCondition", condition.dslText())
 }
 
 private fun DependencyCategory.label(): String = when (this) {

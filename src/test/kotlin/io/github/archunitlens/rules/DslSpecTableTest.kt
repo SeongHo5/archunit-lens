@@ -51,12 +51,12 @@ class DslSpecTableTest {
 
     /**
      * `ArchRuleFileDependencies` tracks the class that a String argument of these methods names, so a rule is evaluated
-     * again when that class appears or disappears: every type-name row.
+     * again when that class appears or disappears: every type-name row, and the entry points that name a class.
      */
     @Test
     fun typeNameArgumentNamesFollowTheTypeNameRows() {
         val typeNameRows = DSL_LEAF_TABLES.flatten().filter { it.arguments.check == DslArgumentCheck.TYPE_NAME }.map { it.name }.toSet()
-        assertEquals(typeNameRows, ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES)
+        assertEquals(typeNameRows + setOf("theClass", "noClass"), ArchRuleParser.TYPE_NAME_ARGUMENT_NAMES)
     }
 
     /** A subject node changes the node of a subject that the row lists, never adds a subject. */

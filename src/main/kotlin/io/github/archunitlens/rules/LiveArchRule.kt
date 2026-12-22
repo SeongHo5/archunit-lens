@@ -40,17 +40,21 @@ data class ClassConventionRule(
     override val reason: String? = null,
     val polarity: RulePolarity = RulePolarity.POSITIVE,
     override val describedAs: RuleModifier.As? = null,
-) : LiveArchRule
-
-/**
- * The condition a selected class must satisfy to comply with this rule; `null` when the condition of a
- * [RulePolarity.NEGATIVE] rule has a leaf without a negation.
- */
-internal val ClassConventionRule.effectiveCondition: ConditionExpr?
-    get() = when (polarity) {
+    /**
+     * The JVM binary name of the class of a `theClass(...)` or `noClass(...)` rule, the only class that [predicate]
+     * selects; `null` for a rule that starts from every class.
+     */
+    val singleClassName: String? = null,
+) : LiveArchRule {
+    /**
+     * The condition a selected class must satisfy to comply with this rule; `null` when the condition of a
+     * [RulePolarity.NEGATIVE] rule has a leaf without a negation. Built once, because a leaf compiles its patterns.
+     */
+    internal val effectiveCondition: ConditionExpr? = when (polarity) {
         RulePolarity.POSITIVE -> condition
         RulePolarity.NEGATIVE -> condition.negated()
     }
+}
 
 /** What the inspection reads to decide the condition of a [ClassConventionRule]. */
 internal enum class ConditionEvidence {
@@ -59,13 +63,13 @@ internal enum class ConditionEvidence {
 
     /**
      * The field accesses, method calls, and constructor calls in the own code of a class, matched access by access: a
-     * `noClasses()` rule whose condition has only `accessField`, `callMethod`, and `callConstructor` leaves.
+     * negative rule whose condition has only `accessField`, `callMethod`, and `callConstructor` leaves.
      */
     CODE_ACCESS,
 
     /**
-     * The dependencies of the classes of a file, matched dependency by dependency: a `noClasses()` rule whose condition
-     * is a single [ConditionExpr.Dependency] leaf. The selector is evaluated on the class whose class file holds each
+     * The dependencies of the classes of a file, matched dependency by dependency: a negative rule whose condition is a
+     * single [ConditionExpr.Dependency] leaf. The selector is evaluated on the class whose class file holds each
      * matched dependency, after `ArchRuleProjectService` dropped the rule from the packages it cannot select.
      */
     DEPENDENCY,

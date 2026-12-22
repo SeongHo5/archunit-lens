@@ -44,12 +44,11 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
         assertReasons(
             "allow_empty_should" to ("classes().that().areInterfaces().should().bePublic().allowEmptyShould(true)" to LIVE),
             "described_as" to ("classes().that().areInterfaces().should().bePublic().as(\"Interfaces are public\")" to LIVE),
-            "no_classes_positive_condition" to ("noClasses().should().bePublic()" to call("bePublic", 2, UNSUPPORTED_POLARITY)),
+            "no_classes_positive_condition" to ("noClasses().should().bePublic()" to LIVE),
             "no_classes_selector_and_positive_condition" to (
-                "noClasses().that().resideInAPackage(\"..api..\").should().haveSimpleNameEndingWith(\"Impl\")" to
-                    call("haveSimpleNameEndingWith", 4, UNSUPPORTED_POLARITY)
+                "noClasses().that().resideInAPackage(\"..api..\").should().haveSimpleNameEndingWith(\"Impl\")" to LIVE
                 ),
-            "or_should_in_class_rule" to ("classes().should().bePublic().orShould().beInterfaces()" to call("orShould", 3, UNSUPPORTED_COMBINATION)),
+            "or_should_in_class_rule" to ("classes().should().bePublic().orShould().beInterfaces()" to LIVE),
             "methods_be_public" to ("methods().should().bePublic()" to LIVE),
             "fields_be_private" to ("fields().should().bePrivate()" to LIVE),
             "only_depend_on" to (
@@ -60,7 +59,7 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             "top_level_classes" to ("classes().that().areTopLevelClasses().should().bePublic()" to LIVE),
             "members_subject" to ("members().should().bePublic()" to LIVE),
             "code_units_subject" to ("codeUnits().should().bePublic()" to LIVE),
-            "the_class_subject" to ("theClass(\"com.example.Base\").should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("theClass")),
+            "the_class_subject" to ("theClass(\"com.example.Base\").should().bePublic()" to LIVE),
             "only_final_fields" to ("classes().should().haveOnlyFinalFields()" to call("haveOnlyFinalFields", 2, UNSUPPORTED_METHOD)),
             "code_access_with_class_condition" to (
                 "noClasses().should().accessField(Base.class, \"x\").andShould().bePublic()" to call("bePublic", 4, UNSUPPORTED_COMBINATION)
@@ -72,10 +71,7 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
                 "methods().that().areInterfaces().should().beStatic()" to call("areInterfaces", 2, UNSUPPORTED_AT_POSITION)
                 ),
             "no_should" to ("classes().that().areInterfaces()" to call("areInterfaces", 2, INCOMPLETE_CHAIN)),
-            "no_classes_two_conditions" to (
-                "noClasses().should().beAnnotatedWith(Marker.class).andShould().beAnnotatedWith(Marker.class)" to
-                    call("andShould", 3, UNSUPPORTED_COMBINATION)
-                ),
+            "no_classes_two_conditions" to ("noClasses().should().beAnnotatedWith(Marker.class).andShould().beAnnotatedWith(Marker.class)" to LIVE),
             "constructors_be_static" to ("constructors().should().beStatic()" to call("beStatic", 2, UNSUPPORTED_FOR_SUBJECT)),
             "members_be_static" to ("noMembers().should().beStatic()" to call("beStatic", 2, UNSUPPORTED_FOR_SUBJECT)),
             "code_units_be_static" to ("codeUnits().should().beStatic()" to call("beStatic", 2, UNSUPPORTED_FOR_SUBJECT)),
@@ -83,10 +79,8 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
                 "methods().that().arePublic().and().or().areStatic().should().beStatic()" to call("or", 4, UNSUPPORTED_COMBINATION)
                 ),
             "positive_code_access" to ("classes().should().accessField(Base.class, \"x\")" to call("accessField", 2, UNSUPPORTED_POLARITY)),
-            "no_classes_meta_annotation" to ("noClasses().should().notBeMetaAnnotatedWith(Marker.class)" to call("notBeMetaAnnotatedWith", 2, UNSUPPORTED_POLARITY)),
-            "no_classes_any_package_selector" to (
-                "noClasses().that().resideInAnyPackage(\"..a..\").should().beInterfaces()" to call("beInterfaces", 4, UNSUPPORTED_POLARITY)
-                ),
+            "no_classes_meta_annotation" to ("noClasses().should().notBeMetaAnnotatedWith(Marker.class)" to LIVE),
+            "no_classes_any_package_selector" to ("noClasses().that().resideInAnyPackage(\"..a..\").should().beInterfaces()" to LIVE),
             "or_should_in_positive_member_rule" to ("methods().should().beStatic().orShould().haveName(\"x\")" to LIVE),
             "code_access_where" to ("noClasses().should().callMethodWhere(null)" to call("callMethodWhere", 2, UNSUPPORTED_METHOD)),
             "unknown_method" to ("classes().should().bePublic().zzNoSuchMethod()" to call("zzNoSuchMethod", 3, UNKNOWN_METHOD)),
@@ -139,16 +133,71 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
     }
 
     /**
-     * The entry points of `ArchRuleDefinition` whose rules ArchUnit Lens does not evaluate name the entry point, and a
-     * `priority(...)` of another ArchUnit class is no prefix of a rule.
+     * `theClass(...)` and `noClass(...)` select the class that a class literal or a String constant names (#159). A name
+     * that Lens cannot tell or resolve leaves the rule out, because ArchUnit fails it as a whole for a class that is not
+     * imported.
      */
-    fun testEntryPointsWithoutAnEvaluatedPathNameTheEntryPoint() {
+    fun testASingleClassEntryPointIsEvaluatedForAClassThatItsArgumentNames() {
+        myFixture.addFileToProject("com/example/Outer.java", "package com.example; public class Outer { static class Nested {} }")
         assertReasons(
-            "all_subject" to ("all(null).should(null)" to UnsupportedReason.UnsupportedEntryPoint("all")),
-            "no_subject" to ("no(null).should(null)" to UnsupportedReason.UnsupportedEntryPoint("no")),
-            "no_class_subject" to ("noClass(Base.class).should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("noClass")),
-            "the_class_subject" to ("theClass(Base.class).should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("theClass")),
-            "prefixed_the_class_subject" to ("priority(HIGH).theClass(Base.class).should().bePublic()" to UnsupportedReason.UnsupportedEntryPoint("theClass")),
+            "no_class" to ("noClass(Base.class).should().bePublic()" to LIVE),
+            "the_class" to ("theClass(Base.class).should().bePublic().orShould().beInterfaces()" to LIVE),
+            "nested_class" to ("theClass(Outer.Nested.class).should().bePublic()" to LIVE),
+            "nested_binary_name" to ("noClass(\"com.example.Outer\$Nested\").should().bePublic()" to LIVE),
+            "prefixed" to ("priority(HIGH).theClass(Base.class).should().bePublic()" to LIVE),
+            "code_access" to ("noClass(Base.class).should().accessField(Outer.class, \"x\")" to LIVE),
+            "dependency" to ("noClass(Base.class).should().dependOnClassesThat().resideInAPackage(\"..infra..\")" to LIVE),
+            "positive_dependency" to (
+                "theClass(Base.class).should().dependOnClassesThat().resideInAPackage(\"..infra..\")" to call("dependOnClassesThat", 2, UNSUPPORTED_POLARITY)
+                ),
+            "missing_class" to ("theClass(\"com.example.Missing\").should().bePublic()" to UnsupportedReason.UnresolvedSymbol("theClass", "com.example.Missing")),
+            "canonical_name" to ("noClass(\"com.example.Outer.Nested\").should().bePublic()" to UnsupportedReason.UnresolvedSymbol("noClass", "com.example.Outer.Nested")),
+            "computed_class" to (
+                "theClass(new Base().getClass()).should().bePublic()" to UnsupportedReason.UnsupportedArgument("theClass", 0, "helper call")
+                ),
+        )
+    }
+
+    /**
+     * A dependency condition and a code access condition are violated by each match in a negative rule, and a positive
+     * rule needs a proof that a match exists. Neither is therefore joined to a class condition, in either polarity (#159).
+     */
+    fun testNoJoinMakesADependencyOrCodeAccessConditionLiveNextToAClassCondition() {
+        val dependency = "dependOnClassesThat().resideInAPackage(\"..infra..\")"
+        val access = "accessField(Base.class, \"x\")"
+        assertReasons(
+            *listOf("classes", "noClasses").flatMap { subject ->
+                listOf("andShould", "orShould").flatMap { join ->
+                    val positive = subject == "classes"
+                    listOf(
+                        "${subject}_class_${join}_dependency" to (
+                            "$subject().should().bePublic().$join().$dependency" to call("dependOnClassesThat", 4, UNSUPPORTED_AT_POSITION)
+                            ),
+                        "${subject}_dependency_${join}_class" to (
+                            "$subject().should().$dependency.$join().bePublic()" to
+                                if (positive) call("dependOnClassesThat", 2, UNSUPPORTED_POLARITY) else call(join, 4, UNSUPPORTED_COMBINATION)
+                            ),
+                        "${subject}_class_${join}_access" to ("$subject().should().bePublic().$join().$access" to call("bePublic", 2, UNSUPPORTED_COMBINATION)),
+                        "${subject}_access_${join}_class" to (
+                            "$subject().should().$access.$join().bePublic()" to
+                                if (positive) call("accessField", 2, UNSUPPORTED_POLARITY) else call("bePublic", 4, UNSUPPORTED_COMBINATION)
+                            ),
+                    )
+                }
+            }.toTypedArray(),
+            "control" to ("noClasses().should().$dependency" to LIVE),
+        )
+    }
+
+    /**
+     * The entry points of `ArchRuleDefinition` whose rules ArchUnit Lens does not evaluate name their transformer, which
+     * is project code, and a `priority(...)` of another ArchUnit class is no prefix of a rule.
+     */
+    fun testEntryPointsWithoutAnEvaluatedPathNameTheirTransformer() {
+        assertReasons(
+            "all_subject" to ("all(null).should(null)" to UnsupportedReason.UnsupportedArgument("all", 0, "custom ClassesTransformer")),
+            "no_subject" to ("no(null).should(null)" to UnsupportedReason.UnsupportedArgument("no", 0, "custom ClassesTransformer")),
+            "prefixed_all_subject" to ("priority(HIGH).all(null).should(null)" to UnsupportedReason.UnsupportedArgument("all", 0, "custom ClassesTransformer")),
             "composite_rule_priority" to (
                 "com.tngtech.archunit.lang.CompositeArchRule.priority(HIGH).of(classes().should().bePublic())" to
                     UnsupportedReason.UnsupportedEntryPoint("priority")
@@ -177,6 +226,7 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             "methods().should().bePublic()",
             "fields().should().bePrivate()",
             "theClass(Base.class).should().bePublic()",
+            "all(null).should(null)",
             "classes().should().bePublic().because(\"r\").andShould().beInterfaces()",
             "noMethods().should().haveNameMatching(\"[\")",
             "classes().that().areInterfaces()",
@@ -207,7 +257,7 @@ class UnsupportedCallReasonTest : BasePlatformTestCase() {
             }
         }
         assertTrue(mismatches.joinToString("\n"), mismatches.isEmpty())
-        assertEquals(11, shapes.indices.count { discoveries.getValue("prioritized_$it").liveRule != null })
+        assertEquals(14, shapes.indices.count { discoveries.getValue("prioritized_$it").liveRule != null })
     }
 
     /** The priority of a rule whose prefix names no constant of ArchUnit's `Priority` is unknown, and the rule is still evaluated. */

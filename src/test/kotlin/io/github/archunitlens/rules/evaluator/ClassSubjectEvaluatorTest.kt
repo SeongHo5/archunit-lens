@@ -553,24 +553,29 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
             "src/test/java/com/example/negative/PlainService.java",
             "package com.example.negative; class PlainService {}",
         )
+        val plainHandler = addJavaClass(
+            "src/test/java/com/example/negative/PlainHandler.java",
+            "package com.example.negative; class PlainHandler {}",
+        )
         val annotated = ConditionExpr.BeAnnotatedWith("com.example.Forbidden", required = true)
         val service = ConditionExpr.HaveSimpleNameEndingWith("Service", required = true)
         val forbiddenAnnotation = ClassConditionViolation.ForbiddenAnnotation("com.example.Forbidden")
-        val forbiddenSuffix = ClassConditionViolation.ForbiddenSuffix("Service")
 
         val single = negativeRule(annotated)
         assertEquals(listOf(forbiddenAnnotation), negativeViolations(single, annotatedService))
         assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(single, plainService))
 
-        // noClasses().should().a().orShould().b() forbids every class that satisfies either condition.
+        // noClasses().should().a().orShould().b() forbids every class that satisfies either condition, with one violation
+        // that names the condition the rule forbids, whichever side holds.
         val either = negativeRule(ConditionExpr.Or(annotated, service))
-        assertEquals(listOf(forbiddenAnnotation, forbiddenSuffix), negativeViolations(either, annotatedService))
-        assertEquals(listOf(forbiddenAnnotation), negativeViolations(either, annotatedHandler))
-        assertEquals(listOf(forbiddenSuffix), negativeViolations(either, plainService))
+        listOf(annotatedService, annotatedHandler, plainService).forEach { aClass ->
+            assertEquals(aClass.name, listOf(ClassConditionViolation.ForbiddenCondition(either.condition)), negativeViolations(either, aClass))
+        }
+        assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(either, plainHandler))
 
         // noClasses().should().a().andShould().b() forbids only the classes that satisfy both conditions.
         val both = negativeRule(ConditionExpr.And(annotated, service))
-        assertEquals(listOf(forbiddenAnnotation, forbiddenSuffix), negativeViolations(both, annotatedService))
+        assertEquals(listOf(ClassConditionViolation.ForbiddenCondition(both.condition)), negativeViolations(both, annotatedService))
         assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(both, annotatedHandler))
         assertEquals(emptyList<ClassConditionViolation>(), negativeViolations(both, plainService))
 
@@ -606,7 +611,7 @@ class ClassSubjectEvaluatorTest : BasePlatformTestCase() {
         assertEquals(emptyList<ClassConditionViolation>(), ClassSubjectEvaluator.violations(disjunction, orderService, "com.example.unknown"))
         val definite = positiveRule(ConditionExpr.Or(ConditionExpr.BeInterfaces(required = true), service))
         assertEquals(
-            listOf(ClassConditionViolation.MustBeInterface, missingSuffix),
+            listOf(ClassConditionViolation.UnmetAlternatives(definite.condition as ConditionExpr.Or)),
             ClassSubjectEvaluator.violations(definite, order, "com.example.unknown"),
         )
     }

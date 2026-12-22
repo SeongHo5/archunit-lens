@@ -159,18 +159,24 @@ internal const val DSL_OR = "OR"
 /**
  * ArchUnit's rule description of this rule without the `, because <reason>` that `because(...)` appends, as ArchUnit
  * prints it: the text of the last `as(...)`, or `<subject> [that <predicate>] should <condition>`, such as `no classes that
- * reside in a package '..domain..' should be annotated with @Entity`. `null` when a node of the rule has no
- * [archUnitText], or when the text of `as(...)` is not a literal.
+ * reside in a package '..domain..' should be annotated with @Entity` or `the class com.example.Order should be public`.
+ * `null` when a node of the rule has no [archUnitText], or when the text of `as(...)` is not a literal.
  */
 internal fun LiveArchRule.archUnitDescription(): String? {
     describedAs?.let { return it.description }
     return when (this) {
-        is ClassConventionRule -> archUnitDescription(
-            subject = "classes",
-            polarity = polarity,
-            predicate = if (predicate == PredicateExpr.All) "" else predicate.archUnitText() ?: return null,
-            condition = condition.archUnitText() ?: return null,
-        )
+        is ClassConventionRule -> when (singleClassName) {
+            null -> archUnitDescription(
+                subject = "classes",
+                polarity = polarity,
+                predicate = if (predicate == PredicateExpr.All) "" else predicate.archUnitText() ?: return null,
+                condition = condition.archUnitText() ?: return null,
+            )
+            else -> {
+                val subject = if (polarity == RulePolarity.POSITIVE) "the class" else "no class"
+                "$subject $singleClassName should ${condition.archUnitText() ?: return null}"
+            }
+        }
         is MemberConventionRule -> archUnitDescription(
             subject = when (subject) {
                 MemberSubjectKind.Members -> "members"

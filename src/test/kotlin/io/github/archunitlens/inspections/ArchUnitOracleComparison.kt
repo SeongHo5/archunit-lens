@@ -17,6 +17,9 @@ internal data class RuleClass(val rule: String, val className: String)
  * `, because <reason>` for a rule with `because(...)`. [violationMessages] maps each violated `(rule, class)` to the
  * descriptions of ArchUnit's violation events attributed to the class, sorted, with the line number of every source
  * location `(File.java:line)` dropped.
+ *
+ * [ruleErrors] maps each rule that ArchUnit cannot evaluate to the message of the exception, such as a `theClass(...)`
+ * rule for a class that is not imported. It blames no class, so every class verdict of it is `false`.
  */
 internal data class OracleScenario(
     val id: String,
@@ -24,6 +27,7 @@ internal data class OracleScenario(
     val emptyShouldRules: Set<String> = emptySet(),
     val descriptions: Map<String, String> = emptyMap(),
     val violationMessages: Map<RuleClass, List<String>> = emptyMap(),
+    val ruleErrors: Map<String, String> = emptyMap(),
 ) {
     val rules: Set<String> = verdicts.keys.mapTo(sortedSetOf()) { it.rule }
     val classNames: Set<String> = verdicts.keys.mapTo(sortedSetOf()) { it.className }
@@ -108,12 +112,14 @@ internal object ArchUnitOracleComparison {
     private const val IMPORT_OPTION_MARKER = "import-option"
     private const val RULE_DESCRIPTION_MARKER = "rule-description"
     private const val VIOLATION_MESSAGE_MARKER = "violation-message"
+    private const val RULE_ERROR_MARKER = "rule-error"
 
     fun parseVerdicts(lines: List<String>): OracleVerdicts {
         val verdictsByScenario = linkedMapOf<String, MutableMap<RuleClass, Boolean>>()
         val emptyShouldRules = mutableMapOf<String, MutableSet<String>>()
         val descriptions = mutableMapOf<String, MutableMap<String, String>>()
         val violationMessages = mutableMapOf<String, MutableMap<RuleClass, MutableList<String>>>()
+        val ruleErrors = mutableMapOf<String, MutableMap<String, String>>()
         val skippedScenarios = sortedSetOf<String>()
         val packageIdentifiers = linkedMapOf<String, String?>()
         var generatedSeed: Long? = null
@@ -129,6 +135,14 @@ internal object ArchUnitOracleComparison {
                     }
                     val previous = descriptions.getOrPut(fields[1], ::mutableMapOf).put(fields[2], fields[3].unquoted().unescaped())
                     require(previous == null) { "Duplicate oracle rule description line: $line" }
+                    return@forEach
+                }
+                RULE_ERROR_MARKER -> {
+                    require(fields.size == 4 && fields[1].isNotEmpty() && fields[2].isNotEmpty() && fields[3].isQuoted()) {
+                        "Malformed oracle rule error line: $line"
+                    }
+                    val previous = ruleErrors.getOrPut(fields[1], ::mutableMapOf).put(fields[2], fields[3].unquoted().unescaped())
+                    require(previous == null) { "Duplicate oracle rule error line: $line" }
                     return@forEach
                 }
                 VIOLATION_MESSAGE_MARKER -> {
@@ -203,7 +217,14 @@ internal object ArchUnitOracleComparison {
         return OracleVerdicts(
             toolchain = lines.firstOrNull { it.startsWith(TOOLCHAIN_PREFIX) }?.removePrefix("# ") ?: "unknown toolchain",
             scenarios = verdictsByScenario.map { (id, verdicts) ->
-                OracleScenario(id, verdicts, emptyShouldRules[id].orEmpty(), descriptions[id].orEmpty(), violationMessages[id].orEmpty())
+                OracleScenario(
+                    id,
+                    verdicts,
+                    emptyShouldRules[id].orEmpty(),
+                    descriptions[id].orEmpty(),
+                    violationMessages[id].orEmpty(),
+                    ruleErrors[id].orEmpty(),
+                )
             },
             skippedScenarios = skippedScenarios,
             packageIdentifiers = packageIdentifiers,

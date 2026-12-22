@@ -8,7 +8,7 @@ ArchUnit과 판정이 다른 것으로 알려진 경우는
 </p>
 <p>
 canonical 지원 계약은 <code>docs/rule-support-matrix.md</code>에 있습니다. 현재 live warning family는
-dependency rule, class suffix rule, forbidden annotation,
+dependency rule, class suffix rule, forbidden annotation처럼 지원되는 class condition을 쓴 <code>noClasses()</code> rule, class 하나에 대한 rule(<code>theClass(...)</code>, <code>noClass(...)</code>),
 annotation exclusivity, annotation/meta-annotation/package/suffix/interface/enum/record/final modifier fact 기반 typed class convention, QueryMapper 형태 interface rule,
 literal class/member meta-annotation rule, 그리고 <code>members()</code>, <code>fields()</code>, <code>codeUnits()</code>, <code>methods()</code>, <code>constructors()</code>와 각각의 <code>no...()</code> member rule입니다.
 member rule은 접근 수준, <code>static</code>/<code>final</code>(field와 method), annotation, 이름, exact raw return type(code unit) condition을 <code>andShould()</code>/<code>orShould()</code>로 왼쪽부터 결합해 평가합니다. 부정 polarity는 지원되는 전체 condition tree에 한 번만 적용됩니다.
@@ -21,7 +21,8 @@ ArchUnit과 같이 class/member rule은 javac가 언어 명세에 따라 생성�
 record canonical 생성자, accessor, component field, <code>equals</code>/<code>hashCode</code>/<code>toString</code>, 익명 클래스와 그 생성자, 애너테이션이 붙은 패키지의 <code>package-info</code>와 그 애너테이션도 평가합니다.
 <code>codeUnits()</code> rule은 <code>static</code> 블록이 있는 클래스의 static initializer도 평가합니다.
 <code>$values()</code>, <code>$VALUES</code>, bridge method처럼 컴파일러가 합성하는 멤버는 평가하지 않습니다. 모든 leaf가 exact하고 정적으로 지원·resolve될 때만 class predicate
-<code>and()</code>/<code>or()</code>, condition <code>andShould()</code>, code-access의 left-associative <code>andShould()</code>/<code>orShould()</code>를 live warning으로 평가합니다.
+<code>and()</code>/<code>or()</code>와 class condition 및 code-access condition의 <code>andShould()</code>/<code>orShould()</code>를 왼쪽부터 결합해 live warning으로 평가합니다.
+<code>orShould()</code>의 어느 쪽도 만족하지 않는 class에는 warning 하나를 표시합니다.
 </p>
 <p>
 dependency rule은 <code>that()</code> 뒤에 지원되는 class selector가 있거나 없는 <code>noClasses()</code> rule로, <code>dependOnClassesThat()</code> 뒤에
@@ -54,7 +55,7 @@ ArchUnit이 보지 않으므로 경고하지 않습니다. 상수 조건 때문�
 상수 <code>true</code> 뒤의 <code>||</code> 오른쪽 피연산자가 여기에 해당합니다. 상수식이 아닌 조건이라도 javac의 code generator가 상수 피연산자 뒤에서
 생성하지 않는 코드는 경고하지 않습니다. <code>if (call() &amp;&amp; DEBUG)</code>의 본문, <code>call() &amp;&amp; false</code> 뒤의 피연산자,
 그런 조건을 가진 <code>while</code>·<code>for</code> 반복문의 본문과 update가 여기에 해당하며, 상수 앞의 피연산자는 계속 경고합니다.
-그 밖의 상수식이 아닌 조건 아래의 코드도 계속 경고합니다. member rule은 제거되는 branch나 피연산자에 선언한 local 또는 anonymous class의 member에도 경고하지 않습니다.
+그 밖의 상수식이 아닌 조건 아래의 코드도 계속 경고합니다. class rule과 member rule은 제거되는 branch나 피연산자에 선언한 local 또는 anonymous class와 그 member에도 경고하지 않습니다.
 javac가 그 class까지 제거하기 때문입니다.
 </p>
 <p>
@@ -72,7 +73,7 @@ fully qualified name(<code>haveFullyQualifiedName</code>, <code>haveNameMatching
 string literal이나 String 상수 하나를 받고, ArchUnit이 클래스 파일에서 읽는 이름을 사용합니다. 익명 클래스의 단순 이름은 빈 문자열이고,
 fully qualified name은 <code>com.example.Outer$Nested</code> 같은 binary name입니다. 소스만으로는 이름을 확정할 수 없으므로
 이름에 <code>$</code>가 들어간 top-level 클래스에는 단순 이름 warning을, local 클래스와 익명 클래스 및 그 안에 선언한 클래스에는
-fully qualified name warning을 표시하지 않습니다. 올바른 Java 정규식이 아닌 pattern은 rule 전체를 metadata-only로 유지합니다.
+<code>haveNameMatching</code> warning을 표시하지 않습니다. 올바른 Java 정규식이 아닌 pattern은 rule 전체를 metadata-only로 유지합니다.
 선언 위치 leaf(<code>areTopLevelClasses</code>, <code>areNestedClasses</code>, <code>areMemberClasses</code>, <code>areInnerClasses</code>,
 <code>areAnonymousClasses</code>, <code>areLocalClasses</code>, 이에 대응하는 <code>be...Classes</code> condition과 각각의 부정형)는 ArchUnit을 따릅니다.
 inner 클래스는 javac가 static으로 표시하지 않은 중첩 클래스이므로 local enum과 local interface는 inner 클래스이고, record와 interface의 멤버는 inner 클래스가 아닙니다.
@@ -154,9 +155,9 @@ ArchUnit의 문구를 아직 모르는 selector나 condition이 있는 rule은 �
 reason은 rule 이름과 함께 표시하며, rule마다 이동 action을 제공합니다.
 </p>
 <p>
-<code>classes()</code> rule의 금지된 annotation이나 meta-annotation, 조건이 <code>beAnnotatedWith(...)</code> 하나뿐인 <code>noClasses()</code> rule의 annotation,
-<code>methods()</code> rule 같은 positive member rule이 <code>orShould()</code> 밖에서 금지한 annotation이나 meta-annotation, 그리고 조건이 그 annotation 하나뿐인 <code>noFields()</code> rule 같은 negative member rule의 위반은 요소에 직접 쓴 annotation 가운데 그것을 지니는 annotation마다 warning을 표시하며, quick fix로 그 annotation을 제거할 수 있습니다.
-조건이 둘 이상인 negative member rule 같은 다른 warning은 이름에 표시합니다.
+<code>classes()</code> rule이나 <code>methods()</code> rule 같은 positive member rule이 <code>orShould()</code> 밖에서 금지한 annotation이나 meta-annotation,
+그리고 조건이 그 annotation 하나뿐인 <code>noClasses()</code> rule이나 <code>noFields()</code> rule 같은 negative member rule의 위반은 요소에 직접 쓴 annotation 가운데 그것을 지니는 annotation마다 warning을 표시하며, quick fix로 그 annotation을 제거할 수 있습니다.
+조건이 둘 이상인 negative rule 같은 다른 warning은 이름에 표시합니다.
 이름 변경이나 제거는 적용해도 같은 rule의 다른 조건이 실패하지 않을 때만 제공하며, 여러 rule이 함께 쓰는 warning은 모든 rule이 제공하는 fix만 제공합니다.
 </p>
 <p>

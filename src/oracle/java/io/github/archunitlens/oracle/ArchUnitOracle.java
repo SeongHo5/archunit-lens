@@ -33,6 +33,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
@@ -51,7 +52,9 @@ import java.util.stream.Stream;
  * {@value #RULES_FILE_NAME}. The result is one {@code (scenario, rule, class, violated)} line per rule and
  * imported class, which the IntelliJ fixture tests compare with the warnings ArchUnit Lens reports for the
  * same sources. A rule whose {@code that()} clause selects no class also gets an
- * {@value #EMPTY_SHOULD_MARKER} line, so that the comparison can tell it from a rule that passes. Every
+ * {@value #EMPTY_SHOULD_MARKER} line, so that the comparison can tell it from a rule that passes. A rule that ArchUnit
+ * cannot evaluate, because {@code theClass(...)} or {@code noClass(...)} names a class that is not imported, blames no
+ * class either and gets a {@value #RULE_ERROR_MARKER} line with the message of the exception. Every
  * identifier of {@value #PACKAGE_IDENTIFIERS_FILE} gets a {@value #PACKAGE_IDENTIFIER_MARKER} line with the result
  * of {@link PackageMatcher#of(String)}. The identifiers that {@link PackagePatternCases} generates get a
  * {@value #GENERATED_PACKAGE_PATTERN_MARKER} line with the same result and, when {@code PackageMatcher.of} accepts
@@ -92,6 +95,7 @@ public final class ArchUnitOracle {
     static final String IMPORT_OPTION_LOCATIONS_FILE = "import-option-locations.txt";
     static final String RULE_DESCRIPTION_MARKER = "rule-description";
     static final String VIOLATION_MESSAGE_MARKER = "violation-message";
+    static final String RULE_ERROR_MARKER = "rule-error";
     /** A source location of a violation event, {@code (File.java:line)}; the line number is dropped. */
     private static final Pattern SOURCE_LOCATION = Pattern.compile("\\(([^()\\s]+\\.java):\\d+\\)");
     private static final String SCENARIOS_DIRECTORY = "scenarios";
@@ -133,7 +137,7 @@ public final class ArchUnitOracle {
                 + "\tindex\t\"identifier\"\taccepted or rejected\tdetail, or " + GENERATED_PACKAGE_MATCH_MARKER
                 + "\tindex\t\"package\"\tmatches, or " + IMPORT_OPTION_MARKER + "\t\"location\"\toption\tincludes, or "
                 + RULE_DESCRIPTION_MARKER + "\tscenario\trule\t\"description\", or " + VIOLATION_MESSAGE_MARKER
-                + "\tscenario\trule\tclass\t\"message\"");
+                + "\tscenario\trule\tclass\t\"message\", or " + RULE_ERROR_MARKER + "\tscenario\trule\t\"message\"");
         int ruleCount = 0;
         int verdictCount = 0;
         for (Path scenario : scenarios) {
@@ -321,13 +325,18 @@ public final class ArchUnitOracle {
         try (URLClassLoader loader = new URLClassLoader(classPath, ArchUnitOracle.class.getClassLoader())) {
             for (Map.Entry<String, ArchRule> rule : archRules(id, loader, ruleClasses).entrySet()) {
                 Map<String, Set<String>> messagesByClass = new TreeMap<>();
-                Set<String> violating = violatingClasses(id, rule.getKey(), rule.getValue(), imported, messagesByClass);
+                Optional<String> error = missingClassError(rule.getValue(), imported);
+                error.ifPresent(message ->
+                        wording.add(String.join("\t", RULE_ERROR_MARKER, id, rule.getKey(), escapedQuoted(message))));
+                Set<String> violating = error.isPresent()
+                        ? Set.of()
+                        : violatingClasses(id, rule.getKey(), rule.getValue(), imported, messagesByClass);
                 wording.add(String.join("\t", RULE_DESCRIPTION_MARKER, id, rule.getKey(),
                         escapedQuoted(rule.getValue().getDescription())));
                 messagesByClass.forEach((className, messages) -> messages.forEach(message ->
                         wording.add(String.join("\t", VIOLATION_MESSAGE_MARKER, id, rule.getKey(), className,
                                 escapedQuoted(message)))));
-                if (selectsNoClass(rule.getValue(), imported)) {
+                if (error.isEmpty() && selectsNoClass(rule.getValue(), imported)) {
                     emptyShouldRules.add(rule.getKey());
                 }
                 Map<String, Boolean> byClass = new TreeMap<>();
@@ -340,6 +349,22 @@ public final class ArchUnitOracle {
                     "Scenario " + id + " declares no @ArchTest static final ArchRule field in " + RULES_FILE_NAME);
         }
         return verdicts;
+    }
+
+    /**
+     * The message of the exception with which ArchUnit fails {@code rule} as a whole because it names one class that is
+     * not among the {@code imported} classes: {@link JavaClasses#get(String)} throws it before any condition is checked.
+     */
+    private static Optional<String> missingClassError(ArchRule rule, JavaClasses imported) {
+        try {
+            rule.allowEmptyShould(true).evaluate(imported);
+            return Optional.empty();
+        } catch (IllegalArgumentException missing) {
+            if (missing.getMessage() == null || !missing.getMessage().contains("do not contain")) {
+                throw missing;
+            }
+            return Optional.of(missing.getMessage());
+        }
     }
 
     private static Set<String> violatingClasses(

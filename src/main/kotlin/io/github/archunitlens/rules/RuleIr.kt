@@ -453,8 +453,8 @@ sealed interface UnsupportedReason {
     data object HelperBackedCustomCondition : UnsupportedReason
 
     /**
-     * The first call [entryPoint] is not an ArchUnit entry point, or one whose rules ArchUnit Lens does not evaluate, such
-     * as `theClass(...)`; after a `priority(...)` prefix, [entryPoint] is the entry point that follows it.
+     * The first call [entryPoint] is not an ArchUnit entry point; after a `priority(...)` prefix, [entryPoint] is the call
+     * that follows it.
      */
     data class UnsupportedEntryPoint(val entryPoint: String) : UnsupportedReason
     data class InvalidArity(
@@ -518,12 +518,12 @@ enum class UnsupportedCallKind {
     UNSUPPORTED_FOR_SUBJECT,
 
     /**
-     * A method that ArchUnit Lens evaluates at this position only in rules of the other polarity, such as `bePublic()` after
-     * `noClasses().should()`. Only a class rule has such a position.
+     * A method that ArchUnit Lens evaluates at this position only in rules of the other polarity, such as `callMethod(...)`
+     * after `classes().should()`. Only a class rule has such a position.
      */
     UNSUPPORTED_POLARITY,
 
-    /** A connective or a second part that joins the rule in a way ArchUnit Lens does not evaluate, such as `orShould()` in a `classes()` rule. */
+    /** A connective or a second part that joins the rule in a way ArchUnit Lens does not evaluate, such as `orShould()` after a dependency condition. */
     UNSUPPORTED_COMBINATION,
 
     /** A rule modifier (`because`, `as`, `allowEmptyShould`) that another call follows; ArchUnit Lens reads it only at the end of the chain. */

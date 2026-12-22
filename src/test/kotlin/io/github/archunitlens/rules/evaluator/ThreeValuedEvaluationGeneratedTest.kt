@@ -8,6 +8,7 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.archunitlens.rules.AnalyzeScope
 import io.github.archunitlens.rules.ClassConventionRule
 import io.github.archunitlens.rules.ConditionExpr
+import io.github.archunitlens.rules.ImportedClasses
 import io.github.archunitlens.rules.MemberConditionExpr
 import io.github.archunitlens.rules.MemberConventionRule
 import io.github.archunitlens.rules.MemberPredicateExpr
@@ -27,18 +28,20 @@ import io.github.archunitlens.unresolvedSourcePointer
  * of a tree is definite, every replacement of its unknown leaves by true and false leaves, tried exhaustively, must
  * give the same result. The seams are the smallest that exist without PSI-free evaluation:
  * - class predicates: [ClassSubjectEvaluator.matchesPredicate], which returns the three-valued result;
- * - class rules: [ClassSubjectEvaluator.matches] together with [ClassSubjectEvaluator.violations], which is what the
- *   inspection reports; a rule warns when both select the class and report a violation;
+ * - class rules of both polarities (`classes()` and `noClasses()`): [ClassSubjectEvaluator.matches] together with
+ *   [ClassSubjectEvaluator.violations], which is what the inspection reports; a rule warns when both select the class and
+ *   report a violation;
  * - member rules of both polarities (`methods()` and `noMethods()`): [MemberSubjectEvaluator.matches] and
  *   [MemberSubjectEvaluator.violations], whose declaring-class predicates go through the class evaluator.
  * `violations` maps an unknown condition to no violation, so for conditions only the definite verdict "violated" is
- * observable; a definite "satisfied" and an unknown result both give no warning.
+ * observable; a definite "satisfied" and an unknown result both give no warning. For class conditions,
+ * [ClassSubjectEvaluator.conditionViolations] tells the two apart, and it is compared with the three-valued value of the tree.
  *
  * Leaves are calibrated against the subject class first (positive control), so a leaf whose fact changes cannot make
  * the invariant hold vacuously.
  *
- * The evaluators combine `and` and `or` strictly today (an unknown operand makes the result unknown), so every definite
- * verdict comes from a tree without unknown leaves. A short-circuit added later must keep the invariant.
+ * The evaluators combine predicates strictly today (an unknown operand makes the result unknown), so every definite
+ * selection comes from a tree without unknown leaves. A short-circuit added later must keep the invariant.
  */
 class ThreeValuedEvaluationGeneratedTest : BasePlatformTestCase() {
     private lateinit var subjectClass: PsiClass
@@ -113,26 +116,61 @@ class ThreeValuedEvaluationGeneratedTest : BasePlatformTestCase() {
         assertTrue("Too few definite results to test anything: $definite", definite > CASES / 10)
     }
 
-    fun testClassRuleWarningsDoNotDependOnUnknownLeaves() {
-        val cases = GeneratedCases.generate(SEED + 1, CASES) { random, _ -> randomRulePart(random) to randomRulePart(random) }
-        var warnings = 0
-        GeneratedCases.assertInvariant(
-            "a class rule that warns warns for every replacement of its unknown leaves",
-            SEED + 1,
-            cases,
-            problemOf = { (predicate, condition) ->
-                if (!classWarns(predicate, condition)) {
-                    null
-                } else {
-                    warnings++
-                    substitutionsOf(predicate, condition).firstOrNull { (p, c) -> !classWarns(p, c) }
-                        ?.let { (p, c) -> "no warning for predicate ${p.render()}, condition ${c.render()}" }
-                }
-            },
-            shrinkCandidates = ::pairShrinkCandidates,
-            render = { (predicate, condition) -> "predicate ${predicate.render()}, condition ${condition.render()}" },
-        )
-        assertTrue("Too few warnings to test anything: $warnings", warnings > CASES / 20)
+    fun testClassRuleWarningsOfBothPolaritiesDoNotDependOnUnknownLeaves() {
+        RulePolarity.entries.forEach { polarity ->
+            val cases = GeneratedCases.generate(SEED + 1, CASES) { random, _ -> randomRulePart(random) to randomRulePart(random) }
+            var warnings = 0
+            GeneratedCases.assertInvariant(
+                "a $polarity class rule that warns warns for every replacement of its unknown leaves",
+                SEED + 1,
+                cases,
+                problemOf = { (predicate, condition) ->
+                    if (!classWarns(predicate, condition, polarity)) {
+                        null
+                    } else {
+                        warnings++
+                        substitutionsOf(predicate, condition).firstOrNull { (p, c) -> !classWarns(p, c, polarity) }
+                            ?.let { (p, c) -> "no warning for predicate ${p.render()}, condition ${c.render()}" }
+                    }
+                },
+                shrinkCandidates = ::pairShrinkCandidates,
+                render = { (predicate, condition) -> "predicate ${predicate.render()}, condition ${condition.render()}" },
+            )
+            assertTrue("$polarity: too few warnings to test anything: $warnings", warnings > CASES / 20)
+        }
+    }
+
+    /**
+     * A class condition has the three-valued value of its tree: `classes()` is violated when the value is false and
+     * `noClasses()` when it is true, and an unknown value is a withheld verdict (`null`) in both. A side that is skipped
+     * because the other side decides therefore never changes the verdict.
+     */
+    fun testClassConditionsOfBothPolaritiesHaveTheThreeValuedVerdictOfTheirTree() {
+        val cases = GeneratedCases.generate(SEED + 4, CASES) { random, _ -> randomTree(random) }
+        RulePolarity.entries.forEach { polarity ->
+            val seen = mutableSetOf<Boolean?>()
+            GeneratedCases.assertInvariant(
+                "a $polarity class rule has the three-valued verdict of its condition",
+                SEED + 4,
+                cases,
+                problemOf = { tree ->
+                    val expected = tree.value()?.let { it == (polarity == RulePolarity.NEGATIVE) }
+                    val violations = ClassSubjectEvaluator.conditionViolations(
+                        classRule(PredicateExpr.All, tree.toCondition(), polarity),
+                        subjectClass,
+                        PACKAGE,
+                        ClassHierarchySession(),
+                        ImportedClasses.byPackage(AnalyzeScope.All),
+                    )
+                    val actual = violations?.isNotEmpty()
+                    seen += actual
+                    "violated $actual ($violations), but the tree gives $expected".takeIf { actual != expected }
+                },
+                shrinkCandidates = Tree::shrinkCandidates,
+                render = Tree::render,
+            )
+            assertEquals("$polarity verdicts", setOf(true, false, null), seen)
+        }
     }
 
     fun testMemberRuleWarningsOfBothPolaritiesDoNotDependOnUnknownLeaves() {
@@ -161,28 +199,33 @@ class ThreeValuedEvaluationGeneratedTest : BasePlatformTestCase() {
         }
     }
 
-    private fun classRule(predicate: PredicateExpr, condition: ConditionExpr) = ClassConventionRule(
+    private fun classRule(
+        predicate: PredicateExpr,
+        condition: ConditionExpr,
+        polarity: RulePolarity = RulePolarity.POSITIVE,
+    ) = ClassConventionRule(
         id = RuleId(null, RuleMemberKind.FIELD, "generated"),
         predicate = predicate,
         condition = condition,
         sourcePointer = unresolvedSourcePointer(),
         analyzeScope = AnalyzeScope.All,
+        polarity = polarity,
     )
 
     private fun classConditionViolated(condition: ConditionExpr): Boolean = ClassSubjectEvaluator.violations(classRule(PredicateExpr.All, condition), subjectClass, PACKAGE).isNotEmpty()
 
-    /** The leaf with the opposite requirement; an unparsed leaf stands for an unknown fact either way. */
+    /** The leaf with the opposite requirement. */
     private fun negated(leaf: ConditionExpr): ConditionExpr = when (leaf) {
         is ConditionExpr.BeInterfaces -> leaf.copy(required = !leaf.required)
         is ConditionExpr.BeEnums -> leaf.copy(required = !leaf.required)
         is ConditionExpr.BeRecords -> leaf.copy(required = !leaf.required)
         is ConditionExpr.BeAssignableTo -> leaf.copy(required = !leaf.required)
-        is ConditionExpr.Leaf -> leaf
+        is ConditionExpr.Implement -> leaf.copy(required = !leaf.required)
         else -> error("No negation for $leaf")
     }
 
-    private fun classWarns(predicate: Tree, condition: Tree): Boolean {
-        val rule = classRule(predicate.toPredicate(), condition.toCondition())
+    private fun classWarns(predicate: Tree, condition: Tree, polarity: RulePolarity): Boolean {
+        val rule = classRule(predicate.toPredicate(), condition.toCondition(), polarity)
         return ClassSubjectEvaluator.matches(rule, subjectClass, PACKAGE) && ClassSubjectEvaluator.violations(rule, subjectClass, PACKAGE).isNotEmpty()
     }
 
@@ -221,6 +264,13 @@ class ThreeValuedEvaluationGeneratedTest : BasePlatformTestCase() {
             is Leaf -> "${fact.name.lowercase()}$variant"
             is And -> "(${left.render()} and ${right.render()})"
             is Or -> "(${left.render()} or ${right.render()})"
+        }
+
+        /** The three-valued value of the tree: a false side decides an `and`, and a true side decides an `or`. */
+        fun value(): Boolean? = when (this) {
+            is Leaf -> fact.value
+            is And -> listOf(left.value(), right.value()).let { sides -> if (false in sides) false else true.takeUnless { null in sides } }
+            is Or -> listOf(left.value(), right.value()).let { sides -> if (true in sides) true else false.takeUnless { null in sides } }
         }
 
         /** Every tree that replaces each unknown leaf by a true or a false leaf. */
@@ -308,7 +358,7 @@ class ThreeValuedEvaluationGeneratedTest : BasePlatformTestCase() {
             Fact.TRUE to listOf(ConditionExpr.BeInterfaces(required = false), ConditionExpr.BeEnums(required = false)),
             Fact.FALSE to listOf(ConditionExpr.BeInterfaces(required = true), ConditionExpr.BeRecords(required = true)),
             Fact.UNKNOWN to listOf(
-                ConditionExpr.Leaf("unknown"),
+                ConditionExpr.Implement(MISSING, required = true),
                 ConditionExpr.BeAssignableTo(MISSING, required = true),
                 ConditionExpr.BeAssignableTo(MISSING, required = false),
             ),

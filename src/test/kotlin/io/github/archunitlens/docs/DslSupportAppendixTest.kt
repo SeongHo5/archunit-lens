@@ -67,7 +67,7 @@ class DslSupportAppendixTest {
             rows.single { it.startsWith("| `noConstructors`") },
         )
         assertEquals(
-            "| `theClass` | `Class` or class name | one class | positive | no (metadata only) | yes |",
+            "| `theClass` | `Class` or class name | one class | positive | yes (class rules) | yes |",
             rows.single { it.startsWith("| `theClass`") },
         )
         assertEquals("| `priority` | `Priority` | n/a | n/a | as the entry point after it | no |", rows.single { it.startsWith("| `priority`") })
@@ -211,25 +211,27 @@ class DslSupportAppendixTest {
                 CLASS_PREDICATE_LEAVES,
                 "Class predicates after `that()`",
                 "Selectors after `classes().that()` and `noClasses().that()`, and the target class predicate after a dependency " +
-                    "condition below. A positive rule starts with `classes()`, a negative rule with `noClasses()`.",
+                    "condition below. A positive rule starts with `classes()`, a negative rule with `noClasses()`. `theClass(...)` " +
+                    "and `noClass(...)` take no selector, as in ArchUnit.",
             ),
             AppendixPosition(
                 CLASS_CONDITION_LEAVES,
                 "Class conditions after `should()`",
-                "Conditions after `classes().should()` that the class convention path evaluates. A `noClasses()` rule takes " +
-                    "only a single `beAnnotatedWith` as its whole condition, besides the code access and dependency conditions below.",
+                "Conditions after `should()` in a rule of `classes()` or `theClass(...)`, which are positive, or `noClasses()` or " +
+                    "`noClass(...)`, which are negative, joined left to right by `andShould()` and `orShould()`, and never together " +
+                    "with the code access and dependency conditions below.",
             ),
             AppendixPosition(
                 CODE_ACCESS_CONDITION_LEAVES,
                 "Code access conditions after `should()`",
-                "Conditions that the inspection matches access by access. Only a `noClasses()` rule takes them, joined by " +
-                    "`andShould()` and `orShould()`, and never together with other class conditions.",
+                "Conditions that the inspection matches access by access. Only a `noClasses()` or `noClass(...)` rule takes them, " +
+                    "joined by `andShould()` and `orShould()`, and never together with other class conditions.",
             ),
             AppendixPosition(
                 DEPENDENCY_CONDITION_LEAVES,
                 "Dependency conditions after `should()`",
-                "Conditions that the inspection matches dependency by dependency. Only a `noClasses()` rule takes one, as its " +
-                    "whole condition, followed by one class predicate of the first table that selects the target classes.",
+                "Conditions that the inspection matches dependency by dependency. Only a `noClasses()` or `noClass(...)` rule " +
+                    "takes one, as its whole condition, followed by one class predicate of the first table that selects the target classes.",
             ),
             AppendixPosition(
                 MEMBER_DECLARING_CLASS_PREDICATE_LEAVES,
