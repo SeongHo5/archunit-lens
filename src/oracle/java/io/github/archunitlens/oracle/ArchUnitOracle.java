@@ -104,7 +104,6 @@ public final class ArchUnitOracle {
     static final String RULE_DESCRIPTION_MARKER = "rule-description";
     static final String VIOLATION_MESSAGE_MARKER = "violation-message";
     static final String RULE_ERROR_MARKER = "rule-error";
-    private static final Set<Class<?>> RULE_TYPES = Set.of(ArchRule.class, LayeredArchitecture.class, OnionArchitecture.class);
     private static final Pattern EMPTY_LAYER = Pattern.compile("Layer '(.*)' is empty");
     /** A source location of a violation event, {@code (File.java:line)}; the line number is dropped. */
     private static final Pattern SOURCE_LOCATION = Pattern.compile("\\(([^()\\s]+\\.java):\\d+\\)");
@@ -531,7 +530,7 @@ public final class ArchUnitOracle {
         int modifiers = field.getModifiers();
         return Modifier.isStatic(modifiers)
                 && Modifier.isFinal(modifiers)
-                && RULE_TYPES.contains(field.getType())
+                && Set.of(ArchRule.class, LayeredArchitecture.class, OnionArchitecture.class).contains(field.getType())
                 && Arrays.stream(field.getAnnotations())
                         .anyMatch(annotation -> annotation.annotationType().getName().equals(ARCH_TEST_ANNOTATION));
     }
